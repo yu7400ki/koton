@@ -1,0 +1,112 @@
+public final class me/yu7400ki/koton/pager/MoveCause : java/lang/Enum {
+	public static final field Jump Lme/yu7400ki/koton/pager/MoveCause;
+	public static final field Relayout Lme/yu7400ki/koton/pager/MoveCause;
+	public static final field Restore Lme/yu7400ki/koton/pager/MoveCause;
+	public static final field User Lme/yu7400ki/koton/pager/MoveCause;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/pager/MoveCause;
+	public static fun values ()[Lme/yu7400ki/koton/pager/MoveCause;
+}
+
+public final class me/yu7400ki/koton/pager/PageDirection : java/lang/Enum {
+	public static final field LeftToRight Lme/yu7400ki/koton/pager/PageDirection;
+	public static final field RightToLeft Lme/yu7400ki/koton/pager/PageDirection;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/pager/PageDirection;
+	public static fun values ()[Lme/yu7400ki/koton/pager/PageDirection;
+}
+
+public final class me/yu7400ki/koton/pager/PagerStop {
+	public static final field $stable I
+	public final fun getCause ()Lme/yu7400ki/koton/pager/MoveCause;
+	public final fun getPage ()I
+	public final fun isAtEnd ()Z
+	public final fun isForward ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/pager/ReaderPagerDefaults {
+	public static final field $stable I
+	public static final field INSTANCE Lme/yu7400ki/koton/pager/ReaderPagerDefaults;
+	public final fun getTapInsets (Landroidx/compose/runtime/Composer;I)Landroidx/compose/foundation/layout/WindowInsets;
+}
+
+public final class me/yu7400ki/koton/pager/ReaderPagerKt {
+	public static final fun ReaderPager (Lme/yu7400ki/koton/pager/ReaderPagerState;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/pager/PageDirection;ZLme/yu7400ki/koton/pager/TapZones;Landroidx/compose/foundation/layout/WindowInsets;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
+}
+
+public final class me/yu7400ki/koton/pager/ReaderPagerLabels {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/pager/ReaderPagerLabels$Companion;
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCenter ()Ljava/lang/String;
+	public final fun getNextPage ()Ljava/lang/String;
+	public final fun getPreviousPage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/pager/ReaderPagerLabels$Companion {
+	public final fun getDefault ()Lme/yu7400ki/koton/pager/ReaderPagerLabels;
+}
+
+public final class me/yu7400ki/koton/pager/ReaderPagerState {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/pager/ReaderPagerState$Companion;
+	public fun <init> (Ljava/lang/String;IZLkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (Ljava/lang/String;IZLkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCurrentPage ()I
+	public final fun getKey ()Ljava/lang/String;
+	public final fun getPageCount ()I
+	public final fun getSettled ()Lme/yu7400ki/koton/pager/PagerStop;
+	public final fun getSettledPage ()I
+	public final fun isAtEnd ()Z
+	public final fun isTurning ()Z
+	public final fun requestFocus ()V
+	public final fun requestScrollToEnd ()V
+	public final fun requestScrollToPage (I)V
+	public final fun settleNow ()V
+	public final fun turnBackward (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun turnForward (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class me/yu7400ki/koton/pager/ReaderPagerState$Companion {
+	public final fun Saver (Lkotlin/jvm/functions/Function0;)Landroidx/compose/runtime/saveable/Saver;
+}
+
+public final class me/yu7400ki/koton/pager/ReaderPagerStateKt {
+	public static final fun rememberReaderPagerState (Ljava/lang/String;ILkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;II)Lme/yu7400ki/koton/pager/ReaderPagerState;
+}
+
+public final class me/yu7400ki/koton/pager/SideTap : java/lang/Enum {
+	public static final field Backward Lme/yu7400ki/koton/pager/SideTap;
+	public static final field ByDirection Lme/yu7400ki/koton/pager/SideTap;
+	public static final field Forward Lme/yu7400ki/koton/pager/SideTap;
+	public static final field None Lme/yu7400ki/koton/pager/SideTap;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/pager/SideTap;
+	public static fun values ()[Lme/yu7400ki/koton/pager/SideTap;
+}
+
+public final class me/yu7400ki/koton/pager/TapZones {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/pager/TapZones$Companion;
+	public fun <init> ()V
+	public fun <init> (FLme/yu7400ki/koton/pager/SideTap;Lme/yu7400ki/koton/pager/SideTap;)V
+	public synthetic fun <init> (FLme/yu7400ki/koton/pager/SideTap;Lme/yu7400ki/koton/pager/SideTap;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLeft ()Lme/yu7400ki/koton/pager/SideTap;
+	public final fun getRight ()Lme/yu7400ki/koton/pager/SideTap;
+	public final fun getSideFraction ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/pager/TapZones$Companion {
+	public final fun getDefault ()Lme/yu7400ki/koton/pager/TapZones;
+	public final fun getNone ()Lme/yu7400ki/koton/pager/TapZones;
+}
+
