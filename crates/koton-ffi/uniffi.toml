@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "me.yu7400ki.koton.ffi"
+cdylib_name = "koton_ffi"
+android = true

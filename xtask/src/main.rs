@@ -56,7 +56,7 @@ fn main() -> ExitCode {
 }
 
 /// The directories of the crates to publish.
-const PUBLISHED: &[&str] = &["crates/koton"];
+const PUBLISHED: &[&str] = &["crates/koton", "crates/koton-ffi"];
 
 const LICENSES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE"];
 

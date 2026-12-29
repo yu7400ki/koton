@@ -1,0 +1,19 @@
+[package]
+name = "koton-ffi"
+description = "The boundary between the layout of koton and its library for Android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+include = ["/src", "/uniffi.toml", "/LICENSE-*"]
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+koton = { path = "../koton", version = "0.1.0" }
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+
+[lints]
+workspace = true
