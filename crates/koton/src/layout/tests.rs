@@ -22,7 +22,7 @@ fn layout_continuous(font: &Font, document: &Document, line_length: f32) -> Layo
 /// Returns the ink of the glyphs of `layer` across the lines, from the edge
 /// that faces the line before to the other one.
 fn ink_across(font: &Font, layer: &RoleGlyphs, mode: WritingMode) -> Vec<(f32, f32)> {
-    let ink = |glyph: &PlacedGlyph| {
+    let ink = |glyph: &PageGlyph| {
         ShaperFont::new(font.face())
             .glyph_extents(GlyphId::new(glyph.glyph_id))
             .map(|_| glyph_ink(font, glyph.glyph_id, layer.font_size))
@@ -317,7 +317,9 @@ fn page_starts_match_first_lines_and_locate_every_line() {
             &paragraph,
             page_width,
             segmenter,
-        ) {
+        )
+        .lines
+        {
             line_starts.push((block, line.start_byte));
         }
     }
@@ -407,8 +409,8 @@ fn page_starts_use_utf8_offsets_and_respect_long_characters() {
 }
 
 fn assert_line_glyphs_match(
-    flow: &[PlacedGlyph],
-    page: &[PlacedGlyph],
+    flow: &[PageGlyph],
+    page: &[PageGlyph],
     flow_top: f32,
     page_top: f32,
     layer: &str,

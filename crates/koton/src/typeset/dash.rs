@@ -15,7 +15,7 @@ pub(super) struct DashGlyphs {
 /// The character whose glyphs draw every Japanese dash.
 ///
 /// The Noto CJK fonts give it the width of one em and join two of them into one
-/// glyph, unlike U+2014.
+/// glyph, unlike U+2014. It takes as many bytes as the other characters of a dash.
 const DASH: &str = "\u{2015}";
 
 /// The bar whose ink fills its em box from side to side.

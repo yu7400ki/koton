@@ -1,6 +1,6 @@
 //! Shaping.
 
-use std::ops::Deref;
+use std::ops::{Deref, Range};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use harfrust::{
@@ -58,21 +58,22 @@ impl Deref for ShapingFont {
 }
 
 /// A glyph of a text that is shaped in one direction, with `y` downward.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct RunGlyph {
     pub(super) glyph_id: u32,
     pub(super) x: f32,
     pub(super) y: f32,
     pub(super) advance: f32,
-    /// The byte offset in the text of the first character that the glyph stands for.
-    pub(super) cluster: usize,
+    /// The bytes that the glyph stands for. Only the first of the glyphs that stand for the
+    /// same characters has them, and the others have an empty range at their start.
+    pub(super) text: Range<usize>,
     /// The distance in the direction of the text at which the space of the glyph starts.
     pub(super) pen: f32,
 }
 
 /// Returns the features that keep the glyphs of Japanese text on their full cells.
 fn unkerned_japanese(text: &str) -> Vec<Feature> {
-    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut ranges: Vec<Range<usize>> = Vec::new();
     for (start, character) in text.char_indices() {
         if !is_japanese_width(character) {
             continue;
@@ -144,10 +145,16 @@ pub(super) fn shape_with_features(
             x,
             y,
             advance,
-            cluster: info.cluster as usize,
+            text: info.cluster as usize..info.cluster as usize,
             pen,
         });
         pen += advance;
+    }
+    let mut end = text.len();
+    let same_text = |a: &RunGlyph, b: &RunGlyph| a.text == b.text;
+    for glyphs in glyphs.chunk_by_mut(same_text).rev() {
+        glyphs[0].text.end = end;
+        end = glyphs[0].text.start;
     }
     glyphs
 }
@@ -189,7 +196,7 @@ mod tests {
             for glyph in
                 shape_with_direction(font.face(), "す、AVトム」。ー", 1.0, Direction::LeftToRight)
                     .iter()
-                    .filter(|glyph| !(6..8).contains(&glyph.cluster))
+                    .filter(|glyph| !(6..8).contains(&glyph.text.start))
             {
                 assert!((glyph.advance - 1.0).abs() < 1e-3, "{glyph:?}");
             }

@@ -1,7 +1,10 @@
+mod query;
+
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+pub use self::query::{Hit, LineRect};
 use crate::document::{Block, Document};
 use crate::drawing::{GlyphRun, Item, Orientation, Painter, PlacedGlyph, Role, ShapeKind, Strand};
 use crate::font::Font;
@@ -26,13 +29,37 @@ struct LayoutInner {
     page_starts: Vec<usize>,
     /// The strands that have a glyph.
     strands: Vec<Strand>,
+    characters: Vec<PlacedCharacter>,
+    /// The texts of all rubies, one after another.
+    ruby_text: String,
+    missing_characters: Vec<MissingCharacter>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct PlacedLine {
     page: usize,
     start: TextPosition,
     rect: Rect,
+    /// The indexes in [`LayoutInner::characters`].
+    characters: Range<usize>,
+}
+
+/// The start of the box of a character. The box ends where the next one of the line starts, or
+/// at the end of the line.
+#[derive(Debug, Clone, Copy)]
+struct PlacedCharacter {
+    /// The byte in the block.
+    offset: u32,
+    /// The coordinate along the line.
+    start: f32,
+}
+
+/// A character of the body or of a ruby. One of a ruby is at the start of its base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MissingCharacter {
+    pub character: char,
+    pub position: TextPosition,
 }
 
 impl fmt::Debug for Layout {
@@ -47,6 +74,8 @@ impl fmt::Debug for Layout {
 }
 
 /// The greatest number of bytes, lines, or glyphs of a layout.
+///
+/// It lets the offsets in the texts fit in `u32`.
 const COUNT_LIMIT: usize = i32::MAX as usize;
 
 fn check_count(count: usize, limit: usize) -> Result<(), LayoutError> {
@@ -99,19 +128,32 @@ impl Layout {
         let mut strands = Strands::new(metrics.font_size);
         let mut lines = Vec::new();
         let mut page_starts = Vec::new();
+        let mut characters = Vec::new();
+        let mut ruby_text = String::new();
+        let mut missing_characters = Vec::new();
         let segmenter = line_segmenter();
         for (block, content) in document.blocks().iter().enumerate() {
             let Block::Paragraph(paragraph) = content else {
                 continue;
             };
             let composed = break_paragraph(style, paragraph, frame.line_limit(), segmenter);
-            for line in composed {
+            let missing = composed.missing_characters.into_iter();
+            missing_characters.extend(missing.map(|(offset, character)| MissingCharacter {
+                character,
+                position: TextPosition { block, offset },
+            }));
+            for line in composed.lines {
                 let index_on_page = lines.len() % lines_per_page;
                 if index_on_page == 0 {
                     page_starts.push(lines.len());
                 }
                 let origin = frame.line_origin(&metrics, index_on_page);
-                strands.push_line(origin, &line.glyphs);
+                strands.push_line(origin, &line.glyphs, ruby_text.len());
+                let first_character = characters.len();
+                characters.extend(line.characters.iter().map(|character| PlacedCharacter {
+                    offset: character.start_byte as u32,
+                    start: character.start,
+                }));
                 lines.push(PlacedLine {
                     page: page_starts.len() - 1,
                     start: TextPosition {
@@ -119,8 +161,10 @@ impl Layout {
                         offset: line.start_byte,
                     },
                     rect: line_rect(mode, &metrics, index_on_page, origin, line.extent),
+                    characters: first_character..characters.len(),
                 });
             }
+            ruby_text.push_str(&composed.ruby_text);
             check_count(lines.len(), count_limit)?;
             check_count(strands.glyph_count(), count_limit)?;
         }
@@ -135,6 +179,9 @@ impl Layout {
             lines,
             page_starts,
             strands: strands.finish(),
+            characters,
+            ruby_text,
+            missing_characters,
         })))
     }
 
@@ -214,6 +261,24 @@ impl Layout {
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
     }
 
+    /// Returns the visible characters without a glyph in the font, in the order of the text.
+    pub fn missing_characters(&self) -> &[MissingCharacter] {
+        &self.0.missing_characters
+    }
+
+    /// Returns the text of the paragraph of the line at `index`.
+    pub(crate) fn text_of_line(&self, index: usize) -> &str {
+        match &self.document().blocks()[self.0.lines[index].start.block] {
+            Block::Paragraph(paragraph) => paragraph.as_str(),
+            Block::Image(_) | Block::PageBreak => "",
+        }
+    }
+
+    /// Returns the texts of all rubies, one after another.
+    pub(crate) fn ruby_text(&self) -> &str {
+        &self.0.ruby_text
+    }
+
     /// Returns the position where the line at `index` starts, or the end of the document
     /// after the last line.
     fn line_start(&self, index: usize) -> TextPosition {
@@ -246,26 +311,17 @@ fn line_rect(
     origin: (f32, f32),
     extent: f32,
 ) -> Rect {
-    match mode {
+    let across = match mode {
         WritingMode::HorizontalTb => {
             let top = metrics.annotation_band + index as f32 * metrics.line_height;
-            Rect {
-                left: 0.0,
-                top,
-                right: extent,
-                bottom: top + metrics.column_width,
-            }
+            (top, top + metrics.column_width)
         }
         WritingMode::VerticalRl => {
             let half = metrics.column_width / 2.0;
-            Rect {
-                left: origin.0 - half,
-                top: 0.0,
-                right: origin.0 + half,
-                bottom: extent,
-            }
+            (origin.0 - half, origin.0 + half)
         }
-    }
+    };
+    Rect::from_sides(mode, (0.0, extent), across)
 }
 
 /// Every combination of role and orientation, in the order of [`Layout::glyph_runs`].
@@ -296,8 +352,9 @@ impl Strands {
         }))
     }
 
-    /// Adds a line with `glyphs`, which are relative to `origin`.
-    fn push_line(&mut self, origin: (f32, f32), glyphs: &[LineGlyph]) {
+    /// Adds a line with `glyphs`, which are relative to `origin`. The text of its rubies starts
+    /// at `ruby_start` of that of all rubies.
+    fn push_line(&mut self, origin: (f32, f32), glyphs: &[LineGlyph], ruby_start: usize) {
         for strand in &mut self.0 {
             strand.line_starts.push(strand.glyphs.len());
         }
@@ -311,11 +368,17 @@ impl Strands {
                 .0
                 .iter_mut()
                 .find(|strand| strand.role == glyph.role && strand.orientation == orientation);
+            let text_start = match glyph.role {
+                Role::Ruby => ruby_start,
+                Role::Body | Role::Emphasis => 0,
+            };
             if let Some(strand) = strand {
                 strand.glyphs.push(PlacedGlyph {
                     glyph_id: glyph.glyph_id,
                     x: origin_x + x,
                     y: origin_y + y,
+                    text_start: (text_start + glyph.text.start) as u32,
+                    text_end: (text_start + glyph.text.end) as u32,
                 });
             }
         }
@@ -385,8 +448,8 @@ pub struct Line<'a> {
 }
 
 impl<'a> Line<'a> {
-    fn placed(&self) -> PlacedLine {
-        self.layout.0.lines[self.index]
+    fn placed(&self) -> &'a PlacedLine {
+        &self.layout.0.lines[self.index]
     }
 
     pub fn index(&self) -> usize {

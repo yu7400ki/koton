@@ -1,6 +1,10 @@
 //! The division of a paragraph into clusters.
 
+use std::ops::Range;
+
 use harfrust::{Direction, Feature};
+use icu_properties::CodePointSetData;
+use icu_properties::props::DefaultIgnorableCodePoint;
 use icu_segmenter::GraphemeClusterSegmenter;
 use read_fonts::types::Tag;
 
@@ -28,7 +32,7 @@ pub(super) struct Cluster {
     pub(super) end: usize,
     pub(super) class: CharacterClass,
     pub(super) extent: f32,
-    pub(super) glyphs: std::ops::Range<usize>,
+    pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
     pub(super) emphasis: bool,
     pub(super) ruby: Option<usize>,
@@ -43,6 +47,15 @@ pub(super) enum ClusterKind {
     UprightGroup,
 }
 
+/// A glyph and its place from the start of the extent of its cluster.
+#[derive(Debug)]
+pub(super) struct ClusterGlyph {
+    pub(super) glyph_id: u32,
+    pub(super) placement: GlyphPlacement,
+    /// The bytes of the paragraph that the glyph stands for.
+    pub(super) text: Range<usize>,
+}
+
 /// A paragraph as clusters with the space between them.
 ///
 /// `gaps[index]` is the space before the cluster at `index`, and the first one
@@ -50,12 +63,25 @@ pub(super) enum ClusterKind {
 pub(super) struct ClusteredParagraph {
     pub(super) clusters: Vec<Cluster>,
     pub(super) gaps: Vec<Gap>,
-    pub(super) glyphs: Vec<(u32, GlyphPlacement)>,
+    pub(super) glyphs: Vec<ClusterGlyph>,
+    /// The start of each part of the text that has a box of its own.
+    pub(super) character_starts: Vec<usize>,
     pub(super) rubies: Vec<Ruby>,
+    /// The texts of the rubies, one after another.
+    pub(super) ruby_text: String,
+    /// The characters without a glyph and their offsets, in the order of the text. Those of a
+    /// ruby have the offset of its base.
+    pub(super) missing_characters: Vec<(usize, char)>,
     pub(super) dash: Option<DashGlyphs>,
 }
 
 impl ClusteredParagraph {
+    /// Returns the start of each part of `cluster` that has a box of its own.
+    pub(super) fn character_starts(&self, cluster: &Cluster) -> &[usize] {
+        let index_of = |byte| self.character_starts.partition_point(|&start| start < byte);
+        &self.character_starts[index_of(cluster.start)..index_of(cluster.end)]
+    }
+
     /// Returns whether the cluster at `index` is a space without ruby of its own.
     pub(super) fn is_blank(&self, index: usize) -> bool {
         let cluster = &self.clusters[index];
@@ -91,6 +117,37 @@ struct Piece {
     before: Option<char>,
     after: Option<char>,
     setting: Setting,
+}
+
+/// Returns the characters of `text` that `glyphs` do not show, with their offsets. Each
+/// glyph has its number and the range that it stands for.
+fn missing_characters<'a>(
+    font: &Font,
+    text: &str,
+    glyphs: impl Iterator<Item = (u32, &'a Range<usize>)>,
+) -> Vec<(usize, char)> {
+    let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+    let mut missing = Vec::new();
+    // The characters of the current glyph, until they are searched.
+    let mut unsearched = 0..0;
+    for (glyph_id, range) in glyphs {
+        if !range.is_empty() {
+            unsearched = range.clone();
+        }
+        if glyph_id == 0 {
+            let start = unsearched.start;
+            let characters = text.get(unsearched).unwrap_or_default().char_indices();
+            missing.extend(
+                characters
+                    .filter(|&(_, character)| {
+                        !font.has_glyph(character) && !ignorable.contains(character)
+                    })
+                    .map(|(offset, character)| (start + offset, character)),
+            );
+            unsearched = 0..0;
+        }
+    }
+    missing
 }
 
 /// Returns the features that set a text of digits alone in narrow glyphs.
@@ -192,7 +249,8 @@ struct ClusterBuilder<'a> {
     style: TextStyle<'a>,
     text: &'a str,
     clusters: Vec<Cluster>,
-    glyphs: Vec<(u32, GlyphPlacement)>,
+    glyphs: Vec<ClusterGlyph>,
+    missing_characters: Vec<(usize, char)>,
 }
 
 impl ClusterBuilder<'_> {
@@ -202,7 +260,7 @@ impl ClusterBuilder<'_> {
         piece: &Piece,
         kind: ClusterKind,
         extent: f32,
-        glyphs: impl Iterator<Item = (u32, GlyphPlacement)>,
+        glyphs: impl Iterator<Item = ClusterGlyph>,
     ) {
         let first_glyph = self.glyphs.len();
         self.glyphs.extend(glyphs);
@@ -218,6 +276,21 @@ impl ClusterBuilder<'_> {
         });
     }
 
+    /// Notes the characters of `text`, which starts at `start`, that `glyphs` do not show.
+    fn note_missing<'t>(
+        &mut self,
+        start: usize,
+        text: &str,
+        glyphs: impl Iterator<Item = (u32, &'t Range<usize>)>,
+    ) {
+        let missing = missing_characters(self.style.font, text, glyphs);
+        self.missing_characters.extend(
+            missing
+                .into_iter()
+                .map(|(offset, character)| (start + offset, character)),
+        );
+    }
+
     /// Adds a cluster for `piece`, whose characters share one em of a vertical line.
     fn push_group(&mut self, piece: &Piece) {
         let text = &self.text[piece.start..piece.end];
@@ -228,20 +301,21 @@ impl ClusterBuilder<'_> {
             Direction::LeftToRight,
             &half_width_digits(text),
         );
+        let glyph_texts = shaped.iter().map(|glyph| (glyph.glyph_id, &glyph.text));
+        self.note_missing(piece.start, text, glyph_texts);
         let width: f32 = shaped.iter().map(|glyph| glyph.advance).sum();
         let baseline = self.style.font.column_ascent(self.style.font_size);
         self.push(
             piece,
             ClusterKind::UprightGroup,
             self.style.font_size,
-            shaped.iter().map(|glyph| {
-                (
-                    glyph.glyph_id,
-                    GlyphPlacement::Upright {
-                        x: glyph.x - width / 2.0,
-                        y: glyph.y + baseline,
-                    },
-                )
+            shaped.iter().map(|glyph| ClusterGlyph {
+                glyph_id: glyph.glyph_id,
+                placement: GlyphPlacement::Upright {
+                    x: glyph.x - width / 2.0,
+                    y: glyph.y + baseline,
+                },
+                text: piece.start + glyph.text.start..piece.start + glyph.text.end,
             }),
         );
     }
@@ -255,6 +329,8 @@ impl ClusterBuilder<'_> {
         let text = &self.text[first.start..last.end];
         let sideways = first.setting == Setting::Sideways;
         let (extent, glyphs) = place_run(self.style, text, sideways);
+        let glyph_texts = glyphs.iter().map(|glyph| (glyph.glyph_id, &glyph.text));
+        self.note_missing(first.start, text, glyph_texts);
         let font_size = self.style.font_size;
         let mut next_glyph = 0usize;
         let mut index = 0usize;
@@ -263,13 +339,13 @@ impl ClusterBuilder<'_> {
             let mut end_glyph = next_glyph;
             loop {
                 let end_byte = pieces[end_index - 1].end - first.start;
-                while end_glyph < glyphs.len() && glyphs[end_glyph].cluster < end_byte {
+                while end_glyph < glyphs.len() && glyphs[end_glyph].text.start < end_byte {
                     end_glyph += 1;
                 }
                 let joined = pieces.get(end_index).is_some_and(|next| {
                     glyphs
                         .get(end_glyph)
-                        .is_none_or(|glyph| glyph.cluster >= next.end - first.start)
+                        .is_none_or(|glyph| glyph.text.start >= next.end - first.start)
                 });
                 if !joined {
                     break;
@@ -298,7 +374,11 @@ impl ClusterBuilder<'_> {
                 body,
                 glyphs[next_glyph..end_glyph]
                     .iter()
-                    .map(|glyph| (glyph.glyph_id, glyph.placement.shifted(dx, dy))),
+                    .map(|glyph| ClusterGlyph {
+                        glyph_id: glyph.glyph_id,
+                        placement: glyph.placement.shifted(dx, dy),
+                        text: first.start + glyph.text.start..first.start + glyph.text.end,
+                    }),
             );
             next_glyph = end_glyph;
             index = end_index;
@@ -317,7 +397,10 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         text,
         clusters: Vec::with_capacity(pieces.len()),
         glyphs: Vec::with_capacity(pieces.len()),
+        missing_characters: Vec::new(),
     };
+    let character_starts = pieces.iter().map(|piece| piece.start).collect();
+    let mut ruby_text = String::new();
     let mut rubies = Vec::new();
     let mut remaining = pieces.as_slice();
     for (run, &run_end) in paragraph.runs().iter().zip(&run_ends) {
@@ -350,7 +433,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 cluster.emphasis = true;
             }
         }
-        if let Some(ruby_text) = run.decoration.ruby.as_deref()
+        if let Some(ruby) = run.decoration.ruby.as_deref()
             && first_cluster < end_cluster
         {
             let indent = run_clusters
@@ -361,7 +444,20 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 cluster.ruby = Some(rubies.len());
             }
             let clusters = first_cluster + indent..end_cluster;
-            rubies.push(Ruby::shape(style, ruby_text, clusters));
+            let start = ruby_text.len();
+            ruby_text.push_str(ruby);
+            let ruby = Ruby::shape(style, &ruby_text, start, clusters);
+            let glyph_texts = ruby
+                .glyphs
+                .iter()
+                .map(|glyph| (glyph.glyph_id, &glyph.text));
+            let missing = missing_characters(style.font, &ruby_text[start..], glyph_texts);
+            builder.missing_characters.extend(
+                missing
+                    .into_iter()
+                    .map(|(_, character)| (run.bytes.start, character)),
+            );
+            rubies.push(ruby);
         }
     }
     let clusters = builder.clusters;
@@ -384,11 +480,17 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         .iter()
         .any(|cluster| cluster.kind == ClusterKind::Dash)
         .then(|| DashGlyphs::shape(style));
+    let mut missing_characters = builder.missing_characters;
+    // The characters of a base and its ruby have the same offset in this order.
+    missing_characters.sort_by_key(|&(offset, _)| offset);
     ClusteredParagraph {
         clusters,
         gaps,
         glyphs: builder.glyphs,
+        character_starts,
         rubies,
+        ruby_text,
+        missing_characters,
         dash,
     }
 }

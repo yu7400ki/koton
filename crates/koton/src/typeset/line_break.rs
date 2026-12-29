@@ -14,15 +14,38 @@ use super::line::{ComposedLine, Fit, Measure};
 use super::style::TextStyle;
 use crate::document::Paragraph;
 
-/// A line of a paragraph.
+/// A paragraph that is divided into lines.
 #[derive(Debug)]
+pub(crate) struct ComposedParagraph {
+    pub(crate) lines: Vec<TextLine>,
+    /// The texts of the rubies, one after another.
+    pub(crate) ruby_text: String,
+    /// The characters without a glyph and their offsets, in the order of the text. Those of a
+    /// ruby have the offset of its base.
+    pub(crate) missing_characters: Vec<(usize, char)>,
+}
+
+/// A line of a paragraph.
+#[derive(Debug, Default)]
 pub(crate) struct TextLine {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
     pub(crate) glyphs: Vec<LineGlyph>,
+    /// The characters in the order of the text. Each of them ends where the next one starts,
+    /// and the last one at the end of the line.
+    pub(crate) characters: Vec<LineCharacter>,
     /// The distance to the end of the last character, without the spaces that the line
     /// ends with.
     pub(crate) extent: f32,
+}
+
+/// The start of the box of a character.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineCharacter {
+    /// The offset in the text of the paragraph.
+    pub(crate) start_byte: usize,
+    /// The distance from the start of the line.
+    pub(crate) start: f32,
 }
 
 const LINE_HEAD_PROHIBITED: &str = "、。，．・：；？！）］｝」』）〕】〉》”’｠｣｡､･ー〜～‐－ゝゞヽヾ々‼⁇⁈⁉゠〙〗〟ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
@@ -248,14 +271,14 @@ pub(crate) fn break_paragraph(
     paragraph: &Paragraph,
     line_limit: f32,
     segmenter: LineSegmenterBorrowed<'static>,
-) -> Vec<TextLine> {
+) -> ComposedParagraph {
     let text = paragraph.as_str();
     if text.is_empty() {
-        return vec![TextLine {
-            start_byte: 0,
-            glyphs: Vec::new(),
-            extent: 0.0,
-        }];
+        return ComposedParagraph {
+            lines: vec![TextLine::default()],
+            ruby_text: String::new(),
+            missing_characters: Vec::new(),
+        };
     }
     let clustered = cluster_paragraph(style, paragraph);
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
@@ -286,15 +309,14 @@ pub(crate) fn break_paragraph(
             )
         });
         let end = line.end;
-        let (glyphs, extent) = line.place(style, &clustered, text, fit, measure);
-        lines.push(TextLine {
-            start_byte: clustered.clusters[start].start,
-            glyphs,
-            extent,
-        });
+        lines.push(line.place(style, &clustered, text, fit, measure));
         start = end;
     }
-    lines
+    ComposedParagraph {
+        lines,
+        ruby_text: clustered.ruby_text,
+        missing_characters: clustered.missing_characters,
+    }
 }
 
 #[cfg(test)]
@@ -316,7 +338,8 @@ mod tests {
             &paragraph,
             page_width,
             line_segmenter(),
-        );
+        )
+        .lines;
         assert!(
             lines.len() >= 4,
             "expected wrapped lines, got {}",
@@ -341,7 +364,8 @@ mod tests {
             &Paragraph::new().ruby(text, "か"),
             TEST_FONT_SIZE * 3.0,
             line_segmenter(),
-        );
+        )
+        .lines;
         (0..lines.len())
             .map(|index| line_text(text, &lines, index).to_owned())
             .collect()
@@ -379,7 +403,8 @@ mod tests {
             &paragraph,
             TEST_FONT_SIZE * 3.2,
             line_segmenter(),
-        );
+        )
+        .lines;
         assert!(
             lines.len() > 3,
             "expected several lines, got {}",
@@ -439,7 +464,8 @@ mod tests {
             &paragraph,
             TEST_FONT_SIZE * 3.2,
             line_segmenter(),
-        );
+        )
+        .lines;
         assert!(
             lines.len() > 3,
             "expected several lines, got {}",
@@ -485,7 +511,8 @@ mod tests {
             &empty,
             100.0,
             line_segmenter(),
-        );
+        )
+        .lines;
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].start_byte, 0);
         assert!(lines[0].glyphs.is_empty());
@@ -518,7 +545,8 @@ mod tests {
                 &paragraph,
                 page_width,
                 line_segmenter(),
-            );
+            )
+            .lines;
             let mut covered = 0usize;
             for (index, line) in lines.iter().enumerate() {
                 assert_eq!(
@@ -574,7 +602,8 @@ mod tests {
                 &paragraph,
                 TEST_FONT_SIZE,
                 line_segmenter(),
-            );
+            )
+            .lines;
             let starts: Vec<usize> = lines.iter().map(|line| line.start_byte).collect();
             assert_eq!(starts, [0, "あ".len(), "あか\u{FF9E}".len()]);
         }

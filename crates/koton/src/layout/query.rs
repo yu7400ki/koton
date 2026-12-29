@@ -1,0 +1,191 @@
+//! The positions and the places of the characters.
+
+use super::{Layout, PlacedCharacter, PlacedLine};
+use crate::geometry::{Point, Rect};
+use crate::options::WritingMode;
+use crate::position::{PositionRange, TextPosition};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Hit {
+    pub position: TextPosition,
+    pub line: usize,
+    /// Whether the point is on a character of the line or on its annotations.
+    pub inside: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct LineRect {
+    pub page: usize,
+    pub line: usize,
+    pub rect: Rect,
+}
+
+/// The part of a line that a point is on, in the order in which a line with it is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum LinePart {
+    Characters,
+    Annotations,
+    Outside,
+}
+
+impl Layout {
+    /// Returns the last page that starts at `position` or before it, or `None` without pages.
+    pub fn page_of(&self, position: TextPosition) -> Option<usize> {
+        self.line_of(position).map(|line| self.0.lines[line].page)
+    }
+
+    /// Returns the last line that starts at `position` or before it, or `None` without lines.
+    pub fn line_of(&self, position: TextPosition) -> Option<usize> {
+        let position = self.document().resolve(position);
+        let lines = &self.0.lines;
+        let end = lines.partition_point(|line| line.start <= position);
+        (!lines.is_empty()).then(|| end.saturating_sub(1))
+    }
+
+    /// Returns the position nearest to `point` on `page`, or `None` without such a page.
+    pub fn hit_test(&self, page: usize, point: Point) -> Option<Hit> {
+        let mode = self.frame().writing_mode();
+        let (along, across) = point.along_and_across(mode);
+        let lines = self.page(page)?.lines();
+        let (line, (part, _)) = lines
+            .map(|line| (line, self.part_and_distance(line, across)))
+            .min_by(|(_, (part, distance)), (_, (other_part, other_distance))| {
+                part.cmp(other_part)
+                    .then(distance.total_cmp(other_distance))
+            })?;
+
+        let placed = &self.0.lines[line];
+        let (start, end) = placed.rect.along(mode);
+        let characters = self.characters(placed).iter();
+        let boundaries = characters
+            .map(|character| (character.offset(), character.start))
+            .chain([(self.line_end(line).offset, end)]);
+        let nearest = boundaries.min_by(|(_, coordinate), (_, other)| {
+            let distance = (along - coordinate).abs();
+            distance.total_cmp(&(along - other).abs())
+        });
+        Some(Hit {
+            position: TextPosition {
+                block: placed.start.block,
+                offset: nearest.map_or(placed.start.offset, |(offset, _)| offset),
+            },
+            line,
+            inside: part != LinePart::Outside && start < end && start <= along && along <= end,
+        })
+    }
+
+    /// Returns the part of `line` at the coordinate `across` the lines, and the distance to the
+    /// center of its characters, or to the line from outside.
+    fn part_and_distance(&self, line: usize, across: f32) -> (LinePart, f32) {
+        let mode = self.frame().writing_mode();
+        let (start, end) = self.0.lines[line].rect.across(mode);
+        let band = self.metrics().annotation_band;
+        let (line_start, line_end) = match mode {
+            WritingMode::HorizontalTb => (start - band, end),
+            WritingMode::VerticalRl => (start, end + band),
+        };
+        let center_distance = (across - (start + end) / 2.0).abs();
+        if start <= across && across <= end {
+            (LinePart::Characters, center_distance)
+        } else if line_start <= across && across <= line_end {
+            (LinePart::Annotations, center_distance)
+        } else {
+            let distance = (line_start - across).max(across - line_end);
+            (LinePart::Outside, distance)
+        }
+    }
+
+    /// Returns a rectangle without an extent along the line at `position`, or `None` without lines.
+    pub fn caret(&self, position: TextPosition) -> Option<LineRect> {
+        let position = self.document().resolve(position);
+        let line = self.line_of(position)?;
+        let placed = &self.0.lines[line];
+        let mode = self.frame().writing_mode();
+        let (start, end) = placed.rect.along(mode);
+        let coordinate = if position <= placed.start {
+            start
+        } else if position >= self.line_end(line) {
+            end
+        } else {
+            let characters = self.characters(placed);
+            let next =
+                characters.partition_point(|character| character.offset() <= position.offset);
+            characters[..next]
+                .last()
+                .map_or(start, |character| character.start)
+        };
+        Some(LineRect {
+            page: placed.page,
+            line,
+            rect: Rect::from_sides(mode, (coordinate, coordinate), placed.rect.across(mode)),
+        })
+    }
+
+    /// Returns one rectangle for each line with characters of `range`, in the order of the lines.
+    pub fn rects(&self, range: PositionRange) -> Vec<LineRect> {
+        let start = self.document().resolve(range.start());
+        let end = self.document().resolve(range.end());
+        let (Some(first), Some(last)) = (self.line_of(start), self.line_of(end)) else {
+            return Vec::new();
+        };
+        (first..=last)
+            .filter_map(|line| self.rect_in_line(line, start, end))
+            .collect()
+    }
+
+    /// Returns the rectangle of the characters of `line` that have a part between `start` and
+    /// `end`.
+    fn rect_in_line(
+        &self,
+        line: usize,
+        start: TextPosition,
+        end: TextPosition,
+    ) -> Option<LineRect> {
+        let placed = &self.0.lines[line];
+        let start = start.max(placed.start);
+        let end = end.min(self.line_end(line));
+        if start >= end {
+            return None;
+        }
+        let mode = self.frame().writing_mode();
+        let characters = self.characters(placed);
+        let after = characters.partition_point(|character| character.offset() <= start.offset);
+        let next = characters.partition_point(|character| character.offset() < end.offset);
+        let from = characters.get(after.checked_sub(1)?)?.start;
+        let to = characters
+            .get(next)
+            .map_or(placed.rect.along(mode).1, |character| character.start);
+        (from < to).then(|| LineRect {
+            page: placed.page,
+            line,
+            rect: Rect::from_sides(mode, (from, to), placed.rect.across(mode)),
+        })
+    }
+
+    fn characters(&self, line: &PlacedLine) -> &[PlacedCharacter] {
+        &self.0.characters[line.characters.clone()]
+    }
+
+    /// Returns the position after the last character of the line at `index` in its block.
+    fn line_end(&self, index: usize) -> TextPosition {
+        let block = self.0.lines[index].start.block;
+        match self.0.lines.get(index + 1) {
+            Some(next) if next.start.block == block => next.start,
+            _ => TextPosition {
+                block,
+                offset: self.text_of_line(index).len(),
+            },
+        }
+    }
+}
+
+impl PlacedCharacter {
+    fn offset(&self) -> usize {
+        self.offset as usize
+    }
+}
+
+#[cfg(test)]
+mod tests;

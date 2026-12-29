@@ -29,7 +29,7 @@ pub use drawing::{
 };
 pub use font::{Axis, Font, FontData, FontError, Variation};
 pub use geometry::{Point, Rect, Size};
-pub use layout::{Layout, LayoutError, Line, Page};
+pub use layout::{Hit, Layout, LayoutError, Line, LineRect, MissingCharacter, Page};
 pub use options::{Frame, LayoutOptions, Metrics, WritingMode};
 pub use position::{PositionRange, TextPosition};
 

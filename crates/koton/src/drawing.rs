@@ -41,6 +41,10 @@ pub(crate) struct PlacedGlyph {
     pub(crate) glyph_id: u32,
     pub(crate) x: f32,
     pub(crate) y: f32,
+    /// The bytes that the glyph stands for: of the block for the body, and of the text of all
+    /// rubies for ruby.
+    pub(crate) text_start: u32,
+    pub(crate) text_end: u32,
 }
 
 /// Glyphs with one font, size, role, and orientation, in the order of the text.
@@ -86,8 +90,12 @@ impl<'a> GlyphRun<'a> {
     }
 
     pub fn glyphs(&self) -> impl ExactSizeIterator<Item = Glyph<'a>> + use<'a> {
-        let strand = self.strand;
-        self.glyph_range().map(move |index| Glyph { strand, index })
+        let Self { layout, strand, .. } = *self;
+        self.glyph_range().map(move |index| Glyph {
+            layout,
+            strand,
+            index,
+        })
     }
 
     /// Returns the glyphs of `line`, counted from the first glyph of the run.
@@ -109,11 +117,12 @@ impl<'a> GlyphRun<'a> {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Glyph<'a> {
+    layout: &'a Layout,
     strand: &'a Strand,
     index: usize,
 }
 
-impl Glyph<'_> {
+impl<'a> Glyph<'a> {
     fn placed(&self) -> PlacedGlyph {
         self.strand.glyphs[self.index]
     }
@@ -136,6 +145,24 @@ impl Glyph<'_> {
             Orientation::Upright => [1.0, 0.0, 0.0, 1.0, x, y],
             Orientation::Sideways => [0.0, 1.0, -1.0, 0.0, x, y],
         }
+    }
+
+    /// Returns the characters that the glyph stands for. When several glyphs stand for the same
+    /// characters, the first one returns them. An emphasis mark returns `None`.
+    pub fn text(&self) -> Option<&'a str> {
+        let glyph = self.placed();
+        let range = glyph.text_start as usize..glyph.text_end as usize;
+        let text = match self.strand.role {
+            Role::Body => {
+                // The last line that starts at the glyph or before it has the glyph.
+                let starts = &self.strand.line_starts;
+                let line = starts.partition_point(|&start| start <= self.index) - 1;
+                self.layout.text_of_line(line)
+            }
+            Role::Ruby => self.layout.ruby_text(),
+            Role::Emphasis => return None,
+        };
+        text.get(range).filter(|text| !text.is_empty())
     }
 }
 

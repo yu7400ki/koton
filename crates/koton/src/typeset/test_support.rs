@@ -4,7 +4,7 @@ use harfrust::{Direction, ShaperFont};
 use read_fonts::types::GlyphId;
 
 use crate::document::{Document, Paragraph};
-use crate::drawing::{GlyphRun, Item, Orientation, PlacedGlyph, Role};
+use crate::drawing::{GlyphRun, Item, Orientation, Role};
 use crate::font::Font;
 use crate::layout::{Layout, Page};
 use crate::options::{Frame, LayoutOptions, WritingMode};
@@ -125,13 +125,21 @@ pub(crate) struct PageGlyphs {
 pub(crate) struct RoleGlyphs {
     /// It is 0 without glyphs.
     pub(crate) font_size: f32,
-    pub(crate) upright: Vec<PlacedGlyph>,
-    pub(crate) sideways: Vec<PlacedGlyph>,
+    pub(crate) upright: Vec<PageGlyph>,
+    pub(crate) sideways: Vec<PageGlyph>,
 }
 
-pub(crate) fn placed_glyphs(run: &GlyphRun<'_>) -> Vec<PlacedGlyph> {
+/// The number and the origin of a glyph.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PageGlyph {
+    pub(crate) glyph_id: u32,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+}
+
+pub(crate) fn placed_glyphs(run: &GlyphRun<'_>) -> Vec<PageGlyph> {
     run.glyphs()
-        .map(|glyph| PlacedGlyph {
+        .map(|glyph| PageGlyph {
             glyph_id: glyph.id(),
             x: glyph.origin().x,
             y: glyph.origin().y,

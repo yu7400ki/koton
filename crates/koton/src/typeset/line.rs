@@ -3,6 +3,7 @@
 use super::annotation::{LineGlyph, place_emphasis};
 use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
+use super::line_break::{LineCharacter, TextLine};
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
 use super::style::TextStyle;
@@ -294,8 +295,7 @@ impl ComposedLine {
         }
     }
 
-    /// Adjusts the line as `fit` describes and returns its glyphs, measured
-    /// from the start of the line, and the end of its last visible cluster.
+    /// Adjusts the line as `fit` describes and returns it, measured from its start.
     pub(super) fn place(
         mut self,
         style: TextStyle<'_>,
@@ -303,7 +303,7 @@ impl ComposedLine {
         text: &str,
         fit: Fit,
         measure: Measure,
-    ) -> (Vec<LineGlyph>, f32) {
+    ) -> TextLine {
         let ends_paragraph = self.end == paragraph.clusters.len();
         match fit {
             Fit::Natural { .. } if ends_paragraph => {}
@@ -315,6 +315,15 @@ impl ComposedLine {
         let mut glyphs = Vec::with_capacity(self.end - self.start);
         let mut position = 0.0_f32;
         let mut extent = 0.0_f32;
+        let mut characters: Vec<LineCharacter> = Vec::with_capacity(self.end - self.start);
+        let mut add_character = |start_byte, position: f32| {
+            // Glyphs with negative advances may bring the position back.
+            let start = characters
+                .last()
+                .map_or(position, |last| last.start.max(position));
+            characters.push(LineCharacter { start_byte, start });
+            start
+        };
         let mut rubies = self.rubies.iter().peekable();
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
@@ -332,15 +341,19 @@ impl ComposedLine {
                     glyph_id: glyph.glyph_id,
                     placement: glyph.placement.shifted(dx, dy),
                     role: Role::Body,
+                    text: cluster.start + glyph.text.start..cluster.start + glyph.text.end,
                 }));
             }
-            glyphs.extend(paragraph.glyphs[cluster.glyphs.clone()].iter().map(
-                |&(glyph_id, placement)| LineGlyph {
-                    glyph_id,
-                    placement: placement.shifted(dx, dy),
-                    role: Role::Body,
-                },
-            ));
+            glyphs.extend(
+                paragraph.glyphs[cluster.glyphs.clone()]
+                    .iter()
+                    .map(|glyph| LineGlyph {
+                        glyph_id: glyph.glyph_id,
+                        placement: glyph.placement.shifted(dx, dy),
+                        role: Role::Body,
+                        text: glyph.text.clone(),
+                    }),
+            );
             if cluster.emphasis {
                 let cluster_text = &text[cluster.start..cluster.end];
                 place_emphasis(style, cluster, cluster_text, position, &mut glyphs);
@@ -358,12 +371,27 @@ impl ComposedLine {
                     &mut glyphs,
                 );
             }
+            let starts = paragraph.character_starts(cluster);
+            let is_visible = index < self.visible_end;
+            for (character, &start_byte) in starts.iter().enumerate() {
+                let start = if is_visible {
+                    position + cluster.extent * character as f32 / starts.len() as f32
+                } else {
+                    extent
+                };
+                extent = extent.max(add_character(start_byte, start));
+            }
             position += cluster.extent;
-            if index < self.visible_end {
-                extent = position;
+            if is_visible {
+                extent = extent.max(position);
             }
         }
-        (glyphs, extent)
+        TextLine {
+            start_byte: paragraph.clusters[self.start].start,
+            glyphs,
+            characters,
+            extent,
+        }
     }
 }
 
@@ -410,7 +438,8 @@ mod tests {
             &paragraph,
             ems * EM,
             line_segmenter(),
-        );
+        )
+        .lines;
         let place = |glyph: &super::LineGlyph| {
             let [left, top, right, bottom] = glyph_ink(font, glyph.glyph_id, EM);
             let (sideways, start, ink, across) = match glyph.placement {

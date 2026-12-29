@@ -3,4 +3,6 @@
 mod fixtures;
 mod fonts;
 mod invariants;
+mod places;
+mod random;
 mod recorded;

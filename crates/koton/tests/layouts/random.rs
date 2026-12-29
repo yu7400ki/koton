@@ -1,0 +1,248 @@
+//! Documents and conditions from a fixed random sequence.
+
+use koton::{Decoration, Document, Emphasis, Frame, LayoutOptions, Paragraph, WritingMode};
+
+/// A sequence of numbers that depends only on its seed.
+pub struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        value ^ (value >> 31)
+    }
+
+    pub fn below(&mut self, limit: usize) -> usize {
+        ((self.next() >> 33) as usize) % limit
+    }
+
+    pub fn one_in(&mut self, count: usize) -> bool {
+        self.below(count) == 0
+    }
+
+    fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        &items[self.below(items.len())]
+    }
+
+    /// Returns a number from 0 to 1.
+    pub fn fraction(&mut self) -> f32 {
+        self.below(1 << 20) as f32 / (1 << 20) as f32
+    }
+}
+
+const LETTERS: &[&str] = &[
+    "あ",
+    "い",
+    "う",
+    "ん",
+    "の",
+    "を",
+    "ア",
+    "カ",
+    "ン",
+    "山",
+    "光",
+    "漢",
+    "字",
+    "国",
+    "鬱",
+    "𠮷",
+    "葛\u{E0100}",
+    "か\u{3099}",
+    "は\u{309A}",
+    "ヴ",
+    "〆",
+    "〇",
+    "㋿",
+    "㍿",
+];
+const SMALL_LETTERS: &[&str] = &[
+    "っ", "ゃ", "ょ", "ぁ", "ッ", "ャ", "ヵ", "ー", "々", "ゝ", "ヽ", "〻",
+];
+const MARKS: &[&str] = &[
+    "、", "。", "，", "．", "「", "」", "（", "）", "『", "』", "【", "】", "〈", "〉", "［", "］",
+    "・", "：", "；", "！", "？", "‼", "⁉", "！？", "！！", "…", "……", "‥", "〜", "～", "－", "“",
+    "”", "‘", "’", "〝", "〟", "／", "＼", "％", "℃", "￥",
+];
+const DASHES: &[&str] = &[
+    "―",
+    "――",
+    "―――",
+    "――――――――",
+    "—",
+    "——",
+    "─",
+    "──",
+    "━",
+    "‐",
+    "–",
+    "-",
+    "−",
+];
+const SPACES: &[&str] = &[
+    "　", "　　", " ", "  ", "\u{A0}", "\u{2003}", "\u{2009}", "\u{200B}", "\t",
+];
+const DIGITS: &[&str] = &[
+    "1", "3", "12", "09", "100", "2026", "!?", "!!", "??", "!", "?", "!!!", "1.5", "10,000", "50%",
+    "１", "１２", "Ａ", "Ｗ",
+];
+const WESTERN: &[&str] = &[
+    "a",
+    "Q",
+    "Wi-Fi",
+    "settings/network_advanced.json",
+    "supercalifragilisticexpialidocious",
+    "AVA",
+    "office",
+    "ﬁnd",
+    "it's",
+    "(",
+    ")",
+    "[x]",
+    "\"",
+    "~",
+    "/",
+    "&",
+    "é",
+    "e\u{301}",
+    "ß",
+    "Привет",
+    "Ω",
+    "don\u{2019}t",
+    "https://example.com/a?b=c#d",
+    "$5",
+    "№",
+];
+const OTHERS: &[&str] = &[
+    "👨\u{200D}👩\u{200D}👧",
+    "🇯🇵",
+    "❤\u{FE0F}",
+    "한국어",
+    "ｱｲｳ",
+    "ｶﾞ",
+    "①",
+    "㍍",
+    "→",
+    "★",
+    "♪",
+    "\u{2028}",
+    "\u{2029}",
+    "\u{85}",
+    "\u{B}",
+    "\u{C}",
+    "\u{1}",
+    "\u{2060}",
+    "\u{AD}",
+    "שלום",
+    "مرحبا",
+    "नमस्ते",
+    "ภาษาไทย",
+    "\u{FFFD}",
+    "\u{E000}",
+];
+const RUBY: &[&str] = &["か", "き", "く", "け", "こ", "しょ", "っ", "ー", "ん", "を"];
+
+impl Random {
+    pub fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    fn text(&mut self, pieces: usize) -> String {
+        let mut text = String::new();
+        for _ in 0..pieces {
+            let kind: &[&str] = match self.below(100) {
+                0..=44 => LETTERS,
+                45..=54 => SMALL_LETTERS,
+                55..=74 => MARKS,
+                75..=78 => DASHES,
+                79..=83 => SPACES,
+                84..=88 => DIGITS,
+                89..=95 => WESTERN,
+                96..=97 => OTHERS,
+                _ => {
+                    text.extend(char::from_u32(self.below(0x3_0000) as u32));
+                    continue;
+                }
+            };
+            let piece: &&str = self.pick(kind);
+            text.push_str(piece);
+        }
+        text
+    }
+
+    fn ruby(&mut self, base: &str) -> String {
+        let count = match self.below(12) {
+            0 => return self.text(1 + base.chars().count()),
+            1 => return (*self.pick(WESTERN)).to_owned(),
+            2 => 12 + self.below(30),
+            _ => 1 + self.below(6),
+        };
+        (0..count).map(|_| *self.pick(RUBY)).collect()
+    }
+
+    fn paragraph(&mut self) -> Paragraph {
+        let runs = if self.one_in(8) {
+            0
+        } else {
+            1 + self.below(10)
+        };
+        let mut paragraph = Paragraph::new();
+        for _ in 0..runs {
+            let has_ruby = self.one_in(3);
+            let pieces = match self.below(25) {
+                0 => 0,
+                1 => 40,
+                _ if has_ruby => 1 + self.below(4),
+                _ => 1 + self.below(12),
+            };
+            let text = self.text(pieces);
+            let mut decoration = Decoration::new();
+            if has_ruby {
+                decoration = decoration.with_ruby(&self.ruby(&text));
+            }
+            if self.one_in(6) {
+                decoration = decoration.with_emphasis(Emphasis::Sesame);
+            }
+            paragraph = paragraph.decorated(&text, decoration);
+        }
+        paragraph
+    }
+
+    pub fn document(&mut self) -> Document {
+        let blocks = 1 + self.below(5);
+        (0..blocks).map(|_| self.paragraph().into()).collect()
+    }
+
+    pub fn options(&mut self) -> LayoutOptions {
+        let font_size = match self.below(4) {
+            0 => 1.0 + 99.0 * self.fraction(),
+            _ => *self.pick(&[10.0, 13.3, 16.0, 17.5, 20.0, 24.0, 32.0, 48.0, 63.7]),
+        };
+        let line_height = match self.below(4) {
+            0 => 0.5 + 2.5 * self.fraction(),
+            _ => *self.pick(&[1.5, 1.6, 1.7, 1.75, 2.0]),
+        };
+        LayoutOptions::new(font_size).with_line_height(font_size * line_height)
+    }
+
+    /// Returns a frame of each kind for characters of `font_size`.
+    pub fn frames(&mut self, font_size: f32) -> [Frame; 3] {
+        let line_length = font_size
+            * match self.below(10) {
+                0 => 0.2 + 3.0 * self.fraction(),
+                1..=4 => (1 + self.below(40)) as f32,
+                _ => 3.0 + 40.0 * self.fraction(),
+            };
+        let depth = match self.below(6) {
+            0 => font_size * 0.5,
+            _ => font_size * (1.0 + 30.0 * self.fraction()),
+        };
+        [
+            Frame::page(WritingMode::HorizontalTb, line_length, depth),
+            Frame::page(WritingMode::VerticalRl, depth, line_length),
+            Frame::continuous(line_length),
+        ]
+    }
+}

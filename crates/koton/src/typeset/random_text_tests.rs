@@ -235,7 +235,7 @@ fn check_ruby_ends(
         let (line, placed) = body[glyph];
         (
             line,
-            along(placed.placement) - along(clustered.glyphs[glyph].1),
+            along(placed.placement) - along(clustered.glyphs[glyph].placement),
         )
     };
     let mut ruby_starts = glyphs()
@@ -280,7 +280,8 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
         &paragraph,
         limit,
         line_segmenter(),
-    );
+    )
+    .lines;
 
     let graphemes: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     assert_eq!(lines[0].start_byte, 0, "{context}");
@@ -295,7 +296,11 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
     }
 
     let clustered = cluster_paragraph(text_style(font, EM, mode), &paragraph);
-    let mut expected: Vec<u32> = clustered.glyphs.iter().map(|&(id, _)| id).collect();
+    let mut expected: Vec<u32> = clustered
+        .glyphs
+        .iter()
+        .map(|glyph| glyph.glyph_id)
+        .collect();
     let mut actual: Vec<u32> = lines
         .iter()
         .flat_map(|line| &line.glyphs)

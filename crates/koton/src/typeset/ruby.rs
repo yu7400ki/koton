@@ -20,6 +20,8 @@ pub(super) struct Ruby {
     pub(super) end: usize,
     pub(super) extent: f32,
     pub(super) glyphs: Vec<ShapedGlyph>,
+    /// The start of the text in [`ClusteredParagraph::ruby_text`].
+    text_start: usize,
     /// The indexes of the glyphs before which spaces spread the ruby.
     openings: Vec<usize>,
 }
@@ -43,8 +45,15 @@ fn between_zero_and(max: f32, value: f32) -> f32 {
 }
 
 impl Ruby {
-    /// Shapes `text` as the ruby of `clusters`, whose characters have `style`.
-    pub(super) fn shape(style: TextStyle<'_>, text: &str, clusters: Range<usize>) -> Self {
+    /// Shapes the text at the end of `ruby_text` from `text_start` as the ruby of `clusters`,
+    /// whose characters have `style`.
+    pub(super) fn shape(
+        style: TextStyle<'_>,
+        ruby_text: &str,
+        text_start: usize,
+        clusters: Range<usize>,
+    ) -> Self {
+        let text = &ruby_text[text_start..];
         let (extent, glyphs) = shape_text(style.annotation(), text);
         Self {
             first: clusters.start,
@@ -52,6 +61,7 @@ impl Ruby {
             extent,
             openings: ruby_openings(text, &glyphs),
             glyphs,
+            text_start,
         }
     }
 
@@ -113,11 +123,11 @@ fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
 /// Returns the indexes of `glyphs` that start a character of the ruby `text`,
 /// except between two characters that stay together.
 fn ruby_openings(text: &str, glyphs: &[ShapedGlyph]) -> Vec<usize> {
-    let class = |glyph: &ShapedGlyph| ruby_class(text, glyph.cluster);
+    let class = |glyph: &ShapedGlyph| ruby_class(text, glyph.text.start);
     (1..glyphs.len())
         .filter(|&index| {
             let (previous, glyph) = (&glyphs[index - 1], &glyphs[index]);
-            previous.cluster != glyph.cluster && !stay_together(class(previous), class(glyph))
+            previous.text.start != glyph.text.start && !stay_together(class(previous), class(glyph))
         })
         .collect()
 }
@@ -342,6 +352,7 @@ pub(super) fn place_ruby(
             glyph_id: glyph.glyph_id,
             placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),
             role: Role::Ruby,
+            text: ruby.text_start + glyph.text.start..ruby.text_start + glyph.text.end,
         });
     }
 }

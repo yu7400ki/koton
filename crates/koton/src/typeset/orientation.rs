@@ -1,5 +1,7 @@
 //! The orientation of the glyphs in a line.
 
+use std::ops::Range;
+
 use harfrust::Direction;
 use icu_segmenter::GraphemeClusterSegmenter;
 
@@ -37,12 +39,14 @@ impl GlyphPlacement {
 }
 
 /// A glyph of a text that is shaped from the start of a line.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct ShapedGlyph {
     pub(super) glyph_id: u32,
     pub(super) placement: GlyphPlacement,
-    /// The byte offset in the text of the first character that the glyph stands for.
-    pub(super) cluster: usize,
+    /// The bytes that the glyph stands for, as in [`RunGlyph::text`].
+    ///
+    /// [`RunGlyph::text`]: super::shape::RunGlyph::text
+    pub(super) text: Range<usize>,
     /// The distance along the line at which the space of the glyph starts.
     pub(super) pen: f32,
     pub(super) advance: f32,
@@ -83,7 +87,7 @@ pub(super) fn place_run(
                     y: glyph.y,
                 }
             },
-            cluster: glyph.cluster,
+            text: glyph.text,
             pen: glyph.pen,
             advance: glyph.advance,
         })
@@ -115,7 +119,7 @@ pub(super) fn shape_text(style: TextStyle<'_>, text: &str) -> (f32, Vec<ShapedGl
         let (extent, run_glyphs) = place_run(style, &text[start..end], sideways);
         glyphs.extend(run_glyphs.into_iter().map(|glyph| ShapedGlyph {
             placement: glyph.placement.shifted(0.0, offset),
-            cluster: start + glyph.cluster,
+            text: start + glyph.text.start..start + glyph.text.end,
             pen: offset + glyph.pen,
             ..glyph
         }));

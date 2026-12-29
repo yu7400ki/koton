@@ -1,5 +1,7 @@
 //! Glyphs on a line and the marks beside its characters.
 
+use std::ops::Range;
+
 use icu_properties::CodePointMapData;
 use icu_properties::props::GeneralCategory;
 use icu_segmenter::GraphemeClusterSegmenter;
@@ -16,6 +18,11 @@ pub(crate) struct LineGlyph {
     pub(crate) glyph_id: u32,
     pub(crate) placement: GlyphPlacement,
     pub(crate) role: Role,
+    /// The bytes that the glyph stands for: of the paragraph for the body, and of
+    /// [`ComposedParagraph::ruby_text`] for ruby.
+    ///
+    /// [`ComposedParagraph::ruby_text`]: super::line_break::ComposedParagraph::ruby_text
+    pub(crate) text: Range<usize>,
 }
 
 fn is_punctuation(character: char) -> bool {
@@ -112,6 +119,7 @@ pub(super) fn place_emphasis(
                 y: band_y + origin_y + dy,
             },
             role: Role::Emphasis,
+            text: 0..0,
         });
     }
 }
