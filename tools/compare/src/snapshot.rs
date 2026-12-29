@@ -176,8 +176,13 @@ pub fn check_changes(snapshot: &Snapshot) -> Result<Vec<&'static str>, String> {
             Some(())
         }),
         ("glyph order", |s| {
-            kind_with(s, 2)?.swap(0, 1);
-            Some(())
+            let mut glyphs = s.pages.iter_mut().flat_map(|page| &mut page.glyphs);
+            // Two equal glyphs have no order.
+            glyphs.find_map(|glyphs| {
+                let index = glyphs.windows(2).position(|pair| pair[0] != pair[1])?;
+                glyphs.swap(index, index + 1);
+                Some(())
+            })
         }),
         ("missing glyph", |s| kind_with(s, 1)?.pop().map(|_| ())),
         ("orientation", |s| {
