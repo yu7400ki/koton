@@ -238,8 +238,8 @@ public class DocumentReaderState(
 
     private fun moveTo(place: Place) {
         follow()
-        lastPlace = place
-        shown?.pages?.show(place)
+        lastPlace = shown?.request?.run { place.within(conditions.document) } ?: place
+        shown?.pages?.show(lastPlace)
         follow()
     }
 
@@ -289,7 +289,7 @@ public class DocumentReaderState(
         val hasSameContent = before?.document?.hasSameContentAs(input.document) ?: true
         if (!hasSameContent) {
             settleNow()
-            lastPlace = lastPlace.copy(position = input.document.nearest(lastPlace.position))
+            lastPlace = lastPlace.within(input.document)
         }
         when (changeOf(before?.request?.conditions, conditions, hasSameContent, hasFailed = failure != null)) {
             Change.StartOver -> {
@@ -303,6 +303,7 @@ public class DocumentReaderState(
             }
         }
         if (input.isSubstituted) {
+            lastPlace = lastPlace.within(input.document)
             shown = Shown(input.request, null, shown?.pages ?: PagedText(key, null, lastPlace))
         }
     }
@@ -341,6 +342,7 @@ public class DocumentReaderState(
         settleNow()
         result
             .onSuccess {
+                lastPlace = lastPlace.within(finished.conditions.document)
                 val pages = if (finished.conditions.mode.hasPages) PagedText(key, it, lastPlace) else null
                 shown = Shown(latestInFinishedSize, it, pages)
             }.onFailure {
@@ -406,6 +408,9 @@ public enum class ReaderStatus {
 private val ReaderMode.hasPages: Boolean get() = this != ReaderMode.HorizontalScroll
 
 private fun Document.hasSameContentAs(other: Document): Boolean = this === other || contentKey == other.contentKey
+
+/** Returns this place with a position that [document] has. */
+private fun Place.within(document: Document): Place = copy(position = document.nearest(position))
 
 /** Returns the position in this document that [position] stands for. */
 private fun Document.nearest(position: TextPosition): TextPosition {

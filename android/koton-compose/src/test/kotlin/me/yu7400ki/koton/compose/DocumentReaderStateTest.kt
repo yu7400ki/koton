@@ -387,6 +387,53 @@ class DocumentReaderStateTest : ReaderTest() {
     }
 
     @Test
+    fun aPlaceThatTheDocumentLacksBecomesTheNearestOneOnceTheTextIsShown() {
+        document = buildDocument {
+            paragraph("ab")
+            paragraph("a\uD842\uDFB7b")
+            image("map", 10f, 10f)
+        }
+        val places =
+            listOf(
+                TextPosition(0, 9) to TextPosition(0, 2),
+                TextPosition(0, -1) to TextPosition(0, 0),
+                TextPosition(1, 2) to TextPosition(1, 1),
+                TextPosition(2, 5) to TextPosition(2, 0),
+                TextPosition(9, 0) to document.end,
+                TextPosition(-1, 0) to document.end
+            )
+        typesetter.waits = true
+        var state by mutableStateOf(newState(places.first().first))
+        composeRule.setContent { key(state) { Reader(state) } }
+        for ((asked, nearest) in places) {
+            // A state that is restored has the place that was saved, which can be of a longer document.
+            change { state = newState(asked) }
+            assertPlace(state, asked)
+            typesetter.finish()
+            assertPlace(state, nearest)
+            assertStop(nearest, MoveCause.Restore)
+
+            change { state.requestScrollTo(TextPosition.Start) }
+            change { state.requestScrollTo(asked) }
+            assertPlace(state, nearest)
+            assertEquals(nearest, state.settled?.position)
+        }
+
+        typesetter.waits = false
+        change {
+            document = Document.fromPlainText("")
+            state = newState(middle)
+        }
+        assertEquals(ReaderStatus.Blank, state.status)
+        assertPlace(state, document.end)
+
+        isSubstituted = true
+        change { state = newState(middle) }
+        assertEquals(ReaderStatus.Substituted, state.status)
+        assertPlace(state, document.end)
+    }
+
+    @Test
     fun aRestoredStateKeepsItsPlaceAndAnotherKeyStartsOver() {
         val tester = StateRestorationTester(composeRule)
         var key by mutableStateOf("first")
@@ -442,7 +489,7 @@ class DocumentReaderStateTest : ReaderTest() {
 
         change { key = "second" }
         assertEquals(ReaderStatus.Substituted, state.status)
-        assertPlace(state, middle)
+        assertPlace(state, document.end)
         assertEquals(0, typesetter.requests.size)
     }
 

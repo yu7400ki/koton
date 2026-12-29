@@ -62,6 +62,9 @@ data class TestFont(val name: String = "complete.ttf") : FontSource() {
     }
 }
 
+/** More layouts than a test has a reason for. */
+private const val MAX_LAYOUTS = 100
+
 /** Shows a text on pages, and records its stops and layouts. */
 @RunWith(RobolectricTestRunner::class)
 abstract class ReaderTest {
@@ -81,6 +84,7 @@ abstract class ReaderTest {
 
         override suspend fun layOut(conditions: Conditions): DocumentLayout {
             requests += conditions
+            check(requests.size <= MAX_LAYOUTS) { "The reader lays its text out again and again" }
             val failure = if (waits) CompletableDeferred<KotonException?>().also { running = it }.await() else failure
             if (failure != null) throw failure
             return layouts.layOut(conditions)
