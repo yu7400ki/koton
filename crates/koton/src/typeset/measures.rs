@@ -12,7 +12,7 @@ use read_fonts::types::{GlyphId, Tag};
 use super::character_class::{is_comma_or_full_stop, is_small_kana};
 use super::dash::{DashForm, DashMeasures};
 use super::outline::Bounds;
-use super::shape::{ShapingFont, shape_group, shape_with_direction};
+use super::shape::{Shaping, ShapingFont, shape_group, shape_run};
 use crate::font::{Font, Substitution};
 use crate::options::WritingMode;
 
@@ -134,7 +134,7 @@ fn has_full_punctuation(face: &ShapingFont) -> bool {
     let has_full_advance = |text: &&str| {
         [Direction::LeftToRight, Direction::TopToBottom]
             .into_iter()
-            .flat_map(|direction| shape_with_direction(face, text, em, direction))
+            .flat_map(|direction| shape_run(face, text, em, Shaping::japanese(direction)))
             .all(|glyph| glyph.glyph_id == 0 || is_full_advance(glyph.advance, em))
     };
     ["、", "。", "「", "」", "・"].iter().all(has_full_advance)
@@ -353,7 +353,7 @@ fn collect_vert_substituted_glyphs(face: &ShapingFont) -> HashSet<u32> {
             let nominal_id = nominal.to_u32();
             let mut encoded = [0u8; 4];
             let text = character.encode_utf8(&mut encoded);
-            let vertical = shape_with_direction(face, text, 1.0, Direction::TopToBottom);
+            let vertical = shape_run(face, text, 1.0, Shaping::japanese(Direction::TopToBottom));
             let unchanged = vertical.len() == 1 && vertical[0].glyph_id == nominal_id;
             if !unchanged {
                 glyphs.insert(nominal_id);

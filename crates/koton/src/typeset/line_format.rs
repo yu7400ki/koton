@@ -1,0 +1,222 @@
+//! The places of the lines of a paragraph along the lines.
+
+use super::line::{Justification, Measure, whole_ems};
+use crate::document::ParagraphFormat;
+
+/// Where the lines of a paragraph end.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Alignment {
+    Justify(Justification),
+    Start,
+    Center,
+    End,
+}
+
+impl Alignment {
+    /// Returns how the lines reach the same end, or `None` when they do not.
+    pub(super) fn justification(self) -> Option<Justification> {
+        match self {
+            Self::Justify(justification) => Some(justification),
+            Self::Start | Self::Center | Self::End => None,
+        }
+    }
+
+    /// Returns the part of the room that a short line leaves before its start.
+    fn room_before(self) -> f32 {
+        match self {
+            Self::Justify(_) | Self::Start => 0.0,
+            Self::Center => 0.5,
+            Self::End => 1.0,
+        }
+    }
+}
+
+/// The part of the length of a line that its characters have to fit in.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LineArea {
+    /// The distance from the edge of the page.
+    start: f32,
+    pub(super) measure: Measure,
+}
+
+impl LineArea {
+    /// Returns the area of the lines with the indent `own_indent` in addition to those of all lines
+    /// of `format`.
+    ///
+    /// The area holds one character at least, if the line does. The end indent gets shorter for it
+    /// before the others do.
+    fn new(
+        format: &ParagraphFormat,
+        own_indent: f32,
+        measure: Measure,
+        alignment: Alignment,
+    ) -> Self {
+        let em = measure.font_size;
+        let room = measure.length - format.indent * em - format.end_indent * em;
+        let ems = whole_ems(room, em);
+        let room = match alignment {
+            Alignment::Justify(_) if ems >= 1.0 => ems * em,
+            _ => room,
+        };
+        let start = format.indent * em + own_indent * em;
+        let length = room - own_indent * em;
+        let (start, length) = if whole_ems(length, em) < 1.0 {
+            let least = em.min(measure.length);
+            (start.min(measure.length - least), least)
+        } else {
+            (start, length)
+        };
+        Self {
+            start,
+            measure: Measure {
+                length,
+                font_size: em,
+            },
+        }
+    }
+
+    /// Returns the start of a line of `length`.
+    pub(super) fn line_start(&self, length: f32, alignment: Alignment) -> f32 {
+        let room = (self.measure.length - length).max(0.0);
+        self.start + room * alignment.room_before()
+    }
+}
+
+/// The places of the lines of a paragraph.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineFormat {
+    first: LineArea,
+    /// The area of every line but the first.
+    rest: LineArea,
+    pub(super) alignment: Alignment,
+}
+
+impl LineFormat {
+    /// Returns the places of the lines of a paragraph with `format` whose characters have to fit in
+    /// `measure`.
+    pub(crate) fn new(format: &ParagraphFormat, measure: Measure, alignment: Alignment) -> Self {
+        let area = |own_indent| LineArea::new(format, own_indent, measure, alignment);
+        Self {
+            first: area(format.first_indent),
+            rest: area(format.rest_indent),
+            alignment,
+        }
+    }
+
+    /// Returns the format of the lines after the first one.
+    pub(super) fn after_first(self) -> Self {
+        Self {
+            first: self.rest,
+            ..self
+        }
+    }
+
+    /// Returns the length of the shortest line that the characters can fill.
+    pub(super) fn least_length(&self) -> f32 {
+        self.first.measure.length.min(self.rest.measure.length)
+    }
+
+    /// Returns the area of the line at `index`.
+    pub(super) fn area(&self, index: usize) -> LineArea {
+        if index == 0 { self.first } else { self.rest }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EM: f32 = 16.0;
+
+    /// Returns the starts and the ends of the first line and of the others in ems, on lines of
+    /// `ems`.
+    fn areas(format: ParagraphFormat, ems: f32, alignment: Alignment) -> [(f32, f32); 2] {
+        let measure = Measure {
+            length: ems * EM,
+            font_size: EM,
+        };
+        let format = LineFormat::new(&format, measure, alignment);
+        [0, 1].map(|index| {
+            let area = format.area(index);
+            (area.start / EM, (area.start + area.measure.length) / EM)
+        })
+    }
+
+    fn justified() -> Alignment {
+        Alignment::Justify(Justification::default())
+    }
+
+    #[test]
+    fn indents_move_the_ends_of_the_lines() {
+        let format = ParagraphFormat::new;
+        for (format, expected) in [
+            (format(), [(0.0, 10.0), (0.0, 10.0)]),
+            (format().with_indent(2.0), [(2.0, 10.0), (2.0, 10.0)]),
+            (format().with_end_indent(3.0), [(0.0, 7.0), (0.0, 7.0)]),
+            (format().with_first_indent(1.0), [(1.0, 10.0), (0.0, 10.0)]),
+            (format().with_rest_indent(1.5), [(0.0, 10.0), (1.5, 10.0)]),
+            (
+                format()
+                    .with_indent(2.0)
+                    .with_end_indent(1.0)
+                    .with_first_indent(0.5)
+                    .with_rest_indent(3.0),
+                [(2.5, 9.0), (5.0, 9.0)],
+            ),
+        ] {
+            for alignment in [
+                justified(),
+                Alignment::Start,
+                Alignment::Center,
+                Alignment::End,
+            ] {
+                assert_eq!(areas(format.clone(), 10.0, alignment), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_part_of_an_em_is_left_at_the_end_of_justified_lines() {
+        let format = ParagraphFormat::new()
+            .with_indent(1.5)
+            .with_end_indent(0.25)
+            .with_first_indent(0.5);
+        let areas = |alignment| areas(format.clone(), 10.0, alignment);
+        assert_eq!(areas(justified()), [(2.0, 9.5), (1.5, 9.5)]);
+        for alignment in [Alignment::Start, Alignment::Center, Alignment::End] {
+            assert_eq!(areas(alignment), [(2.0, 9.75), (1.5, 9.75)]);
+        }
+    }
+
+    #[test]
+    fn a_line_has_room_for_a_character() {
+        let format = |indent, end_indent, first_indent| {
+            ParagraphFormat::new()
+                .with_indent(indent)
+                .with_end_indent(end_indent)
+                .with_first_indent(first_indent)
+        };
+        for (format, ems, expected) in [
+            (format(3.0, 1.0, 0.0), 5.0, [(3.0, 4.0), (3.0, 4.0)]),
+            // The end indent gives its room first.
+            (format(3.0, 2.0, 0.0), 5.0, [(3.0, 4.0), (3.0, 4.0)]),
+            (format(3.0, 9.0, 1.0), 5.0, [(4.0, 5.0), (3.0, 4.0)]),
+            (format(5.0, 0.0, 2.0), 5.0, [(4.0, 5.0), (4.0, 5.0)]),
+            (format(2.0, 0.0, 9.0), 5.0, [(4.0, 5.0), (2.0, 5.0)]),
+            (format(1.0, 1.0, 1.0), 0.5, [(0.0, 0.5), (0.0, 0.5)]),
+            (
+                format(f32::MAX, f32::MAX, f32::MAX),
+                5.0,
+                [(4.0, 5.0), (4.0, 5.0)],
+            ),
+        ] {
+            for alignment in [justified(), Alignment::Start, Alignment::End] {
+                assert_eq!(
+                    areas(format.clone(), ems, alignment),
+                    expected,
+                    "{format:?}"
+                );
+            }
+        }
+    }
+}

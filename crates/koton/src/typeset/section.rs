@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use icu_segmenter::LineSegmenterBorrowed;
 
-use super::line::{Justification, Measure};
 use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph};
+use super::line_format::LineFormat;
 use super::style::TextStyle;
 use crate::document::{Paragraph, find_line_end};
 
@@ -69,18 +69,18 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
     }
 }
 
-/// Composes `paragraph` into lines that fit `measure`. A line end of the text ends the line.
+/// Composes `paragraph` into lines at the places of `format`. A line end of the text ends the line.
 pub(crate) fn compose_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
-    measure: Measure,
-    justification: Option<Justification>,
+    mut format: LineFormat,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let mut composed = ComposedParagraph::default();
     for section in sections(paragraph) {
-        let lines = break_paragraph(style, &section.paragraph, measure, justification, segmenter);
+        let lines = break_paragraph(style, &section.paragraph, format, segmenter);
         composed.append(lines, section.start);
+        format = format.after_first();
         if let (Some(line_end), Some(line)) = (section.line_end, composed.lines.last_mut()) {
             line.characters.push(LineCharacter {
                 start_byte: line_end.start,
@@ -93,6 +93,7 @@ pub(crate) fn compose_paragraph(
 
 #[cfg(test)]
 mod tests {
+    use super::super::line::Measure;
     use super::super::test_support::*;
     use super::*;
     use crate::document::{Decoration, Emphasis};
@@ -179,13 +180,7 @@ mod tests {
             let segmenter = super::super::line_break::line_segmenter();
             format!(
                 "{:?}",
-                compose_paragraph(
-                    style,
-                    &paragraph,
-                    measure,
-                    Some(Justification::default()),
-                    segmenter,
-                )
+                compose_paragraph(style, &paragraph, justified(measure), segmenter,)
             )
         };
         assert_eq!(compose("や\r\nま\n"), compose("やま"));

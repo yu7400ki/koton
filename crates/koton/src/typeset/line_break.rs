@@ -11,6 +11,7 @@ use super::character_class::{
 };
 use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
+use super::line_format::LineFormat;
 use super::style::TextStyle;
 use crate::document::Paragraph;
 use crate::drawing::Role;
@@ -58,6 +59,9 @@ impl ComposedParagraph {
 pub(crate) struct TextLine {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
+    /// The distance from the edge of the page to the start of the line, from which the glyphs, the
+    /// shapes, and the characters are measured.
+    pub(crate) start: f32,
     pub(crate) glyphs: Vec<LineGlyph>,
     pub(crate) shapes: Vec<LineShape>,
     /// The characters in the order of the text. Each of them ends where the next one starts,
@@ -191,7 +195,10 @@ fn divides_western(run: &[char], index: usize) -> bool {
 fn run_breaks(text: &str) -> HashMap<usize, bool> {
     let characters: Vec<(usize, char, bool)> = text
         .char_indices()
-        .map(|(offset, character)| (offset, character, is_western(character)))
+        .map(|(offset, character)| {
+            let before = text[..offset].chars().next_back();
+            (offset, character, is_western(before, character))
+        })
         .collect();
     let mut breaks = HashMap::new();
     let same_run = |left: &(usize, char, bool), right: &(usize, char, bool)| {
@@ -328,28 +335,36 @@ fn choose_line(
     }
 }
 
-/// Composes `paragraph`, which has no line end in its text, into lines that fit `measure`.
+/// Composes `paragraph`, which has no line end in its text, into lines at the places of `format`.
 pub(super) fn break_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
-    measure: Measure,
-    justification: Option<Justification>,
+    format: LineFormat,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let text = paragraph.as_str();
     if text.is_empty() {
         return ComposedParagraph {
-            lines: vec![TextLine::default()],
+            lines: vec![TextLine {
+                start: format.area(0).line_start(0.0, format.alignment),
+                ..TextLine::default()
+            }],
             ruby_text: String::new(),
             missing_characters: Vec::new(),
         };
     }
-    let clustered = cluster_paragraph(style, paragraph);
+    let mut clustered = cluster_paragraph(style, paragraph);
+    if clustered.longest_ligature > format.least_length() {
+        clustered = cluster_paragraph(style.without_ligatures(), paragraph);
+    }
     let ranks = break_ranks(text, &clustered.clusters, segmenter);
 
+    let justification = format.alignment.justification();
     let mut lines = Vec::new();
     let mut start = 0usize;
     while start < clustered.clusters.len() {
+        let area = format.area(lines.len());
+        let measure = area.measure;
         let farthest = clustered.farthest_end(start, measure);
         let line = [
             BreakRank::Rule,
@@ -375,8 +390,9 @@ pub(super) fn break_paragraph(
                 .unwrap_or(clustered.clusters.len());
             clustered.unadjusted_line(start, end, measure)
         });
+        let line = clustered.with_aligned_ruby(line, format.alignment, measure);
         start = line.end();
-        lines.push(line.place(style, &clustered, text, measure));
+        lines.push(line.place(style, &clustered, text, area, format.alignment));
     }
     ComposedParagraph {
         lines,
@@ -388,11 +404,12 @@ pub(super) fn break_paragraph(
 #[cfg(test)]
 mod tests {
     use super::super::character_class::classify;
+    use super::super::line_format::Alignment;
     use super::super::orientation::GlyphPlacement;
     use super::super::spacing::Gap;
     use super::super::test_support::*;
     use super::*;
-    use crate::document::{Decoration, TextOrientation};
+    use crate::document::{Decoration, ParagraphFormat, TextOrientation};
     use crate::options::WritingMode;
 
     fn lines_of(
@@ -402,7 +419,13 @@ mod tests {
     ) -> Vec<TextLine> {
         let font = test_font();
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
-        break_paragraph(style, paragraph, measure, justification, line_segmenter()).lines
+        break_paragraph(
+            style,
+            paragraph,
+            line_format(measure, justification),
+            line_segmenter(),
+        )
+        .lines
     }
 
     /// Returns the greatest change of `gaps` that adds up to `growth`, or `None` when they cannot
@@ -584,6 +607,70 @@ mod tests {
     }
 
     #[test]
+    fn ligatures_do_not_make_a_line_longer() {
+        for font in test_fonts() {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let style = text_style(&font, TEST_FONT_SIZE, mode);
+                for text in ["ffi", "山の━―――", "――━", "か゚か゚", "office"] {
+                    let paragraph = Paragraph::from(text);
+                    let lines = |ems| {
+                        let format = justified(Measure::of_characters(ems, TEST_FONT_SIZE));
+                        break_paragraph(style, &paragraph, format, line_segmenter()).lines
+                    };
+                    for ems in 1..4 {
+                        let limit = (ems as f32 + 0.01) * TEST_FONT_SIZE;
+                        let longest = lines(ems)
+                            .iter()
+                            .map(|line| line.extent)
+                            .fold(0.0, f32::max);
+                        assert!(longest <= limit, "{text} {mode:?} {ems}: {longest}");
+                    }
+                    // Longer lines have the ligatures of the font.
+                    let glyphs = lines(10)
+                        .iter()
+                        .map(|line| line.glyphs.len())
+                        .sum::<usize>();
+                    let characters = text.chars().count();
+                    assert!(glyphs < characters, "{text} {mode:?}: {glyphs}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_shortest_line_decides_on_the_ligatures() {
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
+        let paragraph = Paragraph::from("山の━―――");
+        for (first_indent, rest_indent) in [(0.0, 5.0), (5.0, 0.0)] {
+            let format = ParagraphFormat::new()
+                .with_first_indent(first_indent)
+                .with_rest_indent(rest_indent);
+            let measure = Measure::of_characters(6, TEST_FONT_SIZE);
+            let alignment = Alignment::Justify(Justification::default());
+            let format = LineFormat::new(&format, measure, alignment);
+            let lines = break_paragraph(style, &paragraph, format, line_segmenter()).lines;
+            let glyphs: usize = lines.iter().map(|line| line.glyphs.len()).sum();
+            assert_eq!(glyphs, 6, "{first_indent} {rest_indent}");
+        }
+    }
+
+    #[test]
+    fn a_dash_keeps_its_line_without_ligatures() {
+        for font in test_fonts() {
+            let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
+            let last_line = |text: &str| -> Vec<u32> {
+                let format = justified(Measure::of_characters(2, TEST_FONT_SIZE));
+                let paragraph = Paragraph::from(text);
+                let mut lines = break_paragraph(style, &paragraph, format, line_segmenter()).lines;
+                let line = lines.pop().expect("a line");
+                line.glyphs.iter().map(|glyph| glyph.glyph_id).collect()
+            };
+            assert_eq!(last_line("━―――山山――"), last_line("山山――"));
+        }
+    }
+
+    #[test]
     fn lines_fit_within_page_width() {
         let font = test_font();
         let text = "あいうえおかきくけこ";
@@ -592,8 +679,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            Measure::new(page_width, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(page_width, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -619,8 +705,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &Paragraph::new().ruby(text, "か"),
-            Measure::new(TEST_FONT_SIZE * 3.0, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(TEST_FONT_SIZE * 3.0, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -659,8 +744,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -721,8 +805,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -769,8 +852,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &empty,
-            Measure::new(100.0, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(100.0, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -804,8 +886,7 @@ mod tests {
             let lines = break_paragraph(
                 text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
                 &paragraph,
-                Measure::new(page_width, TEST_FONT_SIZE),
-                Some(Justification::default()),
+                justified(Measure::new(page_width, TEST_FONT_SIZE)),
                 line_segmenter(),
             )
             .lines;
@@ -862,8 +943,7 @@ mod tests {
             let lines = break_paragraph(
                 text_style(&font, TEST_FONT_SIZE, mode),
                 &paragraph,
-                Measure::new(TEST_FONT_SIZE, TEST_FONT_SIZE),
-                Some(Justification::default()),
+                justified(Measure::new(TEST_FONT_SIZE, TEST_FONT_SIZE)),
                 line_segmenter(),
             )
             .lines;
@@ -1049,6 +1129,28 @@ mod tests {
         assert_eq!(divided(&["1969年"], HorizontalTb), "1969|年");
         let with_ruby = Paragraph::new().ruby("1969", "あ");
         assert_eq!(divided_clusters(&with_ruby, VerticalRl), "1969");
+    }
+
+    #[test]
+    fn signs_of_currencies_are_divided_like_the_dollar_sign() {
+        for text in [
+            "約$100の",
+            "約100$の",
+            "約$か",
+            "は“$5”の",
+            "($3.50)",
+            "A$$の",
+            "$—5",
+            "https://example.com/?$=100",
+        ] {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let expected = divided(&[text], mode);
+                for sign in ["\u{20AC}", "\u{A3}", "\u{A5}", "\u{20A9}"] {
+                    let text = text.replace('$', sign);
+                    assert_eq!(divided(&[&text], mode), expected.replace('$', sign));
+                }
+            }
+        }
     }
 
     #[test]

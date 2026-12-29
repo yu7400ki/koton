@@ -116,6 +116,8 @@ const WESTERN: &[&str] = &[
     "don\u{2019}t",
     "https://example.com/a?b=c#d",
     "$5",
+    "€5",
+    "10–20",
     "№",
 ];
 const OTHERS: &[&str] = &[

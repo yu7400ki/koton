@@ -5,6 +5,7 @@ use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
 use super::dash::DashPart;
 use super::line_break::{LineCharacter, TextLine};
+use super::line_format::{Alignment, LineArea};
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
 use super::style::TextStyle;
@@ -69,9 +70,10 @@ impl Default for Justification {
     fn default() -> Self {
         let options = crate::options::LayoutOptions::new(1.0);
         let room = crate::options::Frame::continuous(f32::MAX).line_room(&options);
-        options
-            .justification(room)
-            .expect("lines end at the same place")
+        let Alignment::Justify(justification) = options.line_alignment(None, room) else {
+            panic!("the lines end at different places");
+        };
+        justification
     }
 }
 
@@ -124,6 +126,15 @@ impl FittedLine {
     }
 }
 
+/// What the text whose ruby must stay on the line follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TextStart {
+    /// The place where the bases of all lines start.
+    Line,
+    /// Room for a ruby beyond its base.
+    Room,
+}
+
 /// What follows the text whose ruby must stay on the line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TextEnd {
@@ -131,6 +142,8 @@ pub(super) enum TextEnd {
     Paragraph,
     /// A mark that stands outside the measure.
     HangingMark,
+    /// Room for a ruby beyond its base.
+    Room,
 }
 
 /// The clusters from `start` to `end` as one line before it is adjusted.
@@ -145,6 +158,10 @@ pub(super) struct ComposedLine {
     pub(super) gaps: Vec<Gap>,
     pub(super) rubies: Vec<PlacedRuby>,
     pub(super) length: f32,
+    /// The length of the ruby in the room before the first base.
+    pub(super) ruby_before: f32,
+    /// The length of the ruby in the room after the last base.
+    pub(super) ruby_after: f32,
     end_space: f32,
     hanging_extent: Option<f32>,
     /// The end of the last ruby from the start of the line.
@@ -228,7 +245,8 @@ impl ClusteredParagraph {
     fn hung_line(&self, line: &ComposedLine, measure: Measure) -> Option<FittedLine> {
         let extent = line.hanging_extent?;
         let line = if line.ruby_end > line.length - extent + measure.tolerance() {
-            self.compose_until(line.start, line.end, TextEnd::HangingMark, measure)
+            let end = TextEnd::HangingMark;
+            self.compose_between(line.start, line.end, TextStart::Line, end, measure)
         } else {
             line.clone()
         };
@@ -251,13 +269,38 @@ impl ClusteredParagraph {
         } else {
             TextEnd::Line
         };
-        self.compose_until(start, end, text_end, measure)
+        self.compose_between(start, end, TextStart::Line, text_end, measure)
     }
 
-    fn compose_until(
+    /// Returns `line` with the rubies at its ends where `alignment` puts them. At an end that does
+    /// not align with those of other lines, a longer ruby is in the center of its base if the line
+    /// has room for it.
+    pub(super) fn with_aligned_ruby(
+        &self,
+        line: FittedLine,
+        alignment: Alignment,
+        measure: Measure,
+    ) -> FittedLine {
+        let text_end = match alignment {
+            Alignment::Justify(_) | Alignment::Start => return line,
+            Alignment::Center => TextEnd::Room,
+            Alignment::End => TextEnd::Line,
+        };
+        let ComposedLine { start, end, .. } = line.line;
+        let centered = self.compose_between(start, end, TextStart::Room, text_end, measure);
+        let line = if measure.holds(centered.length_with_ruby()) {
+            centered
+        } else {
+            self.compose_between(start, end, TextStart::Line, TextEnd::Line, measure)
+        };
+        line.changed(Method::Natural, 0.0, measure)
+    }
+
+    fn compose_between(
         &self,
         start: usize,
         end: usize,
+        text_start: TextStart,
         text_end: TextEnd,
         measure: Measure,
     ) -> ComposedLine {
@@ -285,11 +328,13 @@ impl ClusteredParagraph {
             gaps,
             rubies: Vec::new(),
             length: 0.0,
+            ruby_before: 0.0,
+            ruby_after: 0.0,
             end_space: 0.0,
             hanging_extent: None,
             ruby_end: 0.0,
         };
-        self.make_room_for_ruby(&mut line, text_end, measure);
+        self.make_room_for_ruby(&mut line, text_start, text_end, measure);
 
         line.length = line.length.max(
             (start..visible_end)
@@ -308,10 +353,11 @@ impl ClusteredParagraph {
 /// Distributes `amount` over the gaps in the order of the stages, in
 /// proportion to what each gap can take in a stage.
 ///
-/// Returns `None` when the stages cannot take the whole amount.
+/// Returns `None` when more than `tolerance` of the amount is left after the stages.
 fn distribute<const STAGES: usize>(
     gaps: &[Gap],
     amount: f32,
+    tolerance: f32,
     capacity: impl Fn(&Gap) -> [f32; STAGES],
 ) -> Option<Vec<f32>> {
     let mut changes = vec![0.0_f32; gaps.len()];
@@ -330,12 +376,17 @@ fn distribute<const STAGES: usize>(
         }
         rest -= total * ratio;
     }
-    (rest <= amount * 1e-3).then_some(changes)
+    (rest <= tolerance).then_some(changes)
 }
 
 impl ComposedLine {
     fn visible_gaps(&self) -> &[Gap] {
         &self.gaps[..self.visible_end - self.start]
+    }
+
+    /// Returns the length of the line with the ruby beyond its bases at both ends.
+    fn length_with_ruby(&self) -> f32 {
+        self.ruby_before + self.length + self.ruby_after
     }
 
     /// Returns the length that a line that fits `measure` lacks after the space of its last mark.
@@ -374,12 +425,14 @@ impl ComposedLine {
     /// they cannot grow enough.
     fn changed(self, method: Method, growth: f32, measure: Measure) -> FittedLine {
         let gaps = self.visible_gaps();
-        let changes = if growth.abs() <= measure.tolerance() {
+        let tolerance = measure.tolerance();
+        let changes = if growth.abs() <= tolerance {
             Some(Vec::new())
         } else if growth > 0.0 {
-            distribute::<STRETCH_STAGES>(gaps, growth, |gap| gap.stretch)
+            distribute::<STRETCH_STAGES>(gaps, growth, tolerance, |gap| gap.stretch)
         } else {
-            distribute::<SHRINK_STAGES>(gaps, (-growth).min(self.capacity()), |gap| gap.shrink)
+            let amount = (-growth).min(self.capacity());
+            distribute::<SHRINK_STAGES>(gaps, amount, tolerance, |gap| gap.shrink)
                 .map(|changes| changes.into_iter().map(|change| -change).collect())
         };
         let unfilled = if changes.is_some() { 0.0 } else { growth };
@@ -393,13 +446,14 @@ impl ComposedLine {
 }
 
 impl FittedLine {
-    /// Returns the adjusted line, measured from its start.
+    /// Returns the adjusted line in `area`.
     pub(super) fn place(
         self,
         style: TextStyle<'_>,
         paragraph: &ClusteredParagraph,
         text: &str,
-        measure: Measure,
+        area: LineArea,
+        alignment: Alignment,
     ) -> TextLine {
         let Self {
             mut line, changes, ..
@@ -407,21 +461,24 @@ impl FittedLine {
         for (gap, change) in line.gaps.iter_mut().zip(changes) {
             gap.width += change;
         }
-        line.place(style, paragraph, text, measure)
+        line.place(style, paragraph, text, area, alignment)
     }
 }
 
 impl ComposedLine {
-    /// Returns the line, measured from its start.
+    /// Returns the line in `area`.
     fn place(
         self,
         style: TextStyle<'_>,
         paragraph: &ClusteredParagraph,
         text: &str,
-        measure: Measure,
+        area: LineArea,
+        alignment: Alignment,
     ) -> TextLine {
+        let measure = area.measure;
         let mut line = TextLine {
             start_byte: paragraph.clusters[self.start].start,
+            start: area.line_start(self.length_with_ruby(), alignment) + self.ruby_before,
             glyphs: Vec::with_capacity(self.end - self.start),
             ..TextLine::default()
         };
@@ -581,8 +638,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(font, EM, mode),
             &paragraph,
-            Measure::new(ems * EM, EM),
-            justification,
+            line_format(Measure::new(ems * EM, EM), justification),
             line_segmenter(),
         )
         .lines;
@@ -691,15 +747,15 @@ mod tests {
     }
 
     #[test]
-    fn spaces_take_a_change_within_a_thousandth_of_it() {
+    fn spaces_take_a_change_within_the_tolerance() {
         let gap = Gap {
             stretch: [0.0, 1.0, 1.0, 0.0],
             ..Gap::default()
         };
-        let changes = |amount| distribute::<4>(&[gap; 5], amount, |gap| gap.stretch);
+        let changes = |amount| distribute::<4>(&[gap; 5], amount, 0.25, |gap| gap.stretch);
         assert_eq!(changes(5.0), Some(vec![1.0; 5]));
-        assert_eq!(changes(10.009), Some(vec![2.0; 5]));
-        assert_eq!(changes(10.011), None);
+        assert_eq!(changes(10.25), Some(vec![2.0; 5]));
+        assert_eq!(changes(10.375), None);
     }
 
     /// JLREQ 3.1.5.
@@ -1100,6 +1156,17 @@ mod tests {
     }
 
     #[test]
+    fn a_line_whose_spaces_almost_reach_its_end_is_not_short() {
+        // The greatest space between the number and the ideograph is 0.002 em too small in one font.
+        for font in test_fonts() {
+            let lines = compose(&font, "2,000山の国の川", 4.0, HorizontalTb);
+            assert_eq!(lines[0].text, "2,000山");
+            let last = lines[0].starts()[5];
+            assert!((last - 3.0).abs() < 0.01, "{last}");
+        }
+    }
+
+    #[test]
     fn indents_do_not_change_when_the_line_does() {
         assert_lines(
             "　あいうえおかきくけっこ",
@@ -1144,7 +1211,7 @@ mod tests {
     }
 
     fn shape_width(font: &Font, text: &str) -> f32 {
-        super::super::shape::shape_with_direction(
+        super::super::test_support::shape_letters(
             font.face(),
             text,
             1.0,

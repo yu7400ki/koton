@@ -1,6 +1,7 @@
 //! The places of the lines and the images on pages or on a continuous surface.
 //!
-//! The places are one line height apart. A line takes one of them, and an image one or more.
+//! The places are one line height apart. A line takes one of them, an image one or more, and the
+//! space around a paragraph one for each empty line.
 
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, Metrics, WritingMode};
@@ -18,8 +19,16 @@ pub(super) struct Places {
     per_page: Option<usize>,
     /// The number of places that are taken on the current page.
     taken: usize,
-    /// Whether a line, not an image, has the last taken place.
+    /// The number of pages with a line or an image.
+    page_count: usize,
+    /// Whether the current page has a line or an image.
+    has_content: bool,
+    /// Whether a line has the last taken place.
     ends_with_line: bool,
+    /// The number of places to leave empty before the next line. All of them are on its page.
+    left_before: usize,
+    /// The number of places to leave empty after the last line, as far as its page has them.
+    left_after: usize,
 }
 
 impl Places {
@@ -30,7 +39,11 @@ impl Places {
             line_length,
             per_page: frame.places_per_page(&metrics),
             taken: 0,
+            page_count: 0,
+            has_content: false,
             ends_with_line: false,
+            left_before: 0,
+            left_after: 0,
         }
     }
 
@@ -39,27 +52,69 @@ impl Places {
         self.taken
     }
 
+    /// Returns the page of the line or the image that has the last taken place.
+    pub(super) fn page(&self) -> usize {
+        self.page_count.saturating_sub(1)
+    }
+
     /// Lets the next line or image start a page, except on a continuous surface.
     pub(super) fn end_page(&mut self) {
         if self.per_page.is_some() {
             self.taken = 0;
+            self.has_content = false;
+            self.left_after = 0;
+        }
+    }
+
+    /// Leaves `count` places empty before the next line, but not so many that a page has no place
+    /// for the line.
+    pub(super) fn leave_before(&mut self, count: usize) {
+        self.left_before = count;
+    }
+
+    /// Leaves `count` places empty before the next line or image, unless a page ends there.
+    pub(super) fn leave_after(&mut self, count: usize) {
+        self.left_after = count;
+    }
+
+    /// Leaves the places after the last line empty.
+    fn take_left_after(&mut self) {
+        let rest = self.per_page.map_or(usize::MAX, |count| count - self.taken);
+        let count = std::mem::take(&mut self.left_after).min(rest);
+        if count > 0 {
+            self.taken = self.taken.saturating_add(count);
+            self.ends_with_line = false;
+        }
+    }
+
+    fn start_content(&mut self) {
+        if !self.has_content {
+            self.has_content = true;
+            self.page_count += 1;
         }
     }
 
     /// Takes a place for a line and returns its index on the page.
     pub(super) fn take_line(&mut self) -> usize {
-        if self.per_page == Some(self.taken) {
-            self.end_page();
+        self.take_left_after();
+        let mut before = std::mem::take(&mut self.left_before);
+        if let Some(per_page) = self.per_page {
+            if before >= per_page - self.taken {
+                self.end_page();
+            }
+            before = before.min(per_page - 1);
         }
-        let place = self.taken;
-        self.taken += 1;
+        self.start_content();
+        let place = self.taken.saturating_add(before);
+        self.taken = place.saturating_add(1);
         self.ends_with_line = true;
         place
     }
 
-    /// Takes places for an image of `size` and returns the first of them and the rectangle of
-    /// the image. `is_last` states whether neither a line nor an image follows.
-    pub(super) fn take_image(&mut self, size: Option<Size>, is_last: bool) -> (usize, Rect) {
+    /// Takes places for an image of `size` and returns the rectangle of the image. `is_last`
+    /// states whether neither a line nor an image follows.
+    pub(super) fn take_image(&mut self, size: Option<Size>, is_last: bool) -> Rect {
+        self.take_left_after();
         let mode = self.frame.writing_mode();
         let line_length = self.line_length;
         let limit = match self.per_page {
@@ -90,9 +145,9 @@ impl Places {
             let whole_page = self.per_page.unwrap_or(1);
             self.places_for(across, is_last).unwrap_or(whole_page)
         });
-        let first = self.taken;
+        self.start_content();
         let start = self.region_start();
-        self.taken = first.saturating_add(count);
+        self.taken = self.taken.saturating_add(count);
         self.ends_with_line = false;
         let end = self.region_end(self.taken, is_last);
 
@@ -105,10 +160,7 @@ impl Places {
             }
         };
         let margin = (line_length - along) / 2.0;
-        (
-            first,
-            Rect::from_sides(mode, (margin, margin + along), sides),
-        )
+        Rect::from_sides(mode, (margin, margin + along), sides)
     }
 
     /// Returns the least number of places from the next one that hold an image with the extent

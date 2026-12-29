@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::character_class::{is_japanese_width, is_unit, is_western};
+use super::character_class::{is_japanese_width, is_unit_of_number, is_western};
 
 /// How characters stand in a vertical line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,8 +67,8 @@ pub(super) fn oriented_parts(
             }
             continue;
         }
-        let is_quantity =
-            next > 0 && characters[next - 1].is_ascii_digit() && is_unit(characters[next]);
+        let before = next.checked_sub(1).map(|index| characters[index]);
+        let is_quantity = is_unit_of_number(before, characters[next]);
         let is_sideways = match parts.last() {
             Some(number) if is_quantity => number.orientation == Orientation::Sideways,
             _ => is_sideways[next],
@@ -97,12 +97,12 @@ fn singles(
 ///
 /// A quotation mark that both languages use does when it has no Japanese character inside.
 fn is_in_word(characters: &[char], index: usize) -> bool {
-    let is_japanese =
-        |character: Option<&char>| character.is_some_and(|&inside| is_japanese_width(inside));
+    let before = index.checked_sub(1).map(|index| characters[index]);
+    let after = characters.get(index + 1).copied();
     match characters[index] {
-        '“' | '‘' => !is_japanese(characters.get(index + 1)),
-        '”' | '’' => !is_japanese(index.checked_sub(1).map(|index| &characters[index])),
-        character => is_western(character),
+        '“' | '‘' => !after.is_some_and(is_japanese_width),
+        '”' | '’' => !before.is_some_and(is_japanese_width),
+        character => is_western(before, character),
     }
 }
 
@@ -184,7 +184,8 @@ mod tests {
         let is_sideways: Vec<bool> = characters
             .iter()
             .map(|&character| {
-                is_western(character) || matches!(character, ' ' | '°' | '“' | '”' | '‘' | '’')
+                is_western(None, character)
+                    || matches!(character, ' ' | '°' | '“' | '”' | '‘' | '’')
             })
             .collect();
         let is_divided = |characters: &Range<usize>| {
@@ -234,9 +235,47 @@ mod tests {
     #[test]
     fn other_words_lie_on_their_sides() {
         for text in [
-            "12345", "10!!!", "2,000", "3.14", "10:30", "-5", "80%", "iPhone", "ABCDEFGH", "A4",
-            "COVID-19", "Don’t", "It’s", "“A”", "‘90", "200km", "What!?", "é", "Éa", "αβ", "LV.5",
-            "!a", "1a!", "(1)",
+            "12345",
+            "10!!!",
+            "2,000",
+            "3.14",
+            "10:30",
+            "-5",
+            "80%",
+            "iPhone",
+            "ABCDEFGH",
+            "A4",
+            "COVID-19",
+            "Don’t",
+            "It’s",
+            "“A”",
+            "‘90",
+            "200km",
+            "What!?",
+            "é",
+            "Éa",
+            "αβ",
+            "LV.5",
+            "!a",
+            "1a!",
+            "(1)",
+            "$100",
+            "€100",
+            "5€",
+            "€",
+            "\u{20A9}5",
+            "\u{2212}5",
+            "\u{2212}",
+            "10\u{2013}20",
+            "A\u{2013}B",
+            "m²",
+            "10³",
+            "²",
+            "CO₂",
+            "x²+1",
+            "f′",
+            "f‴(x)",
+            "N·m",
         ] {
             assert_eq!(oriented(&format!("の{text}の")), format!("の[{text}]の"));
         }
@@ -244,7 +283,15 @@ mod tests {
 
     #[test]
     fn words_in_a_row_lie_on_their_sides() {
-        for text in ["Chapter 12", "12 monkeys", "NEW YORK", "A  B", "1 2 3"] {
+        for text in [
+            "Chapter 12",
+            "12 monkeys",
+            "NEW YORK",
+            "A  B",
+            "1 2 3",
+            "€ 5",
+            "3 \u{2212} 2",
+        ] {
             assert_eq!(oriented(text), format!("[{text}]"));
         }
         assert_eq!(oriented("A　B、C"), "A　B、C");
@@ -280,11 +327,21 @@ mod tests {
             ("312㎏", "312㎏"),
             ("12345㎏", "[12345㎏]"),
             ("-5℃", "[-5℃]"),
+            ("\u{2212}5℃", "[\u{2212}5℃]"),
             ("3.5％の", "[3.5％]の"),
             ("90°", "(90)°"),
             ("12345°", "[12345°]"),
             ("北緯°", "北緯[°]"),
+            ("35°40′の", "(35)°(40)′の"),
+            ("5′30″の", "5′(30)″の"),
+            ("12345′の", "[12345′]の"),
+            // The fraction stands upright by its Unicode property.
+            ("½の", "½の"),
             ("５㎏", "５㎏"),
+            ("１０°の", "１０°の"),
+            ("５′３０″の", "５′３０″の"),
+            ("１０\u{2034}", "１０\u{2034}"),
+            ("Ａ′", "Ａ[′]"),
         ] {
             assert_eq!(oriented(text), expected);
         }

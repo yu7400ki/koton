@@ -3,16 +3,14 @@
 use std::ops::Range;
 
 use super::annotation::LineGlyph;
-use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
+use super::character_class::CharacterClass;
 use super::cluster::ClusteredParagraph;
-use super::line::{ComposedLine, Measure, TextEnd};
+use super::line::{ComposedLine, Measure, TextEnd, TextStart};
 use super::line_break::TextLine;
-use super::orientation::{ShapedGlyph, ShapedText, TextPart, shape_text};
+use super::orientation::{ShapedGlyph, ShapedText, shape_text};
 use super::style::TextStyle;
-use super::word::Orientation;
 use crate::drawing::Role;
 use crate::font::Font;
-use crate::options::WritingMode;
 
 /// Ruby text over the clusters from `first` to `end`, which leave out the
 /// spaces that the base starts with unless it has only spaces.
@@ -60,7 +58,7 @@ impl Ruby {
             first: clusters.start,
             end: clusters.end,
             extent: shaped.extent,
-            openings: ruby_openings(text, &shaped, style.mode),
+            openings: ruby_openings(&shaped),
             glyphs: shaped.glyphs,
             text_start,
         }
@@ -94,22 +92,6 @@ impl Ruby {
     }
 }
 
-/// Returns the class of the part of the ruby `text`.
-fn ruby_class(text: &str, part: TextPart, mode: WritingMode) -> CharacterClass {
-    let mut following = text[part.start..].chars();
-    let character = following.next().unwrap_or_default();
-    if is_dash_character(character) {
-        return CharacterClass::Inseparable;
-    }
-    let before = text[..part.start].chars().next_back();
-    let is_upright = part.orientation != Orientation::Sideways;
-    if mode == WritingMode::VerticalRl && is_upright {
-        classify_upright(character, before, following.next())
-    } else {
-        classify(character, before, following.next(), mode)
-    }
-}
-
 /// Returns whether ruby characters of these classes are read or drawn as one,
 /// as in Western words, numbers with their symbols, ellipses and dashes.
 fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
@@ -132,18 +114,13 @@ fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
 
 /// Returns the indexes of the glyphs that start a part of the ruby `text`, except between two parts
 /// that stay together.
-fn ruby_openings(text: &str, shaped: &ShapedText, mode: WritingMode) -> Vec<usize> {
-    let ShapedText { glyphs, parts, .. } = shaped;
-    let classes: Vec<_> = parts
-        .iter()
-        .map(|&part| ruby_class(text, part, mode))
-        .collect();
+fn ruby_openings(ShapedText { glyphs, parts, .. }: &ShapedText) -> Vec<usize> {
     let part_of =
         |glyph: &ShapedGlyph| parts.partition_point(|part| part.start <= glyph.text.start) - 1;
     (1..glyphs.len())
         .filter(|&index| {
             let (previous, part) = (part_of(&glyphs[index - 1]), part_of(&glyphs[index]));
-            previous != part && !stay_together(classes[previous], classes[part])
+            previous != part && !stay_together(parts[previous].class, parts[part].class)
         })
         .collect()
 }
@@ -158,22 +135,26 @@ enum BasePlace {
         after: f32,
     },
     LineEnd,
-    /// At the end of a line that has room for the ruby beyond the base.
-    BeforeRoom,
+    /// At an end of a line that has room for the ruby beyond the base.
+    BesideRoom,
 }
 
 impl BasePlace {
     /// Returns the part before the base of the length `excess` by which the ruby is longer.
     ///
-    /// Inside a line, the spaces that the ruby adds on both sides of the base are equal.
-    fn excess_before(self, excess: f32) -> f32 {
+    /// Inside a line, the ruby is in the center of the base when it adds at most `tolerance` to a
+    /// space beside the base. Otherwise, the spaces that it adds on both sides are equal.
+    fn excess_before(self, excess: f32, tolerance: f32) -> f32 {
         match self {
             Self::LineStart => 0.0,
+            Self::Inside { before, after } if excess / 2.0 <= before.min(after) + tolerance => {
+                excess / 2.0
+            }
             Self::Inside { before, after } => {
                 between_zero_and(excess, (excess + before - after) / 2.0)
             }
             Self::LineEnd => excess,
-            Self::BeforeRoom => excess / 2.0,
+            Self::BesideRoom => excess / 2.0,
         }
     }
 }
@@ -222,6 +203,7 @@ impl ClusteredParagraph {
     pub(super) fn make_room_for_ruby(
         &self,
         line: &mut ComposedLine,
+        text_start: TextStart,
         text_end: TextEnd,
         measure: Measure,
     ) {
@@ -234,7 +216,7 @@ impl ClusteredParagraph {
         let start = line.start;
         let bases_end = match text_end {
             TextEnd::HangingMark => line.visible_end - 1,
-            TextEnd::Line | TextEnd::Paragraph => line.visible_end,
+            TextEnd::Line | TextEnd::Paragraph | TextEnd::Room => line.visible_end,
         };
         let mut previous: Option<Previous> = None;
         // The end of the clusters before `next`.
@@ -304,23 +286,26 @@ impl ClusteredParagraph {
 
             let half = excess / 2.0;
             let before = if is_long {
-                let place = if first == start {
+                let has_room = match text_end {
+                    TextEnd::Room => true,
+                    TextEnd::Paragraph => measure.holds(pen + gap_with(half) + base + half),
+                    TextEnd::Line | TextEnd::HangingMark => false,
+                };
+                let place = if first == start && text_start == TextStart::Line {
                     BasePlace::LineStart
-                } else if !at_end {
+                } else if at_end && !has_room {
+                    BasePlace::LineEnd
+                } else if at_end || first == start {
+                    BasePlace::BesideRoom
+                } else {
                     BasePlace::Inside {
                         before: nearest_start.map_or(room_before, |nearest| {
                             between_zero_and(room_before, pen + current_gap - nearest)
                         }),
                         after: room_after,
                     }
-                } else if text_end == TextEnd::Paragraph
-                    && measure.holds(pen + gap_with(half) + base + half)
-                {
-                    BasePlace::BeforeRoom
-                } else {
-                    BasePlace::LineEnd
                 };
-                place.excess_before(excess)
+                place.excess_before(excess, measure.tolerance())
             } else {
                 half
             };
@@ -331,6 +316,9 @@ impl ClusteredParagraph {
                 space,
             });
 
+            if first == start && text_start == TextStart::Room {
+                line.ruby_before = before.max(0.0);
+            }
             if first > start {
                 let gap = &mut line.gaps[first - start];
                 gap.width = gap_with(before);
@@ -354,8 +342,11 @@ impl ClusteredParagraph {
             next = base_end;
 
             if at_end {
-                if first == start {
+                if first == start && text_start == TextStart::Line {
                     line.length = extent.max(base);
+                }
+                if text_end == TextEnd::Room {
+                    line.ruby_after = after.max(0.0);
                 }
             } else if is_long {
                 let gap = &mut line.gaps[base_end - start];
@@ -418,11 +409,11 @@ fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) ->
 
 #[cfg(test)]
 mod tests {
-    use super::super::shape::shape_with_direction;
     use super::super::test_support::*;
-    use super::{BasePlace, between_zero_and};
+    use super::{BasePlace, Ruby, between_zero_and};
     use crate::document::Paragraph;
     use crate::font::Font;
+    use crate::options::WritingMode;
     use harfrust::Direction;
 
     #[test]
@@ -454,15 +445,23 @@ mod tests {
             (1.0, 1.0, 1.5),
             (1.0, 0.0, 2.0),
             (0.0, 0.5, 1.25),
+            (1.75, 4.0, 1.5),
+            (4.0, 1.5, 1.5),
+            (1.375, 4.0, 1.5),
+            (1.25, 4.0, 0.125),
             (4.0, 0.0, 3.0),
             (0.0, 4.0, 0.0),
         ] {
             let place = BasePlace::Inside { before, after };
-            assert_eq!(place.excess_before(3.0), expected, "{before} {after}");
+            assert_eq!(
+                place.excess_before(3.0, 0.125),
+                expected,
+                "{before} {after}"
+            );
         }
-        assert_eq!(BasePlace::LineStart.excess_before(3.0), 0.0);
-        assert_eq!(BasePlace::LineEnd.excess_before(3.0), 3.0);
-        assert_eq!(BasePlace::BeforeRoom.excess_before(3.0), 1.5);
+        assert_eq!(BasePlace::LineStart.excess_before(3.0, 0.0), 0.0);
+        assert_eq!(BasePlace::LineEnd.excess_before(3.0, 0.0), 3.0);
+        assert_eq!(BasePlace::BesideRoom.excess_before(3.0, 0.0), 1.5);
     }
 
     #[test]
@@ -907,14 +906,13 @@ mod tests {
     fn western_words_and_joined_marks_in_ruby_are_not_spread() {
         for font in test_fonts() {
             for vertical in [false, true] {
-                let mut words = vec!["Sky", "Red Sky", "Don’t", "20260", "……", "――"];
+                let mut words = vec!["Sky", "Red Sky", "Don’t", "20260", "1–2", "……", "――"];
                 if !vertical {
-                    words.extend(["1–2", "2026", "AB"]);
+                    words.extend(["2026", "AB"]);
                 }
                 for word in words {
                     let origins = ruby_origins(&font, "漢字漢字", word, vertical);
-                    let shaped =
-                        shape_with_direction(font.face(), word, 8.0, Direction::LeftToRight);
+                    let shaped = shape_letters(font.face(), word, 8.0, Direction::LeftToRight);
                     let length: f32 = shaped.iter().map(|glyph| glyph.advance).sum();
                     assert_eq!(origins.len(), shaped.len());
                     for (origin, glyph) in origins.iter().zip(&shaped) {
@@ -932,7 +930,7 @@ mod tests {
     #[test]
     fn western_words_beside_kana_are_spread_as_one_character() {
         let font = test_font();
-        let width: f32 = shape_with_direction(font.face(), "AB", 8.0, Direction::LeftToRight)
+        let width: f32 = shape_letters(font.face(), "AB", 8.0, Direction::LeftToRight)
             .iter()
             .map(|glyph| glyph.advance)
             .sum();
@@ -940,7 +938,7 @@ mod tests {
         let space = (64.0 - width - 16.0) / 3.0;
         let first = glyph_h_advance(
             &font,
-            shape_with_direction(font.face(), "A", 8.0, Direction::LeftToRight)[0].glyph_id,
+            shape_letters(font.face(), "A", 8.0, Direction::LeftToRight)[0].glyph_id,
             8.0,
         );
         assert!((origins[0] - space / 2.0).abs() < 0.01, "{origins:?}");
@@ -950,9 +948,45 @@ mod tests {
     }
 
     #[test]
+    fn marks_in_ruby_look_the_same_after_western_letters() {
+        for font in test_fonts() {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let last_glyph = |ruby: &str| {
+                    let style = text_style(&font, 16.0, mode);
+                    let ruby = Ruby::shape(style, ruby, 0, 0..1);
+                    let glyph = ruby.glyphs.last().expect("a glyph");
+                    (glyph.glyph_id, glyph.advance)
+                };
+                for mark in ["…", "〜", "、"] {
+                    let [japanese, western] =
+                        ["か", "ABか12"].map(|before| last_glyph(&format!("{before}{mark}")));
+                    assert_eq!(japanese, western, "{mark} {mode:?}");
+                    assert_eq!(
+                        japanese,
+                        last_glyph(&format!("AB{mark}")),
+                        "{mark} {mode:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn symbols_beside_western_letters_and_joined_bars_in_ruby_are_not_spread() {
-        let words = ["Wi\u{2010}Fi", "Wi\u{2011}Fi", "ab·cd", "Love♡", "━━", "——"];
-        let short_words = ["a·b", "3×4", "€100", "\u{2212}5", "C♯", "1–2"];
+        let words = [
+            "Wi\u{2010}Fi",
+            "Wi\u{2011}Fi",
+            "a·b",
+            "ab·cd",
+            "f′(x)",
+            "Love♡",
+            "€100",
+            "\u{2212}5",
+            "1–2",
+            "━━",
+            "——",
+        ];
+        let short_words = ["3×4", "C♯"];
         for font in test_fonts() {
             for vertical in [false, true] {
                 let short_words = short_words.iter().filter(|_| !vertical);
@@ -1151,6 +1185,33 @@ mod tests {
             &[0.0, 20.0, 40.0],
             &[16.0, 24.0, 32.0, 40.0],
         );
+    }
+
+    #[test]
+    fn long_ruby_that_adds_no_space_is_centered_over_its_base() {
+        // The space beside the word has less room for the ruby than the kana.
+        for (before, after) in [("iPhone", "の"), ("の", "iPhone")] {
+            let ruby = Paragraph::new()
+                .text(before)
+                .ruby("形", "かたち")
+                .text(after);
+            let plain = Paragraph::new().text(before).text("形").text(after);
+            for font in test_fonts() {
+                for vertical in [false, true] {
+                    let [body, annotation] = starts_along_line(&font, &ruby, vertical);
+                    let [expected, _] = starts_along_line(&font, &plain, vertical);
+                    let context = format!("{before} vertical {vertical}");
+                    for (start, expected) in body.iter().zip(&expected) {
+                        assert!((start - expected).abs() < 0.01, "{context}: {body:?}");
+                    }
+                    let base = if after == "の" { body.len() - 2 } else { 1 };
+                    for (start, distance) in annotation.iter().zip([-4.0, 4.0, 12.0]) {
+                        let distance = distance - (start - body[base]);
+                        assert!(distance.abs() < 0.01, "{context}: {annotation:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1394,7 +1455,7 @@ mod tests {
     fn vertical_ruby_uses_body_cluster_orientation_rules() {
         let font = test_font();
         let annotation_font_size = TEST_FONT_SIZE / 2.0;
-        let expected = shape_with_direction(
+        let expected = shape_letters(
             font.face(),
             "A‘",
             annotation_font_size,

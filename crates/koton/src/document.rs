@@ -2,6 +2,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::geometry::Size;
+use crate::layout::LayoutError;
+use crate::options::TextAlignment;
 use crate::position::{PositionRange, TextPosition};
 
 /// A text as a sequence of blocks. The index of a block is its place in the sequence.
@@ -141,6 +143,7 @@ pub struct Paragraph {
     text: String,
     /// The runs cover `text` in order. Two runs without a decoration are never adjacent.
     runs: Vec<Run>,
+    format: ParagraphFormat,
 }
 
 impl Paragraph {
@@ -187,6 +190,17 @@ impl Paragraph {
         self
     }
 
+    /// Sets where the lines stand.
+    pub fn with_format(mut self, format: ParagraphFormat) -> Self {
+        self.format = format;
+        self
+    }
+
+    /// Returns where the lines stand.
+    pub fn format(&self) -> &ParagraphFormat {
+        &self.format
+    }
+
     /// Returns the text without ruby.
     pub fn as_str(&self) -> &str {
         &self.text
@@ -201,6 +215,94 @@ impl Paragraph {
 impl From<&str> for Paragraph {
     fn from(text: &str) -> Self {
         Self::new().text(text)
+    }
+}
+
+/// Where the lines of a [`Paragraph`] stand. By default, they fill the length of the lines, and no
+/// space is around the paragraph.
+///
+/// The indents are multiples of the font size of the body, and are 0 or more.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct ParagraphFormat {
+    /// The space before the start of every line.
+    pub indent: f32,
+    /// The space after the end of every line.
+    pub end_indent: f32,
+    /// The space before the start of the first line, after that of `indent`.
+    pub first_indent: f32,
+    /// The space before the start of every line but the first, after that of `indent`.
+    pub rest_indent: f32,
+    /// Where the lines end. With `None`, it is where the options of the layout say.
+    pub alignment: Option<TextAlignment>,
+    /// The number of lines of the body that are left empty before the paragraph.
+    pub lines_before: u32,
+    /// The number of lines of the body that are left empty after the paragraph. None of them starts
+    /// a page.
+    pub lines_after: u32,
+}
+
+impl ParagraphFormat {
+    /// Makes the default format.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the space before the start of every line.
+    pub fn with_indent(mut self, indent: f32) -> Self {
+        self.indent = indent;
+        self
+    }
+
+    /// Sets the space after the end of every line.
+    pub fn with_end_indent(mut self, indent: f32) -> Self {
+        self.end_indent = indent;
+        self
+    }
+
+    /// Sets the space before the start of the first line, after that of every line.
+    pub fn with_first_indent(mut self, indent: f32) -> Self {
+        self.first_indent = indent;
+        self
+    }
+
+    /// Sets the space before the start of every line but the first, after that of every line.
+    pub fn with_rest_indent(mut self, indent: f32) -> Self {
+        self.rest_indent = indent;
+        self
+    }
+
+    /// Sets where the lines end.
+    pub fn with_alignment(mut self, alignment: TextAlignment) -> Self {
+        self.alignment = Some(alignment);
+        self
+    }
+
+    /// Sets the number of empty lines before the paragraph.
+    pub fn with_lines_before(mut self, lines: u32) -> Self {
+        self.lines_before = lines;
+        self
+    }
+
+    /// Sets the number of empty lines after the paragraph.
+    pub fn with_lines_after(mut self, lines: u32) -> Self {
+        self.lines_after = lines;
+        self
+    }
+
+    /// Checks that the indents are 0 or more.
+    pub(crate) fn validate(&self) -> Result<(), LayoutError> {
+        let indents = [
+            ("indent", self.indent),
+            ("end_indent", self.end_indent),
+            ("first_indent", self.first_indent),
+            ("rest_indent", self.rest_indent),
+        ];
+        let is_indent = |value: f32| value.is_finite() && value >= 0.0;
+        match indents.into_iter().find(|&(_, value)| !is_indent(value)) {
+            Some((name, value)) => Err(LayoutError::InvalidLength { name, value }),
+            None => Ok(()),
+        }
     }
 }
 
