@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::character_class::{is_unit, is_western};
+use super::character_class::{is_japanese_width, is_unit, is_western};
 
 /// How characters stand in a vertical line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,10 @@ pub(super) fn oriented_parts(
     let mut parts: Vec<OrientedPart> = Vec::with_capacity(characters.len());
     let mut next = 0;
     while next < characters.len() {
-        let length = word_length(&characters[next..]);
+        let rest = next..characters.len();
+        let length = rest
+            .take_while(|&index| is_in_word(characters, index))
+            .count();
         if length > 0 {
             let word = next..next + length;
             next = word.end;
@@ -90,11 +93,17 @@ fn singles(
     characters.map(move |index| OrientedPart::new(index..index + 1, orientation))
 }
 
-/// Returns the length of the word of half-width characters that `characters` start with.
-fn word_length(characters: &[char]) -> usize {
-    let is_end = |&character: &char| !is_western(character);
-    let end = characters.iter().position(is_end);
-    end.unwrap_or(characters.len())
+/// Returns whether the character at `index` belongs to a word of half-width characters.
+///
+/// A quotation mark that both languages use does when it has no Japanese character inside.
+fn is_in_word(characters: &[char], index: usize) -> bool {
+    let is_japanese =
+        |character: Option<&char>| character.is_some_and(|&inside| is_japanese_width(inside));
+    match characters[index] {
+        '“' | '‘' => !is_japanese(characters.get(index + 1)),
+        '”' | '’' => !is_japanese(index.checked_sub(1).map(|index| &characters[index])),
+        character => is_western(character),
+    }
 }
 
 /// Divides the word at `word` of `characters` into its parts.
@@ -106,11 +115,11 @@ fn word_parts(
     word: Range<usize>,
     is_divided: impl Fn(&Range<usize>) -> bool,
 ) -> Vec<OrientedPart> {
-    let is_word = |character: Option<&char>| character.is_some_and(|&next| is_western(next));
-    let is_space = |character: &&char| **character == ' ';
-    let previous = characters[..word.start].iter().rev().find(|c| !is_space(c));
-    let next = characters[word.end..].iter().find(|c| !is_space(c));
-    let is_alone = !is_word(previous) && !is_word(next);
+    let is_visible = |&index: &usize| characters[index] != ' ';
+    let previous = (0..word.start).rev().find(is_visible);
+    let next = (word.end..characters.len()).find(is_visible);
+    let mut neighbors = previous.into_iter().chain(next);
+    let is_alone = !neighbors.any(|index| is_in_word(characters, index));
     let upright = upright_parts(&characters[word.clone()], word.start);
     upright
         .filter(|parts| {
@@ -174,7 +183,9 @@ mod tests {
         }
         let is_sideways: Vec<bool> = characters
             .iter()
-            .map(|&character| is_western(character) || matches!(character, ' ' | '°'))
+            .map(|&character| {
+                is_western(character) || matches!(character, ' ' | '°' | '“' | '”' | '‘' | '’')
+            })
             .collect();
         let is_divided = |characters: &Range<usize>| {
             let mut run_ends = run_ends.iter();
@@ -224,7 +235,8 @@ mod tests {
     fn other_words_lie_on_their_sides() {
         for text in [
             "12345", "10!!!", "2,000", "3.14", "10:30", "-5", "80%", "iPhone", "ABCDEFGH", "A4",
-            "COVID-19", "200km", "What!?", "é", "Éa", "αβ", "LV.5", "!a", "1a!", "(1)",
+            "COVID-19", "Don’t", "It’s", "“A”", "‘90", "200km", "What!?", "é", "Éa", "αβ", "LV.5",
+            "!a", "1a!", "(1)",
         ] {
             assert_eq!(oriented(&format!("の{text}の")), format!("の[{text}]の"));
         }
@@ -236,6 +248,7 @@ mod tests {
             assert_eq!(oriented(text), format!("[{text}]"));
         }
         assert_eq!(oriented("A　B、C"), "A　B、C");
+        assert_eq!(oriented("“山A”川”A"), "[“]山[A”]川[”]A");
         assert_eq!(oriented("山 A 川"), "山[ ]A[ ]川");
     }
 
