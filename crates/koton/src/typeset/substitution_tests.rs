@@ -415,10 +415,10 @@ fn each_advance_that_matters_is_measured() {
     assert_eq!(with_advance(&complete, '?', 500).substitutions(), []);
 }
 
-/// Returns the complete font with `glyph` as the number of the glyph of `character`, which is
-/// next to no other character of the font.
-fn with_glyph(character: char, glyph: u16) -> Font {
-    let mut data = minimal!("complete").data().to_vec();
+/// Returns `font` with `glyph` as the number of the glyph of `character`, which is next to no
+/// other character of the font.
+fn with_glyph(font: &Font, character: char, glyph: u16) -> Font {
+    let mut data = font.data().to_vec();
     // The segments of a cmap subtable of the format 4: the ends, two bytes, the starts, and the
     // differences between the characters and the glyphs.
     let subtable = table(&data, b"cmap") + 20;
@@ -454,7 +454,7 @@ fn the_format_of_the_outlines_does_not_matter() {
 
 #[test]
 fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
-    let font = with_glyph('丶', 0);
+    let font = with_glyph(&minimal!("complete"), '丶', 0);
     assert_eq!(font.substitutions(), [SesameMark]);
     assert!(!font.has_glyph('丶'));
 }
@@ -463,7 +463,7 @@ fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
 fn a_glyph_beyond_those_of_the_font_has_a_place() {
     for character in ['丶', '山', '─', '…'] {
         for glyph in [70, 5000, u16::MAX] {
-            let font = with_glyph(character, glyph);
+            let font = with_glyph(&minimal!("complete"), character, glyph);
             assert!(font.has_glyph(character), "{character} {glyph}");
             let text = format!("あ{character}あ{character}{character}");
             for mode in [HorizontalTb, VerticalRl] {
@@ -504,6 +504,11 @@ fn vertical_forms_stand_in_for_those_that_the_font_lacks() {
             orientations,
             [(Orientation::Upright, 1), (Orientation::Sideways, 3)]
         );
+
+        // The box for a character without a glyph stays in the center of its cell.
+        let without_kana = with_glyph(&font, 'っ', 0);
+        let drawn = draw(&without_kana, "あっ", VerticalRl);
+        assert_ink(&drawn[1], VerticalRl, (110.0, 190.0), (10.0, 90.0));
 
         // Ruby moves by the parts of its own size.
         let ruby = Paragraph::new().ruby("山川", "あっ");

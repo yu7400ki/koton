@@ -629,6 +629,10 @@ fn characters_without_a_glyph_are_reported_in_the_order_of_the_text() {
             missing("か\u{1AB0}".into(), mode),
             [('\u{1AB0}', position(1, 3))]
         );
+        assert_eq!(
+            missing("\u{378}\u{FE00}".into(), mode),
+            [('\u{378}', position(1, 0))]
+        );
         // Controls, selectors, joiners, separators, and fillers have no form of their own.
         for text in [
             "あ\u{115F}い\u{1160}\u{3164}\u{FFA0}",
