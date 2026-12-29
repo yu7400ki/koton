@@ -662,6 +662,7 @@ mod tests {
         }
     }
 
+    /// JLREQ 2.5.3.
     #[test]
     fn a_measure_is_a_whole_number_of_characters_unless_it_is_shorter_than_one() {
         for (limit, length) in [
@@ -695,6 +696,7 @@ mod tests {
         assert_eq!(changes(10.011), None);
     }
 
+    /// JLREQ 3.1.5.
     #[test]
     fn opening_brackets_are_flush_with_the_line_head() {
         assert_lines("「あい」", 9.0, &[("「あい」", &[-0.5, 0.5, 1.5, 2.5])]);
@@ -706,6 +708,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.1.4.
     #[test]
     fn consecutive_punctuation_is_tightened() {
         assert_lines("あ」「い", 9.0, &[("あ」「い", &[0.0, 1.0, 1.5, 2.5])]);
@@ -741,6 +744,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.1.9.
     #[test]
     fn punctuation_at_the_line_end_keeps_its_space() {
         for mark in ["、", "。", "」"] {
@@ -755,6 +759,7 @@ mod tests {
         }
     }
 
+    /// JLREQ 2.5.1.
     #[test]
     fn a_stop_that_does_not_fit_hangs() {
         for mark in ["、", "。"] {
@@ -959,6 +964,7 @@ mod tests {
         }
     }
 
+    /// JLREQ 2.5.1.
     #[test]
     fn closing_brackets_do_not_hang() {
         assert_lines(
@@ -971,6 +977,7 @@ mod tests {
         );
     }
 
+    /// The note at JLREQ 3.8.3.
     #[test]
     fn spaces_of_punctuation_shrink_to_a_quarter_of_an_em() {
         assert_lines(
@@ -1011,6 +1018,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.8.3.
     #[test]
     fn full_stops_keep_their_space() {
         assert_lines(
@@ -1023,6 +1031,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.8.4.
     #[test]
     fn lines_that_cannot_shrink_spread_their_letters() {
         assert_lines(
@@ -1105,6 +1114,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.2.6.
     #[test]
     fn quarter_em_separates_japanese_from_western() {
         for font in test_fonts() {
@@ -1139,6 +1149,7 @@ mod tests {
         .sum()
     }
 
+    /// JLREQ 3.2.5.
     #[test]
     fn one_or_two_digits_take_one_upright_em() {
         for font in test_fonts() {
@@ -1237,6 +1248,7 @@ mod tests {
         }
     }
 
+    /// JLREQ 3.1.10 and 3.1.11.
     #[test]
     fn dashes_and_ellipses_are_neither_divided_nor_spaced() {
         for mark in ["——", "……"] {

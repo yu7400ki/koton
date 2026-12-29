@@ -291,6 +291,7 @@ mod tests {
         assert_eq!(glyphs(Paragraph::new().text("月1").emphasis("2日")), (2, 2));
     }
 
+    /// JLREQ 3.3.9.
     #[test]
     fn emphasis_skips_punctuation_graphemes() {
         let font = test_font();

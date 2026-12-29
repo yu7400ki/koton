@@ -398,6 +398,7 @@ mod tests {
         row.expect("the last row has every class").2
     }
 
+    /// JLREQ 3.1.2, 3.1.4, and 3.2.6.
     #[test]
     fn every_pair_of_classes_has_the_space_of_the_table() {
         for before in CLASSES {

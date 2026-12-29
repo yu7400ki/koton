@@ -575,6 +575,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
     fn ruby_hangs_over_kana_by_one_ruby_character_at_most() {
         assert_starts(
@@ -699,6 +700,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
     fn rubies_on_both_sides_of_a_kana_do_not_meet() {
         assert_starts(
@@ -804,6 +806,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.6.
     #[test]
     fn short_ruby_is_spread_over_its_base() {
         // The spaces between the characters are twice those at the ends.
@@ -838,6 +841,7 @@ mod tests {
         );
     }
 
+    /// The note at JLREQ 3.3.6.
     #[test]
     fn short_ruby_starts_one_ruby_character_after_its_base_at_most() {
         assert_starts(
@@ -1209,6 +1213,30 @@ mod tests {
             ],
             &[64.0, 72.0, 80.0, 88.0].map(|start| start - shrunk),
         );
+
+        // The ruby fills the space of the opening bracket after its base, so that those of the
+        // three commas shrink.
+        assert_starts(
+            Paragraph::new()
+                .ruby("掌", "かきく")
+                .text("「い、う、え、おか」きく"),
+            &[
+                0.0,
+                16.0,
+                32.0,
+                48.0,
+                64.0 - shrunk,
+                80.0 - shrunk,
+                96.0 - 2.0 * shrunk,
+                112.0 - 2.0 * shrunk,
+                128.0 - 3.0 * shrunk,
+                144.0 - 3.0 * shrunk,
+                160.0 - 3.0 * shrunk,
+                0.0,
+                16.0,
+            ],
+            &[0.0, 8.0, 16.0],
+        );
     }
 
     #[test]
@@ -1249,6 +1277,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
     fn base_with_long_ruby_is_flush_with_the_line_head() {
         assert_starts(
@@ -1263,6 +1292,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
     fn base_with_long_ruby_is_flush_with_the_line_end() {
         assert_starts(
