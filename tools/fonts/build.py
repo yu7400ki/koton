@@ -356,6 +356,10 @@ def build_all_minimal() -> None:
             added={0xFE11: "comma.vert", 0xFE12: "period.vert"},
             features=(DASH_LIGATURE, HALF_WIDTH_DIGITS),
         ),
+        "visible-controls": build_minimal(
+            "visible-controls",
+            added={0x0009: "ichi.kan", 0x0600: "yama.kan", 0x2028: "kawa.kan"},
+        ),
         "only-vrt2": build_minimal(
             "only-vrt2",
             features=(

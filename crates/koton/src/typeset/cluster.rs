@@ -317,15 +317,18 @@ impl ClusterBuilder<'_> {
             ClusterKind::UprightGroup,
             font_size,
             false,
-            shaped.iter().map(|glyph| ClusterGlyph {
-                glyph_id: glyph.glyph_id,
-                size,
-                placement: GlyphPlacement::Upright {
-                    x: glyph.x - width / 2.0,
-                    y: glyph.y + baseline,
-                },
-                text: piece.start + glyph.text.start..piece.start + glyph.text.end,
-            }),
+            shaped
+                .iter()
+                .filter(|glyph| !glyph.is_hidden)
+                .map(|glyph| ClusterGlyph {
+                    glyph_id: glyph.glyph_id,
+                    size,
+                    placement: GlyphPlacement::Upright {
+                        x: glyph.x - width / 2.0,
+                        y: glyph.y + baseline,
+                    },
+                    text: piece.start + glyph.text.start..piece.start + glyph.text.end,
+                }),
         );
     }
 
@@ -395,6 +398,7 @@ impl ClusterBuilder<'_> {
                 has_own_space,
                 glyphs[next_glyph..end_glyph]
                     .iter()
+                    .filter(|glyph| !glyph.is_hidden)
                     .map(|glyph| ClusterGlyph {
                         glyph_id: glyph.glyph_id,
                         size: font_size,
