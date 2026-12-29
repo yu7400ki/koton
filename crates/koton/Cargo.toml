@@ -9,7 +9,7 @@ repository.workspace = true
 readme = "../../README.md"
 keywords = ["japanese", "typesetting", "layout", "vertical", "ruby"]
 categories = ["text-processing"]
-include = ["/src", "/examples"]
+include = ["/src", "/examples", "/LICENSE-*"]
 
 [dependencies]
 harfrust = "0.16.2"
