@@ -108,6 +108,7 @@ private class ContentDigest {
         add(run.end)
         add(run.ruby?.text)
         add(run.emphasis?.name)
+        add(run.orientation?.name)
     }
 
     private fun add(number: Int) = digest.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(0, number))
@@ -158,49 +159,59 @@ class ParagraphBuilder internal constructor() {
     /** The runs cover [text] in order. Two runs without a decoration are never adjacent. */
     private val runs = mutableListOf<TextRun>()
 
-    /** The mark of the enclosing calls of [decorated]. */
+    /** The values of the enclosing calls of [decorated]. */
     private var emphasis: EmphasisMark? = null
+    private var orientation: TextOrientation? = null
 
-    fun text(text: String) = append(text, null, emphasis)
+    fun text(text: String) = append(text)
 
     /** Appends [base] with [ruby] beside it. An empty [ruby] is no ruby. */
-    fun ruby(base: String, ruby: String) = append(base, if (ruby.isEmpty()) null else Ruby(ruby), emphasis)
+    fun ruby(base: String, ruby: String) = append(base, ruby = if (ruby.isEmpty()) null else Ruby(ruby))
 
     /** Appends [base] with [mark] beside each character. */
-    fun emphasis(base: String, mark: EmphasisMark = EmphasisMark.Standard) = append(base, null, mark)
+    fun emphasis(base: String, mark: EmphasisMark = EmphasisMark.Standard) = append(base, emphasis = mark)
 
     /**
      * Appends what [build] appends, with the given decorations. A null keeps the decoration outside of [build].
      *
      * @param emphasis the mark beside each character. Ruby is between the characters and the marks.
+     * @param orientation how letters, digits, and signs of half the width stand in vertical lines. Without one, it
+     * depends on the word that they are in.
      */
-    fun decorated(emphasis: EmphasisMark? = null, build: ParagraphBuilder.() -> Unit) {
-        val outer = this.emphasis
-        this.emphasis = emphasis ?: outer
+    fun decorated(
+        emphasis: EmphasisMark? = null,
+        orientation: TextOrientation? = null,
+        build: ParagraphBuilder.() -> Unit
+    ) {
+        val outerEmphasis = this.emphasis
+        val outerOrientation = this.orientation
+        this.emphasis = emphasis ?: outerEmphasis
+        this.orientation = orientation ?: outerOrientation
         try {
             build(this)
         } finally {
-            this.emphasis = outer
+            this.emphasis = outerEmphasis
+            this.orientation = outerOrientation
         }
     }
 
-    private fun append(base: String, ruby: Ruby?, emphasis: EmphasisMark?) {
+    private fun append(base: String, ruby: Ruby? = null, emphasis: EmphasisMark? = this.emphasis) {
         val start = text.length
         text.append(base)
-        val run = TextRun(start, text.length, ruby, emphasis)
+        val run = TextRun(start, text.length, ruby, emphasis, orientation)
         val last = runs.lastOrNull()
         when {
             run.isDecorated -> runs += run
             base.isEmpty() -> Unit
             last == null || last.isDecorated -> runs += run
-            else -> runs[runs.lastIndex] = TextRun(last.start, run.end, null, null)
+            else -> runs[runs.lastIndex] = TextRun(last.start, run.end, null, null, null)
         }
     }
 
     internal fun build(): Block.Paragraph {
         val text = text.toString()
         val boundary = { offset: Int -> if (text.hasSurrogatePairAcross(offset)) offset + 1 else offset }
-        val runs = runs.map { TextRun(boundary(it.start), boundary(it.end), it.ruby, it.emphasis) }
+        val runs = runs.map { TextRun(boundary(it.start), boundary(it.end), it.ruby, it.emphasis, it.orientation) }
         return Block.Paragraph(text, runs.filter { it.isDecorated || it.start < it.end })
     }
 }
@@ -241,10 +252,17 @@ abstract class Block internal constructor() {
 }
 
 /** A part of a paragraph with one decoration, from [start] to [end] in UTF-16 units. */
-class TextRun internal constructor(val start: Int, val end: Int, val ruby: Ruby?, val emphasis: EmphasisMark?) {
-    internal val isDecorated: Boolean get() = ruby != null || emphasis != null
+class TextRun internal constructor(
+    val start: Int,
+    val end: Int,
+    val ruby: Ruby?,
+    val emphasis: EmphasisMark?,
+    /** How letters, digits, and signs of half the width stand in vertical lines, or null when it depends on their word. */
+    val orientation: TextOrientation?
+) {
+    internal val isDecorated: Boolean get() = ruby != null || emphasis != null || orientation != null
 
-    private val values get() = listOf(start, end, ruby, emphasis)
+    private val values get() = listOf(start, end, ruby, emphasis, orientation)
 
     override fun equals(other: Any?): Boolean = other is TextRun && other.values == values
 
@@ -264,4 +282,13 @@ class Ruby internal constructor(
 enum class EmphasisMark {
     /** The usual mark of the writing mode: `﹅` in vertical lines, and `•` in horizontal ones. */
     Standard
+}
+
+/** How letters, digits, and signs of half the width stand in a vertical line. */
+enum class TextOrientation {
+    /** Upright, one below another. */
+    Upright,
+
+    /** Turned clockwise by 90 degrees. */
+    Sideways
 }
