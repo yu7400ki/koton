@@ -127,8 +127,7 @@ impl Font {
             .collect();
         // A font at the default of all axes has no coordinates.
         normalized_coords.resize(face.axes().iter().count(), 0);
-        let face = ShapingFont::new(face);
-        let measures = Measures::new(&face);
+        let (face, measures) = Measures::of(face);
         Self(Arc::new(FontInner {
             data,
             index,
@@ -183,6 +182,11 @@ impl Font {
             .map_unicode(character)
             .is_some_and(|glyph| glyph.to_u32() != 0)
     }
+
+    /// Returns what the layout does in place of the glyphs and values that the font lacks.
+    pub fn substitutions(&self) -> &[Substitution] {
+        self.0.measures.substitutions()
+    }
 }
 
 /// Returns an error for the first table that the layout needs and `face` does not have.
@@ -217,6 +221,19 @@ pub struct Axis {
     pub min: f32,
     pub default: f32,
     pub max: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Substitution {
+    SesameMark,
+    Dash,
+    LongDash,
+    VerticalForms,
+    VerticalMetrics,
+    LineMetrics,
+    UprightGroups,
+    PunctuationWidth,
 }
 
 #[derive(Debug, Clone, PartialEq)]

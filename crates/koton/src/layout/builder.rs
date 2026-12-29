@@ -3,7 +3,7 @@
 use super::places::Places;
 use super::{LayoutError, LayoutInner, LineImage, MissingCharacter, PlacedCharacter, PlacedLine};
 use crate::document::{Document, Image};
-use crate::drawing::{Orientation, PlacedGlyph, Role, Strand};
+use crate::drawing::{Orientation, PlacedGlyph, Role, Shape, Strand};
 use crate::font::Font;
 use crate::geometry::Rect;
 use crate::options::{Frame, LayoutOptions, Metrics, WritingMode};
@@ -29,6 +29,7 @@ pub(super) struct LayoutBuilder {
     metrics: Metrics,
     places: Places,
     strands: Strands,
+    shapes: Vec<Shape>,
     lines: Vec<PlacedLine>,
     page_starts: Vec<usize>,
     characters: Vec<PlacedCharacter>,
@@ -43,7 +44,8 @@ impl LayoutBuilder {
             frame,
             metrics,
             places: Places::new(frame, metrics),
-            strands: Strands::new(metrics.font_size),
+            strands: Strands::default(),
+            shapes: Vec::new(),
             lines: Vec::new(),
             page_starts: Vec::new(),
             characters: Vec::new(),
@@ -83,6 +85,13 @@ impl LayoutBuilder {
             let origin = self.frame.line_origin(&self.metrics, place);
             self.strands
                 .push_line(origin, &line.glyphs, self.ruby_text.len());
+            let shapes = line.shapes.iter().map(|shape| Shape {
+                kind: shape.kind,
+                role: shape.role,
+                line: self.lines.len(),
+                rect: shape.rect.shifted(origin),
+            });
+            self.shapes.extend(shapes);
             let first_character = self.characters.len();
             let characters = line.characters.iter().map(|character| PlacedCharacter {
                 offset: character.start_byte as u32,
@@ -140,6 +149,7 @@ impl LayoutBuilder {
             lines: self.lines,
             page_starts: self.page_starts,
             strands: self.strands.finish(),
+            shapes: self.shapes,
             characters: self.characters,
             images: self.images,
             ruby_text: self.ruby_text,
@@ -165,79 +175,78 @@ impl LayoutBuilder {
     }
 }
 
-/// Every combination of role and orientation, in the order of [`Layout::glyph_runs`].
-const STRANDS: [(Role, Orientation); 6] = [
-    (Role::Body, Orientation::Upright),
-    (Role::Body, Orientation::Sideways),
-    (Role::Ruby, Orientation::Upright),
-    (Role::Ruby, Orientation::Sideways),
-    (Role::Emphasis, Orientation::Upright),
-    (Role::Emphasis, Orientation::Sideways),
-];
-
 /// Collects the glyphs of the lines of a layout.
-struct Strands([Strand; STRANDS.len()]);
+#[derive(Default)]
+struct Strands {
+    strands: Vec<Strand>,
+    line_count: usize,
+}
 
 impl Strands {
-    fn new(font_size: f32) -> Self {
-        Self(STRANDS.map(|(role, orientation)| Strand {
-            font_index: 0,
-            size: match role {
-                Role::Body => font_size,
-                Role::Ruby | Role::Emphasis => Font::annotation_font_size(font_size),
-            },
-            role,
-            orientation,
-            glyphs: Vec::new(),
-            line_starts: Vec::new(),
-        }))
+    /// Returns the strand for glyphs with these properties, which has a start for each line.
+    fn strand(&mut self, role: Role, orientation: Orientation, size: f32) -> &mut Strand {
+        let is_wanted = |strand: &Strand| {
+            strand.role == role && strand.orientation == orientation && strand.size == size
+        };
+        let index = self.strands.iter().position(is_wanted);
+        let index = index.unwrap_or_else(|| {
+            self.strands.push(Strand {
+                font_index: 0,
+                size,
+                role,
+                orientation,
+                glyphs: Vec::new(),
+                line_starts: vec![0; self.line_count],
+            });
+            self.strands.len() - 1
+        });
+        &mut self.strands[index]
     }
 
     /// Adds a line with `glyphs`, which are relative to `origin`. The text of its rubies starts
     /// at `ruby_start` of that of all rubies.
     fn push_line(&mut self, origin: (f32, f32), glyphs: &[LineGlyph], ruby_start: usize) {
-        for strand in &mut self.0 {
+        for strand in &mut self.strands {
             strand.line_starts.push(strand.glyphs.len());
         }
+        self.line_count += 1;
         let (origin_x, origin_y) = origin;
         for glyph in glyphs {
             let (orientation, x, y) = match glyph.placement {
                 GlyphPlacement::Upright { x, y } => (Orientation::Upright, x, y),
                 GlyphPlacement::Sideways { x, y } => (Orientation::Sideways, x, y),
             };
-            let strand = self
-                .0
-                .iter_mut()
-                .find(|strand| strand.role == glyph.role && strand.orientation == orientation);
             let text_start = match glyph.role {
                 Role::Ruby => ruby_start,
                 Role::Body | Role::Emphasis => 0,
             };
-            if let Some(strand) = strand {
-                strand.glyphs.push(PlacedGlyph {
-                    glyph_id: glyph.glyph_id,
-                    x: origin_x + x,
-                    y: origin_y + y,
-                    text_start: (text_start + glyph.text.start) as u32,
-                    text_end: (text_start + glyph.text.end) as u32,
-                });
-            }
+            let strand = self.strand(glyph.role, orientation, glyph.size);
+            strand.glyphs.push(PlacedGlyph {
+                glyph_id: glyph.glyph_id,
+                x: origin_x + x,
+                y: origin_y + y,
+                text_start: (text_start + glyph.text.start) as u32,
+                text_end: (text_start + glyph.text.end) as u32,
+            });
         }
     }
 
     fn glyph_count(&self) -> usize {
-        self.0.iter().map(|strand| strand.glyphs.len()).sum()
+        self.strands.iter().map(|strand| strand.glyphs.len()).sum()
     }
 
-    /// Returns the strands with a glyph.
-    fn finish(self) -> Vec<Strand> {
-        self.0
-            .into_iter()
-            .filter(|strand| !strand.glyphs.is_empty())
-            .map(|mut strand| {
-                strand.line_starts.push(strand.glyphs.len());
-                strand
-            })
-            .collect()
+    /// Returns the strands in the order of [`Layout::glyph_runs`].
+    ///
+    /// [`Layout::glyph_runs`]: super::Layout::glyph_runs
+    fn finish(mut self) -> Vec<Strand> {
+        for strand in &mut self.strands {
+            strand.line_starts.push(strand.glyphs.len());
+        }
+        let rank = |strand: &Strand| (strand.role as u8, strand.orientation as u8);
+        self.strands.sort_by(|a, b| {
+            let by_size = || b.size.total_cmp(&a.size);
+            rank(a).cmp(&rank(b)).then_with(by_size)
+        });
+        self.strands
     }
 }

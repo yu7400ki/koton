@@ -1,13 +1,15 @@
 //! One line of clusters and its adjustment to the measure.
 
-use super::annotation::{LineGlyph, place_emphasis};
+use super::annotation::{LineGlyph, LineShape, place_emphasis};
 use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
+use super::dash::DashPart;
 use super::line_break::{LineCharacter, TextLine};
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
 use super::style::TextStyle;
-use crate::drawing::Role;
+use crate::drawing::{Role, ShapeKind};
+use crate::geometry::Rect;
 
 /// The part of an em that inexact sums of widths can differ by.
 const TOLERANCE: f32 = 0.01;
@@ -89,11 +91,12 @@ pub(super) struct ComposedLine {
 
 fn can_hang(paragraph: &ClusteredParagraph, index: usize, font_size: f32) -> bool {
     let cluster = &paragraph.clusters[index];
-    // Only the glyphs of full-width cells have a body of half an em.
+    let is_half_width = (cluster.extent - font_size / 2.0).abs() < font_size * TOLERANCE;
     matches!(
         cluster.class,
         CharacterClass::Comma | CharacterClass::FullStop
-    ) && (cluster.extent - font_size / 2.0).abs() < font_size * TOLERANCE
+    ) && is_half_width
+        && !cluster.has_own_space
         && cluster
             .ruby
             .is_none_or(|ruby| paragraph.rubies[ruby].first < index)
@@ -205,7 +208,7 @@ impl ClusteredParagraph {
                 .sum(),
         );
         let last = visible_end - 1;
-        line.end_space = clusters[last].class.line_end_space() * measure.font_size;
+        line.end_space = clusters[last].spacing().line_end_space() * measure.font_size;
         if last > start && can_hang(self, last, measure.font_size) {
             line.hanging_extent = Some(clusters[last].extent);
         }
@@ -320,7 +323,11 @@ impl ComposedLine {
             Fit::Squeezed { amount } => self.adjust(-amount, measure),
         }
 
-        let mut glyphs = Vec::with_capacity(self.end - self.start);
+        let mut line = TextLine {
+            start_byte: paragraph.clusters[self.start].start,
+            glyphs: Vec::with_capacity(self.end - self.start),
+            ..TextLine::default()
+        };
         let mut position = 0.0_f32;
         let mut extent = 0.0_f32;
         let mut characters: Vec<LineCharacter> = Vec::with_capacity(self.end - self.start);
@@ -333,6 +340,8 @@ impl ComposedLine {
             start
         };
         let mut rubies = self.rubies.iter().peekable();
+        // The clusters of the dash that the cluster is a part of.
+        let mut dash_run = 0..0;
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
             position += gap.natural;
@@ -340,23 +349,45 @@ impl ComposedLine {
             if cluster.kind == ClusterKind::Dash
                 && let Some(dash) = &paragraph.dash
             {
-                let is_dash = |index: &usize| paragraph.clusters[*index].kind == ClusterKind::Dash;
-                let before = (self.start..index).rev().take_while(is_dash).count();
-                let after = (index + 1..self.end).take_while(is_dash).count();
-                let (dash_glyphs, shift) = dash.at(before, before + 1 + after, measure.font_size);
-                let (dx, dy) = style.mode.advance(position + shift);
-                glyphs.extend(dash_glyphs.iter().map(|glyph| LineGlyph {
-                    glyph_id: glyph.glyph_id,
-                    placement: glyph.placement.shifted(dx, dy),
-                    role: Role::Body,
-                    text: cluster.start + glyph.text.start..cluster.start + glyph.text.end,
-                }));
+                if index >= dash_run.end {
+                    let is_dash =
+                        |index: &usize| paragraph.clusters[*index].kind == ClusterKind::Dash;
+                    dash_run = index..index + (index..self.end).take_while(is_dash).count();
+                }
+                match dash.at(index - dash_run.start, dash_run.len(), measure.font_size) {
+                    DashPart::Glyphs(glyphs, shift) => {
+                        let (dx, dy) = style.mode.advance(position + shift);
+                        line.glyphs.extend(glyphs.iter().map(|glyph| LineGlyph {
+                            glyph_id: glyph.glyph_id,
+                            size: style.font_size,
+                            placement: glyph.placement.shifted(dx, dy),
+                            role: Role::Body,
+                            text: cluster.start + glyph.text.start..cluster.start + glyph.text.end,
+                        }));
+                    }
+                    DashPart::Rectangle => {
+                        let rest: f32 = (index + 1..dash_run.end)
+                            .map(|next| {
+                                self.gaps[next - self.start].natural
+                                    + paragraph.clusters[next].extent
+                            })
+                            .sum();
+                        let along = (position, position + cluster.extent + rest);
+                        line.shapes.push(LineShape {
+                            kind: ShapeKind::Rectangle,
+                            role: Role::Body,
+                            rect: Rect::from_sides(style.mode, along, style.dash_sides()),
+                        });
+                    }
+                    DashPart::Nothing => {}
+                }
             }
-            glyphs.extend(
+            line.glyphs.extend(
                 paragraph.glyphs[cluster.glyphs.clone()]
                     .iter()
                     .map(|glyph| LineGlyph {
                         glyph_id: glyph.glyph_id,
+                        size: glyph.size,
                         placement: glyph.placement.shifted(dx, dy),
                         role: Role::Body,
                         text: glyph.text.clone(),
@@ -364,7 +395,7 @@ impl ComposedLine {
             );
             if cluster.emphasis {
                 let cluster_text = &text[cluster.start..cluster.end];
-                place_emphasis(style, cluster, cluster_text, position, &mut glyphs);
+                place_emphasis(style, cluster, cluster_text, position, &mut line);
             }
             if let Some(placed) =
                 rubies.next_if(|placed| paragraph.rubies[placed.ruby].first == index)
@@ -376,7 +407,7 @@ impl ComposedLine {
                     position + placed.offset,
                     placed.space,
                     measure.length,
-                    &mut glyphs,
+                    &mut line,
                 );
             }
             let starts = paragraph.character_starts(cluster);
@@ -395,10 +426,9 @@ impl ComposedLine {
             }
         }
         TextLine {
-            start_byte: paragraph.clusters[self.start].start,
-            glyphs,
             characters,
             extent,
+            ..line
         }
     }
 }

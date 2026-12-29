@@ -27,7 +27,7 @@ pub use document::{Block, Decoration, Document, Emphasis, Image, Paragraph, Run}
 pub use drawing::{
     Glyph, GlyphRun, Item, Orientation, Painter, PlacedImage, Role, Shape, ShapeKind,
 };
-pub use font::{Axis, Font, FontData, FontError, Variation};
+pub use font::{Axis, Font, FontData, FontError, Substitution, Variation};
 pub use geometry::{Point, Rect, Size};
 pub use layout::{Hit, Layout, LayoutError, Line, LineRect, MissingCharacter, Page};
 pub use options::{Frame, LayoutOptions, Metrics, WritingMode};

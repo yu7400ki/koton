@@ -6,6 +6,7 @@ use super::annotation::LineGlyph;
 use super::character_class::{CharacterClass, classify, is_dash_character};
 use super::cluster::ClusteredParagraph;
 use super::line::{ComposedLine, Measure, TextEnd};
+use super::line_break::TextLine;
 use super::orientation::{ShapedGlyph, shape_text};
 use super::style::TextStyle;
 use crate::drawing::Role;
@@ -329,7 +330,7 @@ impl ClusteredParagraph {
     }
 }
 
-/// Adds the glyphs of `ruby` from `position` with `space` at each opening,
+/// Adds the glyphs of `ruby` to `line` from `position` with `space` at each opening,
 /// compressed to `limit` when they are longer. `outer` places them outside
 /// emphasis marks.
 pub(super) fn place_ruby(
@@ -339,7 +340,7 @@ pub(super) fn place_ruby(
     position: f32,
     space: f32,
     limit: f32,
-    glyphs: &mut Vec<LineGlyph>,
+    line: &mut TextLine,
 ) {
     let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
     let (band_dx, band_dy) = style.ruby_offset(outer);
@@ -348,8 +349,9 @@ pub(super) fn place_ruby(
         let (dx, dy) = style
             .mode
             .advance(position - glyph.pen + glyph.pen * compression + spread);
-        glyphs.push(LineGlyph {
+        line.glyphs.push(LineGlyph {
             glyph_id: glyph.glyph_id,
+            size: Font::annotation_font_size(style.font_size),
             placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),
             role: Role::Ruby,
             text: ruby.text_start + glyph.text.start..ruby.text_start + glyph.text.end,

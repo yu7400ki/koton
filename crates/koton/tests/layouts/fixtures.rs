@@ -1,8 +1,8 @@
 //! The fonts and the documents of `fixtures`.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, Frame, Layout, LayoutOptions, Paragraph,
-    WritingMode,
+    Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions, Paragraph,
+    Size, WritingMode,
 };
 use serde_json::Value;
 
@@ -15,7 +15,7 @@ pub fn fonts() -> [(&'static str, Font); 2] {
 }
 
 /// Returns the fonts of boxes, most of which lack one part each.
-pub fn minimal_fonts() -> [(&'static str, Font); 12] {
+pub fn minimal_fonts() -> [(&'static str, Font); 21] {
     macro_rules! minimal {
         ($($name:literal)*) => {
             [$((
@@ -29,10 +29,19 @@ pub fn minimal_fonts() -> [(&'static str, Font); 12] {
         "no-sesame-mark.ttf"
         "no-sesame-marks.ttf"
         "no-dash.ttf"
+        "no-dash-characters.ttf"
+        "no-bar.ttf"
+        "no-dash-ligature.ttf"
         "no-long-dash.ttf"
+        "thick-bar.ttf"
+        "high-bar.ttf"
+        "only-em-dash.ttf"
         "no-vertical-forms.ttf"
+        "only-vrt2.ttf"
         "no-vertical-metrics.ttf"
         "tall-line.ttf"
+        "no-line.ttf"
+        "only-hhea.ttf"
         "wide-digits.ttf"
         "narrow-punctuation.ttf"
         "negative-advance.ttf"
@@ -119,7 +128,70 @@ fn read_lengths(value: &Value) -> [f32; 4] {
         .map(|name| value[name].as_f64().expect("a length") as f32)
 }
 
-/// Returns the documents of `fixtures` with their conditions.
+/// Returns a document with line ends in a paragraph, page breaks, and images.
+fn document_of_all_blocks() -> Document {
+    let image = |width, height| Image::new("image", Some(Size { width, height }));
+    Document::from_iter([
+        Block::PageBreak,
+        Paragraph::new()
+            .text("　古い\n時計が、\r\n\n")
+            .ruby("静\nか", "しず")
+            .text("に時を刻んで")
+            .emphasis("いた。\r")
+            .into(),
+        image(40.0, 30.0).into(),
+        image(20.0, 700.0).into(),
+        Paragraph::from("窓辺で").into(),
+        image(7.0, 3.0).into(),
+        Block::PageBreak,
+        Block::PageBreak,
+        Paragraph::from("").into(),
+        Image::new("unknown", None).into(),
+        Paragraph::from("朝の時計が、窓辺で止まった。").into(),
+        image(500.0, 100.0).into(),
+        Block::PageBreak,
+    ])
+}
+
+/// Returns a document whose characters take a substitute in some of the fonts of boxes.
+fn document_of_substitutes() -> Document {
+    let marked = Decoration::new()
+        .with_ruby("かっ、")
+        .with_emphasis(Emphasis::Sesame);
+    Document::from_iter([
+        Paragraph::new()
+            .text("あっ、「か――き―――」・山ー。")
+            .decorated("山川", marked)
+            .text("12か!?A―か")
+            .emphasis("ぁ1き")
+            .into(),
+        Paragraph::from("きか、「か」。「か」・き、").into(),
+    ])
+}
+
+/// Returns the documents of this file with their conditions.
+fn written_cases() -> Vec<Case> {
+    let case = |document: &str, font: (&str, Font), frame: Frame| Case {
+        name: format!("{document} {} {frame:?}", font.0),
+        document: match document {
+            "blocks" => document_of_all_blocks(),
+            _ => document_of_substitutes(),
+        },
+        font: font.1,
+        options: LayoutOptions::new(16.0).with_line_height(24.0),
+        frame,
+    };
+    let grids =
+        [WritingMode::HorizontalTb, WritingMode::VerticalRl].map(|mode| Frame::grid(mode, 8, 6));
+    let frames = grids.into_iter().chain([Frame::continuous(130.0)]);
+    let blocks = frames.map(|frame| case("blocks", ("serif", serif()), frame));
+    let substitutes = minimal_fonts()
+        .into_iter()
+        .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
+    blocks.chain(substitutes).collect()
+}
+
+/// Returns the documents of `fixtures` and of this file with their conditions.
 pub fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
     let probe: Value = serde_json::from_str(include_str!("../../../../fixtures/glyph-probe.json"))
@@ -160,5 +232,6 @@ pub fn cases() -> Vec<Case> {
             read_document(&case["document"]),
         ));
     }
+    cases.extend(written_cases());
     cases
 }

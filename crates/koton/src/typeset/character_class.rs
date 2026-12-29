@@ -53,6 +53,23 @@ const INSEPARABLE: &str = "…‥⋯";
 /// The horizontal bars that are set as one Japanese dash.
 const DASHES: &str = "—―─";
 
+/// The kana whose small forms stand beside the center of the line.
+const SMALL_KANA: &str =
+    "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ";
+
+pub(super) fn is_small_kana(character: char) -> bool {
+    SMALL_KANA.contains(character)
+}
+
+pub(super) fn is_comma_or_full_stop(character: char) -> bool {
+    COMMAS.contains(character) || FULL_STOPS.contains(character)
+}
+
+/// Returns whether `character` is a quotation mark that Western text uses as well.
+pub(super) fn is_shared_quotation_mark(character: char) -> bool {
+    matches!(character, '“' | '”' | '‘' | '’')
+}
+
 /// Returns whether `character` can be a part of a Japanese dash.
 pub(super) fn is_dash_character(character: char) -> bool {
     DASHES.contains(character)
@@ -227,6 +244,7 @@ pub(super) fn upright_half_width_ranges(characters: &[char]) -> Vec<(usize, usiz
 
 #[cfg(test)]
 mod tests {
+    use super::super::spacing::{Spacing, gap_between};
     use super::*;
 
     fn upright(text: &str) -> Vec<String> {
@@ -292,8 +310,11 @@ mod tests {
     #[test]
     fn only_western_letters_and_digits_take_a_space_beside_japanese() {
         let gap = |before: char, after: char| {
-            let class = |character| classify(character, None, None, WritingMode::HorizontalTb);
-            super::super::spacing::gap_between(class(before), class(after)).natural
+            let spacing = |character| Spacing {
+                class: classify(character, None, None, WritingMode::HorizontalTb),
+                has_own_space: false,
+            };
+            gap_between(spacing(before), spacing(after)).natural
         };
         for character in "aZ09éα".chars() {
             assert_eq!(gap('あ', character), 0.25, "{character}");

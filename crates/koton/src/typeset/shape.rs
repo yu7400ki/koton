@@ -4,27 +4,61 @@ use std::ops::{Deref, Range};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use harfrust::{
-    Buffer, Direction, Feature, Font, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont, shape,
+    Buffer, Direction, Feature, Font, FontFuncs, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont,
+    shape,
 };
-use read_fonts::types::Tag;
+use read_fonts::TableProvider;
+use read_fonts::types::{GlyphId, Tag};
 
 use super::character_class::is_japanese_width;
 
 /// The number of plans that a font keeps.
 const PLAN_LIMIT: usize = 16;
 
+/// Vertical metrics that give every glyph one em and put its em box there.
+struct VerticalCells {
+    em: i32,
+    ascender: i32,
+}
+
+impl FontFuncs for VerticalCells {
+    fn glyph_v_advance(&self, _: &ShaperFont, _: GlyphId) -> i32 {
+        -self.em
+    }
+
+    fn glyph_v_origin(&self, font: &ShaperFont, glyph: GlyphId) -> (i32, i32) {
+        (font.glyph_h_advance(glyph) / 2, self.ascender)
+    }
+}
+
 /// A font that reuses the plans of texts with the same properties.
 pub(crate) struct ShapingFont {
     font: Font,
+    /// The metrics of a font that has no vertical ones.
+    vertical_cells: Option<VerticalCells>,
     plans: Mutex<Vec<Arc<ShapePlan>>>,
 }
 
 impl ShapingFont {
-    pub(crate) fn new(font: Font) -> Self {
+    /// `ascender` is the distance from the baseline to the top of the em box in font units.
+    pub(super) fn new(font: Font, ascender: f32) -> Self {
+        let has_vertical_metrics = font
+            .tables()
+            .vmtx()
+            .is_ok_and(|table| !table.v_metrics().is_empty());
+        let vertical_cells = (!has_vertical_metrics).then(|| VerticalCells {
+            em: i32::from(font.units_per_em()),
+            ascender: ascender.round() as i32,
+        });
         Self {
             font,
+            vertical_cells,
             plans: Mutex::default(),
         }
+    }
+
+    pub(super) fn has_vertical_metrics(&self) -> bool {
+        self.vertical_cells.is_none()
     }
 
     /// Returns a plan for `buffer`, whose segment properties are set.
@@ -100,15 +134,29 @@ pub(super) fn shape_with_direction(
     shape_with_features(font, text, font_size, direction, &unkerned_japanese(text))
 }
 
+/// Shapes `text`, whose characters share one em of a vertical line, and returns its width. Digits
+/// have their narrow glyphs.
+pub(super) fn shape_group(font: &ShapingFont, text: &str, font_size: f32) -> (f32, Vec<RunGlyph>) {
+    let features = if text.chars().all(|character| character.is_ascii_digit()) {
+        vec![Feature::new(Tag::new(b"hwid"), 1, ..)]
+    } else {
+        Vec::new()
+    };
+    let glyphs = shape_with_features(font, text, font_size, Direction::LeftToRight, &features);
+    (glyphs.iter().map(|glyph| glyph.advance).sum(), glyphs)
+}
+
 /// Shapes `text` with `features`.
-pub(super) fn shape_with_features(
+fn shape_with_features(
     font: &ShapingFont,
     text: &str,
     font_size: f32,
     direction: Direction,
     features: &[Feature],
 ) -> Vec<RunGlyph> {
-    let shaper = ShaperFont::new(font);
+    let vertical_cells = font.vertical_cells.as_ref();
+    let shaper =
+        ShaperFont::new(font).with_font_funcs(vertical_cells.map(|cells| cells as &dyn FontFuncs));
     let mut buffer = Buffer::new();
     buffer.push_str(text);
     buffer.set_direction(direction);

@@ -19,6 +19,8 @@ mod shape;
 mod spacing;
 mod style;
 #[cfg(test)]
+mod substitution_tests;
+#[cfg(test)]
 pub(crate) mod test_support;
 
 pub(crate) use annotation::LineGlyph;

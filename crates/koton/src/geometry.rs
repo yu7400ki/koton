@@ -46,6 +46,15 @@ impl Rect {
         }
     }
 
+    pub(crate) fn shifted(self, (dx, dy): (f32, f32)) -> Self {
+        Self {
+            left: self.left + dx,
+            top: self.top + dy,
+            right: self.right + dx,
+            bottom: self.bottom + dy,
+        }
+    }
+
     /// Returns the start and the end along the lines.
     pub(crate) fn along(self, mode: WritingMode) -> (f32, f32) {
         match mode {

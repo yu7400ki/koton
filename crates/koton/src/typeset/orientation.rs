@@ -72,19 +72,31 @@ pub(super) fn place_run(
     let center = font.column_center(font_size);
     let shaped = shape_with_direction(font.face(), text, font_size, shaping_direction);
     let extent = shaped.iter().map(|glyph| glyph.advance).sum();
+    // The glyphs that stand for the same characters move together.
+    let mut shift = (0.0, 0.0);
     let glyphs = shaped
         .into_iter()
         .map(|glyph| ShapedGlyph {
             glyph_id: glyph.glyph_id,
-            placement: if mode == WritingMode::VerticalRl && sideways {
-                GlyphPlacement::Sideways {
-                    x: -glyph.y - center,
-                    y: glyph.x,
-                }
-            } else {
-                GlyphPlacement::Upright {
+            placement: match mode {
+                WritingMode::HorizontalTb => GlyphPlacement::Upright {
                     x: glyph.x,
                     y: glyph.y,
+                },
+                WritingMode::VerticalRl if sideways => GlyphPlacement::Sideways {
+                    x: -glyph.y - center,
+                    y: glyph.x,
+                },
+                WritingMode::VerticalRl => {
+                    if let Some(character) = text[glyph.text.clone()].chars().next() {
+                        let origin = (glyph.x, glyph.y - glyph.pen);
+                        shift =
+                            font.vertical_form_shift(character, glyph.glyph_id, origin, font_size);
+                    }
+                    GlyphPlacement::Upright {
+                        x: glyph.x + shift.0,
+                        y: glyph.y + shift.1,
+                    }
                 }
             },
             text: glyph.text,

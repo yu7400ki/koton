@@ -2,7 +2,10 @@
 
 use std::ops::Range;
 
-use koton::{Block, Layout, LineRect, Point, PositionRange, Rect, Role, TextPosition, WritingMode};
+use koton::{
+    Block, Item, Layout, LineRect, Point, PositionRange, Rect, Role, ShapeKind, TextPosition,
+    WritingMode,
+};
 
 use crate::fixtures::{fonts, minimal_fonts};
 use crate::random::Random;
@@ -34,14 +37,21 @@ fn bytes_of_line(layout: &Layout, index: usize) -> Range<usize> {
     range.start().offset..end
 }
 
-/// Checks that the glyphs of each line stand for its text, each character once.
+/// Checks that the glyphs of each line stand for its text, each character once. The dashes of a
+/// line with a shape can have no glyphs.
 fn check_glyph_texts(layout: &Layout, context: &str) {
     for line in layout.lines() {
         let text = paragraph_text(layout, line.block());
         let mut ranges = Vec::new();
+        let mut has_rectangle = false;
         for item in line.items() {
-            let koton::Item::Glyphs(run) = item else {
-                continue;
+            let run = match item {
+                Item::Glyphs(run) => run,
+                Item::Shape(shape) => {
+                    has_rectangle |= shape.kind == ShapeKind::Rectangle;
+                    continue;
+                }
+                _ => continue,
             };
             for glyph in run.glyphs() {
                 match (run.role(), glyph.text()) {
@@ -57,12 +67,19 @@ fn check_glyph_texts(layout: &Layout, context: &str) {
         ranges.sort_unstable_by_key(|range| range.start);
         let bytes = bytes_of_line(layout, line.index());
         let shown = text[bytes.clone()].trim_end_matches(['\r', '\n']).len();
-        let end = ranges.iter().fold(bytes.start, |end, range| {
-            assert_eq!(range.start, end, "{context}: {ranges:?} is not {bytes:?}");
-            range.end
-        });
         let expected = bytes.start + shown;
-        assert_eq!(end, expected, "{context}: {ranges:?} is not {bytes:?}");
+        let mut end = bytes.start;
+        for range in ranges.iter().chain([&(expected..expected)]) {
+            let is_shape = has_rectangle
+                && text
+                    .get(end..range.start)
+                    .is_some_and(|part| part.chars().all(|character| "—―─".contains(character)));
+            assert!(
+                range.start == end || is_shape,
+                "{context}: {ranges:?} is not {bytes:?}"
+            );
+            end = range.end;
+        }
     }
 }
 

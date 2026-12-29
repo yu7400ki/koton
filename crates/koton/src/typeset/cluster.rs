@@ -2,20 +2,20 @@
 
 use std::ops::Range;
 
-use harfrust::{Direction, Feature};
 use icu_properties::CodePointSetData;
 use icu_properties::props::DefaultIgnorableCodePoint;
 use icu_segmenter::GraphemeClusterSegmenter;
-use read_fonts::types::Tag;
 
 use super::character_class::{
-    CharacterClass, classify, is_unit, japanese_dashes, upright_half_width_ranges,
+    CharacterClass, classify, is_shared_quotation_mark, is_unit, japanese_dashes,
+    upright_half_width_ranges,
 };
 use super::dash::DashGlyphs;
+use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_run};
 use super::ruby::Ruby;
-use super::shape::shape_with_features;
-use super::spacing::{Gap, gap_between};
+use super::shape::shape_group;
+use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use crate::document::Paragraph;
 use crate::font::Font;
@@ -32,6 +32,8 @@ pub(super) struct Cluster {
     pub(super) end: usize,
     pub(super) class: CharacterClass,
     pub(super) extent: f32,
+    /// Whether the cluster is a punctuation mark whose space is a part of its extent.
+    pub(super) has_own_space: bool,
     pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
     pub(super) emphasis: bool,
@@ -51,6 +53,7 @@ pub(super) enum ClusterKind {
 #[derive(Debug)]
 pub(super) struct ClusterGlyph {
     pub(super) glyph_id: u32,
+    pub(super) size: f32,
     pub(super) placement: GlyphPlacement,
     /// The bytes of the paragraph that the glyph stands for.
     pub(super) text: Range<usize>,
@@ -74,6 +77,19 @@ pub(super) struct ClusteredParagraph {
     pub(super) missing_characters: Vec<(usize, char)>,
     pub(super) dash: Option<DashGlyphs>,
 }
+
+impl Cluster {
+    /// Returns what the spaces beside the cluster depend on.
+    pub(super) fn spacing(&self) -> Spacing {
+        Spacing {
+            class: self.class,
+            has_own_space: self.has_own_space,
+        }
+    }
+}
+
+/// The part of a length by which rounding can change it.
+const ROUNDING: f32 = 1e-4;
 
 impl ClusteredParagraph {
     /// Returns the start of each part of `cluster` that has a box of its own.
@@ -148,15 +164,6 @@ fn missing_characters<'a>(
         }
     }
     missing
-}
-
-/// Returns the features that set a text of digits alone in narrow glyphs.
-fn half_width_digits(text: &str) -> Vec<Feature> {
-    if text.chars().all(|character| character.is_ascii_digit()) {
-        vec![Feature::new(Tag::new(b"hwid"), 1, ..)]
-    } else {
-        Vec::new()
-    }
 }
 
 /// Splits `text` into the pieces that are set in one way each.
@@ -260,6 +267,7 @@ impl ClusterBuilder<'_> {
         piece: &Piece,
         kind: ClusterKind,
         extent: f32,
+        has_own_space: bool,
         glyphs: impl Iterator<Item = ClusterGlyph>,
     ) {
         let first_glyph = self.glyphs.len();
@@ -269,6 +277,7 @@ impl ClusterBuilder<'_> {
             end: piece.end,
             class: piece_class(piece, self.style.mode),
             extent,
+            has_own_space,
             glyphs: first_glyph..self.glyphs.len(),
             kind,
             emphasis: false,
@@ -294,23 +303,26 @@ impl ClusterBuilder<'_> {
     /// Adds a cluster for `piece`, whose characters share one em of a vertical line.
     fn push_group(&mut self, piece: &Piece) {
         let text = &self.text[piece.start..piece.end];
-        let shaped = shape_with_features(
-            self.style.font.face(),
-            text,
-            self.style.font_size,
-            Direction::LeftToRight,
-            &half_width_digits(text),
-        );
+        let TextStyle {
+            font, font_size, ..
+        } = self.style;
+        let mut size = font_size;
+        let (mut width, mut shaped) = shape_group(font.face(), text, size);
+        if width > font_size * (1.0 + ROUNDING) {
+            size = font.group_font_size(font_size);
+            (width, shaped) = shape_group(font.face(), text, size);
+        }
         let glyph_texts = shaped.iter().map(|glyph| (glyph.glyph_id, &glyph.text));
         self.note_missing(piece.start, text, glyph_texts);
-        let width: f32 = shaped.iter().map(|glyph| glyph.advance).sum();
-        let baseline = self.style.font.column_ascent(self.style.font_size);
+        let baseline = font.column_center(size) + font.column_width(font_size) / 2.0;
         self.push(
             piece,
             ClusterKind::UprightGroup,
-            self.style.font_size,
+            font_size,
+            false,
             shaped.iter().map(|glyph| ClusterGlyph {
                 glyph_id: glyph.glyph_id,
+                size,
                 placement: GlyphPlacement::Upright {
                     x: glyph.x - width / 2.0,
                     y: glyph.y + baseline,
@@ -361,21 +373,29 @@ impl ClusterBuilder<'_> {
                 ..pieces[index]
             };
             let class = piece_class(&piece, self.style.mode);
-            let trimmed = class.is_half_body() && (advance - font_size).abs() < font_size * 0.01;
+            let trimmed = class.is_half_body() && is_full_advance(advance, font_size);
             let (offset, body) = if trimmed {
                 (class.body_offset() * font_size, advance / 2.0)
             } else {
                 (0.0, advance)
             };
+            // A combining mark without a glyph of its own can add to the advance of the cluster.
+            let is_full_width = glyphs
+                .get(next_glyph)
+                .is_none_or(|glyph| is_full_advance(glyph.advance, font_size));
+            let has_own_space =
+                class.is_half_body() && !is_full_width && !is_shared_quotation_mark(piece.first);
             let (dx, dy) = self.style.mode.advance(-(start_pen + offset));
             self.push(
                 &piece,
                 ClusterKind::Plain,
                 body,
+                has_own_space,
                 glyphs[next_glyph..end_glyph]
                     .iter()
                     .map(|glyph| ClusterGlyph {
                         glyph_id: glyph.glyph_id,
+                        size: font_size,
                         placement: glyph.placement.shifted(dx, dy),
                         text: first.start + glyph.text.start..first.start + glyph.text.end,
                     }),
@@ -419,7 +439,13 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             let (segment, rest) = pieces.split_at(length);
             match first.setting {
                 Setting::Dash => {
-                    builder.push(first, ClusterKind::Dash, font_size, std::iter::empty());
+                    builder.push(
+                        first,
+                        ClusterKind::Dash,
+                        font_size,
+                        false,
+                        std::iter::empty(),
+                    );
                 }
                 Setting::Group => builder.push_group(first),
                 _ => builder.push_shaped(segment),
@@ -469,7 +495,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             let Some(previous) = index.checked_sub(1).map(|index| &clusters[index]) else {
                 return Gap::default();
             };
-            let gap = gap_between(previous.class, cluster.class).scaled(font_size);
+            let gap = gap_between(previous.spacing(), cluster.spacing()).scaled(font_size);
             if cluster.ruby.is_some() && cluster.ruby == previous.ruby {
                 gap.rigid()
             } else {

@@ -94,16 +94,6 @@ impl CharacterClass {
         matches!(self, Self::IdeographicSpace | Self::WesternSpace)
     }
 
-    /// Returns the space in ems after a cluster of this class at a line end
-    /// that has room for it.
-    pub(super) fn line_end_space(self) -> f32 {
-        match self {
-            Self::Closing | Self::Comma | Self::FullStop => HALF,
-            Self::MiddleDot => QUARTER,
-            _ => 0.0,
-        }
-    }
-
     /// Returns the part in ems of a cluster of this class that the ruby of the
     /// cluster `after` it can cover, or of the one before it.
     pub(super) fn ruby_overhang(self, after: bool) -> f32 {
@@ -168,11 +158,54 @@ fn natural_gap(before: CharacterClass, after: CharacterClass) -> f32 {
     }
 }
 
-/// Returns the space in ems between clusters of the classes `before` and
-/// `after`, which follow each other on a line.
-pub(super) fn gap_between(before: CharacterClass, after: CharacterClass) -> Gap {
+/// What the spaces beside a cluster depend on.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Spacing {
+    pub(super) class: CharacterClass,
+    /// Whether the cluster is a punctuation mark whose space is a part of its extent.
+    pub(super) has_own_space: bool,
+}
+
+impl Spacing {
+    /// Returns the space in ems after the cluster at a line end that has room for it.
+    pub(super) fn line_end_space(self) -> f32 {
+        use CharacterClass::*;
+        match self.class {
+            _ if self.has_own_space => 0.0,
+            Closing | Comma | FullStop => HALF,
+            MiddleDot => QUARTER,
+            _ => 0.0,
+        }
+    }
+}
+
+/// Returns the part of the natural space between two clusters that is left when at least one of
+/// them has its own space.
+fn remaining_gap(before: Spacing, after: Spacing) -> f32 {
     use CharacterClass::*;
-    let natural = natural_gap(before, after);
+    let has_space_after = matches!(before.class, Closing | Comma | FullStop);
+    match (before.has_own_space, after.has_own_space) {
+        (false, false) => natural_gap(before.class, after.class),
+        (true, true) => 0.0,
+        (true, false) => match after.class {
+            Opening if has_space_after => HALF,
+            MiddleDot => QUARTER,
+            _ => 0.0,
+        },
+        (false, true) => match (before.class, after.class) {
+            (MiddleDot, _) => QUARTER,
+            (Closing, MiddleDot) => 0.0,
+            (_, Opening | MiddleDot) if has_space_after => HALF,
+            _ => 0.0,
+        },
+    }
+}
+
+/// Returns the space in ems between two clusters that follow each other on a line.
+pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
+    use CharacterClass::*;
+    let natural = remaining_gap(before, after);
+    let (before, after) = (before.class, after.class);
     let mut gap = Gap {
         natural,
         ..Gap::default()
@@ -214,6 +247,61 @@ mod tests {
     use super::CharacterClass::*;
     use super::*;
 
+    fn spacing(class: CharacterClass, has_own_space: bool) -> Spacing {
+        Spacing {
+            class,
+            has_own_space,
+        }
+    }
+
+    fn full_width_gap(before: CharacterClass, after: CharacterClass) -> Gap {
+        gap_between(spacing(before, false), spacing(after, false))
+    }
+
+    #[test]
+    fn a_mark_with_its_own_space_adds_none() {
+        for (before, after, only_before, only_after) in [
+            // The natural space when only the first or only the second mark has its own.
+            (Closing, Kana, 0.0, HALF),
+            (Comma, Ideograph, 0.0, HALF),
+            (FullStop, Western, 0.0, HALF),
+            (MiddleDot, Kana, 0.0, QUARTER),
+            (Opening, Kana, 0.0, 0.0),
+            (Kana, Opening, HALF, 0.0),
+            (Kana, MiddleDot, QUARTER, 0.0),
+            (Kana, Closing, 0.0, 0.0),
+            (Closing, Opening, HALF, HALF),
+            (FullStop, Opening, HALF, HALF),
+            (Closing, Closing, 0.0, 0.0),
+            (Opening, Opening, 0.0, 0.0),
+            (Opening, MiddleDot, QUARTER, 0.0),
+            (Closing, MiddleDot, QUARTER, 0.0),
+            (Comma, MiddleDot, QUARTER, HALF),
+            (MiddleDot, MiddleDot, QUARTER, QUARTER),
+            (MiddleDot, Opening, 0.0, QUARTER),
+            (MiddleDot, Closing, 0.0, QUARTER),
+            (IdeographicSpace, Opening, 0.0, 0.0),
+        ] {
+            let context = format!("{before:?} {after:?}");
+            if [Opening, Closing, Comma, FullStop, MiddleDot].contains(&before) {
+                let gap = gap_between(spacing(before, true), spacing(after, false));
+                assert_eq!(gap.natural, only_before, "{context}");
+                assert!(gap.natural > 0.0 || gap.minimum() == 0.0, "{context}");
+            }
+            if [Opening, Closing, Comma, FullStop, MiddleDot].contains(&after) {
+                let gap = gap_between(spacing(before, false), spacing(after, true));
+                assert_eq!(gap.natural, only_after, "{context}");
+                assert!(gap.natural > 0.0 || gap.minimum() == 0.0, "{context}");
+                let gap = gap_between(spacing(before, true), spacing(after, true));
+                assert_eq!((gap.natural, gap.minimum()), (0.0, 0.0), "{context}");
+            }
+        }
+        for class in [Closing, Comma, FullStop, MiddleDot] {
+            assert!(spacing(class, false).line_end_space() > 0.0);
+            assert_eq!(spacing(class, true).line_end_space(), 0.0);
+        }
+    }
+
     #[test]
     fn consecutive_punctuation_shares_its_space() {
         for (before, after, expected) in [
@@ -249,7 +337,7 @@ mod tests {
             (Kana, WesternSpace, 0.0),
         ] {
             assert_eq!(
-                gap_between(before, after).natural,
+                full_width_gap(before, after).natural,
                 expected,
                 "{before:?} {after:?}"
             );
@@ -296,20 +384,20 @@ mod tests {
             (Kana, Inseparable),
             (IdeographicSpace, Kana),
         ] {
-            let growth: f32 = gap_between(before, after).stretch.iter().sum();
+            let growth: f32 = full_width_gap(before, after).stretch.iter().sum();
             assert!((growth - 1.0 / 6.0).abs() < 1e-6, "{before:?} {after:?}");
         }
-        let growth: f32 = gap_between(WesternSpace, Western).stretch.iter().sum();
+        let growth: f32 = full_width_gap(WesternSpace, Western).stretch.iter().sum();
         assert_eq!(growth, QUARTER);
     }
 
     #[test]
     fn full_stops_and_joined_marks_keep_their_space() {
-        assert_eq!(gap_between(FullStop, Kana).minimum(), HALF);
-        assert_eq!(gap_between(Comma, Kana).minimum(), QUARTER);
-        assert_eq!(gap_between(Kana, Opening).minimum(), QUARTER);
-        assert_eq!(gap_between(Kana, MiddleDot).minimum(), 0.0);
-        assert_eq!(gap_between(Kana, Western).minimum(), EIGHTH);
+        assert_eq!(full_width_gap(FullStop, Kana).minimum(), HALF);
+        assert_eq!(full_width_gap(Comma, Kana).minimum(), QUARTER);
+        assert_eq!(full_width_gap(Kana, Opening).minimum(), QUARTER);
+        assert_eq!(full_width_gap(Kana, MiddleDot).minimum(), 0.0);
+        assert_eq!(full_width_gap(Kana, Western).minimum(), EIGHTH);
         for (before, after) in [
             (Inseparable, Inseparable),
             (Dividing, Dividing),
@@ -320,7 +408,7 @@ mod tests {
             (Opening, Kana),
         ] {
             assert_eq!(
-                gap_between(before, after),
+                full_width_gap(before, after),
                 Gap::default(),
                 "{before:?} {after:?}"
             );

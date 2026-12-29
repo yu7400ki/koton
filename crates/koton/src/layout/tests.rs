@@ -736,25 +736,6 @@ fn line_offset(layout: &Layout, index: usize) -> f32 {
 }
 
 #[test]
-fn a_font_without_the_mark_leaves_the_emphasis_out() {
-    let layout = |data: &'static [u8]| {
-        let font = Font::from_data(data, 0).expect("the font loads");
-        let document = Document::from_iter([Paragraph::new().emphasis("あ").into()]);
-        let layout = layout_continuous(&font, &document, 100.0);
-        layout
-            .glyph_runs()
-            .map(|run| run.role())
-            .collect::<Vec<_>>()
-    };
-    let [with, without]: [&[u8]; 2] = [
-        include_bytes!("../../../../fixtures/fonts/minimal/complete.ttf"),
-        include_bytes!("../../../../fixtures/fonts/minimal/no-sesame-mark.ttf"),
-    ];
-    assert_eq!(layout(with), [Role::Body, Role::Emphasis]);
-    assert_eq!(layout(without), [Role::Body]);
-}
-
-#[test]
 fn a_page_passes_its_items_to_the_painter() {
     #[derive(Default)]
     struct Recorder(Vec<(Role, Orientation, usize)>);

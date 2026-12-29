@@ -7,15 +7,19 @@ use icu_properties::props::GeneralCategory;
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::cluster::{Cluster, ClusterKind};
+use super::line_break::TextLine;
+use super::measures::EmphasisMark;
 use super::orientation::GlyphPlacement;
 use super::style::TextStyle;
-use crate::drawing::Role;
+use crate::drawing::{Role, ShapeKind};
+use crate::geometry::Rect;
 use crate::options::WritingMode;
 
 /// A glyph and its place from the start of a line.
 #[derive(Debug)]
 pub(crate) struct LineGlyph {
     pub(crate) glyph_id: u32,
+    pub(crate) size: f32,
     pub(crate) placement: GlyphPlacement,
     pub(crate) role: Role,
     /// The bytes that the glyph stands for: of the paragraph for the body, and of
@@ -24,6 +28,17 @@ pub(crate) struct LineGlyph {
     /// [`ComposedParagraph::ruby_text`]: super::line_break::ComposedParagraph::ruby_text
     pub(crate) text: Range<usize>,
 }
+
+/// A figure in place of glyphs, whose rectangle is relative to the origin of a line.
+#[derive(Debug)]
+pub(crate) struct LineShape {
+    pub(crate) kind: ShapeKind,
+    pub(crate) role: Role,
+    pub(crate) rect: Rect,
+}
+
+/// The diameter in ems of an emphasis mark in a font without a glyph for one.
+const DOT_DIAMETER: f32 = 0.2;
 
 fn is_punctuation(character: char) -> bool {
     let category = CodePointMapData::<GeneralCategory>::new().get(character);
@@ -89,18 +104,16 @@ impl TextStyle<'_> {
     }
 }
 
-/// Adds an emphasis mark at the center of each character of `cluster`, which
+/// Adds an emphasis mark to `line` at the center of each character of `cluster`, which
 /// starts at `position` and has the characters of `text`.
 pub(super) fn place_emphasis(
     style: TextStyle<'_>,
     cluster: &Cluster,
     text: &str,
     position: f32,
-    glyphs: &mut Vec<LineGlyph>,
+    line: &mut TextLine,
 ) {
-    let Some((glyph_id, (origin_x, origin_y))) = style.font.emphasis_mark(style.font_size) else {
-        return;
-    };
+    let font_size = style.font_size;
     let boundaries: Vec<usize> = match cluster.kind {
         ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
         ClusterKind::Dash | ClusterKind::UprightGroup => vec![0, text.len()],
@@ -112,15 +125,40 @@ pub(super) fn place_emphasis(
             continue;
         }
         let (dx, dy) = style.mode.advance(position + step * (index as f32 + 0.5));
-        glyphs.push(LineGlyph {
-            glyph_id,
-            placement: GlyphPlacement::Upright {
-                x: band_x + origin_x + dx,
-                y: band_y + origin_y + dy,
-            },
-            role: Role::Emphasis,
-            text: 0..0,
-        });
+        match *style.font.emphasis_mark() {
+            EmphasisMark::Glyph {
+                glyph_id,
+                center: (center_x, center_y),
+                ..
+            } => {
+                let size = style.font.emphasis_font_size(font_size);
+                let scale = style.font.font_scale(size);
+                line.glyphs.push(LineGlyph {
+                    glyph_id,
+                    size,
+                    placement: GlyphPlacement::Upright {
+                        x: band_x + -center_x * scale + dx,
+                        y: band_y + center_y * scale + dy,
+                    },
+                    role: Role::Emphasis,
+                    text: 0..0,
+                });
+            }
+            EmphasisMark::Dot => {
+                let (x, y) = (band_x + dx, band_y + dy);
+                let radius = DOT_DIAMETER * font_size / 2.0;
+                line.shapes.push(LineShape {
+                    kind: ShapeKind::Ellipse,
+                    role: Role::Emphasis,
+                    rect: Rect {
+                        left: x - radius,
+                        top: y - radius,
+                        right: x + radius,
+                        bottom: y + radius,
+                    },
+                });
+            }
+        }
     }
 }
 
@@ -131,8 +169,7 @@ mod tests {
     use crate::font::Font;
 
     fn mark_id(font: &Font) -> u32 {
-        let (glyph_id, _) = font.emphasis_mark(TEST_FONT_SIZE).expect("a mark");
-        glyph_id
+        font.face().ink_of('丶').expect("a mark").0
     }
 
     #[test]

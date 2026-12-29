@@ -143,7 +143,7 @@ GLYPHS: dict[str, Glyph] = {
     "middledot.full": (EM, (400, 280, 600, 480)),
     "ellipsis": (EM, (100, 340, 900, 420)),
     "sesame": (EM, (350, 230, 700, 580)),
-    "sesame.white": (EM, (200, 100, 800, 700)),
+    "sesame.dot": (EM, (200, 130, 800, 630)),
     "a.hira": (EM, FULL),
     "ka.hira": (EM, FULL),
     "ki.hira": (EM, FULL),
@@ -194,7 +194,7 @@ CHARACTERS: dict[int, str] = {
     0x4E36: "sesame",
     0x5C71: "yama.kan",
     0x5DDD: "kawa.kan",
-    0xFE45: "sesame.white",
+    0xFE45: "sesame.dot",
     0xFF01: "exclam.full",
     **{0x30 + digit: f"digit{digit}" for digit in range(10)},
 }
@@ -265,6 +265,11 @@ def build_minimal(
     return builder.font
 
 
+def without_os2(font: TTFont) -> TTFont:
+    del font["OS/2"]
+    return font
+
+
 def build_weights() -> TTFont:
     """Builds a font with a `wght` axis on which `A` and `a` grow wider."""
     light = build_minimal("variable")
@@ -294,13 +299,53 @@ def build_all_minimal() -> None:
             changed={"horizontalbar": short_bar, "emdash": short_bar},
             features=(HALF_WIDTH_DIGITS, VERTICAL_FORMS),
         ),
+        "no-dash-characters": build_minimal(
+            "no-dash-characters",
+            without=(0x2014, 0x2015, 0x2500),
+            features=(HALF_WIDTH_DIGITS, VERTICAL_FORMS),
+        ),
+        "no-bar": build_minimal(
+            "no-bar",
+            without=(0x2500,),
+            changed={"horizontalbar": short_bar, "emdash": short_bar},
+            features=(HALF_WIDTH_DIGITS, VERTICAL_FORMS),
+        ),
+        "no-dash-ligature": build_minimal(
+            "no-dash-ligature", features=(HALF_WIDTH_DIGITS, VERTICAL_FORMS)
+        ),
         "no-long-dash": build_minimal("no-long-dash", without=(0x2500,)),
+        "thick-bar": build_minimal(
+            "thick-bar", changed={"boxhorizontal": (EM, (0, 340, 1000, 420))}
+        ),
+        "high-bar": build_minimal(
+            "high-bar", changed={"boxhorizontal": (EM, (0, 400, 1000, 440))}
+        ),
+        "only-em-dash": build_minimal(
+            "only-em-dash",
+            without=(0x2015, 0x2500),
+            changed={"emdash": (800, (50, 300, 750, 350))},
+            features=(HALF_WIDTH_DIGITS, VERTICAL_FORMS),
+        ),
         "no-vertical-forms": build_minimal(
             "no-vertical-forms", features=(DASH_LIGATURE, HALF_WIDTH_DIGITS)
         ),
+        "only-vrt2": build_minimal(
+            "only-vrt2",
+            features=(
+                DASH_LIGATURE,
+                HALF_WIDTH_DIGITS,
+                VERTICAL_FORMS.replace("feature vert", "feature vrt2").replace("} vert;", "} vrt2;"),
+            ),
+        ),
         "no-vertical-metrics": build_minimal("no-vertical-metrics", vertical_metrics=False),
         "tall-line": build_minimal("tall-line", line=(1160, -288)),
-        "wide-digits": build_minimal("wide-digits", features=(DASH_LIGATURE, VERTICAL_FORMS)),
+        "no-line": build_minimal("no-line", line=(0, 0)),
+        "only-hhea": without_os2(build_minimal("only-hhea", line=(900, -100))),
+        "wide-digits": build_minimal(
+            "wide-digits",
+            changed={"digit3": (600, (60, 0, 540, 700))},
+            features=(DASH_LIGATURE, VERTICAL_FORMS),
+        ),
         "narrow-punctuation": build_minimal(
             "narrow-punctuation",
             changed={

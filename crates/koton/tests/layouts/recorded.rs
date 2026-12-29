@@ -16,17 +16,31 @@ const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/layouts.
 /// Returns the function that names the glyphs of the font of `layout`.
 ///
 /// The names are the CIDs, which stay the same when the subsets of the fonts get more
-/// characters, unlike the glyph numbers.
-fn glyph_names(layout: &Layout) -> impl Fn(u32) -> u16 {
+/// characters, unlike the glyph numbers. A font without CIDs has the numbers.
+fn glyph_names(layout: &Layout) -> impl Fn(u32) -> u32 {
     let font = &layout.fonts()[0];
     let font = FontRef::from_index(font.data(), font.index()).expect("a font");
-    let table = font.data_for_tag(Tag::new(b"CFF ")).expect("a CFF table");
-    let table = CffFontRef::new_cff(table.as_bytes(), 0, None).expect("a CFF font");
-    let charset = table.charset().expect("a charset");
-    move |id| {
-        let cid = charset.string_id(GlyphId::new(id)).expect("a CID");
-        cid.to_u16()
+    let charset = font.data_for_tag(Tag::new(b"CFF ")).map(|table| {
+        let table = CffFontRef::new_cff(table.as_bytes(), 0, None).expect("a CFF font");
+        table.charset().expect("a charset")
+    });
+    move |id| match &charset {
+        Some(charset) => {
+            let cid = charset.string_id(GlyphId::new(id)).expect("a CID");
+            cid.to_u16().into()
+        }
+        None => id,
     }
+}
+
+fn describe_rect(rect: Rect) -> String {
+    let Rect {
+        left,
+        top,
+        right,
+        bottom,
+    } = rect;
+    format!("{left} {top} {right} {bottom}")
 }
 
 fn describe(case: &Case) -> String {
@@ -38,19 +52,22 @@ fn describe(case: &Case) -> String {
     write(format!("pages {} {}", size.width, size.height));
     for line in layout.lines() {
         let TextPosition { block, offset } = line.range().start();
-        let Rect {
-            left,
-            top,
-            right,
-            bottom,
-        } = line.rect();
-        let page = line.page();
-        write(format!(
-            "line {block}:{offset} page {page} rect {left} {top} {right} {bottom}"
-        ));
+        let (page, rect) = (line.page(), describe_rect(line.rect()));
+        write(format!("line {block}:{offset} page {page} rect {rect}"));
         for item in line.items() {
-            let Item::Glyphs(run) = item else {
-                panic!("{item:?} is not a run of glyphs");
+            let run = match item {
+                Item::Glyphs(run) => run,
+                Item::Shape(shape) => {
+                    let rect = describe_rect(shape.rect);
+                    write(format!("{:?} {:?} {rect}", shape.role, shape.kind));
+                    continue;
+                }
+                Item::Image(image) => {
+                    let rect = describe_rect(image.rect);
+                    write(format!("Image {} {rect}", image.image.key));
+                    continue;
+                }
+                _ => panic!("{item:?} is of another kind"),
             };
             let glyphs = run.glyphs().map(|glyph| {
                 let origin = glyph.origin();

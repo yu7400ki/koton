@@ -9,7 +9,7 @@ use std::sync::Arc;
 use self::builder::{COUNT_LIMIT, LayoutBuilder, check_count};
 pub use self::query::{Hit, LineRect};
 use crate::document::{Block, Document, Image};
-use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, ShapeKind, Strand};
+use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind, Strand};
 use crate::font::Font;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, LayoutOptions, Metrics};
@@ -33,6 +33,8 @@ struct LayoutInner {
     /// The strands that have a glyph.
     strands: Vec<Strand>,
     characters: Vec<PlacedCharacter>,
+    /// The shapes in the order of the lines.
+    shapes: Vec<Shape>,
     images: Vec<LineImage>,
     /// The texts of all rubies, one after another.
     ruby_text: String,
@@ -172,7 +174,7 @@ impl Layout {
 
     /// Returns whether there is no glyph, shape, or image to draw.
     pub fn is_blank(&self) -> bool {
-        self.0.strands.is_empty() && self.0.images.is_empty()
+        self.0.strands.is_empty() && self.0.shapes.is_empty() && self.0.images.is_empty()
     }
 
     /// Returns the number of pages, which is 1 for a continuous frame with a line and 0 without lines.
@@ -218,6 +220,17 @@ impl Layout {
             .strands
             .iter()
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
+    }
+
+    /// Returns the shapes that stand in for glyphs, in the order of the lines.
+    pub fn shapes(&self) -> impl ExactSizeIterator<Item = Shape> + '_ {
+        self.0.shapes.iter().copied()
+    }
+
+    fn shapes_of_lines(&self, lines: Range<usize>) -> impl Iterator<Item = Shape> + '_ {
+        let index_of = |line| self.0.shapes.partition_point(|shape| shape.line < line);
+        let shapes = &self.0.shapes[index_of(lines.start)..index_of(lines.end)];
+        shapes.iter().copied()
     }
 
     pub fn images(&self) -> impl ExactSizeIterator<Item = PlacedImage<'_>> + '_ {
@@ -281,6 +294,7 @@ impl Layout {
             .map(move |strand| GlyphRun::new(self, strand, glyph_lines.clone()))
             .filter(|run| !run.glyph_range().is_empty())
             .map(Item::Glyphs)
+            .chain(self.shapes_of_lines(lines.clone()).map(Item::Shape))
             .chain(self.images_of_lines(lines).map(Item::Image))
     }
 }

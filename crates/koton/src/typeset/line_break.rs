@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness};
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter, LineSegmenterBorrowed};
 
-use super::annotation::LineGlyph;
+use super::annotation::{LineGlyph, LineShape};
 use super::character_class::{
     CharacterClass, is_dash_character, is_ellipsis, is_japanese_width, is_western,
 };
@@ -58,6 +58,7 @@ pub(crate) struct TextLine {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
     pub(crate) glyphs: Vec<LineGlyph>,
+    pub(crate) shapes: Vec<LineShape>,
     /// The characters in the order of the text. Each of them ends where the next one starts,
     /// and the last one at the end of the line.
     pub(crate) characters: Vec<LineCharacter>,

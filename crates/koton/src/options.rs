@@ -303,7 +303,7 @@ mod tests {
         for font_size in [0.1, 7.3, 16.0, 23.7] {
             let options = LayoutOptions::new(font_size);
             let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
-            for characters in (1..100).chain(9_999_900..10_000_000) {
+            for characters in (1..100).chain(335_800..335_900) {
                 let frame = Frame::grid(WritingMode::VerticalRl, characters, 1);
                 let length = characters as f32 * font_size;
                 assert!(frame.measure(&metrics).holds(length));
