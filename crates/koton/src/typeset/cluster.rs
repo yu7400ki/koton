@@ -12,6 +12,7 @@ use super::orientation::{GlyphPlacement, place_run};
 use super::ruby::Ruby;
 use super::shape::shape_with_features;
 use super::spacing::{Gap, gap_between};
+use super::style::TextStyle;
 use crate::document::Paragraph;
 use crate::font::Font;
 use crate::options::WritingMode;
@@ -188,10 +189,8 @@ fn piece_class(piece: &Piece, mode: WritingMode) -> CharacterClass {
 
 /// Shapes pieces and collects their clusters.
 struct ClusterBuilder<'a> {
-    font: &'a Font,
+    style: TextStyle<'a>,
     text: &'a str,
-    font_size: f32,
-    mode: WritingMode,
     clusters: Vec<Cluster>,
     glyphs: Vec<(u32, GlyphPlacement)>,
 }
@@ -210,7 +209,7 @@ impl ClusterBuilder<'_> {
         self.clusters.push(Cluster {
             start: piece.start,
             end: piece.end,
-            class: piece_class(piece, self.mode),
+            class: piece_class(piece, self.style.mode),
             extent,
             glyphs: first_glyph..self.glyphs.len(),
             kind,
@@ -223,18 +222,18 @@ impl ClusterBuilder<'_> {
     fn push_group(&mut self, piece: &Piece) {
         let text = &self.text[piece.start..piece.end];
         let shaped = shape_with_features(
-            self.font.face(),
+            self.style.font.face(),
             text,
-            self.font_size,
+            self.style.font_size,
             Direction::LeftToRight,
             &half_width_digits(text),
         );
         let width: f32 = shaped.iter().map(|glyph| glyph.advance).sum();
-        let baseline = self.font.column_ascent(self.font_size);
+        let baseline = self.style.font.column_ascent(self.style.font_size);
         self.push(
             piece,
             ClusterKind::UprightGroup,
-            self.font_size,
+            self.style.font_size,
             shaped.iter().map(|glyph| {
                 (
                     glyph.glyph_id,
@@ -254,13 +253,9 @@ impl ClusterBuilder<'_> {
             return;
         };
         let text = &self.text[first.start..last.end];
-        let (extent, glyphs) = place_run(
-            self.font,
-            text,
-            self.font_size,
-            self.mode,
-            first.setting == Setting::Sideways,
-        );
+        let sideways = first.setting == Setting::Sideways;
+        let (extent, glyphs) = place_run(self.style, text, sideways);
+        let font_size = self.style.font_size;
         let mut next_glyph = 0usize;
         let mut index = 0usize;
         while index < pieces.len() {
@@ -289,15 +284,14 @@ impl ClusterBuilder<'_> {
                 after: pieces[end_index - 1].after,
                 ..pieces[index]
             };
-            let class = piece_class(&piece, self.mode);
-            let trimmed =
-                class.is_half_body() && (advance - self.font_size).abs() < self.font_size * 0.01;
+            let class = piece_class(&piece, self.style.mode);
+            let trimmed = class.is_half_body() && (advance - font_size).abs() < font_size * 0.01;
             let (offset, body) = if trimmed {
-                (class.body_offset() * self.font_size, advance / 2.0)
+                (class.body_offset() * font_size, advance / 2.0)
             } else {
                 (0.0, advance)
             };
-            let (dx, dy) = self.mode.advance(-(start_pen + offset));
+            let (dx, dy) = self.style.mode.advance(-(start_pen + offset));
             self.push(
                 &piece,
                 ClusterKind::Plain,
@@ -313,20 +307,14 @@ impl ClusterBuilder<'_> {
 }
 
 /// Shapes `paragraph` and determines the space between its clusters.
-pub(super) fn cluster_paragraph(
-    font: &Font,
-    paragraph: &Paragraph,
-    font_size: f32,
-    mode: WritingMode,
-) -> ClusteredParagraph {
+pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> ClusteredParagraph {
+    let font_size = style.font_size;
     let text = paragraph.as_str();
     let run_ends: Vec<usize> = paragraph.runs().iter().map(|run| run.bytes.end).collect();
-    let pieces = split_pieces(font, text, &run_ends, mode);
+    let pieces = split_pieces(style.font, text, &run_ends, style.mode);
     let mut builder = ClusterBuilder {
-        font,
+        style,
         text,
-        font_size,
-        mode,
         clusters: Vec::with_capacity(pieces.len()),
         glyphs: Vec::with_capacity(pieces.len()),
     };
@@ -373,7 +361,7 @@ pub(super) fn cluster_paragraph(
                 cluster.ruby = Some(rubies.len());
             }
             let clusters = first_cluster + indent..end_cluster;
-            rubies.push(Ruby::shape(font, ruby_text, clusters, font_size, mode));
+            rubies.push(Ruby::shape(style, ruby_text, clusters));
         }
     }
     let clusters = builder.clusters;
@@ -395,7 +383,7 @@ pub(super) fn cluster_paragraph(
     let dash = clusters
         .iter()
         .any(|cluster| cluster.kind == ClusterKind::Dash)
-        .then(|| DashGlyphs::shape(font, font_size, mode));
+        .then(|| DashGlyphs::shape(style));
     ClusteredParagraph {
         clusters,
         gaps,

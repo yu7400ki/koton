@@ -4,7 +4,7 @@ use harfrust::Direction;
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::shape::shape_with_direction;
-use crate::font::Font;
+use super::style::TextStyle;
 use crate::options::WritingMode;
 
 /// The orientation of a glyph and its origin.
@@ -52,12 +52,15 @@ pub(super) struct ShapedGlyph {
 ///
 /// `sideways` applies to vertical lines.
 pub(super) fn place_run(
-    font: &Font,
+    style: TextStyle<'_>,
     text: &str,
-    font_size: f32,
-    mode: WritingMode,
     sideways: bool,
 ) -> (f32, Vec<ShapedGlyph>) {
+    let TextStyle {
+        font,
+        font_size,
+        mode,
+    } = style;
     let shaping_direction = match mode {
         WritingMode::VerticalRl if !sideways => Direction::TopToBottom,
         _ => Direction::LeftToRight,
@@ -89,19 +92,16 @@ pub(super) fn place_run(
 }
 
 /// Shapes `text` as one line and turns the clusters that lie sideways in a vertical line.
-pub(super) fn shape_text(
-    font: &Font,
-    text: &str,
-    font_size: f32,
-    mode: WritingMode,
-) -> (f32, Vec<ShapedGlyph>) {
-    if mode == WritingMode::HorizontalTb {
-        return place_run(font, text, font_size, mode, false);
+pub(super) fn shape_text(style: TextStyle<'_>, text: &str) -> (f32, Vec<ShapedGlyph>) {
+    if style.mode == WritingMode::HorizontalTb {
+        return place_run(style, text, false);
     }
     let mut runs: Vec<(usize, bool)> = Vec::new();
     let mut cluster_start = 0usize;
     for cluster_end in GraphemeClusterSegmenter::new().segment_str(text).skip(1) {
-        let sideways = font.is_sideways_cluster(&text[cluster_start..cluster_end]);
+        let sideways = style
+            .font
+            .is_sideways_cluster(&text[cluster_start..cluster_end]);
         match runs.last_mut() {
             Some((end, last_sideways)) if *last_sideways == sideways => *end = cluster_end,
             _ => runs.push((cluster_end, sideways)),
@@ -112,7 +112,7 @@ pub(super) fn shape_text(
     let mut offset = 0.0_f32;
     let mut glyphs = Vec::new();
     for (end, sideways) in runs {
-        let (extent, run_glyphs) = place_run(font, &text[start..end], font_size, mode, sideways);
+        let (extent, run_glyphs) = place_run(style, &text[start..end], sideways);
         glyphs.extend(run_glyphs.into_iter().map(|glyph| ShapedGlyph {
             placement: glyph.placement.shifted(0.0, offset),
             cluster: start + glyph.cluster,

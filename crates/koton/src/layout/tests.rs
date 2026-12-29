@@ -313,12 +313,10 @@ fn page_starts_match_first_lines_and_locate_every_line() {
     for (block, &text) in paragraphs.iter().enumerate() {
         let paragraph = Paragraph::from(text);
         for line in break_paragraph(
-            &font,
+            text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            TEST_FONT_SIZE,
             page_width,
             segmenter,
-            WritingMode::HorizontalTb,
         ) {
             line_starts.push((block, line.start_byte));
         }

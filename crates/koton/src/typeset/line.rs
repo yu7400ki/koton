@@ -5,9 +5,8 @@ use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
+use super::style::TextStyle;
 use crate::drawing::Role;
-use crate::font::Font;
-use crate::options::WritingMode;
 
 /// The part of an em that inexact sums of widths can differ by.
 const TOLERANCE: f32 = 0.01;
@@ -299,12 +298,11 @@ impl ComposedLine {
     /// from the start of the line, and the end of its last visible cluster.
     pub(super) fn place(
         mut self,
-        font: &Font,
+        style: TextStyle<'_>,
         paragraph: &ClusteredParagraph,
         text: &str,
         fit: Fit,
         measure: Measure,
-        mode: WritingMode,
     ) -> (Vec<LineGlyph>, f32) {
         let ends_paragraph = self.end == paragraph.clusters.len();
         match fit {
@@ -321,7 +319,7 @@ impl ComposedLine {
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
             position += gap.natural;
-            let (dx, dy) = mode.advance(position);
+            let (dx, dy) = style.mode.advance(position);
             if cluster.kind == ClusterKind::Dash
                 && let Some(dash) = &paragraph.dash
             {
@@ -329,7 +327,7 @@ impl ComposedLine {
                 let before = (self.start..index).rev().take_while(is_dash).count();
                 let after = (index + 1..self.end).take_while(is_dash).count();
                 let (dash_glyphs, shift) = dash.at(before, before + 1 + after, measure.font_size);
-                let (dx, dy) = mode.advance(position + shift);
+                let (dx, dy) = style.mode.advance(position + shift);
                 glyphs.extend(dash_glyphs.iter().map(|glyph| LineGlyph {
                     glyph_id: glyph.glyph_id,
                     placement: glyph.placement.shifted(dx, dy),
@@ -345,23 +343,13 @@ impl ComposedLine {
             ));
             if cluster.emphasis {
                 let cluster_text = &text[cluster.start..cluster.end];
-                place_emphasis(
-                    font,
-                    measure.font_size,
-                    mode,
-                    cluster,
-                    cluster_text,
-                    position,
-                    &mut glyphs,
-                );
+                place_emphasis(style, cluster, cluster_text, position, &mut glyphs);
             }
             if let Some(placed) =
                 rubies.next_if(|placed| paragraph.rubies[placed.ruby].first == index)
             {
                 place_ruby(
-                    font,
-                    measure.font_size,
-                    mode,
+                    style,
                     &paragraph.rubies[placed.ruby],
                     cluster.emphasis,
                     position + placed.offset,
@@ -415,7 +403,12 @@ mod tests {
 
     fn compose(font: &Font, text: &str, ems: f32, mode: WritingMode) -> Vec<Line> {
         let paragraph = Paragraph::from(text);
-        let lines = break_paragraph(font, &paragraph, EM, ems * EM, line_segmenter(), mode);
+        let lines = break_paragraph(
+            text_style(font, EM, mode),
+            &paragraph,
+            ems * EM,
+            line_segmenter(),
+        );
         let place = |glyph: &super::LineGlyph| {
             let [left, top, right, bottom] = glyph_ink(font, glyph.glyph_id, EM);
             let (sideways, start, ink, across) = match glyph.placement {
@@ -955,10 +948,8 @@ mod tests {
         let font = test_font();
         let text = "　".repeat(100);
         let paragraph = super::super::cluster::cluster_paragraph(
-            &font,
+            text_style(&font, EM, HorizontalTb),
             &Paragraph::from(&*text),
-            EM,
-            HorizontalTb,
         );
         assert_eq!(
             paragraph.farthest_end(0, super::Measure::new(5.0 * EM, EM)),

@@ -12,6 +12,7 @@ use crate::position::TextPosition;
 
 use super::line_break::TextLine;
 use super::shape::shape_with_direction;
+use super::style::TextStyle;
 
 const SERIF: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSerif-Regular.otf");
 const SANS: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSans-Regular.otf");
@@ -56,6 +57,14 @@ pub(crate) fn glyph_h_advance(font: &Font, glyph_id: u32, font_size: f32) -> f32
     let shaper = ShaperFont::new(font.face());
     let scale = font_size / f32::from(font.face().units_per_em());
     shaper.default_glyph_h_advance(GlyphId::new(glyph_id)) as f32 * scale
+}
+
+pub(crate) fn text_style(font: &Font, font_size: f32, mode: WritingMode) -> TextStyle<'_> {
+    TextStyle {
+        font,
+        font_size,
+        mode,
+    }
 }
 
 /// Returns the advances of the glyphs of `text` in a horizontal line.

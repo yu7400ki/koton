@@ -8,7 +8,7 @@ use crate::font::Font;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, LayoutOptions, Metrics, WritingMode};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{GlyphPlacement, LineGlyph, break_paragraph, line_segmenter};
+use crate::typeset::{GlyphPlacement, LineGlyph, TextStyle, break_paragraph, line_segmenter};
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -75,6 +75,11 @@ impl Layout {
         check_count(byte_count)?;
 
         let mode = frame.writing_mode();
+        let style = TextStyle {
+            font,
+            font_size: metrics.font_size,
+            mode,
+        };
         let lines_per_page = frame.lines_per_page(&metrics).unwrap_or(usize::MAX);
         let mut strands = Strands::new(metrics.font_size);
         let mut lines = Vec::new();
@@ -84,14 +89,7 @@ impl Layout {
             let Block::Paragraph(paragraph) = content else {
                 continue;
             };
-            let composed = break_paragraph(
-                font,
-                paragraph,
-                metrics.font_size,
-                frame.line_limit(),
-                segmenter,
-                mode,
-            );
+            let composed = break_paragraph(style, paragraph, frame.line_limit(), segmenter);
             for line in composed {
                 let index_on_page = lines.len() % lines_per_page;
                 if index_on_page == 0 {

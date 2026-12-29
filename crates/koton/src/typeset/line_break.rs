@@ -11,9 +11,8 @@ use super::character_class::{
 };
 use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
 use super::line::{ComposedLine, Fit, Measure};
+use super::style::TextStyle;
 use crate::document::Paragraph;
-use crate::font::Font;
-use crate::options::WritingMode;
 
 /// A line of a paragraph.
 #[derive(Debug)]
@@ -245,12 +244,10 @@ fn choose_line(
 
 /// Composes `paragraph` into lines that fit `line_limit`.
 pub(crate) fn break_paragraph(
-    font: &Font,
+    style: TextStyle<'_>,
     paragraph: &Paragraph,
-    font_size: f32,
     line_limit: f32,
     segmenter: LineSegmenterBorrowed<'static>,
-    mode: WritingMode,
 ) -> Vec<TextLine> {
     let text = paragraph.as_str();
     if text.is_empty() {
@@ -260,13 +257,13 @@ pub(crate) fn break_paragraph(
             extent: 0.0,
         }];
     }
-    let clustered = cluster_paragraph(font, paragraph, font_size, mode);
+    let clustered = cluster_paragraph(style, paragraph);
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
     rule_breaks.extend(japanese_breaks(text));
     rule_breaks.sort_unstable();
     rule_breaks.dedup();
     let ranks = break_ranks(text, &clustered.clusters, &rule_breaks);
-    let measure = Measure::new(line_limit, font_size);
+    let measure = Measure::new(line_limit, style.font_size);
 
     let mut lines = Vec::new();
     let mut start = 0usize;
@@ -289,7 +286,7 @@ pub(crate) fn break_paragraph(
             )
         });
         let end = line.end;
-        let (glyphs, extent) = line.place(font, &clustered, text, fit, measure, mode);
+        let (glyphs, extent) = line.place(style, &clustered, text, fit, measure);
         lines.push(TextLine {
             start_byte: clustered.clusters[start].start,
             glyphs,
@@ -306,6 +303,7 @@ mod tests {
     use super::super::orientation::GlyphPlacement;
     use super::super::test_support::*;
     use super::*;
+    use crate::options::WritingMode;
 
     #[test]
     fn lines_fit_within_page_width() {
@@ -314,12 +312,10 @@ mod tests {
         let page_width = TEST_FONT_SIZE * 3.2;
         let paragraph = Paragraph::from(text);
         let lines = break_paragraph(
-            &font,
+            text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            TEST_FONT_SIZE,
             page_width,
             line_segmenter(),
-            WritingMode::HorizontalTb,
         );
         assert!(
             lines.len() >= 4,
@@ -349,12 +345,10 @@ mod tests {
         let text = "あいう～えおかきく。さしすせそ」たちつてと！なにぬねのーはひふへほ？まみむめも…やゆよ、らりるれろ』わをん―";
         let paragraph = Paragraph::from(text);
         let lines = break_paragraph(
-            &font,
+            text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            TEST_FONT_SIZE,
             TEST_FONT_SIZE * 3.2,
             line_segmenter(),
-            WritingMode::HorizontalTb,
         );
         assert!(
             lines.len() > 3,
@@ -410,12 +404,10 @@ mod tests {
         let text = "あいう「えおかきく『さしすせそ（たちつてと〔なにぬねの【はひふへほ〈まみむめも《やゆよらりるれろ」";
         let paragraph = Paragraph::from(text);
         let lines = break_paragraph(
-            &font,
+            text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            TEST_FONT_SIZE,
             TEST_FONT_SIZE * 3.2,
             line_segmenter(),
-            WritingMode::HorizontalTb,
         );
         assert!(
             lines.len() > 3,
@@ -458,12 +450,10 @@ mod tests {
         let font = test_font();
         let empty = Paragraph::from("");
         let lines = break_paragraph(
-            &font,
+            text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &empty,
-            TEST_FONT_SIZE,
             100.0,
             line_segmenter(),
-            WritingMode::HorizontalTb,
         );
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].start_byte, 0);
@@ -493,12 +483,10 @@ mod tests {
         ] {
             let paragraph = Paragraph::from(text);
             let lines = break_paragraph(
-                &font,
+                text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
                 &paragraph,
-                TEST_FONT_SIZE,
                 page_width,
                 line_segmenter(),
-                WritingMode::HorizontalTb,
             );
             let mut covered = 0usize;
             for (index, line) in lines.iter().enumerate() {
@@ -551,12 +539,10 @@ mod tests {
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             let paragraph = Paragraph::new().text("あか").emphasis("\u{FF9E}い");
             let lines = break_paragraph(
-                &font,
+                text_style(&font, TEST_FONT_SIZE, mode),
                 &paragraph,
                 TEST_FONT_SIZE,
-                TEST_FONT_SIZE,
                 line_segmenter(),
-                mode,
             );
             let starts: Vec<usize> = lines.iter().map(|line| line.start_byte).collect();
             assert_eq!(starts, [0, "あ".len(), "あか\u{FF9E}".len()]);

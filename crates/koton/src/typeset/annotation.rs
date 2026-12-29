@@ -6,8 +6,8 @@ use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::cluster::{Cluster, ClusterKind};
 use super::orientation::GlyphPlacement;
+use super::style::TextStyle;
 use crate::drawing::Role;
-use crate::font::Font;
 use crate::options::WritingMode;
 
 /// A glyph and its place from the start of a line.
@@ -48,31 +48,36 @@ impl WritingMode {
             Self::VerticalRl => (0.0, distance),
         }
     }
+}
 
+impl TextStyle<'_> {
     /// Returns the center of the band for annotations next to the body.
-    fn inner_band_center(self, font: &Font, font_size: f32) -> (f32, f32) {
+    fn inner_band_center(self) -> (f32, f32) {
+        let Self {
+            font, font_size, ..
+        } = self;
         let half_band = font.annotation_extent(font_size) / 2.0;
-        match self {
-            Self::HorizontalTb => (0.0, -font.column_ascent(font_size) - half_band),
-            Self::VerticalRl => (font.column_width(font_size) / 2.0 + half_band, 0.0),
+        match self.mode {
+            WritingMode::HorizontalTb => (0.0, -font.column_ascent(font_size) - half_band),
+            WritingMode::VerticalRl => (font.column_width(font_size) / 2.0 + half_band, 0.0),
         }
     }
 
     /// Returns the offset of ruby glyphs, which are farther from the body than
     /// emphasis marks when `outer`.
-    pub(super) fn ruby_offset(self, font: &Font, font_size: f32, outer: bool) -> (f32, f32) {
-        let (x, y) = self.inner_band_center(font, font_size);
+    pub(super) fn ruby_offset(self, outer: bool) -> (f32, f32) {
+        let (x, y) = self.inner_band_center();
         let shift = if outer {
-            font.annotation_extent(font_size)
+            self.font.annotation_extent(self.font_size)
         } else {
             0.0
         };
-        match self {
-            Self::HorizontalTb => {
-                let baseline = font.column_center(Font::annotation_font_size(font_size));
+        match self.mode {
+            WritingMode::HorizontalTb => {
+                let baseline = self.font.column_center(self.annotation().font_size);
                 (x, y - shift + baseline)
             }
-            Self::VerticalRl => (x + shift, y),
+            WritingMode::VerticalRl => (x + shift, y),
         }
     }
 }
@@ -80,28 +85,26 @@ impl WritingMode {
 /// Adds an emphasis mark at the center of each character of `cluster`, which
 /// starts at `position` and has the characters of `text`.
 pub(super) fn place_emphasis(
-    font: &Font,
-    font_size: f32,
-    mode: WritingMode,
+    style: TextStyle<'_>,
     cluster: &Cluster,
     text: &str,
     position: f32,
     glyphs: &mut Vec<LineGlyph>,
 ) {
-    let Some((glyph_id, (origin_x, origin_y))) = font.emphasis_mark(font_size) else {
+    let Some((glyph_id, (origin_x, origin_y))) = style.font.emphasis_mark(style.font_size) else {
         return;
     };
     let boundaries: Vec<usize> = match cluster.kind {
         ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
         ClusterKind::Dash | ClusterKind::UprightGroup => vec![0, text.len()],
     };
-    let (band_x, band_y) = mode.inner_band_center(font, font_size);
+    let (band_x, band_y) = style.inner_band_center();
     let step = cluster.extent / (boundaries.len() - 1) as f32;
     for (index, bounds) in boundaries.windows(2).enumerate() {
         if !is_emphasis_target(&text[bounds[0]..bounds[1]]) {
             continue;
         }
-        let (dx, dy) = mode.advance(position + step * (index as f32 + 0.5));
+        let (dx, dy) = style.mode.advance(position + step * (index as f32 + 0.5));
         glyphs.push(LineGlyph {
             glyph_id,
             placement: GlyphPlacement::Upright {

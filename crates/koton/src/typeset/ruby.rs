@@ -7,6 +7,7 @@ use super::character_class::{CharacterClass, classify, is_dash_character};
 use super::cluster::ClusteredParagraph;
 use super::line::{ComposedLine, Measure, TextEnd};
 use super::orientation::{ShapedGlyph, shape_text};
+use super::style::TextStyle;
 use crate::drawing::Role;
 use crate::font::Font;
 use crate::options::WritingMode;
@@ -28,16 +29,9 @@ pub(super) struct Ruby {
 const MAX_RUBY_SPACE: f32 = 2.0;
 
 impl Ruby {
-    /// Shapes `text` as the ruby of `clusters`, whose characters have the size `font_size`.
-    pub(super) fn shape(
-        font: &Font,
-        text: &str,
-        clusters: Range<usize>,
-        font_size: f32,
-        mode: WritingMode,
-    ) -> Self {
-        let ruby_size = Font::annotation_font_size(font_size);
-        let (extent, glyphs) = shape_text(font, text, ruby_size, mode);
+    /// Shapes `text` as the ruby of `clusters`, whose characters have `style`.
+    pub(super) fn shape(style: TextStyle<'_>, text: &str, clusters: Range<usize>) -> Self {
+        let (extent, glyphs) = shape_text(style.annotation(), text);
         Self {
             first: clusters.start,
             end: clusters.end,
@@ -314,11 +308,8 @@ impl ClusteredParagraph {
 /// Adds the glyphs of `ruby` from `position` with `space` at each opening,
 /// compressed to `limit` when they are longer. `outer` places them outside
 /// emphasis marks.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn place_ruby(
-    font: &Font,
-    font_size: f32,
-    mode: WritingMode,
+    style: TextStyle<'_>,
     ruby: &Ruby,
     outer: bool,
     position: f32,
@@ -327,10 +318,12 @@ pub(super) fn place_ruby(
     glyphs: &mut Vec<LineGlyph>,
 ) {
     let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
-    let (band_dx, band_dy) = mode.ruby_offset(font, font_size, outer);
+    let (band_dx, band_dy) = style.ruby_offset(outer);
     for (glyph, openings) in ruby.spread_glyphs() {
         let spread = space * openings as f32;
-        let (dx, dy) = mode.advance(position - glyph.pen + glyph.pen * compression + spread);
+        let (dx, dy) = style
+            .mode
+            .advance(position - glyph.pen + glyph.pen * compression + spread);
         glyphs.push(LineGlyph {
             glyph_id: glyph.glyph_id,
             placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),

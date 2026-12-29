@@ -1,8 +1,7 @@
 //! The glyphs of Japanese dashes.
 
 use super::orientation::{ShapedGlyph, place_run};
-use crate::font::Font;
-use crate::options::WritingMode;
+use super::style::TextStyle;
 
 /// The glyphs that draw a Japanese dash of any length as one line.
 pub(super) struct DashGlyphs {
@@ -27,19 +26,20 @@ const BAR: &str = "\u{2500}";
 const BAR_OVERLAP: f32 = 0.03;
 
 impl DashGlyphs {
-    pub(super) fn shape(font: &Font, font_size: f32, mode: WritingMode) -> Self {
-        let shape = |text: &str| place_run(font, text, font_size, mode, true).1;
+    pub(super) fn shape(style: TextStyle<'_>) -> Self {
+        let font_size = style.font_size;
+        let shape = |text: &str| place_run(style, text, true).1;
         let double = shape(&DASH.repeat(2));
         let mut extension = shape(BAR);
         let ink = |glyphs: &[ShapedGlyph]| {
             glyphs
                 .last()
-                .and_then(|glyph| font.horizontal_ink(glyph.glyph_id, font_size))
+                .and_then(|glyph| style.font.horizontal_ink(glyph.glyph_id, font_size))
                 .unwrap_or((0.0, 0.0))
         };
         let double_pen = double.last().map_or(0.0, |glyph| glyph.pen);
         let shift = double_pen + ink(&double).1 - 2.0 * font_size - ink(&extension).0;
-        let (dx, dy) = mode.advance(shift);
+        let (dx, dy) = style.mode.advance(shift);
         for glyph in &mut extension {
             glyph.placement = glyph.placement.shifted(dx, dy);
         }
