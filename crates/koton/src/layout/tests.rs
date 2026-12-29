@@ -793,3 +793,26 @@ fn a_page_passes_its_items_to_the_painter() {
         ]
     );
 }
+
+#[test]
+fn a_document_with_too_many_bytes_lines_or_glyphs_is_an_error() {
+    let font = test_font();
+    let options = LayoutOptions::new(TEST_FONT_SIZE);
+    let layout = |document: Document, limit: usize| {
+        let frame = Frame::continuous(TEST_FONT_SIZE * 10.0);
+        Layout::with_count_limit(&document, &font, &options, frame, limit)
+    };
+    let one = |paragraph: Paragraph| Document::from_iter([paragraph.into()]);
+    for (name, document, count) in [
+        // Six bytes make two glyphs on one line.
+        ("text", one(Paragraph::from("あい")), 6),
+        ("ruby", one(Paragraph::new().ruby("あ", "かき")), 9),
+        ("lines", paragraph_document(&["", "", "", ""]), 4),
+        // An emphasis mark stands beside each letter.
+        ("glyphs", one(Paragraph::new().emphasis("abcd")), 8),
+    ] {
+        assert!(layout(document.clone(), count).is_ok(), "{name}");
+        let error = layout(document, count - 1).expect_err(name);
+        assert_eq!(error, LayoutError::TooLarge, "{name}");
+    }
+}

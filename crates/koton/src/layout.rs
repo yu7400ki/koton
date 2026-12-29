@@ -49,8 +49,8 @@ impl fmt::Debug for Layout {
 /// The greatest number of bytes, lines, or glyphs of a layout.
 const COUNT_LIMIT: usize = i32::MAX as usize;
 
-fn check_count(count: usize) -> Result<(), LayoutError> {
-    if count <= COUNT_LIMIT {
+fn check_count(count: usize, limit: usize) -> Result<(), LayoutError> {
+    if count <= limit {
         Ok(())
     } else {
         Err(LayoutError::TooLarge)
@@ -64,6 +64,17 @@ impl Layout {
         options: &LayoutOptions,
         frame: Frame,
     ) -> Result<Self, LayoutError> {
+        Self::with_count_limit(document, font, options, frame, COUNT_LIMIT)
+    }
+
+    /// Lays `document` out unless it has more than `count_limit` bytes, lines, or glyphs.
+    fn with_count_limit(
+        document: &Document,
+        font: &Font,
+        options: &LayoutOptions,
+        frame: Frame,
+        count_limit: usize,
+    ) -> Result<Self, LayoutError> {
         let metrics = Metrics::new(font, options)?;
         frame.validate()?;
         let mut byte_count = 0usize;
@@ -76,7 +87,7 @@ impl Layout {
                 }
             }
         }
-        check_count(byte_count)?;
+        check_count(byte_count, count_limit)?;
 
         let mode = frame.writing_mode();
         let style = TextStyle {
@@ -110,8 +121,8 @@ impl Layout {
                     rect: line_rect(mode, &metrics, index_on_page, origin, line.extent),
                 });
             }
-            check_count(lines.len())?;
-            check_count(strands.glyph_count())?;
+            check_count(lines.len(), count_limit)?;
+            check_count(strands.glyph_count(), count_limit)?;
         }
         page_starts.push(lines.len());
         Ok(Self(Arc::new(LayoutInner {
