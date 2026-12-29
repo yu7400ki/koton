@@ -9,3 +9,5 @@ koton is under development. There is no release, and the API changes without not
 ## License
 
 koton is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT License](LICENSE-MIT) at your option.
+
+The fonts in `fixtures/fonts` are only for the tests and are not a part of the published package. [Their README](fixtures/fonts/README.md) states their licenses.
