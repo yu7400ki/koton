@@ -59,22 +59,15 @@ const DASHES: &str = "—―─";
 const SMALL_KANA: &str =
     "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ";
 
-/// Returns whether `character` controls the text around it, as a control or format character or a
-/// separator of lines or paragraphs does.
-pub(super) fn is_control(character: char) -> bool {
+/// Returns whether `character` has no form of its own. A space, which has a width, is not such a
+/// character.
+pub(super) fn is_invisible(character: char) -> bool {
     use GeneralCategory::{Control, Format, LineSeparator, ParagraphSeparator};
     let category = CodePointMapData::<GeneralCategory>::new().get(character);
     matches!(
         category,
         Control | Format | LineSeparator | ParagraphSeparator
-    )
-}
-
-/// Returns whether `character` has no form of its own. A space, which has a width, is not such a
-/// character.
-pub(super) fn is_invisible(character: char) -> bool {
-    is_control(character)
-        || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
+    ) || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
 }
 
 pub(super) fn is_small_kana(character: char) -> bool {

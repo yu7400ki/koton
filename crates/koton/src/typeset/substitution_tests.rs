@@ -694,9 +694,12 @@ fn glyph_places(font: &Font, paragraph: impl Into<Paragraph>) -> Vec<(String, f3
 }
 
 #[test]
-fn controls_without_a_glyph_take_their_space_without_a_box() {
+fn invisible_characters_without_a_glyph_take_their_space_without_a_box() {
     for font in [test_font(), minimal!("complete")] {
-        for character in ["\t", "\u{1}", "\u{85}", "\u{FFF9}", "\u{2028}", "\u{2029}"] {
+        for character in [
+            "\t", "\u{1}", "\u{85}", "\u{FFF9}", "\u{2028}", "\u{2029}", "\u{115F}", "\u{1160}",
+            "\u{3164}", "\u{FFA0}",
+        ] {
             let text = format!("あ{character}い");
             for mode in [HorizontalTb, VerticalRl] {
                 let layout = lay_out(&font, text.as_str().into(), mode, 20);
@@ -747,7 +750,7 @@ fn controls_without_a_glyph_take_their_space_without_a_box() {
 }
 
 #[test]
-fn a_character_keeps_its_box_beside_a_control() {
+fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
     let font = test_font();
     let place = |text: &str, start| (text.to_owned(), start);
     // The font has no glyph for U+0711.

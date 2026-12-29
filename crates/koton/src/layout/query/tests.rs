@@ -615,8 +615,9 @@ fn characters_without_a_glyph_are_reported_in_the_order_of_the_text() {
             missing("か\u{1AB0}".into(), mode),
             [('\u{1AB0}', position(1, 3))]
         );
-        // Controls, selectors, joiners, and separators have no form of their own.
+        // Controls, selectors, joiners, separators, and fillers have no form of their own.
         for text in [
+            "あ\u{115F}い\u{1160}\u{3164}\u{FFA0}",
             "か\u{3099}",
             "山\u{E0101}\u{FE00}",
             "あ\u{200D}い\u{200B}\u{2060}",
