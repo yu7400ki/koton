@@ -295,27 +295,26 @@ impl Frame {
         }
     }
 
-    /// Returns the origin of the line at `place` on its page, which starts at the distance `start`
-    /// from the edge. The origin is on the baseline of a horizontal line and in the center of a
-    /// vertical one.
-    pub(crate) fn line_origin(&self, metrics: &Metrics, place: usize, start: f32) -> (f32, f32) {
-        let distance = place as f32 * metrics.line_height;
+    /// Returns the origin of the line at `distance` from the first place of its page, which starts
+    /// at the distance `start` from the edge. The origin is on the baseline of a horizontal line and
+    /// in the center of a vertical one.
+    pub(crate) fn line_origin(&self, metrics: &Metrics, distance: f32, start: f32) -> (f32, f32) {
         match self.writing_mode() {
             WritingMode::HorizontalTb => (
                 start,
                 metrics.annotation_band + distance + metrics.column_ascent,
             ),
             WritingMode::VerticalRl => {
-                let width = self.extent_across(metrics, 0);
+                let width = self.extent_across(metrics, 0.0);
                 let band = metrics.annotation_band;
                 (width - band - metrics.column_width / 2.0 - distance, start)
             }
         }
     }
 
-    /// Returns the extent across the lines of a page of a layout whose last page has `place_count`
-    /// places with a line or an image. The count matters only to a continuous surface.
-    pub(crate) fn extent_across(&self, metrics: &Metrics, place_count: usize) -> f32 {
+    /// Returns the extent of a page across the lines. It is that of the `content` for a continuous
+    /// surface.
+    pub(crate) fn extent_across(&self, metrics: &Metrics, content: f32) -> f32 {
         match self.0 {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
@@ -328,14 +327,14 @@ impl Frame {
                 ..
             } => width,
             FrameKind::Grid { lines, .. } => metrics.extent_of_places(lines as usize),
-            FrameKind::Continuous { .. } => metrics.extent_of_places(place_count),
+            FrameKind::Continuous { .. } => content,
         }
     }
 
     /// Returns the size of a page of a layout whose lines have `room`, and whose last page has
-    /// `place_count` places with a line or an image.
-    pub(crate) fn page_size(&self, room: LineRoom, metrics: &Metrics, place_count: usize) -> Size {
-        let across = self.extent_across(metrics, place_count);
+    /// `content` with this extent across the lines.
+    pub(crate) fn page_size(&self, room: LineRoom, metrics: &Metrics, content: f32) -> Size {
+        let across = self.extent_across(metrics, content);
         match self.0 {
             FrameKind::Page { width, height, .. } => Size { width, height },
             FrameKind::Grid { mode, .. } => {
@@ -481,7 +480,7 @@ mod tests {
                 let room = frame.line_room(&options);
                 let length = characters as f32 * font_size;
                 assert!(frame.measure(room, &metrics).holds(length));
-                let height = frame.page_size(room, &metrics, 1).height;
+                let height = frame.page_size(room, &metrics, 0.0).height;
                 assert_eq!(height, length + font_size / 2.0);
             }
         }

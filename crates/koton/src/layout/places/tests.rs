@@ -58,7 +58,7 @@ fn take_size(places: &mut Places, size: Option<Size>, is_last: bool) -> (usize, 
     let across = match mode {
         WritingMode::HorizontalTb => across,
         WritingMode::VerticalRl => {
-            let width = places.frame.extent_across(&places.metrics, 0);
+            let width = places.frame.extent_across(&places.metrics, 0.0);
             (width - across.1, width - across.0)
         }
     };

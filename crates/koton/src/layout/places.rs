@@ -3,12 +3,21 @@
 //! The places are one line height apart. A line takes one of them, an image one or more, and the
 //! space around a paragraph one for each empty line.
 
+use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, Metrics, WritingMode};
 
 /// The extent of an image on a continuous surface across the lines, as a multiple of the length
 /// of the lines, up to which the image is not scaled down.
 const CONTINUOUS_IMAGE_LIMIT: f32 = 3.0;
+
+/// Where a line stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct LinePlace {
+    pub(super) page: usize,
+    /// The distance across the lines from the first place of the page.
+    pub(super) distance: f32,
+}
 
 /// Gives places to lines and images in the order of the text.
 pub(super) struct Places {
@@ -66,14 +75,36 @@ impl Places {
         }
     }
 
+    /// Places `count` lines of a paragraph with the empty lines of `format` around them.
+    pub(super) fn place_paragraph(
+        &mut self,
+        format: &ParagraphFormat,
+        count: usize,
+    ) -> Vec<LinePlace> {
+        self.leave_before(format.lines_before as usize);
+        let mut places = Vec::with_capacity(count);
+        for _ in 0..count {
+            let distance = self.take_line() as f32 * self.metrics.line_height;
+            let page = self.page();
+            places.push(LinePlace { page, distance });
+        }
+        self.leave_after(format.lines_after as usize);
+        places
+    }
+
+    /// Returns the extent of the lines and the images of the last page across the lines.
+    pub(super) fn extent(&self) -> f32 {
+        self.metrics.extent_of_places(self.taken)
+    }
+
     /// Leaves `count` places empty before the next line, but not so many that a page has no place
     /// for the line.
-    pub(super) fn leave_before(&mut self, count: usize) {
+    fn leave_before(&mut self, count: usize) {
         self.left_before = count;
     }
 
     /// Leaves `count` places empty before the next line or image, unless a page ends there.
-    pub(super) fn leave_after(&mut self, count: usize) {
+    fn leave_after(&mut self, count: usize) {
         self.left_after = count;
     }
 
@@ -95,7 +126,7 @@ impl Places {
     }
 
     /// Takes a place for a line and returns its index on the page.
-    pub(super) fn take_line(&mut self) -> usize {
+    fn take_line(&mut self) -> usize {
         self.take_left_after();
         let mut before = std::mem::take(&mut self.left_before);
         if let Some(per_page) = self.per_page {
@@ -155,7 +186,7 @@ impl Places {
         let sides = match mode {
             WritingMode::HorizontalTb => (from, from + across),
             WritingMode::VerticalRl => {
-                let right = self.frame.extent_across(&self.metrics, 0) - from;
+                let right = self.frame.extent_across(&self.metrics, 0.0) - from;
                 (right - across, right)
             }
         };
@@ -216,7 +247,7 @@ impl Places {
     fn region_end(&self, next: usize, is_last: bool) -> f32 {
         match self.per_page {
             Some(per_page) if next >= per_page => {
-                let page_extent = self.frame.extent_across(&self.metrics, 0);
+                let page_extent = self.frame.extent_across(&self.metrics, 0.0);
                 self.metrics.extent_of_places(per_page).min(page_extent)
             }
             None if is_last => self.metrics.extent_of_places(next),

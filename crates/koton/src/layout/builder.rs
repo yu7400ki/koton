@@ -1,6 +1,6 @@
 //! The assembly of a layout from its blocks.
 
-use super::places::Places;
+use super::places::{LinePlace, Places};
 use super::{LayoutError, LayoutInner, LineImage, MissingCharacter, PlacedCharacter, PlacedLine};
 use crate::document::{Document, Image, ParagraphFormat};
 use crate::drawing::{Orientation, PlacedGlyph, Role, Shape, Strand};
@@ -65,13 +65,11 @@ impl LayoutBuilder {
             .max(self.strands.glyph_count())
     }
 
-    /// Returns the page of the next line, which has just taken its place.
-    fn page_of_next_line(&mut self) -> usize {
-        let page = self.places.page();
+    /// Notes that the next line is on `page`.
+    fn enter_page(&mut self, page: usize) {
         if page == self.page_starts.len() {
             self.page_starts.push(self.lines.len());
         }
-        page
     }
 
     /// Adds the lines of the paragraph at `block`, which has `format`.
@@ -87,11 +85,10 @@ impl LayoutBuilder {
                 character,
                 position: TextPosition { block, offset },
             }));
-        self.places.leave_before(format.lines_before as usize);
-        for line in paragraph.lines {
-            let place = self.places.take_line();
-            let page = self.page_of_next_line();
-            let origin = self.frame.line_origin(&self.metrics, place, line.start);
+        let places = self.places.place_paragraph(format, paragraph.lines.len());
+        for (line, LinePlace { page, distance }) in paragraph.lines.into_iter().zip(places) {
+            self.enter_page(page);
+            let origin = self.frame.line_origin(&self.metrics, distance, line.start);
             self.strands
                 .push_line(origin, &line.glyphs, self.ruby_text.len());
             let shapes = line.shapes.iter().map(|shape| Shape {
@@ -113,18 +110,18 @@ impl LayoutBuilder {
                     block,
                     offset: line.start_byte,
                 },
-                rect: self.line_rect(place, origin, (line.start, line.start + line.extent)),
+                rect: self.line_rect(distance, origin, (line.start, line.start + line.extent)),
                 characters: first_character..self.characters.len(),
             });
         }
-        self.places.leave_after(format.lines_after as usize);
         self.ruby_text.push_str(&paragraph.ruby_text);
     }
 
     /// Adds the image at `block`. `is_last` states whether neither a line nor an image follows.
     pub(super) fn push_image(&mut self, block: usize, image: &Image, is_last: bool) {
         let rect = self.places.take_image(image.size, is_last);
-        let page = self.page_of_next_line();
+        let page = self.places.page();
+        self.enter_page(page);
         self.images.push(LineImage {
             line: self.lines.len(),
             image: image.clone(),
@@ -149,14 +146,14 @@ impl LayoutBuilder {
         options: &LayoutOptions,
     ) -> LayoutInner {
         self.page_starts.push(self.lines.len());
-        let place_count = self.places.taken();
+        let content = self.places.extent();
         LayoutInner {
             document: document.clone(),
             options: options.clone(),
             frame: self.frame,
             metrics: self.metrics,
             fonts: vec![font.clone()],
-            page_size: self.frame.page_size(self.room, &self.metrics, place_count),
+            page_size: self.frame.page_size(self.room, &self.metrics, content),
             lines: self.lines,
             page_starts: self.page_starts,
             strands: self.strands.finish(),
@@ -168,13 +165,14 @@ impl LayoutBuilder {
         }
     }
 
-    /// Returns the rectangle of a line at `place` on its page with the sides `along` it.
-    fn line_rect(&self, place: usize, origin: (f32, f32), along: (f32, f32)) -> Rect {
+    /// Returns the rectangle of a line at `distance` from the first place of its page with the sides
+    /// `along` it.
+    fn line_rect(&self, distance: f32, origin: (f32, f32), along: (f32, f32)) -> Rect {
         let mode = self.frame.writing_mode();
         let metrics = &self.metrics;
         let across = match mode {
             WritingMode::HorizontalTb => {
-                let top = metrics.annotation_band + place as f32 * metrics.line_height;
+                let top = metrics.annotation_band + distance;
                 (top, top + metrics.column_width)
             }
             WritingMode::VerticalRl => {
