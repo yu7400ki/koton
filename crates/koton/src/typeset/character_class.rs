@@ -25,7 +25,7 @@ pub(super) enum CharacterClass {
     IdeographicSpace,
     Kana,
     Ideograph,
-    /// Full-width digits and Latin letters.
+    /// Full-width letters and digits in a horizontal line.
     FullWidthWestern,
     /// Half-width letters and digits that stand upright in a vertical line.
     UprightWestern,
@@ -170,7 +170,10 @@ pub(super) fn classify(
         _ if HYPHENS.contains(character) => Hyphen,
         _ if is_ellipsis(character) || is_box_drawing(character) => Inseparable,
         _ if is_kana(character) => Kana,
-        _ if is_full_width_western(character) => FullWidthWestern,
+        // Upright, they stand like ideographs.
+        _ if is_full_width_western(character) && mode == WritingMode::HorizontalTb => {
+            FullWidthWestern
+        }
         _ if is_japanese_width(character) => Ideograph,
         _ if character.is_whitespace() => WesternSpace,
         _ if WESTERN_OPENING.contains(character) => WesternOpening,

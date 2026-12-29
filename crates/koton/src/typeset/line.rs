@@ -1352,16 +1352,24 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.2.4.
     #[test]
-    fn full_width_words_are_not_divided() {
-        assert_lines(
-            "あいうＡＢＣか",
-            5.0,
-            &[
-                ("あいう", &[0.0, 1.0, 2.0]),
-                ("ＡＢＣか", &[0.0, 1.0, 2.0, 3.0]),
-            ],
-        );
+    fn full_width_words_are_divided_in_vertical_lines_only() {
+        let text = "あいうＡＢＣか";
+        for font in test_fonts() {
+            for (mode, expected) in [
+                (HorizontalTb, ["あいう", "ＡＢＣか"]),
+                (VerticalRl, ["あいうＡＢ", "Ｃか"]),
+            ] {
+                let lines = compose(&font, text, 5.0, mode);
+                let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+                assert_eq!(texts, expected);
+                for line in &lines {
+                    let count = line.text.chars().count();
+                    assert_close(&line.starts(), &spread(0.0, count, 1.0), &line.text);
+                }
+            }
+        }
     }
 
     #[test]

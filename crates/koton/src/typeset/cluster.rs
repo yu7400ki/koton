@@ -496,8 +496,10 @@ mod tests {
     fn half_width_characters_have_the_class_of_their_orientation() {
         use CharacterClass::*;
         assert_eq!(
-            classes("山A12!?", WritingMode::HorizontalTb),
+            classes("Ａ１山A12!?", WritingMode::HorizontalTb),
             [
+                ("Ａ", FullWidthWestern),
+                ("１", FullWidthWestern),
                 ("山", Ideograph),
                 ("A", Western),
                 ("1", Western),
@@ -510,6 +512,7 @@ mod tests {
             ("12!?", vec![("12", UprightWestern), ("!?", Dividing)]),
             ("5!", vec![("5", UprightWestern), ("!", Dividing)]),
             ("OK", vec![("O", UprightWestern), ("K", UprightWestern)]),
+            ("Ａ１", vec![("Ａ", Ideograph), ("１", Ideograph)]),
             ("-5", vec![("-", WesternMark), ("5", Western)]),
         ] {
             assert_eq!(classes(text, WritingMode::VerticalRl), expected);
