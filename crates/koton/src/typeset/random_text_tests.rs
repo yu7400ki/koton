@@ -8,6 +8,7 @@ use super::cluster::{ClusteredParagraph, cluster_paragraph};
 use super::line::Measure;
 use super::line_break::{TextLine, break_paragraph, line_segmenter};
 use super::orientation::GlyphPlacement;
+use super::spacing::Gap;
 use super::test_support::*;
 use crate::document::{Decoration, Emphasis, Paragraph};
 use crate::drawing::Role;
@@ -330,6 +331,134 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
         }
     }
     check_rubies(font, runs, &lines, length, mode, &context);
+}
+
+/// Checks that no space takes a change of a stage while another can still take one of an earlier
+/// stage.
+fn check_stages<const STAGES: usize>(
+    changes: impl Iterator<Item = (f32, [f32; STAGES])> + Clone,
+    context: &str,
+) {
+    let until = |stages: [f32; STAGES], end: usize| stages[..end].iter().sum::<f32>();
+    let is_in_stage = |end: &usize| {
+        let mut changes = changes.clone();
+        changes.any(|(change, stages)| change > until(stages, *end) + TOLERANCE)
+    };
+    let last = (1..STAGES).rev().find(is_in_stage).unwrap_or(0);
+    for (change, stages) in changes {
+        assert!(
+            change > until(stages, last) - TOLERANCE,
+            "{context}: a space changes by {change} before stage {last} of {stages:?}"
+        );
+    }
+}
+
+/// Checks the changes of the spaces of `lines`, which have no ruby, and the places where the lines
+/// end.
+fn check_spaces(
+    clustered: &ClusteredParagraph,
+    lines: &[TextLine],
+    measure: Measure,
+    context: &str,
+) {
+    let clusters = &clustered.clusters;
+    let index_of = |byte: usize| clusters.partition_point(|cluster| cluster.start < byte);
+    for (number, line) in lines.iter().enumerate() {
+        let context = format!("{context}, line {number}");
+        let start = index_of(line.start_byte);
+        let next = lines.get(number + 1);
+        let end = next.map_or(clusters.len(), |next| index_of(next.start_byte));
+        let is_blank = |index: &usize| clusters[*index].class.is_space();
+        let indent = (start..end).take_while(is_blank).count();
+        let trailing = (start..end).rev().take_while(is_blank).count();
+        let visible_end = if indent == end - start {
+            end
+        } else {
+            end - trailing
+        };
+        let position = |index: usize| {
+            let mut characters = line.characters.iter();
+            let character =
+                characters.find(|character| character.start_byte == clusters[index].start);
+            character.expect("a character of the line").start
+        };
+        let changes: Vec<(f32, &Gap)> = (start + 1..visible_end)
+            .map(|index| {
+                let before = position(index - 1) + clusters[index - 1].extent;
+                let gap = &clustered.gaps[index];
+                (position(index) - before - gap.natural, gap)
+            })
+            .collect();
+        let grows = changes.iter().any(|&(change, _)| change > TOLERANCE);
+        let shrinks = changes.iter().any(|&(change, _)| change < -TOLERANCE);
+        assert!(!grows || !shrinks, "{context}: {changes:?}");
+        for (index, &(change, gap)) in changes.iter().enumerate() {
+            let limits = if index < indent {
+                (0.0, 0.0)
+            } else {
+                (
+                    gap.shrink.iter().sum::<f32>(),
+                    gap.stretch.iter().sum::<f32>(),
+                )
+            };
+            assert!(
+                (-limits.0 - TOLERANCE..=limits.1 + TOLERANCE).contains(&change),
+                "{context}: a space changes by {change}"
+            );
+        }
+
+        let inner = changes.iter().skip(indent);
+        if grows {
+            check_stages(inner.map(|&(change, gap)| (change, gap.stretch)), &context);
+        } else if shrinks {
+            check_stages(inner.map(|&(change, gap)| (-change, gap.shrink)), &context);
+        }
+
+        let last = &clusters[visible_end - 1];
+        let line_end = position(visible_end - 1) + last.extent;
+        let end_space = last.spacing().line_end_space() * EM;
+        let hangs = matches!(last.class, CharacterClass::Comma | CharacterClass::FullStop)
+            && (line_end - last.extent - measure.length).abs() < TOLERANCE;
+        let ends_at = |place: f32| (place - measure.length).abs() < TOLERANCE;
+        let is_full = hangs || ends_at(line_end) || ends_at(line_end + end_space);
+        if is_full || next.is_none() || line_end > measure.length {
+            continue;
+        }
+        // A short line has its natural spaces, because they cannot grow enough.
+        assert!(!grows && !shrinks, "{context}: {changes:?}");
+        let room: f32 = changes
+            .iter()
+            .skip(indent)
+            .flat_map(|(_, gap)| gap.stretch)
+            .sum();
+        assert!(
+            line_end + room < measure.length + TOLERANCE,
+            "{context}: a line ends at {line_end} although its spaces can grow"
+        );
+    }
+}
+
+#[test]
+fn spaces_change_within_their_limits_to_reach_the_line_end() {
+    let mut random = Random(41);
+    let fonts = test_fonts();
+    for _ in 0..1500 {
+        let mut runs = random_runs(&mut random);
+        for run in &mut runs {
+            run.ruby.clear();
+        }
+        let characters = 1 + random.below(24);
+        let measure = Measure::of_characters(characters as u32, EM);
+        let font = &fonts[random.below(2)];
+        let paragraph = paragraph(&runs);
+        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            let style = text_style(font, EM, mode);
+            let clustered = cluster_paragraph(style, &paragraph);
+            let lines = break_paragraph(style, &paragraph, measure, line_segmenter()).lines;
+            let context = format!("{:?} at {characters} {mode:?}", paragraph.as_str());
+            check_spaces(&clustered, &lines, measure, &context);
+        }
+    }
 }
 
 #[test]

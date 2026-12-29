@@ -5,9 +5,8 @@ use super::character_class::CharacterClass;
 /// The number of steps in which spaces shrink to fit a line.
 pub(super) const SHRINK_STAGES: usize = 2;
 
-/// The number of steps in which spaces grow to fill a line: those between words, those beside
-/// Western characters, and all of them.
-pub(super) const STRETCH_STAGES: usize = 3;
+/// The number of steps in which spaces grow to fill a line.
+pub(super) const STRETCH_STAGES: usize = 4;
 
 /// The space between two clusters and how far it can change to adjust a line.
 ///
@@ -64,13 +63,14 @@ const EIGHTH: f32 = 1.0 / 8.0;
 const SHRINK_PUNCTUATION: usize = 0;
 const SHRINK_WESTERN: usize = 1;
 
-/// The greatest growth in ems of a space other than a word space.
-const STRETCH_LIMIT: f32 = 1.0 / 6.0;
+// The stages of `Gap::stretch`.
+const STRETCH_WORD_SPACE: usize = 0;
+const STRETCH_WESTERN: usize = 1;
+const STRETCH_LETTER: usize = 2;
+const STRETCH_MARK: usize = 3;
 
-/// The natural advance of a word space in ems above which it does not grow
-/// before the other spaces.
-const WORD_SPACE_LIMIT: f32 = HALF;
-const WORD_SPACE: f32 = QUARTER;
+/// The greatest growth in ems of a space in all stages together.
+const STRETCH_LIMIT: f32 = QUARTER;
 
 impl CharacterClass {
     /// Returns whether the class has a blank half in its full-width cell.
@@ -115,6 +115,19 @@ impl CharacterClass {
             self,
             Self::Western | Self::WesternMark | Self::WesternOpening | Self::WesternClosing
         )
+    }
+
+    /// Returns whether the spaces around clusters of this class grow after those between letters.
+    fn is_mark(self) -> bool {
+        self.is_half_body()
+            || matches!(
+                self,
+                Self::Dividing
+                    | Self::Hyphen
+                    | Self::IdeographicSpace
+                    | Self::WesternOpening
+                    | Self::WesternClosing
+            )
     }
 
     /// Returns whether nothing may come between a cluster of this class and
@@ -201,17 +214,6 @@ fn remaining_gap(before: Spacing, after: Spacing) -> f32 {
     }
 }
 
-/// Returns the greatest growth in each stage of a space that grows by up to `reach[stage]` until the
-/// end of the stage, and by `limit` in all.
-fn stretch_stages(limit: f32, reach: [f32; STRETCH_STAGES]) -> [f32; STRETCH_STAGES] {
-    let mut grown = 0.0_f32;
-    reach.map(|reach| {
-        let start = grown;
-        grown = reach.min(limit).max(start);
-        grown - start
-    })
-}
-
 /// Returns the space in ems between two clusters that follow each other on a line.
 pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
     use CharacterClass::*;
@@ -223,7 +225,10 @@ pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
         ..Gap::default()
     };
 
-    let beside_western = natural == QUARTER && (before.is_western() || after.is_western());
+    let beside_western = natural == QUARTER
+        && (before.is_western() || after.is_western())
+        && before != MiddleDot
+        && after != MiddleDot;
     match (before, after) {
         (FullStop | MiddleDot, _) | (_, MiddleDot) => {}
         _ if beside_western => gap.shrink[SHRINK_WESTERN] = QUARTER - EIGHTH,
@@ -242,15 +247,16 @@ pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
     if fixed {
         return gap;
     }
-    gap.stretch = if before == WesternSpace {
-        stretch_stages(
-            WORD_SPACE_LIMIT - WORD_SPACE,
-            [f32::INFINITY; STRETCH_STAGES],
-        )
+    if before == WesternSpace {
+        gap.stretch[STRETCH_WORD_SPACE] = STRETCH_LIMIT;
+    } else if beside_western {
+        gap.stretch[STRETCH_WESTERN] = THIRD - QUARTER;
+        gap.stretch[STRETCH_MARK] = STRETCH_LIMIT - (THIRD - QUARTER);
+    } else if before.is_mark() || after.is_mark() {
+        gap.stretch[STRETCH_MARK] = STRETCH_LIMIT;
     } else {
-        let western = if beside_western { THIRD - QUARTER } else { 0.0 };
-        stretch_stages(STRETCH_LIMIT, [0.0, western, f32::INFINITY])
-    };
+        gap.stretch[STRETCH_LETTER] = STRETCH_LIMIT;
+    }
     gap
 }
 
@@ -386,21 +392,95 @@ mod tests {
         }
     }
 
+    /// Every class of characters.
+    const CLASSES: [CharacterClass; 19] = [
+        Opening,
+        Closing,
+        Comma,
+        FullStop,
+        MiddleDot,
+        Dividing,
+        Hyphen,
+        Inseparable,
+        IdeographicSpace,
+        Kana,
+        Ideograph,
+        FullWidthWestern,
+        UprightDigits,
+        Symbol,
+        Western,
+        WesternMark,
+        WesternOpening,
+        WesternClosing,
+        WesternSpace,
+    ];
+
+    /// The marks whose spaces grow after those between letters (JLREQ 3.8.4 widens all of them
+    /// together).
+    const MARKS: [CharacterClass; 10] = [
+        Opening,
+        Closing,
+        Comma,
+        FullStop,
+        MiddleDot,
+        Dividing,
+        Hyphen,
+        IdeographicSpace,
+        WesternOpening,
+        WesternClosing,
+    ];
+
     #[test]
-    fn no_space_but_a_word_space_grows_more_than_a_sixth_of_an_em() {
-        for (before, after) in [
-            (Kana, Ideograph),
-            (Kana, Western),
-            (Western, Kana),
-            (Closing, Kana),
-            (Kana, Inseparable),
-            (IdeographicSpace, Kana),
-        ] {
-            let growth: f32 = full_width_gap(before, after).stretch.iter().sum();
-            assert!((growth - 1.0 / 6.0).abs() < 1e-6, "{before:?} {after:?}");
+    fn spaces_grow_by_a_quarter_of_an_em_in_the_order_of_their_stages() {
+        let letters = [Kana, Ideograph, UprightDigits];
+        for before in CLASSES {
+            for after in CLASSES {
+                let western = [Western, WesternMark, WesternOpening, WesternClosing];
+                // JLREQ 3.1.11.
+                let is_fixed = before == Opening
+                    || [Closing, Comma, FullStop, MiddleDot, Dividing, Hyphen].contains(&after)
+                    || (western.contains(&before) && western.contains(&after))
+                    || before == WesternOpening
+                    || after == WesternClosing
+                    || (before, after) == (FullWidthWestern, FullWidthWestern)
+                    || (before, after) == (Inseparable, Inseparable)
+                    || after == WesternSpace;
+                let between_scripts = (letters.contains(&before) && after == Western)
+                    || (before == Western && letters.contains(&after))
+                    || (before, after) == (Dividing, Western);
+                let expected = if is_fixed {
+                    [0.0; 4]
+                } else if before == WesternSpace {
+                    [QUARTER, 0.0, 0.0, 0.0]
+                } else if between_scripts {
+                    [0.0, THIRD - QUARTER, 0.0, HALF - THIRD]
+                } else if MARKS.contains(&before) || MARKS.contains(&after) {
+                    [0.0, 0.0, 0.0, QUARTER]
+                } else {
+                    [0.0, 0.0, QUARTER, 0.0]
+                };
+                let actual = full_width_gap(before, after).stretch;
+                for (actual, expected) in actual.into_iter().zip(expected) {
+                    assert!((actual - expected).abs() < 1e-6, "{before:?} {after:?}");
+                }
+            }
         }
-        let growth: f32 = full_width_gap(WesternSpace, Western).stretch.iter().sum();
-        assert_eq!(growth, QUARTER);
+    }
+
+    #[test]
+    fn spaces_shrink_to_a_quarter_or_an_eighth_of_an_em() {
+        for before in CLASSES {
+            for after in CLASSES {
+                let gap = full_width_gap(before, after);
+                let is_kept = before == FullStop || before == MiddleDot || after == MiddleDot;
+                let expected = match gap.natural {
+                    natural if is_kept || natural == 0.0 => [0.0, 0.0],
+                    HALF => [HALF - QUARTER, 0.0],
+                    _ => [0.0, QUARTER - EIGHTH],
+                };
+                assert_eq!(gap.shrink, expected, "{before:?} {after:?}");
+            }
+        }
     }
 
     #[test]

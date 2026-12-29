@@ -636,10 +636,10 @@ mod tests {
     #[test]
     fn spaces_take_a_change_within_a_thousandth_of_it() {
         let gap = Gap {
-            stretch: [0.0, 1.0, 1.0],
+            stretch: [0.0, 1.0, 1.0, 0.0],
             ..Gap::default()
         };
-        let changes = |amount| distribute::<3>(&[gap; 5], amount, |gap| gap.stretch);
+        let changes = |amount| distribute::<4>(&[gap; 5], amount, |gap| gap.stretch);
         assert_eq!(changes(5.0), Some(vec![1.0; 5]));
         assert_eq!(changes(10.009), Some(vec![2.0; 5]));
         assert_eq!(changes(10.011), None);
@@ -835,6 +835,29 @@ mod tests {
             &[
                 ("あいうえおかきく", &spread(0.0, 8, 8.0 / 7.0)),
                 ("けっこ", &[0.0, 1.0, 2.0]),
+            ],
+        );
+    }
+
+    #[test]
+    fn spaces_of_punctuation_grow_after_those_of_letters() {
+        assert_lines(
+            "あ、いうえおかきくっこ",
+            9.0,
+            &[
+                (
+                    "あ、いうえおかき",
+                    &[0.0, 1.0, 2.0, 3.2, 4.4, 5.6, 6.8, 8.0],
+                ),
+                ("くっこ", &[0.0, 1.0, 2.0]),
+            ],
+        );
+        assert_lines(
+            "あ、いうえおかっこ",
+            7.0,
+            &[
+                ("あ、いうえお", &[0.0, 1.0, 2.25, 3.5, 4.75, 6.0]),
+                ("かっこ", &[0.0, 1.0, 2.0]),
             ],
         );
     }
