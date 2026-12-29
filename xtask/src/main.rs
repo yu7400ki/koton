@@ -9,7 +9,8 @@ const USAGE: &str = "\
 Usage: cargo xtask <task>
 
 Tasks:
-  check  Run every check of the continuous integration
+  check       Run the checks of the workspace
+  check-fuzz  Check the fuzz targets, which need a C++ compiler
 ";
 
 /// The commands of the `check` task, in the order in which they run.
@@ -25,18 +26,20 @@ const CHECKS: &[&[&str]] = &[
         "warnings",
     ],
     &["fmt", "--manifest-path=fuzz/Cargo.toml", "--check"],
-    &[
-        "clippy",
-        "--manifest-path=fuzz/Cargo.toml",
-        "--all-targets",
-        "--locked",
-        "--",
-        "-D",
-        "warnings",
-    ],
     &["test", "--workspace", "--locked"],
     &["doc", "--workspace", "--no-deps", "--locked"],
     &[MSRV, "check", "--workspace", "--all-targets", "--locked"],
+];
+
+/// The command of the `check-fuzz` task.
+const FUZZ_CHECK: &[&str] = &[
+    "clippy",
+    "--manifest-path=fuzz/Cargo.toml",
+    "--all-targets",
+    "--locked",
+    "--",
+    "-D",
+    "warnings",
 ];
 
 fn main() -> ExitCode {
@@ -44,6 +47,7 @@ fn main() -> ExitCode {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match arguments.as_slice() {
         ["check"] => check(),
+        ["check-fuzz"] => cargo(FUZZ_CHECK),
         _ => Err(USAGE.to_owned()),
     };
     match result {
