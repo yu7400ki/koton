@@ -126,6 +126,7 @@ impl Layout {
         check_count(byte_count, count_limit)?;
 
         let measure = frame.measure(&metrics);
+        let justification = options.justification();
         let style = TextStyle {
             font,
             font_size: metrics.font_size,
@@ -140,7 +141,8 @@ impl Layout {
         for (index, block) in blocks.iter().enumerate() {
             match block {
                 Block::Paragraph(paragraph) => {
-                    let composed = compose_paragraph(style, paragraph, measure, segmenter);
+                    let composed =
+                        compose_paragraph(style, paragraph, measure, justification, segmenter);
                     builder.push_paragraph(index, composed);
                 }
                 Block::Image(image) => {

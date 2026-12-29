@@ -1,6 +1,7 @@
 //! Helpers of the unit tests.
 
 use harfrust::{Direction, ShaperFont};
+use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
 use read_fonts::types::GlyphId;
 
 use crate::document::{Document, Paragraph};
@@ -41,16 +42,71 @@ pub(crate) fn test_fonts() -> [Font; 2] {
 /// Returns the left, top, right, and bottom of the ink of a glyph drawn
 /// upright at the origin, with y growing downward.
 pub(crate) fn glyph_ink(font: &Font, glyph_id: u32, font_size: f32) -> [f32; 4] {
-    let ink = ShaperFont::new(font.face())
-        .glyph_extents(GlyphId::new(glyph_id))
-        .expect("glyph has an outline");
+    let outlines = font.face().outline_glyphs();
+    let outline = outlines
+        .get(GlyphId::new(glyph_id))
+        .expect("the glyph has an outline");
+    let mut points = OutlinePoints::default();
+    outline
+        .draw(&DrawOptions::new(), DrawMemory::default(), &mut points)
+        .expect("the outline is valid");
     let scale = font_size / f32::from(font.face().units_per_em());
-    [
-        ink.x_bearing as f32 * scale,
-        -ink.y_bearing as f32 * scale,
-        (ink.x_bearing + ink.width) as f32 * scale,
-        -(ink.y_bearing + ink.height) as f32 * scale,
-    ]
+    let points = points.0.iter().map(|&(x, y)| [x * scale, -y * scale]);
+    points.fold(
+        [
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ],
+        |[left, top, right, bottom], [x, y]| [left.min(x), top.min(y), right.max(x), bottom.max(y)],
+    )
+}
+
+/// Points on an outline, which are close to each other on its curves.
+#[derive(Default)]
+struct OutlinePoints(Vec<(f32, f32)>);
+
+impl OutlinePoints {
+    const PER_CURVE: u16 = 256;
+
+    fn add_curve(&mut self, point: impl Fn(f32) -> (f32, f32)) {
+        let places = (1..=Self::PER_CURVE).map(|part| f32::from(part) / f32::from(Self::PER_CURVE));
+        self.0.extend(places.map(point));
+    }
+}
+
+impl PathSink for OutlinePoints {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        let start = *self.0.last().expect("a contour starts with a point");
+        let between = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let value = |a, b, c, t| between(between(a, b, t), between(b, c, t), t);
+        self.add_curve(|t| (value(start.0, cx0, x, t), value(start.1, cy0, y, t)));
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let start = *self.0.last().expect("a contour starts with a point");
+        let between = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let quadratic = |a, b, c, t| between(between(a, b, t), between(b, c, t), t);
+        let value = |a, b, c, d, t| between(quadratic(a, b, c, t), quadratic(b, c, d, t), t);
+        let point = |t| {
+            (
+                value(start.0, cx0, cx1, x, t),
+                value(start.1, cy0, cy1, y, t),
+            )
+        };
+        self.add_curve(point);
+    }
+
+    fn close(&mut self) {}
 }
 
 pub(crate) fn glyph_h_advance(font: &Font, glyph_id: u32, font_size: f32) -> f32 {

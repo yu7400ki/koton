@@ -3,12 +3,13 @@
 use std::ops::Range;
 
 use super::annotation::LineGlyph;
-use super::character_class::{CharacterClass, classify, is_dash_character};
+use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
 use super::cluster::ClusteredParagraph;
 use super::line::{ComposedLine, Measure, TextEnd};
 use super::line_break::TextLine;
-use super::orientation::{ShapedGlyph, shape_text};
+use super::orientation::{ShapedGlyph, ShapedText, TextPart, shape_text};
 use super::style::TextStyle;
+use super::word::Orientation;
 use crate::drawing::Role;
 use crate::font::Font;
 use crate::options::WritingMode;
@@ -27,9 +28,8 @@ pub(super) struct Ruby {
     openings: Vec<usize>,
 }
 
-/// The number of ruby characters by which the characters of ruby may stand
-/// apart.
-const MAX_RUBY_SPACE: f32 = 2.0;
+/// The greatest space in ruby characters at each end of ruby whose characters stand apart.
+const RUBY_EDGE_LIMIT: f32 = 1.0;
 
 /// Returns `value`, or the nearer of 0 and `max` when it is not between them.
 ///
@@ -55,22 +55,29 @@ impl Ruby {
         clusters: Range<usize>,
     ) -> Self {
         let text = &ruby_text[text_start..];
-        let (extent, glyphs) = shape_text(style.annotation(), text);
+        let shaped = shape_text(style.annotation(), text);
         Self {
             first: clusters.start,
             end: clusters.end,
-            extent,
-            openings: ruby_openings(text, &glyphs),
-            glyphs,
+            extent: shaped.extent,
+            openings: ruby_openings(text, &shaped, style.mode),
+            glyphs: shaped.glyphs,
             text_start,
         }
     }
 
     /// Returns the space at each opening that spreads the ruby over a base of
-    /// the length `base`, with at least half of it left at both ends.
+    /// the length `base`. The space at both ends is half as wide, up to a limit.
     pub(super) fn space_over(&self, base: f32, ruby_em: f32) -> f32 {
-        let space = (base - self.extent) / (self.openings.len() + 1) as f32;
-        between_zero_and(MAX_RUBY_SPACE * ruby_em, space)
+        let rest = base - self.extent;
+        let openings = self.openings.len() as f32;
+        let space = rest / (openings + 1.0);
+        let edge = RUBY_EDGE_LIMIT * ruby_em;
+        if space / 2.0 > edge && !self.openings.is_empty() {
+            (rest - 2.0 * edge) / openings
+        } else {
+            space.max(0.0)
+        }
     }
 
     /// Returns the length that `space` at each opening adds to the ruby.
@@ -87,20 +94,20 @@ impl Ruby {
     }
 }
 
-/// Returns the class of the character at `start` of the ruby `text`.
-fn ruby_class(text: &str, start: usize) -> CharacterClass {
-    let mut following = text[start..].chars();
+/// Returns the class of the part of the ruby `text`.
+fn ruby_class(text: &str, part: TextPart, mode: WritingMode) -> CharacterClass {
+    let mut following = text[part.start..].chars();
     let character = following.next().unwrap_or_default();
     if is_dash_character(character) {
         return CharacterClass::Inseparable;
     }
-    let before = text[..start].chars().next_back();
-    classify(
-        character,
-        before,
-        following.next(),
-        WritingMode::HorizontalTb,
-    )
+    let before = text[..part.start].chars().next_back();
+    let is_upright = part.orientation != Orientation::Sideways;
+    if mode == WritingMode::VerticalRl && is_upright {
+        classify_upright(character, before, following.next())
+    } else {
+        classify(character, before, following.next(), mode)
+    }
 }
 
 /// Returns whether ruby characters of these classes are read or drawn as one,
@@ -116,19 +123,27 @@ fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
     let is_western = |class| is_letter(class) || class == WesternSpace;
     match (previous, next) {
         (Inseparable, Inseparable) => true,
+        // The symbol of a unit after an upright number.
+        (UprightWestern, WesternMark) => true,
         (Symbol | Inseparable, other) | (other, Symbol | Inseparable) => is_letter(other),
         _ => is_western(previous) && is_western(next),
     }
 }
 
-/// Returns the indexes of `glyphs` that start a character of the ruby `text`,
-/// except between two characters that stay together.
-fn ruby_openings(text: &str, glyphs: &[ShapedGlyph]) -> Vec<usize> {
-    let class = |glyph: &ShapedGlyph| ruby_class(text, glyph.text.start);
+/// Returns the indexes of the glyphs that start a part of the ruby `text`, except between two parts
+/// that stay together.
+fn ruby_openings(text: &str, shaped: &ShapedText, mode: WritingMode) -> Vec<usize> {
+    let ShapedText { glyphs, parts, .. } = shaped;
+    let classes: Vec<_> = parts
+        .iter()
+        .map(|&part| ruby_class(text, part, mode))
+        .collect();
+    let part_of =
+        |glyph: &ShapedGlyph| parts.partition_point(|part| part.start <= glyph.text.start) - 1;
     (1..glyphs.len())
         .filter(|&index| {
-            let (previous, glyph) = (&glyphs[index - 1], &glyphs[index]);
-            previous.text.start != glyph.text.start && !stay_together(class(previous), class(glyph))
+            let (previous, part) = (part_of(&glyphs[index - 1]), part_of(&glyphs[index]));
+            previous != part && !stay_together(classes[previous], classes[part])
         })
         .collect()
 }
@@ -163,9 +178,8 @@ impl BasePlace {
     }
 }
 
-/// The number of ruby characters by which ruby at an edge of the line may
-/// cover the kana next to its base.
-const EDGE_RUBY_OVERHANG: f32 = 1.5;
+/// The greatest space in ems between the characters of a base whose ruby is longer.
+const BASE_SPACE_LIMIT: f32 = 0.25;
 
 /// The start of ruby relative to its first base cluster on the line.
 #[derive(Debug, Clone, Copy)]
@@ -178,35 +192,27 @@ pub(super) struct PlacedRuby {
 }
 
 impl ClusteredParagraph {
-    /// Returns how far `ruby` may reach over `gap` and the cluster at `index`,
+    /// Returns how far a ruby may reach over `gap` and the cluster at `index`,
     /// which stands before the base when `before`.
-    ///
-    /// Ruby whose base stands at the other edge of the line reaches farther
-    /// over a kana.
-    fn ruby_room(
-        &self,
-        ruby: &Ruby,
-        gap: f32,
-        index: usize,
-        before: bool,
-        at_edge: bool,
-        font_size: f32,
-    ) -> f32 {
+    fn ruby_room(&self, gap: f32, index: usize, before: bool, font_size: f32) -> f32 {
         let cluster = &self.clusters[index];
-        let ruby_em = Font::annotation_font_size(font_size);
-        let limit = if at_edge && cluster.class == CharacterClass::Kana {
-            EDGE_RUBY_OVERHANG * ruby_em
-        } else {
-            ruby_em
-        };
-        let overhang = if cluster.emphasis && !self.clusters[ruby.first].emphasis {
+        // The band next to the body has the ruby or the mark of the cluster.
+        let overhang = if cluster.emphasis || self.is_ruby_base(index) {
             0.0
-        } else if at_edge && cluster.class == CharacterClass::Kana {
-            limit
         } else {
             cluster.class.ruby_overhang(before) * font_size
         };
-        (gap + overhang.min(cluster.extent)).min(limit)
+        (gap + overhang.min(cluster.extent)).min(Font::annotation_font_size(font_size))
+    }
+
+    /// Returns the space of up to `share` that a longer `ruby` puts between the clusters of its base.
+    fn base_space(&self, ruby: &Ruby, share: f32, measure: Measure) -> f32 {
+        let mut base = self.clusters[ruby.first..ruby.end].iter();
+        if base.all(|cluster| cluster.class.can_stand_apart()) {
+            share.min(BASE_SPACE_LIMIT * measure.font_size)
+        } else {
+            0.0
+        }
     }
 
     /// Places the ruby of `line` and widens the gaps beside bases whose ruby
@@ -243,7 +249,7 @@ impl ClusteredParagraph {
             for index in next..first {
                 pen += line.gaps[index - start].width + self.clusters[index].extent;
             }
-            let base: f32 = (first..base_end)
+            let mut base: f32 = (first..base_end)
                 .map(|index| {
                     let gap = if index == first {
                         0.0
@@ -255,23 +261,30 @@ impl ClusteredParagraph {
                 .sum();
             let space = ruby.space_over(base, ruby_em);
             let extent = ruby.extent.min(measure.length) + ruby.spread(space);
-            let excess = extent - base;
+            let mut excess = extent - base;
             let is_long = excess > 0.0;
+            if is_long {
+                let step = self.base_space(ruby, excess / (base_end - first) as f32, measure);
+                for gap in &mut line.gaps[first + 1 - start..base_end - start] {
+                    gap.width += step;
+                    base += step;
+                    excess -= step;
+                }
+            }
 
             let original_gap = line.gaps[first - start].natural;
             let at_end = base_end == bases_end;
             let font_size = measure.font_size;
-            let room_before = |at_edge: bool| {
-                if first == start {
-                    return 0.0;
-                }
-                self.ruby_room(ruby, original_gap, first - 1, true, at_edge, font_size)
+            let room_before = if first == start {
+                0.0
+            } else {
+                self.ruby_room(original_gap, first - 1, true, font_size)
             };
             let room_after = if at_end {
                 0.0
             } else {
                 let gap = line.gaps[base_end - start].width;
-                self.ruby_room(ruby, gap, base_end, false, first == start, font_size)
+                self.ruby_room(gap, base_end, false, font_size)
             };
             let nearest_start = previous.as_ref().map(|previous| {
                 let distance = match previous {
@@ -282,31 +295,29 @@ impl ClusteredParagraph {
                 previous.end + distance
             });
             let current_gap = line.gaps[first - start].width;
-            let gap_with = |before: f32, room: f32| {
+            let gap_with = |before: f32| {
                 let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
                 current_gap
-                    .max(original_gap + (before - room).max(0.0))
+                    .max(original_gap + (before - room_before).max(0.0))
                     .max(apart)
             };
 
             let half = excess / 2.0;
-            let mut room = room_before(false);
             let before = if is_long {
                 let place = if first == start {
                     BasePlace::LineStart
                 } else if !at_end {
                     BasePlace::Inside {
-                        before: nearest_start.map_or(room, |nearest| {
-                            between_zero_and(room, pen + current_gap - nearest)
+                        before: nearest_start.map_or(room_before, |nearest| {
+                            between_zero_and(room_before, pen + current_gap - nearest)
                         }),
                         after: room_after,
                     }
                 } else if text_end == TextEnd::Paragraph
-                    && measure.holds(pen + gap_with(half, room) + base + half)
+                    && measure.holds(pen + gap_with(half) + base + half)
                 {
                     BasePlace::BeforeRoom
                 } else {
-                    room = room_before(true);
                     BasePlace::LineEnd
                 };
                 place.excess_before(excess)
@@ -322,9 +333,9 @@ impl ClusteredParagraph {
 
             if first > start {
                 let gap = &mut line.gaps[first - start];
-                gap.width = gap_with(before, room);
+                gap.width = gap_with(before);
                 pen += gap.width;
-                gap.keep(original_gap.min(before) + (before - room).max(0.0));
+                gap.keep(original_gap.min(before) + (before - room_before).max(0.0));
             }
             if let (Some(previous), Some(nearest)) = (&previous, nearest_start) {
                 let mut slack = (pen - before - nearest).max(0.0);
@@ -358,19 +369,17 @@ impl ClusteredParagraph {
 }
 
 /// Adds the glyphs of `ruby` to `line` from `position` with `space` at each opening,
-/// compressed to `limit` when they are longer. `outer` places them outside
-/// emphasis marks.
+/// compressed to `limit` when they are longer.
 pub(super) fn place_ruby(
     style: TextStyle<'_>,
     ruby: &Ruby,
-    outer: bool,
     position: f32,
     space: f32,
     limit: f32,
     line: &mut TextLine,
 ) {
     let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
-    let (band_dx, band_dy) = style.ruby_offset(outer);
+    let (band_dx, band_dy) = style.ruby_offset();
     for (glyph, openings) in ruby.spread_glyphs() {
         if glyph.is_hidden {
             continue;
@@ -381,7 +390,7 @@ pub(super) fn place_ruby(
             .advance(position - glyph.pen + glyph.pen * compression + spread);
         line.glyphs.push(LineGlyph {
             glyph_id: glyph.glyph_id,
-            size: Font::annotation_font_size(style.font_size),
+            size: glyph.size,
             placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),
             role: Role::Ruby,
             text: ruby.text_start + glyph.text.start..ruby.text_start + glyph.text.end,
@@ -566,6 +575,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
     fn ruby_hangs_over_kana_by_one_ruby_character_at_most() {
         assert_starts(
@@ -587,6 +597,97 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.6.
+    #[test]
+    fn long_ruby_spaces_its_base_in_the_ratio_of_its_ends() {
+        let step = 8.0 / 3.0;
+        assert_starts(
+            Paragraph::new()
+                .text("山")
+                .ruby("三文字", "かきくけこさし")
+                .text("山"),
+            &[
+                0.0,
+                16.0 + step / 2.0,
+                32.0 + step * 1.5,
+                48.0 + step * 2.5,
+                72.0,
+            ],
+            &[16.0, 24.0, 32.0, 40.0, 48.0, 56.0, 64.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_spaces_its_base_by_a_quarter_of_an_em_at_most() {
+        let ruby = "かきくけこさ";
+        let starts = [16.0, 24.0, 32.0, 40.0, 48.0, 56.0];
+        assert_starts(
+            Paragraph::new().text("山").ruby("漢字", ruby).text("山"),
+            &[0.0, 22.0, 42.0, 64.0],
+            &starts,
+        );
+        // The rest covers the kana.
+        assert_starts(
+            Paragraph::new().text("あ").ruby("漢字", ruby).text("い"),
+            &[0.0, 16.0, 36.0, 52.0],
+            &starts.map(|start| start - 6.0),
+        );
+        assert_starts(
+            Paragraph::new().ruby("漢字", ruby).text("山"),
+            &[0.0, 20.0, 48.0],
+            &starts.map(|start| start - 16.0),
+        );
+        // At the end of a paragraph, the ruby is centered if the line has room for it.
+        assert_starts(
+            Paragraph::new().text("山").ruby("漢字", ruby),
+            &[0.0, 22.0, 42.0],
+            &starts,
+        );
+        assert_starts(
+            Paragraph::new().text("山川山川山川山").ruby("漢字", ruby),
+            &[0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0, 118.0, 138.0],
+            &starts.map(|start| start + 96.0),
+        );
+    }
+
+    #[test]
+    fn rubies_after_a_spaced_base_keep_their_distance() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢字", "かきくけこさ")
+                .ruby("山", "やまか")
+                .text("川"),
+            &[0.0, 20.0, 56.0, 76.0],
+            &[0.0, 8.0, 16.0, 24.0, 32.0, 40.0, 52.0, 60.0, 68.0],
+        );
+        // The spaces of the first base are a part of the line before the second one.
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢字", "かきくけこ")
+                .text("山川")
+                .ruby("山", "や"),
+            &[0.0, 20.0, 40.0, 56.0, 72.0],
+            &[0.0, 8.0, 16.0, 24.0, 32.0, 76.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_puts_no_space_beside_punctuation_and_words_of_its_base() {
+        for font in test_fonts() {
+            for (base, vertical) in [("山、川", true), ("山、川", false), ("山AB", false)] {
+                let long = Paragraph::new().ruby(base, "かきくけこさしすせそ");
+                let [long, plain] = [long, Paragraph::from(base)]
+                    .map(|runs| starts_along_line(&font, &runs, vertical));
+                let steps = |starts: &[f32]| -> Vec<f32> {
+                    starts.windows(2).map(|pair| pair[1] - pair[0]).collect()
+                };
+                for (long, plain) in steps(&long[0]).into_iter().zip(steps(&plain[0])) {
+                    assert!((long - plain).abs() < 0.01, "{base}: {long} != {plain}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn long_ruby_covers_the_space_of_punctuation() {
         assert_starts(
@@ -599,6 +700,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
     fn rubies_on_both_sides_of_a_kana_do_not_meet() {
         assert_starts(
@@ -658,6 +760,41 @@ mod tests {
     }
 
     #[test]
+    fn long_ruby_covers_one_ruby_character_of_a_space_and_a_kana_together() {
+        for font in test_fonts() {
+            let runs = Paragraph::new()
+                .text("の")
+                .ruby("A", "かきくけこ")
+                .text("の");
+            let page = &layout_runs(&font, runs, horizontal_options(160.0, 200.0))[0];
+            let body = &page.body.upright;
+            let width = glyph_h_advance(&font, body[1].glyph_id, TEST_FONT_SIZE);
+            // A quarter of an em is between the scripts, and the ruby takes it.
+            let expected = 16.0 + 4.0 + ((40.0 - width) / 2.0 - 8.0);
+            assert!((body[1].x - expected).abs() < 0.01, "{body:?}");
+            assert!((body[2].x - expected - width - expected + 16.0).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn long_ruby_does_not_cover_a_character_with_ruby() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("あの", "か")
+                .ruby("掌", "かきく")
+                .text("山"),
+            &[0.0, 16.0, 36.0, 56.0],
+            &[12.0, 32.0, 40.0, 48.0],
+        );
+        // The space before a base is not a part of it.
+        assert_starts(
+            Paragraph::new().ruby("掌", "かきくけ").ruby("　山", "や"),
+            &[0.0, 24.0, 40.0],
+            &[0.0, 8.0, 16.0, 24.0, 44.0],
+        );
+    }
+
+    #[test]
     fn rubies_that_fit_their_bases_keep_the_line_solid() {
         assert_starts(
             Paragraph::new()
@@ -669,6 +806,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.6.
     #[test]
     fn short_ruby_is_spread_over_its_base() {
         // The spaces between the characters are twice those at the ends.
@@ -703,17 +841,18 @@ mod tests {
         );
     }
 
+    /// The note at JLREQ 3.3.6.
     #[test]
-    fn spread_ruby_characters_are_two_ruby_characters_apart_at_most() {
+    fn short_ruby_starts_one_ruby_character_after_its_base_at_most() {
         assert_starts(
             Paragraph::new().ruby("漢字漢字漢", "かき"),
             &[0.0, 16.0, 32.0, 48.0, 64.0],
-            &[24.0, 48.0],
+            &[8.0, 64.0],
         );
         assert_starts(
             Paragraph::new().ruby("漢字漢字漢字漢", "かきく"),
             &[0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0],
-            &[28.0, 52.0, 76.0],
+            &[8.0, 52.0, 96.0],
         );
     }
 
@@ -768,7 +907,11 @@ mod tests {
     fn western_words_and_joined_marks_in_ruby_are_not_spread() {
         for font in test_fonts() {
             for vertical in [false, true] {
-                for word in ["Sky", "Red Sky", "Don’t", "1–2", "2026", "……", "――"] {
+                let mut words = vec!["Sky", "Red Sky", "Don’t", "20260", "……", "――"];
+                if !vertical {
+                    words.extend(["1–2", "2026", "AB"]);
+                }
+                for word in words {
                     let origins = ruby_origins(&font, "漢字漢字", word, vertical);
                     let shaped =
                         shape_with_direction(font.face(), word, 8.0, Direction::LeftToRight);
@@ -808,22 +951,12 @@ mod tests {
 
     #[test]
     fn symbols_beside_western_letters_and_joined_bars_in_ruby_are_not_spread() {
-        let words = [
-            "Wi\u{2010}Fi",
-            "Wi\u{2011}Fi",
-            "a·b",
-            "3×4",
-            "€100",
-            "\u{2212}5",
-            "C♯",
-            "1–2",
-            "Love♡",
-            "━━",
-            "——",
-        ];
+        let words = ["Wi\u{2010}Fi", "Wi\u{2011}Fi", "ab·cd", "Love♡", "━━", "——"];
+        let short_words = ["a·b", "3×4", "€100", "\u{2212}5", "C♯", "1–2"];
         for font in test_fonts() {
             for vertical in [false, true] {
-                for word in words {
+                let short_words = short_words.iter().filter(|_| !vertical);
+                for word in words.iter().chain(short_words) {
                     // A base of one character leaves less space to spread over.
                     let [wide, narrow] = ["漢字漢字", "漢"].map(|base| {
                         let origins = ruby_origins(&font, base, word, vertical);
@@ -841,6 +974,35 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// JLREQ-D 7.4.4 of its rules for ruby.
+    #[test]
+    fn upright_letters_and_digits_in_ruby_are_spread_like_kana() {
+        for font in test_fonts() {
+            // Both digits of a pair stand at the same place along the line.
+            for (word, places) in [
+                ("2026", &[0, 1, 2, 3][..]),
+                ("AB", &[0, 1]),
+                ("3×4", &[0, 1, 2]),
+                ("12か", &[0, 0, 1]),
+                ("!!か!", &[0, 0, 1, 2]),
+            ] {
+                let origins = ruby_origins(&font, "漢字漢字", word, true);
+                assert_eq!(origins.len(), places.len(), "{word}");
+                let kana = "か".repeat(places[places.len() - 1] + 1);
+                let expected = ruby_origins(&font, "漢字漢字", &kana, true);
+                for (origin, &place) in origins.iter().zip(places) {
+                    let expected = expected[place];
+                    // The glyphs of pairs and of others stand on different baselines.
+                    assert!((origin - expected).abs() < 1.0, "{word}: {origins:?}");
+                }
+            }
+            // A unit stays beside its number.
+            let origins = ruby_origins(&font, "漢字漢字", "5㎏か", true);
+            assert!(origins[1] - origins[0] < 9.0, "{origins:?}");
+            assert!(origins[2] - origins[1] > 16.0, "{origins:?}");
         }
     }
 
@@ -866,11 +1028,11 @@ mod tests {
         for font in test_fonts() {
             for vertical in [false, true] {
                 for (ruby, space) in [
-                    ("●●", 16.0),
+                    ("●●", 32.0),
                     ("○○○", 40.0 / 3.0),
-                    ("××", 16.0),
-                    ("・・", 16.0),
-                    ("﹅﹅", 16.0),
+                    ("××", 32.0),
+                    ("・・", 32.0),
+                    ("﹅﹅", 32.0),
                 ] {
                     let origins = ruby_origins(&font, "漢字漢字", ruby, vertical);
                     assert_eq!(origins.len(), ruby.chars().count(), "{ruby}");
@@ -921,6 +1083,21 @@ mod tests {
     }
 
     #[test]
+    fn long_ruby_covers_emphasized_punctuation_which_has_no_mark() {
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                let runs = Paragraph::new()
+                    .emphasis("あ、")
+                    .ruby("掌", "かきくけ")
+                    .emphasis("、い");
+                let [body, _] = starts_along_line(&font, &runs, vertical);
+                let [plain, _] = starts_along_line(&font, &Paragraph::from("あ、掌、い"), vertical);
+                assert_eq!(body, plain);
+            }
+        }
+    }
+
+    #[test]
     fn long_ruby_at_the_paragraph_end_is_centered() {
         assert_starts(
             Paragraph::new().text("い").ruby("掌", "かきく"),
@@ -936,20 +1113,21 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
-    fn long_ruby_at_a_line_edge_covers_more_of_a_kana() {
+    fn long_ruby_at_a_line_edge_covers_one_ruby_character_of_a_kana() {
         assert_starts(
             Paragraph::new().ruby("掌", "てのひら").text("の山"),
-            &[0.0, 20.0, 36.0],
+            &[0.0, 24.0, 40.0],
             &[0.0, 8.0, 16.0, 24.0],
         );
         assert_starts(
             Paragraph::new()
-                .text("あいうえおかき、の")
+                .text("あ、い、うえおかの")
                 .ruby("掌", "てのひら")
                 .text("山"),
             &[
-                0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0, 112.0, 124.0, 144.0, 0.0,
+                0.0, 16.0, 28.0, 44.0, 56.0, 72.0, 88.0, 104.0, 120.0, 144.0, 0.0,
             ],
             &[128.0, 136.0, 144.0, 152.0],
         );
@@ -1035,6 +1213,30 @@ mod tests {
             ],
             &[64.0, 72.0, 80.0, 88.0].map(|start| start - shrunk),
         );
+
+        // The ruby fills the space of the opening bracket after its base, so that those of the
+        // three commas shrink.
+        assert_starts(
+            Paragraph::new()
+                .ruby("掌", "かきく")
+                .text("「い、う、え、おか」きく"),
+            &[
+                0.0,
+                16.0,
+                32.0,
+                48.0,
+                64.0 - shrunk,
+                80.0 - shrunk,
+                96.0 - 2.0 * shrunk,
+                112.0 - 2.0 * shrunk,
+                128.0 - 3.0 * shrunk,
+                144.0 - 3.0 * shrunk,
+                160.0 - 3.0 * shrunk,
+                0.0,
+                16.0,
+            ],
+            &[0.0, 8.0, 16.0],
+        );
     }
 
     #[test]
@@ -1075,6 +1277,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
     fn base_with_long_ruby_is_flush_with_the_line_head() {
         assert_starts(
@@ -1089,6 +1292,7 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
     fn base_with_long_ruby_is_flush_with_the_line_end() {
         assert_starts(
@@ -1167,6 +1371,23 @@ mod tests {
             spacing < 8.0,
             "vertical ruby glyph spacing {spacing} must be compressed"
         );
+    }
+
+    #[test]
+    fn compressed_ruby_keeps_the_order_of_its_words() {
+        // Eight characters of 8 share a line of 32, so that they start 24 / 7 apart.
+        for font in test_fonts() {
+            let runs = Paragraph::new().ruby("字", "か12か!?か12か!?");
+            let ruby = &layout_runs(&font, runs, vertical_options(100.0, 40.0))[0].ruby;
+            let mut origins: Vec<f32> = ruby.upright.iter().map(|glyph| glyph.y).collect();
+            // Both characters of a pair stand at the same place along the line.
+            origins.dedup_by(|next, last| (*next - *last).abs() < 0.01);
+            assert_eq!(origins.len(), 8, "{origins:?}");
+            for (index, origin) in origins.iter().enumerate() {
+                let expected = origins[0] + index as f32 * 24.0 / 7.0;
+                assert!((origin - expected).abs() < 1.0, "{origins:?}");
+            }
+        }
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! Documents and conditions from a fixed random sequence.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, Paragraph, Size,
-    WritingMode,
+    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment, Paragraph,
+    Size, TextAlignment, TextOrientation, WritingMode,
 };
 
 /// A sequence of numbers that depends only on its seed.
@@ -222,6 +222,45 @@ impl Random {
             if self.one_in(6) {
                 decoration = decoration.with_emphasis(Emphasis::Standard);
             }
+            decoration.orientation = match self.below(16) {
+                0 => Some(TextOrientation::Upright),
+                1 => Some(TextOrientation::Sideways),
+                _ => None,
+            };
+            paragraph = paragraph.decorated(&text, decoration);
+        }
+        paragraph
+    }
+
+    /// Returns a paragraph of characters that take the same length in both writing modes.
+    pub fn japanese_paragraph(&mut self) -> Paragraph {
+        // Quotation marks and this semicolon have other rules in vertical lines, and the glyphs of
+        // double marks are narrow in horizontal ones.
+        let differs = |mark: &&str| "“”‘’；‼⁉".contains(*mark);
+        let marks: Vec<&str> = MARKS
+            .iter()
+            .copied()
+            .filter(|mark| !differs(mark))
+            .collect();
+        let mut paragraph = Paragraph::new();
+        for _ in 0..1 + self.below(8) {
+            let text: String = (0..1 + self.below(12))
+                .map(|_| match self.below(10) {
+                    0..=5 => *self.pick(LETTERS),
+                    6 => *self.pick(SMALL_LETTERS),
+                    7 => *self.pick(&["　", "――", "……"]),
+                    _ => *self.pick(&marks),
+                })
+                .collect();
+            let mut decoration = Decoration::new();
+            if self.one_in(4) {
+                let count = 1 + self.below(8);
+                let ruby: String = (0..count).map(|_| *self.pick(RUBY)).collect();
+                decoration = decoration.with_ruby(&ruby);
+            }
+            if self.one_in(8) {
+                decoration = decoration.with_emphasis(Emphasis::Standard);
+            }
             paragraph = paragraph.decorated(&text, decoration);
         }
         paragraph
@@ -266,7 +305,17 @@ impl Random {
             0 => 0.5 + 2.5 * self.fraction(),
             _ => *self.pick(&[1.5, 1.6, 1.7, 1.75, 2.0]),
         };
-        LayoutOptions::new(font_size).with_line_height(font_size * line_height)
+        let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
+        let alignment = if self.one_in(4) {
+            TextAlignment::Start
+        } else {
+            TextAlignment::Justify
+        };
+        LayoutOptions::new(font_size)
+            .with_alignment(alignment)
+            .with_line_height(font_size * line_height)
+            .with_line_adjustment(*self.pick(&adjustments))
+            .with_hanging_punctuation(!self.one_in(3))
     }
 
     /// Returns a frame of each kind for characters of `font_size`.

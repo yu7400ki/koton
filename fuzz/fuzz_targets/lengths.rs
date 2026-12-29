@@ -3,7 +3,7 @@
 #![no_main]
 
 use koton::{Frame, Layout, LayoutOptions, Metrics, WritingMode};
-use koton_fuzz::{FONTS, document, read};
+use koton_fuzz::{FONTS, document, read, with_settings};
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 use libfuzzer_sys::fuzz_target;
 
@@ -24,6 +24,7 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
     if u.arbitrary()? {
         options = options.with_line_height(length(u)?);
     }
+    let options = with_settings(options, u)?;
     let mode = *u.choose(&[WritingMode::HorizontalTb, WritingMode::VerticalRl])?;
     let frame = match u.int_in_range(0..=2)? {
         0 => Frame::grid(mode, u.arbitrary()?, u.arbitrary()?),

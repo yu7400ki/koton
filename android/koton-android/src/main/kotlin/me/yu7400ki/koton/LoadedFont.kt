@@ -54,7 +54,7 @@ class LoadedFont private constructor(val androidFont: Font, private val native: 
 }
 
 enum class FontSubstitution {
-    SesameMark,
+    EmphasisMark,
     Dash,
     LongDash,
     VerticalForms,
@@ -65,7 +65,7 @@ enum class FontSubstitution {
 }
 
 internal fun FfiSubstitution.toPublic(): FontSubstitution = when (this) {
-    FfiSubstitution.SESAME_MARK -> FontSubstitution.SesameMark
+    FfiSubstitution.EMPHASIS_MARK -> FontSubstitution.EmphasisMark
     FfiSubstitution.DASH -> FontSubstitution.Dash
     FfiSubstitution.LONG_DASH -> FontSubstitution.LongDash
     FfiSubstitution.VERTICAL_FORMS -> FontSubstitution.VerticalForms

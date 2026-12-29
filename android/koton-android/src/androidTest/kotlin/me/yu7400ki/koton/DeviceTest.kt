@@ -50,7 +50,7 @@ class DeviceTest {
 
     @Test
     fun laterDrawingAllocatesNothing() {
-        val layout = loadTestFont("no-sesame-marks.ttf").layOut(document, options, frame)
+        val layout = loadTestFont("no-emphasis-marks.ttf").layOut(document, options, frame)
         val painter = DocumentPainter(Color.BLACK)
         val bitmap = Bitmap.createBitmap(1200, 1200, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)

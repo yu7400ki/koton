@@ -9,7 +9,7 @@ use super::*;
 const SERIF: &[u8] = include_bytes!("../../../fixtures/fonts/KotonTestSerif-Regular.otf");
 const COMPLETE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/complete.ttf");
 const NO_DASH: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-dash.ttf");
-const NO_MARKS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-sesame-marks.ttf");
+const NO_MARKS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-emphasis-marks.ttf");
 const NO_ORIGINS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-origins.otf");
 const TALL_LINE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/tall-line.ttf");
 const VARIABLE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/variable.ttf");
@@ -573,7 +573,7 @@ fn the_metrics_and_substitutions_are_those_of_the_font() {
     assert_eq!(serif.substitutions(), []);
     assert_eq!(
         font(NO_MARKS).substitutions(),
-        [FfiSubstitution::SesameMark]
+        [FfiSubstitution::EmphasisMark]
     );
 }
 
@@ -595,7 +595,7 @@ fn the_values_have_the_names_of_those_of_koton() {
         assert_same_name(orientation, FfiOrientation::from(orientation));
     }
     for substitution in [
-        Substitution::SesameMark,
+        Substitution::EmphasisMark,
         Substitution::Dash,
         Substitution::LongDash,
         Substitution::VerticalForms,

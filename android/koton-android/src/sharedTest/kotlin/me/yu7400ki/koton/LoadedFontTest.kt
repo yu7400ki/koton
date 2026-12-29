@@ -30,7 +30,7 @@ class LoadedFontTest {
     @Test
     fun loadsTheFontOfACollection() {
         assertEquals(emptySet<FontSubstitution>(), loadTestFont("collection.ttc", index = 0).substitutions)
-        assertEquals(setOf(FontSubstitution.SesameMark), loadTestFont("collection.ttc", index = 1).substitutions)
+        assertEquals(setOf(FontSubstitution.EmphasisMark), loadTestFont("collection.ttc", index = 1).substitutions)
     }
 
     @Test

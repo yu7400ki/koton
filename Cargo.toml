@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*", "xtask"]
+members = ["crates/*", "tools/measure", "xtask"]
 exclude = ["fuzz"]
 resolver = "3"
 

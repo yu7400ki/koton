@@ -112,7 +112,7 @@ public final class me/yu7400ki/koton/FontSubstitution : java/lang/Enum {
 	public static final field LineMetrics Lme/yu7400ki/koton/FontSubstitution;
 	public static final field LongDash Lme/yu7400ki/koton/FontSubstitution;
 	public static final field PunctuationWidth Lme/yu7400ki/koton/FontSubstitution;
-	public static final field SesameMark Lme/yu7400ki/koton/FontSubstitution;
+	public static final field EmphasisMark Lme/yu7400ki/koton/FontSubstitution;
 	public static final field UprightGroups Lme/yu7400ki/koton/FontSubstitution;
 	public static final field VerticalForms Lme/yu7400ki/koton/FontSubstitution;
 	public static final field VerticalMetrics Lme/yu7400ki/koton/FontSubstitution;

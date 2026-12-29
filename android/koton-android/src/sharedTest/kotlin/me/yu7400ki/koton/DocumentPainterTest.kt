@@ -78,7 +78,7 @@ class DocumentPainterTest {
 
     @Test
     fun shapesAreDrawnLikeTheGlyphsTheyReplace() {
-        val lacking = loadTestFont("no-sesame-marks.ttf").layOut(document, options, frame(WritingMode.VerticalRl))
+        val lacking = loadTestFont("no-emphasis-marks.ttf").layOut(document, options, frame(WritingMode.VerticalRl))
 
         assertTrue(lacking.drawing.shapes.isNotEmpty())
         val only = lacking.drawing.shapes[0]

@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use koton::{
     Axis, Document, Font, Frame, Layout, LayoutOptions, Paragraph, Variation, WritingMode,
 };
+use koton_fuzz::with_settings;
 use libfuzzer_sys::arbitrary::Unstructured;
 use libfuzzer_sys::{Corpus, fuzz_target};
 
@@ -23,10 +24,13 @@ fn read(font: &Font, data: &[u8]) {
     let modes = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
     let grids = modes.map(|mode| Frame::grid(mode, 7, 5));
     for frame in grids.into_iter().chain([Frame::continuous(130.0)]) {
-        if let Ok(layout) = Layout::new(&DOCUMENT, font, &LayoutOptions::new(16.0), frame) {
-            // The end of the bytes says where to look in the layout.
-            let end = &data[data.len().saturating_sub(64)..];
-            let _ = koton_fuzz::read(&layout, &mut Unstructured::new(end));
+        // The end of the bytes has the settings and says where to look in the layout.
+        let mut end = Unstructured::new(&data[data.len().saturating_sub(64)..]);
+        let Ok(options) = with_settings(LayoutOptions::new(16.0), &mut end) else {
+            continue;
+        };
+        if let Ok(layout) = Layout::new(&DOCUMENT, font, &options, frame) {
+            let _ = koton_fuzz::read(&layout, &mut end);
         }
     }
 }

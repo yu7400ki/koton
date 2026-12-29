@@ -16,11 +16,12 @@ fn options() -> LayoutOptions {
 }
 
 fn assert_valid_run(run: &GlyphRun<'_>) {
-    let expected_size = match run.role() {
-        Role::Body => FONT_SIZE,
-        _ => FONT_SIZE / 2.0,
-    };
-    assert_eq!(run.size(), expected_size);
+    match run.role() {
+        Role::Body => assert_eq!(run.size(), FONT_SIZE),
+        Role::Ruby => assert_eq!(run.size(), FONT_SIZE / 2.0),
+        // It depends on the ink of the glyph.
+        _ => assert!(run.size() > 0.0 && run.size() < 2.0 * FONT_SIZE),
+    }
     assert_eq!(run.font_index(), 0);
     for glyph in run.glyphs() {
         let origin = glyph.origin();

@@ -178,7 +178,7 @@ pub struct FfiLineRect {
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum FfiSubstitution {
-    SesameMark,
+    EmphasisMark,
     Dash,
     LongDash,
     VerticalForms,
@@ -357,7 +357,7 @@ impl From<Orientation> for FfiOrientation {
 impl FfiSubstitution {
     pub(crate) fn of(substitution: Substitution) -> Option<Self> {
         Some(match substitution {
-            Substitution::SesameMark => Self::SesameMark,
+            Substitution::EmphasisMark => Self::EmphasisMark,
             Substitution::Dash => Self::Dash,
             Substitution::LongDash => Self::LongDash,
             Substitution::VerticalForms => Self::VerticalForms,
