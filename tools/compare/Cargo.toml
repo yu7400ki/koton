@@ -1,0 +1,17 @@
+[package]
+name = "koton-compare"
+description = "Compares the layouts of koton with those of the implementation that it replaces"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+serde_json = "1.0.154"
+
+# The registry does not have this crate. `cargo xtask compare` patches in its path.
+[dependencies.reference]
+package = "spine-core"
+version = "0.1.0"

@@ -1,0 +1,23 @@
+{
+  "document": {
+    "blocks": [
+      {
+        "type": "paragraph",
+        "runs": [
+          { "text": "「" },
+          { "text": "星", "ruby": "ほし" },
+          { "text": "は、2026年のWi-Fiのように" },
+          { "text": "静か", "emphasis": "sesame" },
+          { "text": "に光る。コーヒー」！？" },
+          { "text": "夜の窓辺で、OKとつぶやきながら、遠い星の光を数えた。" }
+        ]
+      }
+    ]
+  },
+  "layout": {
+    "pageWidth": 340.0,
+    "pageHeight": 700.0,
+    "fontSize": 20.0,
+    "lineHeight": 34.0
+  }
+}

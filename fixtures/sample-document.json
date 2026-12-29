@@ -1,0 +1,262 @@
+{
+  "blocks": [
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "　朝の窓辺で、古い時計が静かに時を刻んでいた。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": []
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "The office clock shows 2026 at 09:45, and Wi-Fi syncs it."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "百舌鳥",
+          "ruby": "もず"
+        },
+        {
+          "text": "が枝に止まった。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "灯",
+          "ruby": "ともしび"
+        },
+        {
+          "text": "が揺れている。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "Clock",
+          "ruby": "くろっく"
+        },
+        {
+          "text": "という言葉を思い出した。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "星",
+          "ruby": "かがやくほしぞらのみちしるべをたどりすすむ"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "遠い",
+          "emphasis": "sesame"
+        },
+        {
+          "text": "灯台",
+          "ruby": "とうだい",
+          "emphasis": "sesame"
+        },
+        {
+          "text": "の光が揺れる。",
+          "emphasis": "sesame"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "彼は「大丈夫」とつぶやき、“明日”を待った。――朝が来る。……それから、また歩いた。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "あかるい朝の窓辺。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "しずかな夜の港町へ。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "「うなずきました」"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "「うなずきましたよ」"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "あたたかいコーヒーを飲む。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "ここで温かいコーヒーを飲む。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "あいうえおかきく～"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "さしすせそたちつて～"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "なにぬねのはひふ－"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "まみむめもやゆよら－"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "葛󠄀の葉が風に揺れた。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "東西南北、上下左右前後",
+          "ruby": "とうざいなんぼく、じょうげさゆうぜんご"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "――――――――――――"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "時計",
+          "ruby": "clock"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "あいうえお"
+        },
+        {
+          "text": "東西南北",
+          "ruby": "しほう"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "東西南北上下左――右前",
+          "ruby": "とうざいなんぼくじょうげさゆうぜん"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "東西南北上下左「右前後」",
+          "ruby": "とうざいなんぼくじょうげさゆうぜんご"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "夕暮れの町を歩きながら、遠い日の記憶をたどった。石畳の道は静かで、窓の明かりだけが足元を照らしていた。"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "runs": [
+        {
+          "text": "夕立のあと、濡れた石畳に"
+        },
+        {
+          "text": "淡い虹がかかっていた",
+          "emphasis": "sesame"
+        },
+        {
+          "text": "。"
+        }
+      ]
+    }
+  ]
+}

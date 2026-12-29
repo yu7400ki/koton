@@ -8,9 +8,9 @@
 uses, and each of the others lacks one part of it.
 
 `subset` cuts the Noto fonts down to the characters of the tests. It takes
-`SubsetOTF/JP/NotoSerifJP-Regular.otf` and `SubsetOTF/JP/NotoSansJP-Regular.otf`
-of https://github.com/notofonts/noto-cjk. The
-glyphs get new numbers.
+`Serif/SubsetOTF/JP/NotoSerifJP-Regular.otf` and
+`Sans/SubsetOTF/JP/NotoSansJP-Regular.otf` of
+https://github.com/notofonts/noto-cjk. The glyphs get new numbers.
 """
 
 import argparse
