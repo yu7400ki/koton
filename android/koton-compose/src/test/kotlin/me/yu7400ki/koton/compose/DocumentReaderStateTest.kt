@@ -5,9 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -605,6 +609,28 @@ class DocumentReaderStateTest : ReaderTest() {
         change { style = style.copy(mode = ReaderMode.VerticalPages) }
         assertTrue(checkNotNull(state.layout).frame != before)
         assertEquals(2, typesetter.requests.size)
+    }
+
+    @Test
+    fun pagesTurnAfterTheSizeChangedDuringASwipe() {
+        val state = showReady(newState(middle))
+        for (after in listOf(DpSize(800.dp, 400.dp), DpSize(300.dp, 800.dp))) {
+            composeRule.onRoot().performTouchInput {
+                down(Offset(100f, 200f))
+                repeat(5) { moveBy(Offset(20f, 0f)) }
+            }
+            change { size = after }
+            composeRule.onRoot().performTouchInput { up() }
+            composeRule.waitForIdle()
+
+            val page = state.pageOfPosition()
+            swipeForward()
+            assertEquals(page + 1, state.pageOfPosition())
+            composeRule.onRoot().performTouchInput { click(Offset(10f, 200f)) }
+            composeRule.waitForIdle()
+            assertEquals(page + 2, state.pageOfPosition())
+            assertPageOfPositionIsShown(state)
+        }
     }
 
     @Test
