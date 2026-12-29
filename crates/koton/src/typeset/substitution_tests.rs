@@ -694,7 +694,7 @@ fn glyph_places(font: &Font, paragraph: impl Into<Paragraph>) -> Vec<(String, f3
 }
 
 #[test]
-fn invisible_characters_without_a_glyph_take_their_space_without_a_box() {
+fn controls_without_a_glyph_take_their_space_without_a_box() {
     for font in [test_font(), minimal!("complete")] {
         for character in ["\t", "\u{1}", "\u{85}", "\u{FFF9}", "\u{2028}", "\u{2029}"] {
             let text = format!("あ{character}い");
@@ -747,7 +747,7 @@ fn invisible_characters_without_a_glyph_take_their_space_without_a_box() {
 }
 
 #[test]
-fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
+fn a_character_keeps_its_box_beside_a_control() {
     let font = test_font();
     let place = |text: &str, start| (text.to_owned(), start);
     // The font has no glyph for U+0711.
@@ -772,7 +772,23 @@ fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
 }
 
 #[test]
-fn a_font_can_draw_invisible_characters() {
+fn a_character_with_the_glyph_of_another_one_is_not_missing() {
+    // Shaping draws U+2003 with the glyph of the space, and the mark has no glyph.
+    let font = minimal!("complete");
+    assert!(!font.has_glyph('\u{2003}') && !font.has_glyph('\u{3099}'));
+    let text = "\u{2003}\t\u{3099}";
+    for paragraph in [Paragraph::from(text), Paragraph::new().ruby("山", text)] {
+        for mode in [HorizontalTb, VerticalRl] {
+            let layout = lay_out(&font, paragraph.clone(), mode, 20);
+            let missing = layout.missing_characters().iter();
+            let characters: Vec<_> = missing.map(|missing| missing.character).collect();
+            assert_eq!(characters, ['\u{3099}']);
+        }
+    }
+}
+
+#[test]
+fn a_font_can_draw_controls() {
     let font = minimal!("visible-controls");
     let places = glyph_places(&font, "あ\tい\u{600}い\u{2028}い\u{1}い");
     let texts: Vec<_> = places.iter().map(|(text, _)| text.as_str()).collect();
