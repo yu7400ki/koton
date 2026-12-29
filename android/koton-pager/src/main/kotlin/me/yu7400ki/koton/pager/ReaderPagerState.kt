@@ -102,10 +102,10 @@ public class ReaderPagerState(
 
     /**
      * Whether the content after the last page is shown, or a decided turn moves to it. Without pages, it is whether
-     * that content is the place to show as soon as there are pages.
+     * that content is the place to show as soon as there are pages. In a pager without such content, it is false.
      */
     public val isAtEnd: Boolean
-        get() = place.within(pageCount, hasEnd).isAtEnd
+        get() = place.within(pageCount, hasEnd).isAtEnd && hasEnd != false
 
     /**
      * Where the pages rest, or null before they are shown. It changes once after each move, also when the move leads

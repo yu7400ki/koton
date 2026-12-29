@@ -523,6 +523,20 @@ class ReaderPagerStateTest : ReaderPagerTest() {
     }
 
     @Test
+    fun aRequestForTheEndWithoutPagesAndWithoutAnEndWaitsForTheLastPage() {
+        hasEnd = false
+        pageCount = 0
+        val state = show(newState(initialPage = 5))
+        composeRule.runOnIdle { state.requestScrollToEnd() }
+        composeRule.waitForIdle()
+        assertPlace(state, page = 5)
+        composeRule.runOnIdle { pageCount = 9 }
+        composeRule.waitForIdle()
+        assertShown("page 8")
+        assertPlace(state, page = 8)
+    }
+
+    @Test
     fun thePageIsKeptWhileThePagesAreGone() {
         val state = newState(initialPage = 5)
         val saved = showWhileSaving(state)
