@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="koton_pager_next_page">Next page</string>
+    <string name="koton_pager_previous_page">Previous page</string>
+    <string name="koton_pager_center">Show or hide the controls</string>
+</resources>
