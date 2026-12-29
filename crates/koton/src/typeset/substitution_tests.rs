@@ -279,6 +279,7 @@ fn a_dash_without_a_bar_is_a_rectangle() {
             let layout = lay_out(&font, text.into(), mode, 20);
             assert_eq!(layout.missing_characters(), []);
             assert_eq!(layout.shapes().len(), 1);
+            assert!(!layout.is_blank());
         }
     }
     for font in [minimal!("no-long-dash"), minimal!("thick-bar")] {
@@ -405,8 +406,9 @@ fn each_advance_that_matters_is_measured() {
     assert_eq!(with_advance('?', 500).substitutions(), []);
 }
 
-#[test]
-fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
+/// Returns the complete font with `glyph` as the number of the glyph of `character`, which is
+/// next to no other character of the font.
+fn with_glyph(character: char, glyph: u16) -> Font {
     let mut data = minimal!("complete").data().to_vec();
     // The segments of a cmap subtable of the format 4: the ends, two bytes, the starts, and the
     // differences between the characters and the glyphs.
@@ -414,16 +416,45 @@ fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
     assert_eq!(read_u16(&data, subtable), 4);
     let length = read_u16(&data, subtable + 6);
     let ends = subtable + 14;
-    let mark = u16::try_from(u32::from('丶')).expect("the character is in the first plane");
+    let character = u16::try_from(u32::from(character)).expect("one unit");
     let segment = (0..length)
         .step_by(2)
-        .find(|segment| read_u16(&data, ends + segment) == usize::from(mark))
+        .find(|segment| read_u16(&data, ends + segment) == usize::from(character))
         .expect("the character has a segment");
     let delta = ends + 2 + 2 * length + segment;
-    data[delta..delta + 2].copy_from_slice(&mark.wrapping_neg().to_be_bytes());
-    let font = Font::from_data(data, 0).expect("the font loads");
+    let difference = glyph.wrapping_sub(character);
+    data[delta..delta + 2].copy_from_slice(&difference.to_be_bytes());
+    Font::from_data(data, 0).expect("the font loads")
+}
+
+#[test]
+fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
+    let font = with_glyph('丶', 0);
     assert_eq!(font.substitutions(), [SesameMark]);
     assert!(!font.has_glyph('丶'));
+}
+
+#[test]
+fn a_glyph_beyond_those_of_the_font_has_a_place() {
+    for character in ['丶', '山', '─', '…'] {
+        for glyph in [70, 5000, u16::MAX] {
+            let font = with_glyph(character, glyph);
+            assert!(font.has_glyph(character), "{character} {glyph}");
+            let text = format!("あ{character}あ{character}{character}");
+            for mode in [HorizontalTb, VerticalRl] {
+                let paragraph = Paragraph::new().emphasis(&text).ruby(&text, &text);
+                let layout = lay_out(&font, paragraph, mode, 4);
+                let ends: Vec<_> = layout
+                    .lines()
+                    .map(|line| line.rect().along(mode).1)
+                    .collect();
+                assert!(
+                    ends.iter().all(|end| (0.0..=6.0 * EM).contains(end)),
+                    "{ends:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

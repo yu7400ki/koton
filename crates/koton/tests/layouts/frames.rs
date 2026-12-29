@@ -1,8 +1,8 @@
 //! What holds for the lines and the images of every frame.
 
 use koton::{
-    Block, Document, Font, Frame, Item, Layout, LayoutOptions, Paragraph, Point, PositionRange,
-    Rect, TextPosition, WritingMode,
+    Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions, Paragraph,
+    Point, PositionRange, Rect, TextPosition, WritingMode,
 };
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
@@ -85,6 +85,40 @@ fn lines_and_pages_cover_the_document() {
             check_ranges(&document, &layout, &context);
         }
     }
+}
+
+#[test]
+fn the_order_of_the_calls_does_not_matter() {
+    let emphasis = Emphasis::Sesame;
+    let decorations = [
+        Decoration::new().with_ruby("やま").with_emphasis(emphasis),
+        Decoration::new().with_emphasis(emphasis).with_ruby("やま"),
+        Decoration::new()
+            .with_ruby("かわ")
+            .with_emphasis(emphasis)
+            .with_ruby("やま"),
+    ];
+    let options = [
+        LayoutOptions::new(16.0).with_line_height(30.0),
+        LayoutOptions::new(16.0)
+            .with_line_height(20.0)
+            .with_line_height(30.0),
+    ];
+    let mut layouts = Vec::new();
+    for decoration in decorations {
+        let paragraph = Paragraph::new()
+            .text("朝の")
+            .decorated("山", decoration)
+            .text("で");
+        let document = Document::from_iter([paragraph.into()]);
+        for options in &options {
+            let frame = Frame::grid(MODES[1], 3, 4);
+            let layout = lay_out(&document, &serif(), options, frame);
+            layouts.push((lines(&layout), layout.page_size()));
+        }
+    }
+    assert_eq!(layouts.len(), 6);
+    assert!(layouts.iter().all(|layout| *layout == layouts[0]));
 }
 
 #[test]
