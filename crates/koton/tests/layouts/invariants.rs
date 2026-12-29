@@ -170,7 +170,8 @@ fn narrow_page_lays_out_all_characters_without_failing() {
     let frame = Frame::page(WritingMode::HorizontalTb, 10.0, PAGE_HEIGHT);
     let layout = Layout::new(&document, &serif(), &options(), frame).expect("a layout");
     let first = layout.page(0).expect("a page");
-    assert_eq!(first.range().start().offset, 0);
+    let start = first.range().start();
+    assert_eq!((start.block, start.offset), (0, 0));
     let [body, ..] = count(layout.pages().flat_map(|page| page.items()));
     assert_eq!(body, 3);
 }
