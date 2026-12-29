@@ -195,7 +195,10 @@ fn divides_western(run: &[char], index: usize) -> bool {
 fn run_breaks(text: &str) -> HashMap<usize, bool> {
     let characters: Vec<(usize, char, bool)> = text
         .char_indices()
-        .map(|(offset, character)| (offset, character, is_western(character)))
+        .map(|(offset, character)| {
+            let before = text[..offset].chars().next_back();
+            (offset, character, is_western(before, character))
+        })
         .collect();
     let mut breaks = HashMap::new();
     let same_run = |left: &(usize, char, bool), right: &(usize, char, bool)| {

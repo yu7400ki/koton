@@ -111,10 +111,25 @@ pub(super) fn is_japanese_width(character: char) -> bool {
     ) && !is_western_sign(character)
 }
 
-/// Returns whether `character` is a part of a Western word.
-pub(super) fn is_western(character: char) -> bool {
+fn is_prime(character: char) -> bool {
+    matches!(character, '\u{2032}'..='\u{2034}')
+}
+
+/// Returns whether `character` is a sign that belongs to the letters beside it, such as a
+/// superscript digit, a prime, and the middle dot of a product.
+fn is_sign_of_letters(character: char) -> bool {
+    let category = CodePointMapData::<GeneralCategory>::new().get(character);
+    let is_script_digit = category == GeneralCategory::OtherNumber && is_rotated(character);
+    is_script_digit || is_prime(character) || character == '\u{B7}'
+}
+
+/// Returns whether `character` is a part of a Western word when it follows the character `before`.
+///
+/// A prime after a digit is the symbol of a unit.
+pub(super) fn is_western(before: Option<char>, character: char) -> bool {
     character.is_ascii_graphic()
         || is_western_sign(character)
+        || (is_sign_of_letters(character) && !is_unit_of_number(before, character))
         || (!character.is_ascii()
             && CodePointSetData::new::<Alphabetic>().contains(character)
             && !is_japanese_width(character)
@@ -139,17 +154,23 @@ fn is_kana(character: char) -> bool {
     )
 }
 
-/// Returns whether `character` is the symbol of a unit that follows a number.
-pub(super) fn is_unit(character: char) -> bool {
-    matches!(character,
-        '℃' | '℉' | '％' | '‰' | '‱' | '°' | '′' | '″' | 'ℓ'
-            | '\u{3371}'..='\u{337A}' | '\u{3380}'..='\u{33DF}' | '\u{33FF}')
+/// Returns whether `character` is the symbol of a unit when it follows a number.
+fn is_unit(character: char) -> bool {
+    is_prime(character)
+        || matches!(character,
+            '℃' | '℉' | '％' | '‰' | '‱' | '°' | 'ℓ'
+                | '\u{3371}'..='\u{337A}' | '\u{3380}'..='\u{33DF}' | '\u{33FF}')
 }
 
 /// Returns whether `character` is the symbol of a unit after a digit of half or full width.
 pub(super) fn is_unit_of_number(before: Option<char>, character: char) -> bool {
     let is_digit = |before: char| before.is_ascii_digit() || matches!(before, '０'..='９');
     is_unit(character) && before.is_some_and(is_digit)
+}
+
+/// Returns whether `character` is the symbol of a unit after a digit of half width.
+pub(super) fn is_unit_of_western_number(before: Option<char>, character: char) -> bool {
+    is_unit(character) && before.is_some_and(|before| before.is_ascii_digit())
 }
 
 fn is_full_width_western(character: char) -> bool {
@@ -175,9 +196,7 @@ pub(super) fn classify(
         '”' | '’' if before.is_some_and(is_japanese_width) => Closing,
         '“' | '”' | '‘' | '’' => WesternMark,
         '\u{3000}' => IdeographicSpace,
-        _ if is_unit(character) && before.is_some_and(|before| before.is_ascii_digit()) => {
-            WesternMark
-        }
+        _ if is_unit_of_western_number(before, character) => WesternMark,
         // The ink of the vertical glyph fills more than the middle of the em box.
         '；' if mode == WritingMode::VerticalRl => Hyphen,
         _ if OPENING.contains(character) => Opening,
@@ -198,7 +217,7 @@ pub(super) fn classify(
         _ if WESTERN_OPENING.contains(character) => WesternOpening,
         _ if WESTERN_CLOSING.contains(character) => WesternClosing,
         _ if character.is_ascii_punctuation() || is_western_sign(character) => WesternMark,
-        _ if is_western(character) => Western,
+        _ if is_western(before, character) => Western,
         _ => Symbol,
     }
 }
@@ -233,14 +252,18 @@ pub(super) fn japanese_dashes(characters: &[char]) -> Vec<bool> {
             .iter()
             .position(|&character| !is_dash_character(character))
             .map_or(characters.len(), |length| start + length);
-        let mut neighbors = [
-            start.checked_sub(1).map(|index| characters[index]),
-            characters.get(end).copied(),
-        ]
-        .into_iter()
-        .flatten();
-        let joins = neighbors.clone().any(is_box_drawing);
-        let in_western = end - start == 1 && neighbors.any(is_western);
+        let character_at = |index: usize| characters.get(index).copied();
+        let mut neighbors = [start.checked_sub(1), Some(end)]
+            .into_iter()
+            .flatten()
+            .filter_map(|index| {
+                let before = index.checked_sub(1).and_then(character_at);
+                Some((before, character_at(index)?))
+            });
+        let mut texts = neighbors.clone();
+        let joins = texts.any(|(_, character)| is_box_drawing(character));
+        let in_western =
+            end - start == 1 && neighbors.any(|(before, character)| is_western(before, character));
         dashes[start..end].fill(!joins && !in_western);
         start = end;
     }
@@ -268,7 +291,7 @@ mod tests {
             (IdeographicSpace, "\u{3000}"),
             (Kana, "あっんアヶーｱﾞ\u{31F0}"),
             (Ideograph, "漢々〆㍿〒￥\u{FF04}\u{FFE1}／\u{20BB7}"),
-            (Western, "aZ09éΩж"),
+            (Western, "aZ09éΩж²³₂′″‴·"),
             (WesternOpening, "([{"),
             (WesternClosing, ")]},.:;!?"),
             (WesternMark, "\"'#$%&*+-/<=>@\\^_`|~“”‘’"),
@@ -277,7 +300,7 @@ mod tests {
                 "\u{A2}\u{A3}\u{A5}\u{20A9}\u{20AC}\u{20BF}\u{E3F}\u{2212}\u{2013}",
             ),
             (WesternSpace, " \u{A0}\u{2003}\u{2009}"),
-            (Symbol, "①→★♪"),
+            (Symbol, "①→★♪½"),
         ] {
             for character in characters.chars() {
                 for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
@@ -298,7 +321,7 @@ mod tests {
 
     #[test]
     fn symbols_of_units_belong_to_half_width_numbers() {
-        let units = "℃℉％‰‱°′″ℓ\u{3371}\u{337A}\u{3380}\u{33DF}\u{33FF}";
+        let units = "℃℉％‰‱°′″‴ℓ\u{3371}\u{337A}\u{3380}\u{33DF}\u{33FF}";
         for unit in units.chars() {
             for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
                 let after = |before| classify(unit, Some(before), None, mode);
@@ -319,6 +342,8 @@ mod tests {
         assert_eq!(dashes("あ——い"), [false, true, true, false]);
         assert_eq!(dashes("―"), [true]);
         assert_eq!(dashes("a—b"), [false, false, false]);
+        assert_eq!(dashes("f′—あ"), [false; 4]);
+        assert_eq!(dashes("5′—あ"), [false, false, true, false]);
         assert_eq!(dashes("┌──┐"), [false; 4]);
     }
 
@@ -349,7 +374,7 @@ mod tests {
             };
             gap_between(spacing(before), spacing(after)).natural
         };
-        for character in "aZ09éα".chars() {
+        for character in "aZ09éα²₂′″‴·".chars() {
             assert_eq!(gap('あ', character), 0.25, "{character}");
             assert_eq!(gap(character, '漢'), 0.25, "{character}");
         }

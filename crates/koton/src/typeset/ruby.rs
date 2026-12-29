@@ -964,7 +964,9 @@ mod tests {
         let words = [
             "Wi\u{2010}Fi",
             "Wi\u{2011}Fi",
+            "a·b",
             "ab·cd",
+            "f′(x)",
             "Love♡",
             "€100",
             "\u{2212}5",
@@ -972,7 +974,7 @@ mod tests {
             "━━",
             "——",
         ];
-        let short_words = ["a·b", "3×4", "C♯"];
+        let short_words = ["3×4", "C♯"];
         for font in test_fonts() {
             for vertical in [false, true] {
                 let short_words = short_words.iter().filter(|_| !vertical);
