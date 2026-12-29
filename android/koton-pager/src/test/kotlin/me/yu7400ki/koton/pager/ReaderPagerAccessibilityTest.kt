@@ -14,16 +14,22 @@ import android.view.accessibility.AccessibilityNodeProvider
 import android.view.accessibility.AccessibilityRecord
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -326,6 +332,56 @@ class ReaderPagerAccessibilityTest : ReaderPagerTest() {
         }
         press("Previous page")
         assertShown("page 8")
+    }
+
+    // Robolectric does not subtract a Region on Android 7, so there the covered parts are not left out.
+    @Test
+    @Config(sdk = [31, 33, 34, 35, 36])
+    fun aScreenReaderFindsTheButtonsBetweenThePartsOfAScrollingEndAndALongListOutsideOfThePager() {
+        val scroll = ScrollState(0)
+        val state = newState(isInitiallyAtEnd = true)
+        var showsList by mutableStateOf(false)
+        composeRule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                ReaderPager(
+                    state = state,
+                    onCenterTap = {},
+                    end = {
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(scroll),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ScreenReaderButtons()
+                            repeat(20) { part ->
+                                Box(Modifier.fillMaxWidth().height(80.dp).clickable { showsList = true }) {
+                                    BasicText("part $part")
+                                }
+                            }
+                        }
+                    }
+                ) { TestPage("page $it") }
+                if (showsList) {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(100) { Box(Modifier.fillMaxWidth().height(80.dp).clickable {}) { BasicText("row $it") } }
+                    }
+                }
+            }
+        }
+        for (position in listOf(0, 30, 500)) {
+            composeRule.runOnIdle { runBlocking { scroll.scrollTo(position) } }
+            composeRule.waitForIdle()
+            val order = read().order
+            assertEquals(buttons, order.takeLast(3))
+            assertTrue(order.size > 10 && order.dropLast(3).all { it.startsWith("part") })
+        }
+
+        composeRule.onNodeWithText("part 9").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        val rows = read().order
+        assertTrue(rows.size > 10 && rows.all { it.startsWith("row") })
+        composeRule.runOnIdle { showsList = false }
+        composeRule.waitForIdle()
+        assertEquals(buttons, read().order.takeLast(3))
     }
 
     @Test

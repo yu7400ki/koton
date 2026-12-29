@@ -35,6 +35,10 @@ public interface ReaderPageScope {
      * }
      * ```
      *
+     * The part that scrolls is one that keeps all of its content composed, like `verticalScroll`. Leave space between
+     * its parts in every zone, because parts that cover a zone hide its button from screen readers. Show a long list
+     * outside of the pager, such as in a sheet that a part of the content opens.
+     *
      * Screen readers read the content first, and then the buttons. Without a call, the buttons lie over a page and
      * below the content after the last page.
      */

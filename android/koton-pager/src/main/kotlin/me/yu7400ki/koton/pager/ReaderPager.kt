@@ -63,8 +63,8 @@ private val flingVelocity = 400.dp
  * @param overlay drawn over the page of the given index, and hidden while [end] is shown. It does not move with the
  * page. The default is empty.
  * @param end the content after the last page, which is not shown while there are no pages. The buttons for screen
- * readers lie below its parts. When it scrolls, call [ReaderPageScope.ScreenReaderButtons] in the part that scrolls.
- * Null, the default, ends the pager at the last page.
+ * readers lie below its parts. When it scrolls, use `verticalScroll` and call [ReaderPageScope.ScreenReaderButtons]
+ * in the part that scrolls. Null, the default, ends the pager at the last page.
  * @param page the page of the given index, in an area as large as the pager. The buttons for screen readers lie over
  * it. When it has parts that take taps, or a description to read, call [ReaderPageScope.ScreenReaderButtons] in it.
  * @throws IllegalStateException when another [ReaderPager] uses [state] at the same time.
