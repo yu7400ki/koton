@@ -38,6 +38,9 @@ private val flingVelocity = 400.dp
  * before the motion ends. The pages take the keyboard focus when they appear and when they are tapped. When the screen
  * pauses during a turn, the turn ends at its target.
  *
+ * A tap that lasts as long as a long press belongs to a part around the pager that takes taps or long presses, such as
+ * one with `clickable`, and then turns no page. Without such a part, it is a tap like any other.
+ *
  * Left and right are those of the screen: [direction] and [tapZones] mean the same in every language of the user
  * interface.
  *

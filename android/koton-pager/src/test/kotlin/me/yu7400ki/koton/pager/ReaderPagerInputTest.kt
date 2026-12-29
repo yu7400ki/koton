@@ -215,6 +215,23 @@ class ReaderPagerInputTest : ReaderPagerTest() {
     }
 
     @Test
+    fun aSlowTapBelongsToAClickableParent() {
+        var clicks = 0
+        composeRule.setContent { Pager(newStateOnce, Modifier.clickable { clicks += 1 }) }
+        composeRule.waitForIdle()
+        stops.clear()
+        composeRule.onRoot().performTouchInput { longClick(Offset(width * 0.1f, centerY)) }
+        composeRule.waitForIdle()
+        assertEquals(1, clicks)
+        assertTrue(stops.isEmpty())
+
+        tapLeft()
+        composeRule.waitForIdle()
+        assertEquals(1, clicks)
+        assertEquals(listOf("1"), places())
+    }
+
+    @Test
     fun aPageCanTakeLongPressesWhileTheZonesTakeTaps() {
         var longPresses = 0
         composeRule.setContent {
