@@ -76,6 +76,16 @@ const CHARACTERS: &[char] = &[
     '🙂',
     'ש',
     '\0',
+    '%',
+    '％',
+    '℃',
+    'k',
+    'm',
+    '５',
+    'Ａ',
+    '‼',
+    '～',
+    '々',
 ];
 
 fn text(u: &mut Unstructured<'_>) -> Result<String> {
