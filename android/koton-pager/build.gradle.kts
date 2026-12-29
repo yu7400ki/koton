@@ -12,6 +12,12 @@ android {
     defaultConfig {
         minSdk = 21
     }
+
+    sourceSets {
+        named("test") {
+            kotlin.directories.add("src/testSupport/kotlin")
+        }
+    }
 }
 
 kotlin {

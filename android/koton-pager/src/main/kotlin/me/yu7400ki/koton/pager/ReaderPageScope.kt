@@ -25,8 +25,8 @@ public interface ReaderPageScope {
      * Places the buttons that screen readers offer for the tap zones. They cover the zones of the screen wherever the
      * call is, take no space, and let pointers through.
      *
-     * Call it once in content that scrolls or that has a description for all of it, inside of that part and before the
-     * parts that take taps:
+     * Call it once in content that scrolls, inside of the part that scrolls, and in a page with a part that takes taps or
+     * has a description to read. The call comes before those parts:
      *
      * ```
      * Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -35,8 +35,10 @@ public interface ReaderPageScope {
      * }
      * ```
      *
-     * The part that scrolls is one that keeps all of its content composed, like `verticalScroll`. Leave space between
-     * its parts in every zone, because parts that cover a zone hide its button from screen readers. Show a long list
+     * Leave space beside the parts in every zone, because parts that cover a zone hide its button from screen readers. A
+     * part around the call has no description of its own, which screen readers would skip.
+     *
+     * The part that scrolls is one that keeps all of its content composed, like `verticalScroll`. Show a long list
      * outside of the pager, such as in a sheet that a part of the content opens.
      *
      * Screen readers read the content first, and then the buttons. Without a call, the buttons lie over a page and

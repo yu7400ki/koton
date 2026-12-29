@@ -125,6 +125,7 @@ private class PagerDraggableState(private val pagerState: PagerState, private va
 /**
  * Turns the pages of [state] with the keys that move between pages, and calls [onPress] for the keys that press a
  * button. While the focus is on a part inside, only the page keys turn pages, and the other keys belong to that part.
+ * The arrows with a Shift key, which extend a selection, belong to the parts around the pages.
  */
 @Composable
 internal fun Modifier.turnsPagesByKeys(
@@ -136,12 +137,13 @@ internal fun Modifier.turnsPagesByKeys(
     var focused by remember { mutableStateOf(false) }
     return onFocusChanged { focused = it.isFocused }.onKeyEvent { event ->
         if (!enabled) return@onKeyEvent false
+        val arrowsTurn = focused && !event.isShiftPressed
         val forward =
             when (event.key) {
-                Key.DirectionLeft -> (direction == PageDirection.RightToLeft).takeIf { focused }
-                Key.DirectionRight -> (direction == PageDirection.LeftToRight).takeIf { focused }
-                Key.DirectionDown -> true.takeIf { focused }
-                Key.DirectionUp -> false.takeIf { focused }
+                Key.DirectionLeft -> (direction == PageDirection.RightToLeft).takeIf { arrowsTurn }
+                Key.DirectionRight -> (direction == PageDirection.LeftToRight).takeIf { arrowsTurn }
+                Key.DirectionDown -> true.takeIf { arrowsTurn }
+                Key.DirectionUp -> false.takeIf { arrowsTurn }
                 Key.Spacebar -> (!event.isShiftPressed).takeIf { focused }
                 Key.PageDown -> true
                 Key.PageUp -> false

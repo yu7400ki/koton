@@ -24,6 +24,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -50,6 +54,7 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -443,6 +448,35 @@ class ReaderPagerInputTest : ReaderPagerTest() {
             composeRule.waitForIdle()
         }
         assertEquals(List(8) { if (it % 2 == 0) "1" else "0" }, places())
+    }
+
+    @Test
+    fun theArrowsWithShiftReachThePartsAroundThePagesAndTurnNothing() {
+        val received = mutableListOf<Key>()
+        val state = newState(initialPage = 4)
+        composeRule.setContent {
+            Pager(
+                state,
+                Modifier.onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) received += event.key
+                    false
+                }
+            )
+        }
+        composeRule.waitForIdle()
+        stops.clear()
+        val arrows = listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionDown, Key.DirectionUp)
+        composeRule.onRoot().performKeyInput {
+            withKeyDown(Key.ShiftLeft) { for (arrow in arrows) pressKey(arrow) }
+        }
+        composeRule.waitForIdle()
+        assertEquals(arrows, received - Key.ShiftLeft)
+        assertEquals(emptyList<String>(), places())
+
+        composeRule.onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Spacebar) } }
+        composeRule.waitForIdle()
+        assertEquals(listOf("3"), places())
+        assertFalse(Key.Spacebar in received)
     }
 
     @Test

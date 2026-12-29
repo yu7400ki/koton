@@ -1,22 +1,11 @@
 package me.yu7400ki.koton.pager
 
-import android.accessibilityservice.AccessibilityServiceInfo
-import android.content.Context
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewGroup
-import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityManager
-import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityNodeProvider
-import android.view.accessibility.AccessibilityRecord
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,14 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -51,21 +35,16 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import kotlinx.coroutines.runBlocking
+import me.yu7400ki.koton.test.ScreenReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-
-/** The extra of a node in which Compose tells tests the id of the node that is read after it. */
-private const val TRAVERSAL_BEFORE = "android.view.accessibility.extra.EXTRA_DATA_TEST_TRAVERSALBEFORE_VAL"
 
 /** Tests what a [ReaderPager] offers to screen readers. */
 class ReaderPagerAccessibilityTest : ReaderPagerTest() {
@@ -76,84 +55,14 @@ class ReaderPagerAccessibilityTest : ReaderPagerTest() {
         composeRule.waitForIdle()
     }
 
+    private val screenReader = ScreenReader(composeRule)
+
+    private fun read() = screenReader.read()
+
+    private fun touchExplored(point: Offset) = screenReader.touchExplored(point)
+
     @Before
-    fun turnOnTheScreenReader() {
-        val manager = RuntimeEnvironment.getApplication().getSystemService(Context.ACCESSIBILITY_SERVICE)
-        with(shadowOf(manager as AccessibilityManager)) {
-            setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
-            setEnabled(true)
-            setTouchExplorationEnabled(true)
-        }
-    }
-
-    private val view: View
-        get() = (composeRule.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
-
-    /**
-     * What a screen reader finds: the [parts] with a name, in which a part is after the one that it is inside of, and
-     * the [order] in which it reads those that are not only a surrounding.
-     */
-    private class Reading(val parts: List<String>, val order: List<String>)
-
-    /** Reads the nodes that the system gives to a screen reader, which leaves out the covered ones. */
-    private fun read(): Reading {
-        val view = view
-        val parts = mutableListOf<String>()
-        val next = mutableMapOf<Int, Int>()
-        val getChildId = AccessibilityNodeInfo::class.java.getMethod("getChildId", Int::class.java)
-
-        fun visit(id: Int) {
-            val info = view.accessibilityNodeProvider.createAccessibilityNodeInfo(id) ?: return
-            (info.contentDescription ?: info.text)?.let { parts += "$it" }
-            info.extras.getInt(TRAVERSAL_BEFORE, -1).let { if (it != -1) next[id] = it }
-            for (index in 0 until info.childCount) visit((getChildId.invoke(info, index) as Long shr 32).toInt())
-        }
-        composeRule.runOnUiThread { visit(AccessibilityNodeProvider.HOST_VIEW_ID) }
-        val order = generateSequence(next.keys.firstOrNull { it !in next.values }) { next[it] }.mapNotNull(::nameOf)
-        return Reading(parts, order.toList())
-    }
-
-    /** Returns the text of the part that a screen reader selects for a touch at [point]. */
-    private fun touchExplored(point: Offset): String? {
-        val selected = mutableListOf<Int>()
-        val view = view
-        val parent = view.parent as ViewGroup
-        parent.accessibilityDelegate =
-            object : View.AccessibilityDelegate() {
-                override fun onRequestSendAccessibilityEvent(
-                    host: ViewGroup,
-                    child: View,
-                    event: AccessibilityEvent
-                ): Boolean {
-                    if (event.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
-                        val source = AccessibilityRecord::class.java.getMethod("getSourceNodeId").invoke(event) as Long
-                        selected += (source shr 32).toInt()
-                    }
-                    return true
-                }
-            }
-        composeRule.runOnIdle {
-            val now = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE)) {
-                val event = MotionEvent.obtain(now, now, action, point.x, point.y, 0)
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                view.dispatchGenericMotionEvent(event)
-                event.recycle()
-            }
-        }
-        return selected.lastOrNull()?.let(::nameOf)
-    }
-
-    private fun nameOf(id: Int): String? {
-        val hasId = SemanticsMatcher("has the id $id") { it.id == id }
-        return nameOf(composeRule.onNode(hasId, useUnmergedTree = true).fetchSemanticsNode())
-    }
-
-    /** Returns the description or the text of [node], or that of a part inside, or null without one. */
-    private fun nameOf(node: SemanticsNode): String? =
-        node.config.getOrNull(SemanticsProperties.ContentDescription)?.single()
-            ?: node.config.getOrNull(SemanticsProperties.Text)?.joinToString("")
-            ?: node.children.firstNotNullOfOrNull(::nameOf)
+    fun turnOnTheScreenReader() = screenReader.turnOn()
 
     private fun centerOf(text: String): Offset = composeRule
         .onNodeWithText(text)
@@ -162,8 +71,8 @@ class ReaderPagerAccessibilityTest : ReaderPagerTest() {
         .center
 
     @Composable
-    private fun PageWithControl(name: String, modifier: Modifier = Modifier, buttons: @Composable () -> Unit = {}) {
-        Box(Modifier.fillMaxSize().then(modifier)) {
+    private fun PageWithControl(name: String, buttons: @Composable () -> Unit = {}) {
+        Box(Modifier.fillMaxSize()) {
             buttons()
             Box(Modifier.align(Alignment.Center).size(80.dp).clickable {}) { BasicText("control of $name") }
         }
@@ -389,16 +298,16 @@ class ReaderPagerAccessibilityTest : ReaderPagerTest() {
         val state = newState()
         composeRule.setContent {
             ReaderPager(state, onCenterTap = {}) {
-                PageWithControl("page $it", Modifier.semantics { contentDescription = "page $it" }) {
+                PageWithControl("page $it") {
                     ScreenReaderButtons()
+                    Spacer(Modifier.fillMaxSize().padding(24.dp).semantics { contentDescription = "page $it" })
                 }
             }
         }
         composeRule.waitForIdle()
-        val reading = read()
-        assertEquals("page 0", reading.parts.first())
-        assertEquals((listOf("page 0", "control of page 0") + buttons).sorted(), reading.parts.sorted())
-        assertEquals(listOf("control of page 0") + buttons, reading.order)
+        assertEquals(listOf("page 0", "control of page 0") + buttons, read().order)
+        assertEquals("page 0", touchExplored(Offset(40f, 400f)))
+        assertEquals("Next page", touchExplored(Offset(10f, 400f)))
     }
 
     @Test
