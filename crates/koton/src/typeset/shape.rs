@@ -4,13 +4,13 @@ use std::ops::{Deref, Range};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use harfrust::{
-    Buffer, Direction, Feature, Font, FontFuncs, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont,
-    shape,
+    Buffer, ClusterLevel, Direction, Feature, Font, FontFuncs, ShapeOptions, ShapePlan,
+    ShapePlanKey, ShaperFont, shape,
 };
 use read_fonts::TableProvider;
 use read_fonts::types::{GlyphId, Tag};
 
-use super::character_class::is_japanese_width;
+use super::character_class::{is_invisible, is_japanese_width};
 
 /// The number of plans that a font keeps.
 const PLAN_LIMIT: usize = 16;
@@ -98,9 +98,11 @@ pub(super) struct RunGlyph {
     pub(super) x: f32,
     pub(super) y: f32,
     pub(super) advance: f32,
-    /// The bytes that the glyph stands for. Only the first of the glyphs that stand for the
-    /// same characters has them, and the others have an empty range at their start.
+    /// The bytes that the glyph stands for. Only the first drawn one of the glyphs that stand for
+    /// the same characters has them, and the others have an empty range at their start.
     pub(super) text: Range<usize>,
+    /// Whether the glyph takes its space without being drawn.
+    pub(super) is_hidden: bool,
     /// The distance in the direction of the text at which the space of the glyph starts.
     pub(super) pen: f32,
 }
@@ -157,22 +159,41 @@ fn shape_with_features(
     let vertical_cells = font.vertical_cells.as_ref();
     let shaper =
         ShaperFont::new(font).with_font_funcs(vertical_cells.map(|cells| cells as &dyn FontFuncs));
-    let mut buffer = Buffer::new();
-    buffer.push_str(text);
-    buffer.set_direction(direction);
-    buffer.guess_segment_properties();
-    let plan = font.plan(&buffer, features);
-    let options = ShapeOptions::new().plan(Some(&plan)).features(features);
-    let shaped = shape(&shaper, &mut buffer, options);
-    // A new buffer and a plan for its properties leave no way to fail.
-    debug_assert!(shaped.is_ok(), "{shaped:?}");
+    let shape_at = |cluster_level| {
+        let mut buffer = Buffer::new();
+        buffer.set_cluster_level(cluster_level);
+        buffer.push_str(text);
+        buffer.set_direction(direction);
+        buffer.guess_segment_properties();
+        let plan = font.plan(&buffer, features);
+        let options = ShapeOptions::new().plan(Some(&plan)).features(features);
+        let result = shape(&shaper, &mut buffer, options);
+        // A new buffer and a plan for its properties leave no way to fail.
+        debug_assert!(result.is_ok(), "{result:?}");
+        buffer
+    };
+    let buffer = shape_at(ClusterLevel::MonotoneGraphemes);
+    let has_missing = buffer.glyph_infos().iter().any(|info| info.glyph_id == 0);
+    // The glyphs of a grapheme share a cluster, which does not tell which of its characters one
+    // stands for. The other level has the same glyphs with a cluster for each character.
+    let characters =
+        (has_missing && text.contains(is_invisible)).then(|| shape_at(ClusterLevel::Characters));
+    let is_hidden = |index: usize| {
+        let infos = characters.as_ref().map(Buffer::glyph_infos);
+        infos
+            .and_then(|infos| infos.get(index))
+            .filter(|info| info.glyph_id == 0)
+            .and_then(|info| text.get(info.cluster as usize..)?.chars().next())
+            .is_some_and(is_invisible)
+    };
 
     let units_per_em = f32::from(font.units_per_em());
     let unit_scale = font_size / units_per_em;
     let horizontal = matches!(direction, Direction::LeftToRight | Direction::RightToLeft);
     let mut pen = 0.0_f32;
     let mut glyphs = Vec::with_capacity(buffer.len());
-    for (info, position) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
+    let shaped = buffer.glyph_infos().iter().zip(buffer.glyph_positions());
+    for (index, (info, position)) in shaped.enumerate() {
         let (x, y, advance) = if horizontal {
             let advance = position.x_advance as f32 * unit_scale;
             (
@@ -194,6 +215,7 @@ fn shape_with_features(
             y,
             advance,
             text: info.cluster as usize..info.cluster as usize,
+            is_hidden: is_hidden(index),
             pen,
         });
         pen += advance;
@@ -201,8 +223,10 @@ fn shape_with_features(
     let mut end = text.len();
     let same_text = |a: &RunGlyph, b: &RunGlyph| a.text == b.text;
     for glyphs in glyphs.chunk_by_mut(same_text).rev() {
-        glyphs[0].text.end = end;
-        end = glyphs[0].text.start;
+        let first_drawn = glyphs.iter().position(|glyph| !glyph.is_hidden);
+        let first = &mut glyphs[first_drawn.unwrap_or(0)];
+        first.text.end = end;
+        end = first.text.start;
     }
     glyphs
 }

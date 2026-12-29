@@ -38,8 +38,15 @@ fn bytes_of_line(layout: &Layout, index: usize) -> Range<usize> {
 }
 
 /// Checks that the glyphs of each line stand for its text, each character once. The dashes of a
-/// line with a shape can have no glyphs.
+/// line with a shape can have no glyphs, and neither have the characters that the font lacks and
+/// the layout does not report.
 fn check_glyph_texts(layout: &Layout, context: &str) {
+    let is_reported = |character| {
+        let mut missing = layout.missing_characters().iter();
+        missing.any(|missing| missing.character == character)
+    };
+    let is_left_out =
+        |character| !layout.fonts()[0].has_glyph(character) && !is_reported(character);
     for line in layout.lines() {
         let text = paragraph_text(layout, line.block());
         let mut ranges = Vec::new();
@@ -70,12 +77,11 @@ fn check_glyph_texts(layout: &Layout, context: &str) {
         let expected = bytes.start + shown;
         let mut end = bytes.start;
         for range in ranges.iter().chain([&(expected..expected)]) {
-            let is_shape = has_rectangle
-                && text
-                    .get(end..range.start)
-                    .is_some_and(|part| part.chars().all(|character| "—―─".contains(character)));
+            let has_no_glyph =
+                |character| has_rectangle && "—―─".contains(character) || is_left_out(character);
             assert!(
-                range.start == end || is_shape,
+                text.get(end..range.start)
+                    .is_some_and(|part| part.chars().all(has_no_glyph)),
                 "{context}: {ranges:?} is not {bytes:?}"
             );
             end = range.end;

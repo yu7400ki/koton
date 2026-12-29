@@ -16,6 +16,20 @@ koton lays text out with TrueType and OpenType fonts. `Font::substitutions` list
 
 koton is under development. There is no release, and the API changes without notice.
 
+## Development
+
+`cargo xtask check` runs the checks of the workspace, and needs the Rust toolchains `stable` and `1.88.0`.
+
+`fuzz` has targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), which need a C++ compiler. `cargo xtask check-fuzz` checks them. These commands run them, with the small fonts of the tests as the start of the first one:
+
+```sh
+cargo +nightly fuzz run fonts fuzz/corpus/fonts fixtures/fonts/minimal
+cargo +nightly fuzz run documents
+cargo +nightly fuzz run lengths
+```
+
+On Windows, `PATH` needs the directory of `clang_rt.asan_dynamic-x86_64.dll`, which comes with Visual Studio.
+
 ## License
 
 koton is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT License](LICENSE-MIT) at your option.

@@ -26,3 +26,16 @@ jobs:
       - run: rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask check
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            fuzz
+      - run: cargo xtask check-fuzz

@@ -4,7 +4,7 @@ use super::test_support::*;
 use crate::document::{Block, Decoration, Document, Emphasis, Paragraph};
 use crate::drawing::{Item, Orientation, Role, ShapeKind};
 use crate::font::{Font, Substitution};
-use crate::geometry::Rect;
+use crate::geometry::{Point, Rect};
 use crate::layout::Layout;
 use crate::options::{Frame, LayoutOptions, WritingMode};
 use crate::position::{PositionRange, TextPosition};
@@ -157,6 +157,7 @@ fn a_font_lists_what_it_lacks() {
         (minimal!("only-em-dash"), &[Dash]),
         (minimal!("no-vertical-forms"), &[VerticalForms]),
         (minimal!("only-vrt2"), &[VerticalForms]),
+        (minimal!("vertical-punctuation"), &[VerticalForms]),
         (minimal!("no-vertical-metrics"), &[VerticalMetrics]),
         (minimal!("tall-line"), &[LineMetrics]),
         (minimal!("no-line"), &[LineMetrics]),
@@ -165,6 +166,7 @@ fn a_font_lists_what_it_lacks() {
         (minimal!("narrow-punctuation"), &[PunctuationWidth]),
         (minimal!("negative-advance"), &[]),
         (minimal!("variable"), &[]),
+        (minimal!("visible-controls"), &[]),
     ] {
         assert_eq!(font.substitutions(), expected, "{font:?}");
     }
@@ -434,6 +436,22 @@ fn with_glyph(character: char, glyph: u16) -> Font {
 }
 
 #[test]
+fn the_format_of_the_outlines_does_not_matter() {
+    let data = include_bytes!("../../../../fixtures/fonts/minimal/cff.otf");
+    let font = Font::from_data(data, 0).expect("the font loads");
+    assert_eq!(font.substitutions(), []);
+    let paragraph = Paragraph::new()
+        .text("あ、「か」12か―――!?")
+        .emphasis("きっ");
+    for mode in [HorizontalTb, VerticalRl] {
+        assert_eq!(
+            draw(&font, paragraph.clone(), mode),
+            draw(&minimal!("complete"), paragraph.clone(), mode)
+        );
+    }
+}
+
+#[test]
 fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
     let font = with_glyph('丶', 0);
     assert_eq!(font.substitutions(), [SesameMark]);
@@ -503,6 +521,23 @@ fn vertical_forms_stand_in_for_those_that_the_font_lacks() {
         let complete = draw(&minimal!("complete"), "あ、っ", HorizontalTb);
         assert_eq!(draw(&font, "あ、っ", HorizontalTb), complete);
     }
+}
+
+#[test]
+fn the_characters_for_vertical_punctuation_are_not_moved() {
+    let (font, complete) = (minimal!("vertical-punctuation"), minimal!("complete"));
+    for paragraph in [
+        Paragraph::from("あ、あ。あ"),
+        Paragraph::new().ruby("山川", "あ、か。"),
+    ] {
+        assert_eq!(
+            draw(&font, paragraph.clone(), VerticalRl),
+            draw(&complete, paragraph, VerticalRl)
+        );
+    }
+    // The font has no other vertical forms.
+    let drawn = draw(&font, "あっ", VerticalRl);
+    assert_ink(&drawn[1], VerticalRl, (133.0, 183.0), (10.0, 70.0));
 }
 
 #[test]
@@ -643,6 +678,116 @@ fn narrow_punctuation_adds_no_space() {
     assert_eq!(lines("あかき、あ", 3), [0, "あか".len()]);
 }
 
+/// Returns the glyphs of `paragraph` in a horizontal line: the characters that each one stands
+/// for, and its origin along the line in ems.
+fn glyph_places(font: &Font, paragraph: impl Into<Paragraph>) -> Vec<(String, f32)> {
+    let layout = lay_out(font, paragraph.into(), HorizontalTb, 20);
+    layout
+        .glyph_runs()
+        .flat_map(|run| run.glyphs())
+        .map(|glyph| {
+            let text = glyph.text().unwrap_or_default().to_owned();
+            (text, glyph.origin().x / EM)
+        })
+        .collect()
+}
+
+#[test]
+fn invisible_characters_without_a_glyph_take_their_space_without_a_box() {
+    for font in [test_font(), minimal!("complete")] {
+        for character in ["\t", "\u{1}", "\u{85}", "\u{FFF9}", "\u{2028}", "\u{2029}"] {
+            let text = format!("あ{character}い");
+            for mode in [HorizontalTb, VerticalRl] {
+                let layout = lay_out(&font, text.as_str().into(), mode, 20);
+                let runs: Vec<_> = layout.glyph_runs().collect();
+                assert_eq!(runs.len(), 1, "{text:?}");
+                let glyphs: Vec<_> = runs[0].glyphs().collect();
+                let texts: Vec<_> = glyphs.iter().map(|glyph| glyph.text()).collect();
+                assert_eq!(texts, [Some("あ"), Some("い")], "{text:?}");
+
+                // The character has a box as wide as that of the font for missing ones.
+                let position = |offset| TextPosition { block: 0, offset };
+                let (start, end) = (position(3), position(3 + character.len()));
+                let rects = layout.rects(PositionRange::new(start, end));
+                assert_eq!(rects.len(), 1, "{text:?}");
+                let (from, to) = rects[0].rect.along(mode);
+                assert!(to - from >= EM - 0.01, "{text:?}: {rects:?}");
+                let caret = layout.caret(end).expect("a line").rect;
+                assert_eq!(caret.along(mode).0, to);
+                let origin = |index: usize| glyphs[index].origin().along_and_across(mode).0;
+                assert!((origin(1) - origin(0) - to).abs() < 0.05, "{text:?}");
+                let across = rects[0].rect.across(mode);
+                let middle = ((from + to) / 2.0 + 1.0, (across.0 + across.1) / 2.0);
+                let point = match mode {
+                    HorizontalTb => Point {
+                        x: middle.0,
+                        y: middle.1,
+                    },
+                    VerticalRl => Point {
+                        x: middle.1,
+                        y: middle.0,
+                    },
+                };
+                let hit = layout.hit_test(0, point).expect("a line");
+                assert_eq!((hit.position, hit.inside), (end, true), "{text:?}");
+            }
+        }
+        let layout = lay_out(&font, "\t\u{1}".into(), HorizontalTb, 20);
+        assert!(layout.is_blank());
+
+        let ruby = |text| glyph_places(&font, Paragraph::new().ruby("山川山川", text));
+        let expected: Vec<_> = ruby("あ山い")
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, place)| (index != 5).then_some(place))
+            .collect();
+        assert_eq!(ruby("あ\tい"), expected);
+    }
+}
+
+#[test]
+fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
+    let font = test_font();
+    let place = |text: &str, start| (text.to_owned(), start);
+    // The font has no glyph for U+0711.
+    assert_eq!(
+        glyph_places(&font, "あ\t\u{711}い"),
+        [place("あ", 0.0), place("\t\u{711}", 2.0), place("い", 3.0)]
+    );
+    // Shaping puts the glyphs of a grapheme in the reverse order after a Hebrew letter.
+    assert_eq!(
+        glyph_places(&font, "\u{5E9}\t\u{711}い"),
+        [
+            place("\u{5E9}", 0.0),
+            place("\t\u{711}", 1.0),
+            place("い", 2.0)
+        ]
+    );
+    // The font has a glyph for the mark.
+    assert_eq!(
+        glyph_places(&font, "あ\t\u{3099}い"),
+        [place("あ", 0.0), place("\t\u{3099}", 2.0), place("い", 2.0)]
+    );
+}
+
+#[test]
+fn a_font_can_draw_invisible_characters() {
+    let font = minimal!("visible-controls");
+    let places = glyph_places(&font, "あ\tい\u{600}い\u{2028}い\u{1}い");
+    let texts: Vec<_> = places.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["あ", "\t", "い", "\u{600}", "い", "\u{2028}", "い", "い"]
+    );
+}
+
+/// Returns the start of `character` in `text`, which is a horizontal line.
+fn start_of(layout: &Layout, text: &str, character: char) -> f32 {
+    let offset = text.find(character).expect("a part of the text");
+    let caret = layout.caret(TextPosition { block: 0, offset });
+    caret.expect("a line").rect.left
+}
+
 #[test]
 fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
     // The font has no glyph for U+0711 and draws a box of one em.
@@ -668,13 +813,14 @@ fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
         // After Hebrew letters, the box of U+10D6B has no width and stands before the full stop.
         let text = "\u{5E9}。\u{10D6B}い";
         let layout = lay_out(&font, text.into(), HorizontalTb, 20);
-        let start = |character| {
-            let offset = text.find(character).expect("a part of the text");
-            let caret = layout.caret(TextPosition { block: 0, offset });
-            caret.expect("a line").rect.left
-        };
-        let extent = start('い') - start('。');
+        let extent = start_of(&layout, text, 'い') - start_of(&layout, text, '。');
         assert!((extent - EM).abs() < 0.01, "{extent}");
+        // The glyph of the bracket is one of those for the mark before it. The invisible glyph of
+        // U+200C, which the bracket has instead, is not narrow punctuation.
+        let text = "\u{10D69}（\u{35D}\u{200C}い";
+        let layout = lay_out(&font, text.into(), HorizontalTb, 20);
+        let start = start_of(&layout, text, 'い');
+        assert!((start - 3.5 * EM).abs() < 0.01, "{start}");
     }
 }
 

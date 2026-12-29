@@ -600,14 +600,24 @@ fn characters_without_a_glyph_are_reported_in_the_order_of_the_text() {
             missing("か\u{1AB0}".into(), mode),
             [('\u{1AB0}', position(1, 3))]
         );
-        // Selectors and joiners have no form of their own.
+        // Controls, selectors, joiners, and separators have no form of their own.
         for text in [
+            "か\u{3099}",
             "山\u{E0101}\u{FE00}",
             "あ\u{200D}い\u{200B}\u{2060}",
-            "か\u{3099}",
+            "あ\tい\0\u{1}\u{7F}\u{85}",
+            "あ\u{600}い\u{6DD}\u{FFF9}\u{E0001}",
+            "あ\u{2028}い\u{2029}",
         ] {
             assert_eq!(missing(text.into(), mode), [], "{text:?}");
+            let ruby = Paragraph::new().ruby("山", &format!("{text}\u{E000}"));
+            assert_eq!(missing(ruby, mode), [('\u{E000}', position(1, 0))]);
         }
+        // A visible character is missing beside an invisible one of the same grapheme.
+        assert_eq!(
+            missing("\u{600}\u{E000}".into(), mode),
+            [('\u{E000}', position(1, 2))]
+        );
         let decorated = Paragraph::new().decorated(
             "\u{E000}\u{200D}",
             Decoration::new().with_emphasis(Emphasis::Sesame),

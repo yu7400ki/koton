@@ -21,6 +21,7 @@ from fontTools import subset
 from fontTools.designspaceLib import DesignSpaceDocument
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTCollection, TTFont
 from fontTools.varLib import build as build_variable
@@ -223,6 +224,7 @@ def build_minimal(
     name: str,
     *,
     without: tuple[int, ...] = (),
+    added: dict[int, str] | None = None,
     changed: dict[str, Glyph] | None = None,
     features: tuple[str, ...] = (DASH_LIGATURE, HALF_WIDTH_DIGITS, VERTICAL_FORMS),
     vertical_metrics: bool = True,
@@ -232,8 +234,9 @@ def build_minimal(
     builder = FontBuilder(EM, isTTF=True)
     builder.setupHead(unitsPerEm=EM, created=TIMESTAMP, modified=TIMESTAMP)
     builder.setupGlyphOrder(list(glyphs))
+    characters = CHARACTERS | (added or {})
     builder.setupCharacterMap(
-        {code: glyph for code, glyph in CHARACTERS.items() if code not in without}
+        {code: glyph for code, glyph in characters.items() if code not in without}
     )
     outlines = {}
     for glyph, (_, ink) in glyphs.items():
@@ -263,6 +266,25 @@ def build_minimal(
         addOpenTypeFeaturesFromString(builder.font, "\n".join(features))
     builder.font.recalcTimestamp = False
     return builder.font
+
+
+def with_cff(font: TTFont, name: str) -> TTFont:
+    """Replaces the outlines of `font` with the same ones in a `CFF` table."""
+    metrics = font["hmtx"].metrics
+    char_strings = {}
+    for glyph, outline in font.getGlyphSet().items():
+        pen = T2CharStringPen(metrics[glyph][0], None)
+        outline.draw(pen)
+        char_strings[glyph] = pen.getCharString()
+    for table in ("glyf", "loca", "maxp"):
+        del font[table]
+    font.sfntVersion = "OTTO"
+    builder = FontBuilder(font=font)
+    builder.setupCFF(f"KotonMinimal-{name}", {}, char_strings, {})
+    builder.setupVerticalOrigins({}, defaultVerticalOrigin=ASCENT)
+    builder.setupMaxp()
+    builder.setupPost(keepGlyphNames=False)
+    return font
 
 
 def without_os2(font: TTFont) -> TTFont:
@@ -329,6 +351,15 @@ def build_all_minimal() -> None:
         "no-vertical-forms": build_minimal(
             "no-vertical-forms", features=(DASH_LIGATURE, HALF_WIDTH_DIGITS)
         ),
+        "vertical-punctuation": build_minimal(
+            "vertical-punctuation",
+            added={0xFE11: "comma.vert", 0xFE12: "period.vert"},
+            features=(DASH_LIGATURE, HALF_WIDTH_DIGITS),
+        ),
+        "visible-controls": build_minimal(
+            "visible-controls",
+            added={0x0009: "ichi.kan", 0x0600: "yama.kan", 0x2028: "kawa.kan"},
+        ),
         "only-vrt2": build_minimal(
             "only-vrt2",
             features=(
@@ -361,9 +392,11 @@ def build_all_minimal() -> None:
             features=(DASH_LIGATURE, HALF_WIDTH_DIGITS, NEGATIVE_ADVANCE, VERTICAL_FORMS),
         ),
         "variable": build_weights(),
+        "cff": with_cff(build_minimal("cff"), "cff"),
     }
     for name, font in fonts.items():
-        font.save(directory / f"{name}.ttf")
+        extension = "otf" if "CFF " in font else "ttf"
+        font.save(directory / f"{name}.{extension}")
     collection = TTCollection()
     collection.fonts = [
         TTFont(directory / f"{name}.ttf", recalcTimestamp=False)

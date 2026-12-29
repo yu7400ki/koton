@@ -1,9 +1,6 @@
 //! Documents from arbitrary bytes, and calls of every function of a layout.
 //!
-//! `cargo +nightly fuzz run <target>` in the root of the repository runs a target of
-//! `fuzz_targets`. The target `fonts` finds more with the fonts of the tests as its start:
-//! `cargo +nightly fuzz run fonts fuzz/corpus/fonts fixtures/fonts/minimal`. On Windows, `PATH`
-//! needs the directory of `clang_rt.asan_dynamic-x86_64.dll`, which comes with Visual Studio.
+//! The README of the repository describes how to run the targets.
 
 use std::sync::LazyLock;
 

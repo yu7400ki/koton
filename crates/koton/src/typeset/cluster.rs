@@ -2,12 +2,10 @@
 
 use std::ops::Range;
 
-use icu_properties::CodePointSetData;
-use icu_properties::props::DefaultIgnorableCodePoint;
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::character_class::{
-    CharacterClass, classify, is_shared_quotation_mark, is_unit, japanese_dashes,
+    CharacterClass, classify, is_invisible, is_shared_quotation_mark, is_unit, japanese_dashes,
     upright_half_width_ranges,
 };
 use super::dash::DashGlyphs;
@@ -135,14 +133,13 @@ struct Piece {
     setting: Setting,
 }
 
-/// Returns the characters of `text` that `glyphs` do not show, with their offsets. Each
+/// Returns the visible characters of `text` that `glyphs` do not show, with their offsets. Each
 /// glyph has its number and the range that it stands for.
 fn missing_characters<'a>(
     font: &Font,
     text: &str,
     glyphs: impl Iterator<Item = (u32, &'a Range<usize>)>,
 ) -> Vec<(usize, char)> {
-    let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
     let mut missing = Vec::new();
     // The characters of the current glyph, until they are searched.
     let mut unsearched = 0..0;
@@ -156,7 +153,7 @@ fn missing_characters<'a>(
             missing.extend(
                 characters
                     .filter(|&(_, character)| {
-                        !font.has_glyph(character) && !ignorable.contains(character)
+                        !font.has_glyph(character) && !is_invisible(character)
                     })
                     .map(|(offset, character)| (start + offset, character)),
             );
@@ -320,15 +317,18 @@ impl ClusterBuilder<'_> {
             ClusterKind::UprightGroup,
             font_size,
             false,
-            shaped.iter().map(|glyph| ClusterGlyph {
-                glyph_id: glyph.glyph_id,
-                size,
-                placement: GlyphPlacement::Upright {
-                    x: glyph.x - width / 2.0,
-                    y: glyph.y + baseline,
-                },
-                text: piece.start + glyph.text.start..piece.start + glyph.text.end,
-            }),
+            shaped
+                .iter()
+                .filter(|glyph| !glyph.is_hidden)
+                .map(|glyph| ClusterGlyph {
+                    glyph_id: glyph.glyph_id,
+                    size,
+                    placement: GlyphPlacement::Upright {
+                        x: glyph.x - width / 2.0,
+                        y: glyph.y + baseline,
+                    },
+                    text: piece.start + glyph.text.start..piece.start + glyph.text.end,
+                }),
         );
     }
 
@@ -380,10 +380,11 @@ impl ClusterBuilder<'_> {
                 (0.0, advance)
             };
             // A combining mark stands before or after the glyph of its character. The box that a
-            // font without the mark has for it can add to the advance of the cluster.
+            // font without the mark has for it can add to the advance of the cluster, and an
+            // invisible character has a glyph without a width.
             let widest = glyphs[next_glyph..end_glyph]
                 .iter()
-                .filter(|glyph| glyph.glyph_id != 0)
+                .filter(|glyph| glyph.glyph_id != 0 && glyph.advance > 0.0)
                 .map(|glyph| glyph.advance)
                 .reduce(f32::max);
             let is_full_width = widest.is_none_or(|advance| is_full_advance(advance, font_size));
@@ -397,6 +398,7 @@ impl ClusterBuilder<'_> {
                 has_own_space,
                 glyphs[next_glyph..end_glyph]
                     .iter()
+                    .filter(|glyph| !glyph.is_hidden)
                     .map(|glyph| ClusterGlyph {
                         glyph_id: glyph.glyph_id,
                         size: font_size,

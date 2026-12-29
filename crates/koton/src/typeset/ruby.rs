@@ -345,6 +345,9 @@ pub(super) fn place_ruby(
     let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
     let (band_dx, band_dy) = style.ruby_offset(outer);
     for (glyph, openings) in ruby.spread_glyphs() {
+        if glyph.is_hidden {
+            continue;
+        }
         let spread = space * openings as f32;
         let (dx, dy) = style
             .mode

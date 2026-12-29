@@ -47,6 +47,8 @@ pub(super) struct ShapedGlyph {
     ///
     /// [`RunGlyph::text`]: super::shape::RunGlyph::text
     pub(super) text: Range<usize>,
+    /// Whether the glyph takes its space without being drawn.
+    pub(super) is_hidden: bool,
     /// The distance along the line at which the space of the glyph starts.
     pub(super) pen: f32,
     pub(super) advance: f32,
@@ -100,6 +102,7 @@ pub(super) fn place_run(
                 }
             },
             text: glyph.text,
+            is_hidden: glyph.is_hidden,
             pen: glyph.pen,
             advance: glyph.advance,
         })
