@@ -12,6 +12,7 @@ use super::character_class::{is_comma_or_full_stop, is_small_kana};
 use super::dash::{DashForm, DashMeasures};
 use super::shape::{ShapingFont, shape_group, shape_with_direction};
 use crate::font::{Font, Substitution};
+use crate::options::WritingMode;
 
 /// The ascender and the descender in ems of a font without line metrics.
 const DEFAULT_LINE: (f32, f32) = (0.88, -0.12);
@@ -26,7 +27,7 @@ pub(crate) struct Measures {
     has_vertical_forms: bool,
     column_width: f32,
     column_center: f32,
-    emphasis_mark: EmphasisMark,
+    emphasis_marks: EmphasisMarks,
     pub(super) dash: DashMeasures,
     /// The size of the groups of characters that are wider than one em, as a part of the font
     /// size.
@@ -40,14 +41,17 @@ impl Measures {
         let (line, has_line) = line_box(&font);
         let (ascender, descender) = line;
         let face = ShapingFont::new(font, ascender);
-        let emphasis_mark = EmphasisMark::find(&face);
+        let emphasis_marks = EmphasisMarks {
+            horizontal: EmphasisMark::find(&face, WritingMode::HorizontalTb),
+            vertical: EmphasisMark::find(&face, WritingMode::VerticalRl),
+        };
         let dash = DashMeasures::of(&face, (ascender + descender) / 2.0);
         let has_vertical_forms = has_vertical_forms(&face);
         let widest_group = widest_group(&face);
         let has_narrow_groups = widest_group <= em * (1.0 + EM_TOLERANCE);
 
         let substitutions = [
-            (Substitution::SesameMark, !emphasis_mark.is_usual()),
+            (Substitution::EmphasisMark, !emphasis_marks.are_glyphs()),
             (Substitution::Dash, dash.form.replaces_dashes()),
             (Substitution::LongDash, dash.form == DashForm::JoinedPairs),
             (Substitution::VerticalForms, !has_vertical_forms),
@@ -65,7 +69,7 @@ impl Measures {
             has_vertical_forms,
             column_width: ascender - descender,
             column_center: (ascender + descender) / 2.0,
-            emphasis_mark,
+            emphasis_marks,
             dash,
             group_scale: if has_narrow_groups {
                 1.0
@@ -199,15 +203,11 @@ impl Font {
         2.0 * self.annotation_extent(font_size)
     }
 
-    pub(super) fn emphasis_mark(&self) -> &EmphasisMark {
-        &self.measures().emphasis_mark
-    }
-
-    /// Returns the size of the emphasis marks for characters of `font_size`.
-    pub(crate) fn emphasis_font_size(&self, font_size: f32) -> f32 {
-        match self.emphasis_mark() {
-            EmphasisMark::Glyph { scale, .. } => scale * font_size,
-            EmphasisMark::Dot => Self::annotation_font_size(font_size),
+    pub(super) fn emphasis_mark(&self, mode: WritingMode) -> EmphasisMark {
+        let marks = &self.measures().emphasis_marks;
+        match mode {
+            WritingMode::HorizontalTb => marks.horizontal,
+            WritingMode::VerticalRl => marks.vertical,
         }
     }
 
@@ -282,7 +282,20 @@ impl Font {
 /// The part of an em by which small kana move up and to the right in a vertical line.
 const SMALL_KANA_SHIFT: f32 = 0.1;
 
-/// What marks the characters with emphasis.
+/// The emphasis marks of the writing modes.
+#[derive(Debug)]
+struct EmphasisMarks {
+    horizontal: EmphasisMark,
+    vertical: EmphasisMark,
+}
+
+impl EmphasisMarks {
+    fn are_glyphs(&self) -> bool {
+        self.horizontal.is_glyph() && self.vertical.is_glyph()
+    }
+}
+
+/// What marks the characters with emphasis in one writing mode.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum EmphasisMark {
     Glyph {
@@ -291,50 +304,32 @@ pub(super) enum EmphasisMark {
         center: (f32, f32),
         /// The size of the glyph as a part of the font size of the characters.
         scale: f32,
-        is_usual: bool,
     },
     /// An ellipse in place of a glyph.
     Dot,
 }
 
-/// The character whose glyph is the emphasis mark.
-///
-/// It has the shape of U+FE45 SESAME DOT, whose ink is as large as that of
-/// ruby, at two thirds of its size.
-const EMPHASIS_MARK: char = '丶';
-
-/// The scale of [`EMPHASIS_MARK`], which gives it the size of ruby.
-const EMPHASIS_SCALE: f32 = 0.5;
-
-const SESAME_DOT: char = '﹅';
-
-/// The length in ems of the longer side of the ink of [`SESAME_DOT`].
-const SESAME_DOT_EXTENT: f32 = 0.23;
-
 impl EmphasisMark {
-    fn find(face: &ShapingFont) -> Self {
-        let mark = |(glyph_id, ink): (u32, Ink), scale, is_usual| Self::Glyph {
-            glyph_id,
-            center: (
-                ink.left + (ink.right - ink.left) / 2.0,
-                ink.top + (ink.bottom - ink.top) / 2.0,
-            ),
-            scale,
-            is_usual,
+    /// Finds the mark of `mode`, whose ink has the same size in every font.
+    fn find(face: &ShapingFont, mode: WritingMode) -> Self {
+        // The character and the length in ems of the longer side of its ink.
+        let (character, extent) = match mode {
+            WritingMode::HorizontalTb => ('•', 0.22),
+            WritingMode::VerticalRl => ('﹅', 0.25),
         };
-        if let Some(glyph) = face.ink_of(EMPHASIS_MARK) {
-            return mark(glyph, EMPHASIS_SCALE, true);
-        }
-        let Some((glyph_id, ink)) = face.ink_of(SESAME_DOT) else {
+        let Some((glyph_id, ink)) = face.ink_of(character) else {
             return Self::Dot;
         };
-        let extent = (ink.right - ink.left).max(ink.top - ink.bottom);
-        let scale = SESAME_DOT_EXTENT * f32::from(face.units_per_em()) / extent;
-        mark((glyph_id, ink), scale, false)
+        let (width, height) = (ink.right - ink.left, ink.top - ink.bottom);
+        Self::Glyph {
+            glyph_id,
+            center: (ink.left + width / 2.0, ink.top - height / 2.0),
+            scale: extent * f32::from(face.units_per_em()) / width.max(height),
+        }
     }
 
-    fn is_usual(&self) -> bool {
-        matches!(self, Self::Glyph { is_usual: true, .. })
+    fn is_glyph(&self) -> bool {
+        matches!(self, Self::Glyph { .. })
     }
 }
 

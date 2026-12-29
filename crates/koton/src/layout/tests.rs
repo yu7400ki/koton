@@ -771,7 +771,7 @@ fn a_page_passes_its_items_to_the_painter() {
 
     let minimal = |data: &'static [u8]| Font::from_data(data, 0).expect("the font loads");
     let no_marks = minimal(include_bytes!(
-        "../../../../fixtures/fonts/minimal/no-sesame-marks.ttf"
+        "../../../../fixtures/fonts/minimal/no-emphasis-marks.ttf"
     ));
     let no_dashes = minimal(include_bytes!(
         "../../../../fixtures/fonts/minimal/no-dash-characters.ttf"

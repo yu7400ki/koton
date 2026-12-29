@@ -15,7 +15,7 @@ pub fn fonts() -> [(&'static str, Font); 2] {
 }
 
 /// Returns the fonts of boxes, most of which lack one part each.
-pub fn minimal_fonts() -> [(&'static str, Font); 21] {
+pub fn minimal_fonts() -> [(&'static str, Font); 22] {
     macro_rules! minimal {
         ($($name:literal)*) => {
             [$((
@@ -27,7 +27,8 @@ pub fn minimal_fonts() -> [(&'static str, Font); 21] {
     let fonts = minimal![
         "complete.ttf"
         "no-sesame-mark.ttf"
-        "no-sesame-marks.ttf"
+        "no-bullet.ttf"
+        "no-emphasis-marks.ttf"
         "no-dash.ttf"
         "no-dash-characters.ttf"
         "no-bar.ttf"
