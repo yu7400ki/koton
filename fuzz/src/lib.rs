@@ -1,0 +1,216 @@
+//! Documents from arbitrary bytes, and calls of every function of a layout.
+//!
+//! `cargo +nightly fuzz run <target>` in the root of the repository runs a target of
+//! `fuzz_targets`. The target `fonts` finds more with the fonts of the tests as its start:
+//! `cargo +nightly fuzz run fonts fuzz/corpus/fonts fixtures/fonts/minimal`. On Windows, `PATH`
+//! needs the directory of `clang_rt.asan_dynamic-x86_64.dll`, which comes with Visual Studio.
+
+use std::sync::LazyLock;
+
+use koton::{
+    Block, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, Painter, Paragraph,
+    PlacedImage, Point, PositionRange, Shape, Size, TextPosition,
+};
+use libfuzzer_sys::arbitrary::{Result, Unstructured};
+
+/// The fonts of the tests, which lack different things.
+pub static FONTS: LazyLock<Vec<Font>> = LazyLock::new(|| {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/fonts");
+    let files = [directory.to_owned(), format!("{directory}/minimal")]
+        .into_iter()
+        .flat_map(|directory| std::fs::read_dir(directory).expect("the fonts are there"))
+        .map(|entry| entry.expect("the directory is readable").path());
+    let mut files: Vec<_> = files
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "ttf" || extension == "otf")
+        })
+        .collect();
+    files.sort();
+    let font = |path| Font::from_data(std::fs::read(path).expect("a font"), 0).expect("a font");
+    files.into_iter().map(font).collect()
+});
+
+/// Characters that the layout treats in different ways.
+const CHARACTERS: &[char] = &[
+    'あ',
+    'っ',
+    'ー',
+    '山',
+    '𠮷',
+    '、',
+    '。',
+    '「',
+    '」',
+    '・',
+    '？',
+    '！',
+    '…',
+    '―',
+    '—',
+    '─',
+    '“',
+    '”',
+    '〳',
+    '〵',
+    '　',
+    ' ',
+    '\t',
+    '\n',
+    '\r',
+    '\u{200D}',
+    '\u{3099}',
+    '\u{E0100}',
+    '\u{FE0F}',
+    '\u{2028}',
+    '1',
+    '2',
+    '!',
+    '?',
+    'a',
+    'A',
+    'V',
+    '.',
+    ':',
+    '/',
+    '-',
+    'é',
+    '🙂',
+    'ש',
+    '\0',
+];
+
+fn text(u: &mut Unstructured<'_>) -> Result<String> {
+    let count = u
+        .arbitrary_len::<u8>()?
+        .min(usize::from(u.arbitrary::<u8>()?));
+    (0..count)
+        .map(|_| {
+            if u.ratio(1, 8)? {
+                u.arbitrary()
+            } else {
+                u.choose(CHARACTERS).copied()
+            }
+        })
+        .collect()
+}
+
+fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
+    let mut paragraph = Paragraph::new();
+    for _ in 0..u.int_in_range(0..=6)? {
+        let mut decoration = Decoration::new();
+        if u.arbitrary()? {
+            decoration = decoration.with_ruby(&text(u)?);
+        }
+        if u.arbitrary()? {
+            decoration = decoration.with_emphasis(Emphasis::Sesame);
+        }
+        paragraph = paragraph.decorated(&text(u)?, decoration);
+    }
+    Ok(paragraph)
+}
+
+/// Returns any document. The lengths of its images are any numbers.
+pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
+    let mut document = Document::new();
+    for _ in 0..u.int_in_range(0..=6)? {
+        let block = match u.int_in_range(0..=7)? {
+            0 => Block::PageBreak,
+            1 => {
+                let (width, height) = (u.arbitrary()?, u.arbitrary()?);
+                let size = u.arbitrary::<bool>()?.then_some(Size { width, height });
+                Image::new("image", size).into()
+            }
+            _ => paragraph(u)?.into(),
+        };
+        document.push(block);
+    }
+    Ok(document)
+}
+
+/// Reads everything that it is given.
+#[derive(Default)]
+struct Reader {
+    glyphs: usize,
+    others: usize,
+}
+
+impl Painter for Reader {
+    fn glyphs(&mut self, run: GlyphRun<'_>) {
+        for line in run.lines() {
+            self.glyphs += run.glyphs_of_line(line).len();
+        }
+        let texts = run.glyphs().filter_map(|glyph| glyph.text()).count();
+        assert!(texts <= run.glyphs().len());
+    }
+
+    fn rectangle(&mut self, _shape: Shape) {
+        self.others += 1;
+    }
+
+    fn ellipse(&mut self, _shape: Shape) {
+        self.others += 1;
+    }
+
+    fn image(&mut self, _image: PlacedImage<'_>) {
+        self.others += 1;
+    }
+}
+
+/// Calls the functions of `layout`, and checks that its pages and lines cover it.
+pub fn read(layout: &Layout, u: &mut Unstructured<'_>) -> Result<()> {
+    let mut reader = Reader::default();
+    let mut next_line = 0;
+    for page in layout.pages() {
+        assert_eq!(page.lines().start, next_line);
+        assert!(!page.lines().is_empty());
+        next_line = page.lines().end;
+        page.draw(&mut reader);
+    }
+    assert_eq!(next_line, layout.line_count());
+    let glyphs: usize = layout.glyph_runs().map(|run| run.glyphs().len()).sum();
+    assert_eq!(reader.glyphs, glyphs);
+    assert_eq!(reader.others, layout.shapes().len() + layout.images().len());
+    assert_eq!(layout.is_blank(), glyphs + reader.others == 0);
+
+    let document = layout.document();
+    for line in layout.lines() {
+        let range = line.range();
+        assert!(range.start() <= range.end());
+        assert!(line.items().count() <= glyphs + reader.others);
+        document.text(range);
+        assert_eq!(layout.line_of(range.start()), Some(line.index()));
+        assert_eq!(layout.page_of(range.start()), Some(line.page()));
+    }
+    for missing in layout.missing_characters() {
+        assert!(layout.caret(missing.position).is_some());
+    }
+
+    let mut position = || -> Result<TextPosition> {
+        Ok(TextPosition {
+            block: u.int_in_range(0..=8)?,
+            offset: usize::from(u.arbitrary::<u8>()?),
+        })
+    };
+    let (start, end) = (position()?, position()?);
+    layout.caret(start);
+    layout.rects(PositionRange::new(start, end));
+    document.text(PositionRange::new(start, end));
+    let size = layout.page_size();
+    for page in 0..layout.page_count().min(4) {
+        for point in [
+            Point {
+                x: size.width * f32::from(u.arbitrary::<u8>()?) / 255.0,
+                y: size.height * f32::from(u.arbitrary::<u8>()?) / 255.0,
+            },
+            Point {
+                x: u.arbitrary()?,
+                y: u.arbitrary()?,
+            },
+        ] {
+            let hit = layout.hit_test(page, point).expect("the page has lines");
+            assert!(layout.caret(hit.position).is_some());
+        }
+    }
+    Ok(())
+}
