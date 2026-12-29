@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="koton_compose_loading">本文を読み込み中</string>
+    <string name="koton_compose_retry">再試行</string>
+    <string name="koton_compose_font_not_found">フォントが見つかりません</string>
+    <string name="koton_compose_font_unreadable">フォントを読み込めません</string>
+    <string name="koton_compose_font_unsupported">このフォントでは本文を表示できません</string>
+    <string name="koton_compose_invalid_options">この設定では本文を表示できません</string>
+    <string name="koton_compose_too_large">本文が長すぎるため表示できません</string>
+    <string name="koton_compose_native_library_missing">このアプリは、この端末で本文を表示できません</string>
+    <string name="koton_compose_internal">本文を表示できません</string>
+</resources>

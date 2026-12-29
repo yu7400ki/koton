@@ -1,3 +1,8 @@
+public final class me/yu7400ki/koton/compose/DocumentReaderKt {
+	public static final fun DocumentReader (Ljava/lang/String;Lme/yu7400ki/koton/FontSource;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/runtime/Composer;II)V
+	public static final fun DocumentReader (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSource;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/DocumentReaderState;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Landroidx/compose/foundation/layout/WindowInsets;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/pager/TapZones;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
+}
+
 public final class me/yu7400ki/koton/compose/DocumentReaderState {
 	public static final field $stable I
 	public static final field Companion Lme/yu7400ki/koton/compose/DocumentReaderState$Companion;
@@ -34,6 +39,30 @@ public final class me/yu7400ki/koton/compose/DocumentReaderStateKt {
 	public static final fun rememberDocumentReaderState (Ljava/lang/String;Lme/yu7400ki/koton/TextPosition;ZLandroidx/compose/runtime/Composer;II)Lme/yu7400ki/koton/compose/DocumentReaderState;
 }
 
+public abstract interface class me/yu7400ki/koton/compose/EndScope : me/yu7400ki/koton/pager/ReaderPageScope {
+	public abstract fun getCoveredTop-D9Ej5fM ()F
+	public abstract fun getRestingTop-lTKBWiU ()Landroidx/compose/ui/unit/Dp;
+	public abstract fun getViewportHeight-D9Ej5fM ()F
+}
+
+public final class me/yu7400ki/koton/compose/ObscuredEdges {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/compose/ObscuredEdges$Companion;
+	public synthetic fun <init> (FFFZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (FFFZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBottom-D9Ej5fM ()F
+	public final fun getFoot-D9Ej5fM ()F
+	public final fun getTop-D9Ej5fM ()F
+	public fun hashCode ()I
+	public final fun isSettled ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/compose/ObscuredEdges$Companion {
+	public final fun getNone ()Lme/yu7400ki/koton/compose/ObscuredEdges;
+}
+
 public final class me/yu7400ki/koton/compose/PageFrame {
 	public static final field $stable I
 	public fun <init> (IIFF)V
@@ -43,9 +72,23 @@ public final class me/yu7400ki/koton/compose/PageFrame {
 	public final fun getTop ()F
 }
 
+public final class me/yu7400ki/koton/compose/ReaderColors {
+	public static final field $stable I
+	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBackground-0d7_KjU ()J
+	public final fun getText-0d7_KjU ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class me/yu7400ki/koton/compose/ReaderDefaults {
 	public static final field $stable I
 	public static final field INSTANCE Lme/yu7400ki/koton/compose/ReaderDefaults;
+	public final fun Failure (Lme/yu7400ki/koton/KotonException;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+	public final fun Image (Lme/yu7400ki/koton/Block$Image;Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+	public final fun Loading (Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+	public final fun colors (Landroidx/compose/runtime/Composer;I)Lme/yu7400ki/koton/compose/ReaderColors;
 	public final fun getContentInsets (Landroidx/compose/runtime/Composer;I)Landroidx/compose/foundation/layout/WindowInsets;
 }
 
@@ -144,5 +187,13 @@ public final class me/yu7400ki/koton/compose/ScrollFrame {
 	public fun <init> (IF)V
 	public final fun getCharacters ()I
 	public final fun getTop ()F
+}
+
+public final class me/yu7400ki/koton/compose/VisibleText {
+	public static final field $stable I
+	public final fun getLayout ()Lme/yu7400ki/koton/DocumentLayout;
+	public final fun getLines ()Lkotlin/ranges/IntRange;
+	public final fun getRange ()Lme/yu7400ki/koton/PositionRange;
+	public final fun rects (Lme/yu7400ki/koton/PositionRange;)Ljava/util/List;
 }
 

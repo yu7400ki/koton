@@ -34,7 +34,7 @@ internal class ReaderInput(
     private val font: FontSource,
     private val style: ReaderStyle,
     private val policy: ReaderFramePolicy,
-    private val area: ReaderArea,
+    val area: ReaderArea,
     private val density: Density,
     /** Whether the text is shown without a layout. */
     val isSubstituted: Boolean = false

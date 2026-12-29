@@ -1,0 +1,128 @@
+package me.yu7400ki.koton.compose
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import me.yu7400ki.koton.Block
+import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.KotonException
+import me.yu7400ki.koton.TextHit
+import me.yu7400ki.koton.pager.ReaderPageScope
+import me.yu7400ki.koton.pager.ReaderPagerLabels
+import me.yu7400ki.koton.pager.TapZones
+
+/**
+ * Shows [document] and lets the user read through it.
+ *
+ * It fills the space that it is given. The place in the text stays the same when the size, [font], or [style] changes.
+ * Equal arguments do not lay the text out again.
+ *
+ * Screen readers read each paragraph of a page without its ruby, and each image that has a description. When they go on
+ * from the last one, the page turns.
+ *
+ * @param document the text and its images.
+ * @param font the font of all characters.
+ * @param modifier applied to the whole reader.
+ * @param state the place in the text. By default, the reader keeps one for the contents of [document].
+ * @param style the direction, the size, and the distances of the text. The default is [ReaderStyle.Default].
+ * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].
+ * @param framePolicy decides how many characters and lines a page holds, and where they stand. The default is
+ * [ReaderFramePolicy.Default].
+ * @param contentInsets the edges that the text at rest stays clear of. The default is [ReaderDefaults.contentInsets].
+ * @param obscuredEdges the parts of the edges that controls of the app cover. It is read while drawing. By default,
+ * nothing covers the edges.
+ * @param tapZones the parts of the width of a page that take taps. The default is [TapZones.Default].
+ * @param labels what screen readers call the zones. The default is Japanese or English.
+ * @param onCenterTap called for a tap in the middle of a page, or anywhere on scrolled text. Null, the default, leaves
+ * these taps alone.
+ * @param onTextLongPress called for a long press on a character. Null, the default, leaves long presses alone.
+ * @param drawBehindText draws below the characters of a page or of the lines on the screen. The default draws nothing.
+ * @param image shows an image in its area. The default is [ReaderDefaults.Image].
+ * @param imageHasControls whether [image] has parts that take taps. Screen readers find the parts of other images only
+ * when the image has no description. The default is false.
+ * @param loading shown until the first layout is ready. The default is [ReaderDefaults.Loading].
+ * @param failure shown when the font or the layout failed. The second argument tries again. The default is
+ * [ReaderDefaults.Failure].
+ * @param pageOverlay drawn over the page of the given index, and moves with it. Scrolled text has none. The default is
+ * empty.
+ * @param end the content after the text. When it scrolls by itself, call [ReaderPageScope.ScreenReaderButtons] in the
+ * part that scrolls. Null, the default, ends the reader at the text.
+ */
+@Composable
+public fun DocumentReader(
+    document: Document,
+    font: FontSource,
+    modifier: Modifier = Modifier,
+    state: DocumentReaderState = rememberDocumentReaderState(document.contentKey),
+    style: ReaderStyle = ReaderStyle.Default,
+    colors: ReaderColors = ReaderDefaults.colors(),
+    framePolicy: ReaderFramePolicy = ReaderFramePolicy.Default,
+    contentInsets: WindowInsets = ReaderDefaults.contentInsets,
+    obscuredEdges: () -> ObscuredEdges = { ObscuredEdges.None },
+    tapZones: TapZones = TapZones.Default,
+    labels: ReaderPagerLabels = ReaderPagerLabels.Default,
+    onCenterTap: (() -> Unit)? = null,
+    onTextLongPress: ((TextHit) -> Unit)? = null,
+    drawBehindText: DrawScope.(VisibleText) -> Unit = {},
+    image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
+    imageHasControls: (Block.Image) -> Boolean = { false },
+    loading: @Composable () -> Unit = { ReaderDefaults.Loading(colors) },
+    failure: @Composable (KotonException, retry: () -> Unit) -> Unit = { error, retry ->
+        ReaderDefaults.Failure(error, retry, colors)
+    },
+    pageOverlay: @Composable BoxScope.(page: Int) -> Unit = {},
+    end: (@Composable EndScope.() -> Unit)? = null
+) {
+    val look = TextLook(colors, obscuredEdges, drawBehindText, image, imageHasControls)
+    LaidOutText(
+        document = document,
+        font = font,
+        state = state,
+        style = style,
+        framePolicy = framePolicy,
+        contentInsets = contentInsets,
+        modifier = modifier
+    ) {
+        Box(Modifier.fillMaxSize().background(colors.background).detectsLongPresses(state, onTextLongPress)) {
+            val pages = state.pagesOf(document)
+            val error = state.failure
+            when {
+                error != null -> failure(error, state::retry)
+
+                pages == null -> loading()
+
+                else ->
+                    ReaderPages(state, pages, look, contentInsets, tapZones, labels, onCenterTap, pageOverlay, end)
+            }
+        }
+    }
+}
+
+/**
+ * Shows [text] with one paragraph for each line, and lets the user read through it.
+ *
+ * It fills the space that it is given. Another [text] starts at its beginning.
+ *
+ * @param text the lines, which end at `\r\n`, `\n`, or `\r`.
+ * @param font the font of all characters.
+ * @param modifier applied to the whole reader.
+ * @param style the direction, the size, and the distances of the text. The default is [ReaderStyle.Default].
+ * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].
+ */
+@Composable
+public fun DocumentReader(
+    text: String,
+    font: FontSource,
+    modifier: Modifier = Modifier,
+    style: ReaderStyle = ReaderStyle.Default,
+    colors: ReaderColors = ReaderDefaults.colors()
+) {
+    DocumentReader(remember(text) { Document.fromPlainText(text) }, font, modifier, style = style, colors = colors)
+}

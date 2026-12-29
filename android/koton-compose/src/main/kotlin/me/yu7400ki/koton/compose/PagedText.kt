@@ -4,8 +4,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.WritingMode
 import me.yu7400ki.koton.pager.PagerStop
 import me.yu7400ki.koton.pager.ReaderPagerState
 
@@ -37,12 +39,18 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
     /** Whether a part of the content after the text is on the screen, which the pager on the screen tells. */
     var isEndVisible: Boolean by mutableStateOf(false)
 
+    val isVertical: Boolean get() = layout?.frame?.writingMode == WritingMode.VerticalRl
+
     val progress: ReadingProgress by derivedStateOf {
         ReadingProgress.ofPages(pager.currentPage, pageCount, pager.isAtEnd) { startOf(it) ?: TextPosition.Start }
     }
 
     /** Returns the page that [position] is on. */
     fun pageOf(position: TextPosition): Int = if (pageCount == 1) 0 else layout?.pageOf(position) ?: 0
+
+    /** Returns the text on [page] with the origin of the page at [origin], or null when there is nothing to draw. */
+    fun textOn(page: Int, origin: Offset): VisibleText? =
+        layout?.takeUnless { it.isBlank }?.run { VisibleText.of(this, linesOf(page), origin) }
 
     /** Returns the start of [page], or null when the page stands for the whole text. */
     private fun startOf(page: Int): TextPosition? =

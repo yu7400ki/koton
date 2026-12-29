@@ -6,11 +6,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSource
+
+/** Lays out the text of the readers, or is null when plain text stands in for the layout. */
+internal val LocalTypesetter = staticCompositionLocalOf<Typesetter?> { Layouts.Shared }
 
 /**
  * Lays [document] out for the space that it is given, and lets [state] follow the result.
@@ -26,11 +30,11 @@ internal fun LaidOutText(
     framePolicy: ReaderFramePolicy,
     contentInsets: WindowInsets,
     modifier: Modifier = Modifier,
-    isSubstituted: Boolean = false,
-    typesetter: Typesetter = Layouts.Shared,
     content: @Composable () -> Unit
 ) {
-    LaunchedEffect(state, typesetter) { state.layOut(typesetter) }
+    val typesetter = LocalTypesetter.current
+    val isSubstituted = typesetter == null
+    LaunchedEffect(state, typesetter) { typesetter?.let { state.layOut(it) } }
     LaunchedEffect(state) { state.followPages() }
     BoxWithConstraints(modifier) {
         check(constraints.hasBoundedWidth && constraints.hasBoundedHeight) {

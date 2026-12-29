@@ -40,8 +40,6 @@ import me.yu7400ki.koton.FontSource
 import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.pager.MoveCause
-import me.yu7400ki.koton.pager.PageDirection
-import me.yu7400ki.koton.pager.ReaderPager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
@@ -134,32 +132,29 @@ abstract class ReaderTest {
     protected fun Reader(state: DocumentReaderState) {
         scope = rememberCoroutineScope()
         LaunchedEffect(state) { snapshotFlow { state.settled }.collect { stop -> stop?.let { stops += it } } }
-        CompositionLocalProvider(LocalDensity provides density) { Text(state) }
+        CompositionLocalProvider(
+            LocalDensity provides density,
+            LocalTypesetter provides typesetter.takeUnless { isSubstituted }
+        ) { Text(state) }
     }
 
+    /** The reader in [Reader]. */
     @Composable
-    private fun Text(state: DocumentReaderState) {
-        LaidOutText(
+    protected open fun Text(state: DocumentReaderState) {
+        DocumentReader(
             document = document,
             font = font,
+            modifier = Modifier.requiredSize(size),
             state = state,
             style = style,
             framePolicy = framePolicy,
             contentInsets = contentInsets,
-            modifier = Modifier.requiredSize(size),
-            isSubstituted = isSubstituted,
-            typesetter = typesetter
-        ) {
-            val pages = state.pagesOf(document) ?: return@LaidOutText
-            ReaderPager(
-                state = pages.pager,
-                direction = PageDirection.LeftToRight,
-                end = if (hasEnd) ({ TestPage("end") }) else null
-            ) { page ->
+            pageOverlay = { page ->
                 state.layout?.let { drawn += it.document to page }
                 TestPage("page $page")
-            }
-        }
+            },
+            end = if (hasEnd) ({ TestPage("end") }) else null
+        )
     }
 
     @Composable
@@ -189,12 +184,14 @@ abstract class ReaderTest {
     }
 
     protected fun swipeForward() {
-        composeRule.onRoot().performTouchInput { swipeLeft() }
+        composeRule.onRoot().performTouchInput { if (isVertical) swipeRight() else swipeLeft() }
         composeRule.waitForIdle()
     }
 
+    private val isVertical get() = style.mode == ReaderMode.VerticalPages
+
     protected fun swipeBack() {
-        composeRule.onRoot().performTouchInput { swipeRight() }
+        composeRule.onRoot().performTouchInput { if (isVertical) swipeLeft() else swipeRight() }
         composeRule.waitForIdle()
     }
 

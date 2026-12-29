@@ -19,7 +19,6 @@ import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.TextPosition
-import me.yu7400ki.koton.WritingMode
 import me.yu7400ki.koton.pager.MoveCause
 
 /**
@@ -195,9 +194,9 @@ public class DocumentReaderState(
      * turn moves to.
      */
     public fun hitTest(point: Offset): TextHit? {
-        val page = shownPage() ?: return null
-        val inPage = point - page.origin
-        return page.layout.hitTest(page.index, inPage.x, inPage.y)
+        val text = shownText() ?: return null
+        val inPage = point - text.origin
+        return text.layout.hitTest(text.layout.lines[text.lines.first].page, inPage.x, inPage.y)
     }
 
     /**
@@ -206,26 +205,24 @@ public class DocumentReaderState(
      * They are in pixels from the top left corner of the reader. During a turn, they are those on the page that the
      * turn moves to.
      */
-    public fun rects(range: PositionRange): List<Rect> {
-        val page = shownPage() ?: return emptyList()
-        return page.layout.rects(range).filter { it.page == page.index }.map {
-            Rect(it.rect.left, it.rect.top, it.rect.right, it.rect.bottom).translate(page.origin)
+    public fun rects(range: PositionRange): List<Rect> = shownText()?.rects(range).orEmpty()
+
+    private fun shownText(): VisibleText? =
+        shown?.pages?.takeUnless { it.pager.isAtEnd }?.run { textOn(pager.currentPage, origin) }
+
+    /** The place of the origin of each page on the reader. */
+    internal val origin: Offset
+        get() {
+            val (request, layout) = shown?.run { request to layout } ?: return Offset.Zero
+            // The annotations of the first horizontal line are above the characters, and inside of the page.
+            val isHorizontal = request.conditions.mode != ReaderMode.VerticalPages
+            val band = if (isHorizontal) layout?.metrics?.annotationBand ?: 0f else 0f
+            return Offset(request.left, request.top - band)
         }
-    }
 
-    /** A page of [layout], whose origin is at [origin] on the reader. */
-    private class ShownPage(val layout: DocumentLayout, val index: Int, val origin: Offset)
-
-    private fun shownPage(): ShownPage? {
-        val shown = shown ?: return null
-        val layout = shown.layout?.takeUnless { it.isBlank } ?: return null
-        val pager = shown.pages?.pager?.takeUnless { it.isAtEnd } ?: return null
-        val request = shown.request
-        val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
-        // The annotations of the first horizontal line are above the characters, and inside of the page.
-        val top = if (isVertical) request.top else request.top - layout.metrics.annotationBand
-        return ShownPage(layout, pager.currentPage, Offset(request.left, top))
-    }
+    /** The size of the reader and its content insets. It is empty before the reader is on the screen. */
+    internal val area: ReaderArea
+        get() = input?.area ?: ReaderArea(0, 0)
 
     private suspend fun turn(forward: Boolean): Boolean {
         val pager = shown?.pages?.pager ?: return false
