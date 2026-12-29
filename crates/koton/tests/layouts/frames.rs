@@ -1,0 +1,301 @@
+//! What holds for the lines and the images of every frame.
+
+use koton::{
+    Block, Document, Font, Frame, Item, Layout, LayoutOptions, Paragraph, Point, PositionRange,
+    Rect, TextPosition, WritingMode,
+};
+
+use crate::fixtures::{fonts, minimal_fonts, serif};
+use crate::random::Random;
+
+const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
+
+fn lay_out(document: &Document, font: &Font, options: &LayoutOptions, frame: Frame) -> Layout {
+    Layout::new(document, font, options, frame).expect("a layout")
+}
+
+/// Returns the number and the origin of every glyph of each line, and the rectangle of the line.
+fn lines(layout: &Layout) -> Vec<(Rect, Vec<(u32, Point)>)> {
+    let glyphs = |item| match item {
+        Item::Glyphs(run) => run
+            .glyphs()
+            .map(|glyph| (glyph.id(), glyph.origin()))
+            .collect(),
+        _ => Vec::new(),
+    };
+    layout
+        .lines()
+        .map(|line| (line.rect(), line.items().flat_map(glyphs).collect()))
+        .collect()
+}
+
+/// Checks that the ranges of the lines and the pages meet and cover the paragraphs.
+fn check_ranges(document: &Document, layout: &Layout, context: &str) {
+    let mut next_line = 0;
+    for page in layout.pages() {
+        let lines = page.lines();
+        assert_eq!(lines.start, next_line, "{context}");
+        assert!(
+            !lines.is_empty(),
+            "{context}: page {} is empty",
+            page.index()
+        );
+        for line in lines.clone() {
+            let line = layout.line(line).expect("the page has the line");
+            assert_eq!(line.page(), page.index(), "{context}");
+        }
+        let range = |index| layout.line(index).expect("a line").range();
+        let expected = PositionRange::new(range(lines.start).start(), range(lines.end - 1).end());
+        assert_eq!(page.range(), expected, "{context}");
+        next_line = lines.end;
+    }
+    assert_eq!(next_line, layout.line_count(), "{context}");
+
+    let ranges: Vec<_> = layout.lines().map(|line| line.range()).collect();
+    for (range, next) in ranges.iter().zip(&ranges[1.min(ranges.len())..]) {
+        assert!(range.start() < next.start(), "{context}");
+        assert_eq!(range.end(), next.start(), "{context}");
+    }
+    for (block, content) in document.blocks().iter().enumerate() {
+        let starts: Vec<_> = ranges
+            .iter()
+            .map(|range| range.start())
+            .filter(|start| start.block == block)
+            .collect();
+        let is_line = !matches!(content, Block::PageBreak);
+        let first = is_line.then_some(TextPosition { block, offset: 0 });
+        assert_eq!(starts.first().copied(), first, "{context}: block {block}");
+        if matches!(content, Block::Image(_)) {
+            assert_eq!(starts.len(), 1, "{context}: block {block}");
+        }
+    }
+}
+
+#[test]
+fn lines_and_pages_cover_the_document() {
+    let mut random = Random::new(11);
+    let fonts: Vec<_> = fonts().into_iter().chain(minimal_fonts()).collect();
+    for index in 0..300 {
+        let options = random.options();
+        let document = random.document(options.font_size());
+        let (name, font) = &fonts[random.below(fonts.len())];
+        for frame in random.frames(options.font_size()) {
+            let layout = lay_out(&document, font, &options, frame);
+            let context = format!("document {index}, {name}, {options:?}, {frame:?}");
+            check_ranges(&document, &layout, &context);
+        }
+    }
+}
+
+#[test]
+fn a_document_without_blocks_has_no_pages() {
+    for frame in [Frame::grid(MODES[0], 5, 5), Frame::continuous(100.0)] {
+        let layout = lay_out(&Document::new(), &serif(), &LayoutOptions::new(16.0), frame);
+        assert_eq!((layout.page_count(), layout.line_count()), (0, 0));
+    }
+}
+
+#[test]
+fn line_ends_in_a_paragraph_and_paragraphs_give_the_same_lines() {
+    let mut random = Random::new(12);
+    let fonts = fonts();
+    for index in 0..300 {
+        let paragraphs = random.paragraphs();
+        let line_end = ["\n", "\r\n", "\r"][random.below(3)];
+        let mut joined = Paragraph::new();
+        for (index, paragraph) in paragraphs.iter().enumerate() {
+            if index > 0 {
+                joined = joined.text(line_end);
+            }
+            for run in paragraph.runs() {
+                let text = &paragraph.as_str()[run.bytes.clone()];
+                joined = joined.decorated(text, run.decoration.clone());
+            }
+        }
+        let separate = Document::from_iter(paragraphs.into_iter().map(Block::from));
+        let joined = Document::from_iter([joined.into()]);
+        let options = random.options();
+        let (name, font) = &fonts[random.below(2)];
+        for frame in random.frames(options.font_size()) {
+            let separate = lay_out(&separate, font, &options, frame);
+            let joined = lay_out(&joined, font, &options, frame);
+            let context = format!("paragraphs {index}, {name}, {options:?}, {frame:?}");
+            assert_eq!(lines(&joined), lines(&separate), "{context}");
+            assert_eq!(joined.page_count(), separate.page_count(), "{context}");
+            assert_eq!(joined.page_size(), separate.page_size(), "{context}");
+        }
+    }
+}
+
+#[test]
+fn a_grid_holds_the_given_numbers_of_lines_and_characters() {
+    let mut random = Random::new(13);
+    let font = &minimal_fonts()[0].1;
+    for line_count in 1..=60 {
+        for characters in 1..=45 {
+            let options = random.options();
+            let mode = MODES[random.below(2)];
+            let frame = Frame::grid(mode, characters, line_count);
+            // A full line, as many empty ones as a page has, and one with a character too many.
+            let line = "あ".repeat(characters as usize);
+            let longer = format!("{line}あ");
+            let empty = (0..line_count).map(|_| "");
+            let lines = [&*line].into_iter().chain(empty).chain([&*longer]);
+            let document = Document::from_iter(lines.map(|line| Paragraph::from(line).into()));
+            let layout = lay_out(&document, font, &options, frame);
+            let context = format!("{characters} by {line_count}, {options:?}");
+            let first = layout.page(0).expect("a page");
+            assert_eq!(first.lines(), 0..line_count as usize, "{context}");
+            assert_eq!(layout.line_count(), line_count as usize + 3, "{context}");
+            let last = layout.lines().last().expect("a line").range().start();
+            assert_eq!(last.offset, line.len(), "{context}");
+        }
+    }
+}
+
+#[test]
+fn a_page_of_the_size_of_a_grid_has_its_glyphs_at_the_same_places() {
+    let mut random = Random::new(14);
+    let font = serif();
+    for index in 0..200 {
+        let options = random.options();
+        let font_size = options.font_size();
+        let document = Document::from_iter(random.paragraphs().into_iter().map(Block::from));
+        let (characters, line_count) = (1 + random.below(40), 1 + random.below(20));
+        for mode in MODES {
+            let frame = Frame::grid(mode, characters as u32, line_count as u32);
+            let grid = lay_out(&document, &font, &options, frame);
+            let size = grid.page_size();
+            // Less than another line, and enough for the rounding of the size.
+            let extra = options.line_height() * 0.25;
+            let page = match mode {
+                WritingMode::HorizontalTb => {
+                    let height = size.height + options.line_height() - font_size + extra;
+                    Frame::page(mode, size.width, height.max(size.height + extra))
+                }
+                WritingMode::VerticalRl => Frame::page(mode, size.width + extra, size.height),
+            };
+            let page = lay_out(&document, &font, &options, page);
+            if page.page(0).map(|page| page.lines()) != grid.page(0).map(|page| page.lines()) {
+                // A horizontal page has fewer lines when they are closer than a character.
+                assert!(mode == WritingMode::HorizontalTb && options.line_height() < font_size);
+                continue;
+            }
+            let shift = match mode {
+                WritingMode::HorizontalTb => 0.0,
+                WritingMode::VerticalRl => extra,
+            };
+            let (page, grid) = (lines(&page), lines(&grid));
+            assert_eq!(page.len(), grid.len());
+            for ((_, page), (_, grid)) in page.iter().zip(&grid) {
+                assert_eq!(page.len(), grid.len());
+                for ((page_id, page), (grid_id, grid)) in page.iter().zip(grid) {
+                    assert_eq!(page_id, grid_id);
+                    assert_eq!(page.y, grid.y, "document {index}, {mode:?}");
+                    let distance = (page.x - grid.x - shift).abs();
+                    assert!(distance <= size.width * 1e-5, "document {index}, {mode:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A part of a page that has the characters of a line and its annotations, or an image.
+struct Area {
+    page: usize,
+    line: usize,
+    is_image: bool,
+    rect: Rect,
+}
+
+fn areas(layout: &Layout) -> Vec<Area> {
+    let band = layout.metrics().annotation_band;
+    let area = |line: koton::Line<'_>| {
+        let is_image = matches!(layout.document().blocks()[line.block()], Block::Image(_));
+        let mut rect = line.rect();
+        if !is_image {
+            match layout.frame().writing_mode() {
+                WritingMode::HorizontalTb => rect.top -= band,
+                WritingMode::VerticalRl => rect.right += band,
+            }
+        }
+        Area {
+            page: line.page(),
+            line: line.index(),
+            is_image,
+            rect,
+        }
+    };
+    layout.lines().map(area).collect()
+}
+
+#[test]
+fn images_cover_no_other_line() {
+    let mut random = Random::new(15);
+    let (name, font) = &fonts()[0];
+    let mut images = 0;
+    for index in 0..1500 {
+        let options = random.options();
+        let document = random.document(options.font_size());
+        let line_height = options.line_height().max(options.font_size());
+        let options = options.with_line_height(line_height);
+        for frame in random.frames(options.font_size()) {
+            let layout = lay_out(&document, font, &options, frame);
+            let context = format!("document {index}, {name}, {options:?}, {frame:?}");
+            let size = layout.page_size();
+            let tolerance = size.width.max(size.height) * 1e-5;
+            let areas = areas(&layout);
+            for image in areas.iter().filter(|area| area.is_image) {
+                images += 1;
+                let Rect {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                } = image.rect;
+                assert!(
+                    left <= right && top <= bottom,
+                    "{context}: {:?}",
+                    image.rect
+                );
+                assert!(
+                    left >= -tolerance
+                        && top >= -tolerance
+                        && right <= size.width + tolerance
+                        && bottom <= size.height + tolerance,
+                    "{context}: {:?} is not on the page",
+                    image.rect
+                );
+                for other in &areas {
+                    if other.page != image.page || other.line == image.line {
+                        continue;
+                    }
+                    let overlaps = left + tolerance < other.rect.right
+                        && other.rect.left + tolerance < right
+                        && top + tolerance < other.rect.bottom
+                        && other.rect.top + tolerance < bottom;
+                    assert!(
+                        !overlaps,
+                        "{context}: image {} covers line {}",
+                        image.line, other.line
+                    );
+                }
+            }
+            for image in layout.images() {
+                let Some(known) = image.image.size else {
+                    continue;
+                };
+                let (width, height) = (
+                    image.rect.right - image.rect.left,
+                    image.rect.bottom - image.rect.top,
+                );
+                assert!(
+                    width <= known.width + tolerance && height <= known.height + tolerance,
+                    "{context}: {:?} is larger than {known:?}",
+                    image.rect
+                );
+            }
+        }
+    }
+    assert!(images > 1000, "{images} images");
+}

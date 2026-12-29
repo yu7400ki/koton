@@ -1,19 +1,20 @@
+mod builder;
+mod places;
 mod query;
 
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use self::builder::{COUNT_LIMIT, LayoutBuilder, check_count};
 pub use self::query::{Hit, LineRect};
-use crate::document::{Block, Document};
-use crate::drawing::{GlyphRun, Item, Orientation, Painter, PlacedGlyph, Role, ShapeKind, Strand};
+use crate::document::{Block, Document, Image};
+use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, ShapeKind, Strand};
 use crate::font::Font;
 use crate::geometry::{Rect, Size};
-use crate::options::{Frame, LayoutOptions, Metrics, WritingMode};
+use crate::options::{Frame, LayoutOptions, Metrics};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{
-    GlyphPlacement, LineGlyph, Measure, TextStyle, compose_paragraph, line_segmenter,
-};
+use crate::typeset::{TextStyle, compose_paragraph, line_segmenter};
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -32,6 +33,7 @@ struct LayoutInner {
     /// The strands that have a glyph.
     strands: Vec<Strand>,
     characters: Vec<PlacedCharacter>,
+    images: Vec<LineImage>,
     /// The texts of all rubies, one after another.
     ruby_text: String,
     missing_characters: Vec<MissingCharacter>,
@@ -44,6 +46,13 @@ struct PlacedLine {
     rect: Rect,
     /// The indexes in [`LayoutInner::characters`].
     characters: Range<usize>,
+}
+
+/// An image that is a line.
+#[derive(Debug, Clone)]
+struct LineImage {
+    line: usize,
+    image: Image,
 }
 
 /// The start of the box of a character. The box ends where the next one of the line starts, or
@@ -72,19 +81,6 @@ impl fmt::Debug for Layout {
             .field("pages", &self.page_count())
             .field("lines", &self.line_count())
             .finish_non_exhaustive()
-    }
-}
-
-/// The greatest number of bytes, lines, or glyphs of a layout.
-///
-/// It lets the offsets in the texts fit in `u32`.
-const COUNT_LIMIT: usize = i32::MAX as usize;
-
-fn check_count(count: usize, limit: usize) -> Result<(), LayoutError> {
-    if count <= limit {
-        Ok(())
-    } else {
-        Err(LayoutError::TooLarge)
     }
 }
 
@@ -120,72 +116,32 @@ impl Layout {
         }
         check_count(byte_count, count_limit)?;
 
-        let mode = frame.writing_mode();
+        let measure = frame.measure(&metrics);
         let style = TextStyle {
             font,
             font_size: metrics.font_size,
-            mode,
+            mode: frame.writing_mode(),
         };
-        let lines_per_page = frame.lines_per_page(&metrics).unwrap_or(usize::MAX);
-        let mut strands = Strands::new(metrics.font_size);
-        let mut lines = Vec::new();
-        let mut page_starts = Vec::new();
-        let mut characters = Vec::new();
-        let mut ruby_text = String::new();
-        let mut missing_characters = Vec::new();
-        let measure = Measure::new(frame.line_limit(), metrics.font_size);
         let segmenter = line_segmenter();
-        for (block, content) in document.blocks().iter().enumerate() {
-            let Block::Paragraph(paragraph) = content else {
-                continue;
-            };
-            let composed = compose_paragraph(style, paragraph, measure, segmenter);
-            let missing = composed.missing_characters.into_iter();
-            missing_characters.extend(missing.map(|(offset, character)| MissingCharacter {
-                character,
-                position: TextPosition { block, offset },
-            }));
-            for line in composed.lines {
-                let index_on_page = lines.len() % lines_per_page;
-                if index_on_page == 0 {
-                    page_starts.push(lines.len());
+        let blocks = document.blocks();
+        let last_content = blocks
+            .iter()
+            .rposition(|block| !matches!(block, Block::PageBreak));
+        let mut builder = LayoutBuilder::new(frame, metrics);
+        for (index, block) in blocks.iter().enumerate() {
+            match block {
+                Block::Paragraph(paragraph) => {
+                    let composed = compose_paragraph(style, paragraph, measure, segmenter);
+                    builder.push_paragraph(index, composed);
                 }
-                let origin = frame.line_origin(&metrics, index_on_page);
-                strands.push_line(origin, &line.glyphs, ruby_text.len());
-                let first_character = characters.len();
-                characters.extend(line.characters.iter().map(|character| PlacedCharacter {
-                    offset: character.start_byte as u32,
-                    start: character.start,
-                }));
-                lines.push(PlacedLine {
-                    page: page_starts.len() - 1,
-                    start: TextPosition {
-                        block,
-                        offset: line.start_byte,
-                    },
-                    rect: line_rect(mode, &metrics, index_on_page, origin, line.extent),
-                    characters: first_character..characters.len(),
-                });
+                Block::Image(image) => {
+                    builder.push_image(index, image, last_content == Some(index));
+                }
+                Block::PageBreak => builder.end_page(),
             }
-            ruby_text.push_str(&composed.ruby_text);
-            check_count(lines.len(), count_limit)?;
-            check_count(strands.glyph_count(), count_limit)?;
+            check_count(builder.count(), count_limit)?;
         }
-        page_starts.push(lines.len());
-        Ok(Self(Arc::new(LayoutInner {
-            document: document.clone(),
-            options: options.clone(),
-            frame,
-            metrics,
-            fonts: vec![font.clone()],
-            page_size: frame.page_size(&metrics, lines.len()),
-            lines,
-            page_starts,
-            strands: strands.finish(),
-            characters,
-            ruby_text,
-            missing_characters,
-        })))
+        Ok(Self(Arc::new(builder.finish(document, font, options))))
     }
 
     pub fn document(&self) -> &Document {
@@ -216,7 +172,7 @@ impl Layout {
 
     /// Returns whether there is no glyph, shape, or image to draw.
     pub fn is_blank(&self) -> bool {
-        self.0.strands.is_empty()
+        self.0.strands.is_empty() && self.0.images.is_empty()
     }
 
     /// Returns the number of pages, which is 1 for a continuous frame with a line and 0 without lines.
@@ -264,6 +220,27 @@ impl Layout {
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
     }
 
+    pub fn images(&self) -> impl ExactSizeIterator<Item = PlacedImage<'_>> + '_ {
+        self.images_of_lines(0..self.line_count())
+    }
+
+    fn images_of_lines(
+        &self,
+        lines: Range<usize>,
+    ) -> impl ExactSizeIterator<Item = PlacedImage<'_>> + '_ {
+        let index_of = |line| self.0.images.partition_point(|image| image.line < line);
+        let images = &self.0.images[index_of(lines.start)..index_of(lines.end)];
+        images.iter().map(|LineImage { line, image }| {
+            let PlacedLine { start, rect, .. } = &self.0.lines[*line];
+            PlacedImage {
+                image,
+                block: start.block,
+                line: *line,
+                rect: *rect,
+            }
+        })
+    }
+
     /// Returns the visible characters without a glyph in the font, in the order of the text.
     pub fn missing_characters(&self) -> &[MissingCharacter] {
         &self.0.missing_characters
@@ -297,110 +274,14 @@ impl Layout {
 
     /// Returns the glyphs, shapes, and images of `lines`.
     fn items_of_lines(&self, lines: Range<usize>) -> impl Iterator<Item = Item<'_>> + '_ {
+        let glyph_lines = lines.clone();
         self.0
             .strands
             .iter()
-            .map(move |strand| GlyphRun::new(self, strand, lines.clone()))
+            .map(move |strand| GlyphRun::new(self, strand, glyph_lines.clone()))
             .filter(|run| !run.glyph_range().is_empty())
             .map(Item::Glyphs)
-    }
-}
-
-/// Returns the rectangle of a line of `extent` at `index` on a page.
-fn line_rect(
-    mode: WritingMode,
-    metrics: &Metrics,
-    index: usize,
-    origin: (f32, f32),
-    extent: f32,
-) -> Rect {
-    let across = match mode {
-        WritingMode::HorizontalTb => {
-            let top = metrics.annotation_band + index as f32 * metrics.line_height;
-            (top, top + metrics.column_width)
-        }
-        WritingMode::VerticalRl => {
-            let half = metrics.column_width / 2.0;
-            (origin.0 - half, origin.0 + half)
-        }
-    };
-    Rect::from_sides(mode, (0.0, extent), across)
-}
-
-/// Every combination of role and orientation, in the order of [`Layout::glyph_runs`].
-const STRANDS: [(Role, Orientation); 6] = [
-    (Role::Body, Orientation::Upright),
-    (Role::Body, Orientation::Sideways),
-    (Role::Ruby, Orientation::Upright),
-    (Role::Ruby, Orientation::Sideways),
-    (Role::Emphasis, Orientation::Upright),
-    (Role::Emphasis, Orientation::Sideways),
-];
-
-/// Collects the glyphs of the lines of a layout.
-struct Strands([Strand; STRANDS.len()]);
-
-impl Strands {
-    fn new(font_size: f32) -> Self {
-        Self(STRANDS.map(|(role, orientation)| Strand {
-            font_index: 0,
-            size: match role {
-                Role::Body => font_size,
-                Role::Ruby | Role::Emphasis => Font::annotation_font_size(font_size),
-            },
-            role,
-            orientation,
-            glyphs: Vec::new(),
-            line_starts: Vec::new(),
-        }))
-    }
-
-    /// Adds a line with `glyphs`, which are relative to `origin`. The text of its rubies starts
-    /// at `ruby_start` of that of all rubies.
-    fn push_line(&mut self, origin: (f32, f32), glyphs: &[LineGlyph], ruby_start: usize) {
-        for strand in &mut self.0 {
-            strand.line_starts.push(strand.glyphs.len());
-        }
-        let (origin_x, origin_y) = origin;
-        for glyph in glyphs {
-            let (orientation, x, y) = match glyph.placement {
-                GlyphPlacement::Upright { x, y } => (Orientation::Upright, x, y),
-                GlyphPlacement::Sideways { x, y } => (Orientation::Sideways, x, y),
-            };
-            let strand = self
-                .0
-                .iter_mut()
-                .find(|strand| strand.role == glyph.role && strand.orientation == orientation);
-            let text_start = match glyph.role {
-                Role::Ruby => ruby_start,
-                Role::Body | Role::Emphasis => 0,
-            };
-            if let Some(strand) = strand {
-                strand.glyphs.push(PlacedGlyph {
-                    glyph_id: glyph.glyph_id,
-                    x: origin_x + x,
-                    y: origin_y + y,
-                    text_start: (text_start + glyph.text.start) as u32,
-                    text_end: (text_start + glyph.text.end) as u32,
-                });
-            }
-        }
-    }
-
-    fn glyph_count(&self) -> usize {
-        self.0.iter().map(|strand| strand.glyphs.len()).sum()
-    }
-
-    /// Returns the strands with a glyph.
-    fn finish(self) -> Vec<Strand> {
-        self.0
-            .into_iter()
-            .filter(|strand| !strand.glyphs.is_empty())
-            .map(|mut strand| {
-                strand.line_starts.push(strand.glyphs.len());
-                strand
-            })
-            .collect()
+            .chain(self.images_of_lines(lines).map(Item::Image))
     }
 }
 
@@ -486,6 +367,8 @@ impl<'a> Line<'a> {
 pub enum LayoutError {
     /// The length is not a finite positive number.
     InvalidLength { name: &'static str, value: f32 },
+    /// The count is 0.
+    InvalidCount { name: &'static str },
     /// The text or the result has more than `i32::MAX` bytes, lines, or glyphs.
     TooLarge,
 }
@@ -496,6 +379,7 @@ impl fmt::Display for LayoutError {
             Self::InvalidLength { name, value } => {
                 write!(f, "`{name}` is {value}, which is not finite and positive")
             }
+            Self::InvalidCount { name } => write!(f, "`{name}` is 0"),
             Self::TooLarge => f.write_str("the document is too large"),
         }
     }

@@ -1,6 +1,8 @@
 use super::super::*;
 use super::*;
-use crate::document::{Block, Decoration, Emphasis, Paragraph};
+use crate::document::{Block, Decoration, Emphasis, Image, Paragraph};
+use crate::drawing::Role;
+use crate::options::WritingMode;
 use crate::typeset::test_support::*;
 
 const EM: f32 = TEST_FONT_SIZE;
@@ -593,6 +595,10 @@ fn characters_without_a_glyph_are_reported_in_the_order_of_the_text() {
     }
 }
 
+fn image(width: f32, height: f32) -> Block {
+    Image::new("image", Some(Size { width, height })).into()
+}
+
 #[test]
 fn a_line_end_in_the_text_has_no_width() {
     for mode in MODES {
@@ -625,5 +631,133 @@ fn a_line_end_in_the_text_has_no_width() {
         assert_eq!(layout.line_of(position(0, 11)), Some(1));
         let caret = layout.caret(position(0, 20)).expect("a line");
         assert_eq!((caret.line, along(caret.rect, mode)), (4, (0.0, 0.0)));
+    }
+}
+
+#[test]
+fn an_image_is_a_line_without_characters() {
+    for mode in MODES {
+        // The length of the lines is ten characters.
+        let blocks = vec![
+            Paragraph::from("あ").into(),
+            image(20.0, 20.0),
+            Paragraph::from("い").into(),
+        ];
+        let layout = layout(blocks, mode, 10);
+        assert_eq!(layout.line_count(), 3);
+        let images: Vec<_> = layout.images().collect();
+        let [image] = images[..] else {
+            panic!("{images:?} is not one image");
+        };
+        assert_eq!(
+            (&*image.image.key, image.block, image.line),
+            ("image", 1, 1)
+        );
+        let line = layout.line(1).expect("the image");
+        assert_eq!((line.rect(), line.block()), (image.rect, 1));
+        assert_eq!(
+            line.range(),
+            PositionRange::new(position(1, 0), position(2, 0))
+        );
+        assert!(matches!(
+            line.items().collect::<Vec<_>>()[..],
+            [Item::Image(_)]
+        ));
+
+        // It starts at the second place and takes two.
+        let across = |index: usize| layout.line(index).expect("a line").rect().across(mode);
+        let distance = (across(2).0 - across(0).0).abs();
+        assert_eq!(distance, TEST_LINE_HEIGHT * 3.0);
+
+        let (start, end) = image.rect.along(mode);
+        assert_eq!((start, end), (EM * 5.0 - 10.0, EM * 5.0 + 10.0));
+        let caret = layout.caret(position(1, 5)).expect("a line");
+        assert_eq!((caret.page, caret.line), (0, 1));
+        assert_eq!(caret.rect.along(mode), (start, start));
+        assert_eq!(caret.rect.across(mode), image.rect.across(mode));
+        assert_eq!(layout.line_of(position(1, 0)), Some(1));
+        assert_eq!(
+            layout.rects(PositionRange::new(position(1, 0), position(2, 0))),
+            []
+        );
+        let around = layout.rects(PositionRange::new(position(0, 0), position(2, 3)));
+        assert_eq!(
+            around.iter().map(|rect| rect.line).collect::<Vec<_>>(),
+            [0, 2]
+        );
+
+        // A point on the image, beside it, and between it and the next line.
+        let center = (image.rect.across(mode).0 + image.rect.across(mode).1) / 2.0;
+        let center = match mode {
+            WritingMode::HorizontalTb => center,
+            WritingMode::VerticalRl => layout.page_size().width - center,
+        };
+        assert_eq!(hit(&layout, 5.5, center), (position(1, 0), 1, true));
+        assert_eq!(hit(&layout, 0.0, center), (position(1, 0), 1, false));
+        assert_eq!(hit(&layout, 5.0, center + 10.5), (position(1, 0), 1, false));
+        // Nothing stands between the image and the characters before it, which are nearer.
+        let line_end = MIDDLE + EM / 2.0;
+        assert_eq!(
+            hit(&layout, 1.0, line_end + 1.0),
+            (position(0, 3), 0, false)
+        );
+    }
+}
+
+#[test]
+fn a_page_break_ends_a_page_that_has_a_line() {
+    let blocks = |text: &str| -> Vec<Block> {
+        let block = |character| match character {
+            '|' => Block::PageBreak,
+            '#' => image(10.0, 10.0),
+            _ => Paragraph::from("あ").into(),
+        };
+        text.chars().map(block).collect()
+    };
+    for mode in MODES {
+        for (text, pages) in [
+            ("a|a", &[1, 1][..]),
+            ("|a", &[1]),
+            ("a|", &[1]),
+            ("||aa|||a||", &[2, 1]),
+            ("#|#", &[1, 1]),
+            ("|", &[]),
+        ] {
+            let layout = layout(blocks(text), mode, 10);
+            let lines: Vec<_> = layout.pages().map(|page| page.lines().len()).collect();
+            assert_eq!(lines, pages, "{text}");
+        }
+    }
+    // It has no place on a continuous surface.
+    let options = LayoutOptions::new(EM);
+    let height = |text: &str| {
+        let document = Document::from_iter(blocks(text));
+        let layout = Layout::new(&document, &test_font(), &options, Frame::continuous(200.0));
+        let layout = layout.expect("the layout succeeds");
+        assert_eq!(layout.page_count(), 1);
+        layout.page_size().height
+    };
+    assert_eq!(height("|a||#|"), height("a#"));
+}
+
+#[test]
+fn a_page_break_is_at_the_end_of_the_line_before_it() {
+    for mode in MODES {
+        let blocks = vec![
+            Paragraph::from("あい").into(),
+            Block::PageBreak,
+            image(20.0, 20.0),
+            Block::PageBreak,
+            Paragraph::from("う").into(),
+        ];
+        let layout = layout(blocks, mode, 10);
+        for (block, line) in [(1, 0), (3, 1)] {
+            let place = position(block, 0);
+            assert_eq!(layout.line_of(place), Some(line));
+            let caret = layout.caret(place).expect("a line");
+            assert_eq!((caret.page, caret.line), (line, line));
+            let (_, end) = layout.line(line).expect("a line").rect().along(mode);
+            assert_eq!(caret.rect.along(mode), (end, end));
+        }
     }
 }

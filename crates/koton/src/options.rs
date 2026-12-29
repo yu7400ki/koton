@@ -1,6 +1,7 @@
 use crate::font::Font;
 use crate::geometry::Size;
 use crate::layout::LayoutError;
+use crate::typeset::Measure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WritingMode {
@@ -55,6 +56,11 @@ enum FrameKind {
         width: f32,
         height: f32,
     },
+    Grid {
+        mode: WritingMode,
+        characters: u32,
+        lines: u32,
+    },
     Continuous {
         line_length: f32,
     },
@@ -70,6 +76,15 @@ impl Frame {
         })
     }
 
+    /// Pages of exactly `lines` lines of `characters` full-width characters.
+    pub fn grid(mode: WritingMode, characters: u32, lines: u32) -> Self {
+        Self(FrameKind::Grid {
+            mode,
+            characters,
+            lines,
+        })
+    }
+
     /// One surface of horizontal lines of `line_length`.
     pub fn continuous(line_length: f32) -> Self {
         Self(FrameKind::Continuous { line_length })
@@ -77,7 +92,7 @@ impl Frame {
 
     pub fn writing_mode(&self) -> WritingMode {
         match self.0 {
-            FrameKind::Page { mode, .. } => mode,
+            FrameKind::Page { mode, .. } | FrameKind::Grid { mode, .. } => mode,
             FrameKind::Continuous { .. } => WritingMode::HorizontalTb,
         }
     }
@@ -88,12 +103,18 @@ impl Frame {
                 validate_length("width", width)?;
                 validate_length("height", height)
             }
+            FrameKind::Grid {
+                characters, lines, ..
+            } => {
+                validate_count("characters", characters)?;
+                validate_count("lines", lines)
+            }
             FrameKind::Continuous { line_length } => validate_length("line_length", line_length),
         }
     }
 
-    /// Returns the length that the lines have to fit in.
-    pub(crate) fn line_limit(&self) -> f32 {
+    /// Returns the length of a page or the surface along the lines.
+    pub(crate) fn line_length(&self, metrics: &Metrics) -> f32 {
         match self.0 {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
@@ -105,12 +126,25 @@ impl Frame {
                 height,
                 ..
             } => height,
+            FrameKind::Grid { characters, .. } => characters as f32 * metrics.font_size,
             FrameKind::Continuous { line_length } => line_length,
         }
     }
 
-    /// Returns the number of lines on a page, or `None` for one page with all lines.
-    pub(crate) fn lines_per_page(&self, metrics: &Metrics) -> Option<usize> {
+    /// Returns the length that the lines have to fit in.
+    pub(crate) fn measure(&self, metrics: &Metrics) -> Measure {
+        match self.0 {
+            FrameKind::Grid { characters, .. } => {
+                Measure::of_characters(characters, metrics.font_size)
+            }
+            FrameKind::Page { .. } | FrameKind::Continuous { .. } => {
+                Measure::new(self.line_length(metrics), metrics.font_size)
+            }
+        }
+    }
+
+    /// Returns the number of places for lines on a page, or `None` for one page with all lines.
+    pub(crate) fn places_per_page(&self, metrics: &Metrics) -> Option<usize> {
         match self.0 {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
@@ -133,44 +167,46 @@ impl Frame {
                     ((available / metrics.line_height).floor() as usize).saturating_add(1)
                 })
             }
+            FrameKind::Grid { lines, .. } => Some(lines as usize),
             FrameKind::Continuous { .. } => None,
         }
     }
 
-    /// Returns the origin of the line at `index` on its page. It is at the start of the
+    /// Returns the origin of the line at `place` on its page. It is at the start of the
     /// line, on the baseline of a horizontal line and in the center of a vertical one.
-    pub(crate) fn line_origin(&self, metrics: &Metrics, index: usize) -> (f32, f32) {
-        match self.0 {
-            FrameKind::Page {
-                mode: WritingMode::VerticalRl,
-                width,
-                ..
-            } => (
-                width
-                    - metrics.annotation_band
-                    - metrics.column_width / 2.0
-                    - index as f32 * metrics.line_height,
+    pub(crate) fn line_origin(&self, metrics: &Metrics, place: usize) -> (f32, f32) {
+        let distance = place as f32 * metrics.line_height;
+        match self.writing_mode() {
+            WritingMode::HorizontalTb => (
                 0.0,
+                metrics.annotation_band + distance + metrics.column_ascent,
             ),
-            FrameKind::Page { .. } | FrameKind::Continuous { .. } => (
-                0.0,
-                metrics.annotation_band
-                    + index as f32 * metrics.line_height
-                    + metrics.column_ascent,
-            ),
+            WritingMode::VerticalRl => {
+                // A frame of vertical lines has pages of one size.
+                let width = self.page_size(metrics, 0).width;
+                let band = metrics.annotation_band;
+                (width - band - metrics.column_width / 2.0 - distance, 0.0)
+            }
         }
     }
 
-    /// Returns the size of a page of a layout with `line_count` lines.
-    pub(crate) fn page_size(&self, metrics: &Metrics, line_count: usize) -> Size {
+    /// Returns the size of a page of a layout whose last page has `place_count` places with a
+    /// line or an image.
+    pub(crate) fn page_size(&self, metrics: &Metrics, place_count: usize) -> Size {
         match self.0 {
             FrameKind::Page { width, height, .. } => Size { width, height },
+            FrameKind::Grid { mode, lines, .. } => {
+                let along = self.line_length(metrics);
+                let across = metrics.extent_of_places(lines as usize);
+                let (width, height) = match mode {
+                    WritingMode::HorizontalTb => (along, across),
+                    WritingMode::VerticalRl => (across, along),
+                };
+                Size { width, height }
+            }
             FrameKind::Continuous { line_length } => Size {
                 width: line_length,
-                height: line_count.checked_sub(1).map_or(0.0, |last| {
-                    let line_extent = metrics.annotation_band + metrics.column_width;
-                    last as f32 * metrics.line_height + line_extent
-                }),
+                height: metrics.extent_of_places(place_count),
             },
         }
     }
@@ -203,6 +239,27 @@ impl Metrics {
             column_width: font.column_width(font_size),
             column_ascent: font.column_ascent(font_size),
         })
+    }
+
+    /// Returns the extent of a line with its annotation band.
+    pub(crate) fn line_extent(&self) -> f32 {
+        self.annotation_band + self.column_width
+    }
+
+    /// Returns the distance from the annotation band of the first of `count` lines to the end
+    /// of the last one.
+    pub(crate) fn extent_of_places(&self, count: usize) -> f32 {
+        count.checked_sub(1).map_or(0.0, |last| {
+            last as f32 * self.line_height + self.line_extent()
+        })
+    }
+}
+
+fn validate_count(name: &'static str, count: u32) -> Result<(), LayoutError> {
+    if count > 0 {
+        Ok(())
+    } else {
+        Err(LayoutError::InvalidCount { name })
     }
 }
 
@@ -242,15 +299,29 @@ mod tests {
     }
 
     #[test]
+    fn a_grid_has_lines_of_the_given_length() {
+        for font_size in [0.1, 7.3, 16.0, 23.7] {
+            let options = LayoutOptions::new(font_size);
+            let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
+            for characters in (1..100).chain(9_999_900..10_000_000) {
+                let frame = Frame::grid(WritingMode::VerticalRl, characters, 1);
+                let length = characters as f32 * font_size;
+                assert!(frame.measure(&metrics).holds(length));
+                assert_eq!(frame.page_size(&metrics, 1).height, length);
+            }
+        }
+    }
+
+    #[test]
     fn a_page_has_a_line_however_small_it_is() {
         let options = LayoutOptions::new(TEST_FONT_SIZE);
         let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             for (size, expected) in [(0.1, 1), (f32::MAX, usize::MAX)] {
-                let lines = Frame::page(mode, size, size).lines_per_page(&metrics);
+                let lines = Frame::page(mode, size, size).places_per_page(&metrics);
                 assert_eq!(lines, Some(expected), "{mode:?} {size}");
             }
         }
-        assert_eq!(Frame::continuous(1.0).lines_per_page(&metrics), None);
+        assert_eq!(Frame::continuous(1.0).places_per_page(&metrics), None);
     }
 }

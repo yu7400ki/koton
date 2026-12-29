@@ -56,11 +56,13 @@ fn check_glyph_texts(layout: &Layout, context: &str) {
         }
         ranges.sort_unstable_by_key(|range| range.start);
         let bytes = bytes_of_line(layout, line.index());
+        let shown = text[bytes.clone()].trim_end_matches(['\r', '\n']).len();
         let end = ranges.iter().fold(bytes.start, |end, range| {
             assert_eq!(range.start, end, "{context}: {ranges:?} is not {bytes:?}");
             range.end
         });
-        assert_eq!(end, bytes.end, "{context}: {ranges:?} is not {bytes:?}");
+        let expected = bytes.start + shown;
+        assert_eq!(end, expected, "{context}: {ranges:?} is not {bytes:?}");
     }
 }
 
@@ -72,6 +74,10 @@ fn check_boxes(layout: &Layout, context: &str) {
         let text = paragraph_text(layout, block);
         let bytes = bytes_of_line(layout, line.index());
         let (start, end) = along(layout, line.rect());
+        if matches!(layout.document().blocks()[block], Block::Image(_)) {
+            assert_eq!(layout.rects(line.range()), [], "{context}");
+            continue;
+        }
         assert_eq!(start, 0.0);
         let position = |offset| TextPosition { block, offset };
         let rect = |range: Range<usize>| -> Option<(f32, f32)> {
@@ -188,8 +194,8 @@ fn every_character_has_a_place() {
     let mut random = Random::new(7);
     let fonts: Vec<_> = fonts().into_iter().chain(minimal_fonts()).collect();
     for index in 0..400 {
-        let document = random.document();
         let options = random.options();
+        let document = random.document(options.font_size());
         // The fonts of the tests lay out half of the documents.
         let (name, font) = match random.below(2) {
             0 => &fonts[random.below(2)],

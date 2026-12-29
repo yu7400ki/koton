@@ -23,7 +23,7 @@ pub(crate) mod test_support;
 
 pub(crate) use annotation::LineGlyph;
 pub(crate) use line::Measure;
-pub(crate) use line_break::line_segmenter;
+pub(crate) use line_break::{ComposedParagraph, line_segmenter};
 pub(crate) use measures::Measures;
 pub(crate) use orientation::GlyphPlacement;
 pub(crate) use section::compose_paragraph;

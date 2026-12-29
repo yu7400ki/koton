@@ -3,13 +3,15 @@ use read_fonts::types::GlyphId;
 
 use super::*;
 use crate::document::Paragraph;
+use crate::drawing::{Orientation, Role};
+use crate::options::WritingMode;
 use crate::typeset::test_support::*;
 use crate::typeset::{Measure, compose_paragraph, line_segmenter};
 
 /// Returns the number of lines on a page of `options`.
 fn lines_per_page(font: &Font, options: &PageOptions) -> usize {
     let metrics = Metrics::new(font, &options.options()).expect("the lengths are valid");
-    let lines = options.frame().lines_per_page(&metrics);
+    let lines = options.frame().places_per_page(&metrics);
     lines.expect("the frame has pages")
 }
 
@@ -663,6 +665,8 @@ fn a_document_without_text_has_only_the_lines_of_its_paragraphs() {
     let blank = layout_continuous(&font, &paragraph_document(&["", ""]), 100.0);
     assert_eq!((blank.page_count(), blank.line_count()), (1, 2));
     assert!(blank.is_blank());
+    let image = Document::from_iter([Image::new("image", None).into()]);
+    assert!(!layout_continuous(&font, &image, 100.0).is_blank());
     assert_eq!(blank.pages().flat_map(|page| page.items()).count(), 0);
 }
 
@@ -812,6 +816,12 @@ fn a_document_with_too_many_bytes_lines_or_glyphs_is_an_error() {
         ("lines", paragraph_document(&["", "", "", ""]), 4),
         // An emphasis mark stands beside each letter.
         ("glyphs", one(Paragraph::new().emphasis("abcd")), 8),
+        (
+            "places",
+            // A square with the length of the lines, which are 1.7 characters apart.
+            Document::from_iter([Image::new("image", None).into(), Paragraph::new().into()]),
+            7,
+        ),
     ] {
         assert!(layout(document.clone(), count).is_ok(), "{name}");
         let error = layout(document, count - 1).expect_err(name);

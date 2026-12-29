@@ -81,7 +81,15 @@ impl Layout {
     fn part_and_distance(&self, line: usize, across: f32) -> (LinePart, f32) {
         let mode = self.frame().writing_mode();
         let (start, end) = self.0.lines[line].rect.across(mode);
-        let band = self.metrics().annotation_band;
+        // An image has no annotations.
+        let band = match self
+            .0
+            .images
+            .binary_search_by_key(&line, |image| image.line)
+        {
+            Ok(_) => 0.0,
+            Err(_) => self.metrics().annotation_band,
+        };
         let (line_start, line_end) = match mode {
             WritingMode::HorizontalTb => (start - band, end),
             WritingMode::VerticalRl => (start, end + band),

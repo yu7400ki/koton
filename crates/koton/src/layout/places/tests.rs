@@ -1,0 +1,239 @@
+use super::*;
+use crate::options::LayoutOptions;
+use crate::typeset::test_support::*;
+
+const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
+
+fn metrics(line_height: f32) -> Metrics {
+    let options = LayoutOptions::new(TEST_FONT_SIZE).with_line_height(line_height);
+    Metrics::new(&test_font(), &options).expect("the metrics")
+}
+
+/// The length of the lines.
+const LENGTH: f32 = 160.0;
+
+/// Returns the places of pages with five lines of [`TEST_LINE_HEIGHT`].
+fn five_places(mode: WritingMode) -> Places {
+    Places::new(Frame::grid(mode, 10, 5), metrics(TEST_LINE_HEIGHT))
+}
+
+/// Takes places for an image with these extents. Returns the first place, the number of places,
+/// and the start and the end across the lines from the side of the first line.
+fn take(
+    places: &mut Places,
+    (along, across): (f32, f32),
+    is_last: bool,
+) -> (usize, usize, (f32, f32)) {
+    let mode = places.frame.writing_mode();
+    let size = match mode {
+        WritingMode::HorizontalTb => Size {
+            width: along,
+            height: across,
+        },
+        WritingMode::VerticalRl => Size {
+            width: across,
+            height: along,
+        },
+    };
+    take_size(places, Some(size), is_last)
+}
+
+fn take_size(places: &mut Places, size: Option<Size>, is_last: bool) -> (usize, usize, (f32, f32)) {
+    let (first, rect) = places.take_image(size, is_last);
+    let mode = places.frame.writing_mode();
+    let (start, end) = rect.along(mode);
+    assert_eq!(
+        start,
+        LENGTH - end,
+        "the image is in the center of the line"
+    );
+    let across = rect.across(mode);
+    let across = match mode {
+        WritingMode::HorizontalTb => across,
+        WritingMode::VerticalRl => {
+            let width = places.frame.page_size(&places.metrics, 0).width;
+            (width - across.1, width - across.0)
+        }
+    };
+    (first, places.taken - first, across)
+}
+
+#[test]
+fn an_image_takes_the_least_number_of_places_that_hold_it() {
+    for mode in MODES {
+        for (extent, count, across) in [
+            // The annotations of the next place start at 24, 48, and so on.
+            (10.0, 1, (7.0, 17.0)),
+            (24.0, 1, (0.0, 24.0)),
+            (25.0, 2, (11.5, 36.5)),
+            (96.0, 4, (0.0, 96.0)),
+            // The characters of the last place end at 128.
+            (97.0, 5, (15.5, 112.5)),
+            (128.0, 5, (0.0, 128.0)),
+        ] {
+            let mut places = five_places(mode);
+            assert_eq!(take(&mut places, (10.0, extent), false), (0, count, across));
+        }
+    }
+}
+
+#[test]
+fn an_image_is_between_the_characters_and_the_annotations_beside_it() {
+    for mode in MODES {
+        // The characters of the first line end at 32.
+        for (extent, count, across) in [
+            (10.0, 1, (35.0, 45.0)),
+            (16.0, 1, (32.0, 48.0)),
+            (17.0, 2, (43.5, 60.5)),
+        ] {
+            let mut places = five_places(mode);
+            assert_eq!(places.take_line(), 0);
+            assert_eq!(take(&mut places, (10.0, extent), false), (1, count, across));
+            // The next line is at the place after the image.
+            assert_eq!(places.take_line(), 1 + count);
+        }
+        // An image after an image starts at a place.
+        let mut places = five_places(mode);
+        take(&mut places, (10.0, 24.0), false);
+        assert_eq!(take(&mut places, (10.0, 24.0), false), (1, 1, (24.0, 48.0)));
+    }
+}
+
+#[test]
+fn an_image_that_the_rest_of_the_page_does_not_hold_starts_the_next_page() {
+    for mode in MODES {
+        let mut places = five_places(mode);
+        for line in 0..4 {
+            assert_eq!(places.take_line(), line);
+        }
+        // From 104 to 128.
+        assert_eq!(
+            take(&mut places, (10.0, 24.0), false),
+            (4, 1, (104.0, 128.0))
+        );
+        assert_eq!(places.take_line(), 0);
+        for line in 1..4 {
+            assert_eq!(places.take_line(), line);
+        }
+        assert_eq!(take(&mut places, (10.0, 25.0), false), (0, 2, (11.5, 36.5)));
+    }
+}
+
+#[test]
+fn rounding_does_not_add_a_place() {
+    for mode in MODES {
+        for step in 0..200 {
+            // Most of the products of these heights are not exact.
+            let line_height = 17.0 + step as f32 * 0.137;
+            for starts_with_line in [false, true] {
+                for count in 1..8 {
+                    let mut places = Places::new(Frame::grid(mode, 10, 9), metrics(line_height));
+                    if starts_with_line {
+                        places.take_line();
+                    }
+                    let first = places.taken;
+                    let extent = places.region_end(first + count, false) - places.region_start();
+                    assert_eq!(
+                        places.places_for(extent, false),
+                        Some(count),
+                        "{line_height}"
+                    );
+                    let longer = extent.next_up();
+                    assert_eq!(places.places_for(longer, false), Some(count + 1));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_large_image_is_scaled_down_to_the_page() {
+    for mode in MODES {
+        for (size, along, count, across) in [
+            ((100.0, 256.0), 50.0, 5, (0.0, 128.0)),
+            ((320.0, 20.0), 160.0, 1, (7.0, 17.0)),
+            ((1600.0, 1280.0), 160.0, 5, (0.0, 128.0)),
+            ((1e30, 1.0), 160.0, 1, (12.0, 12.0)),
+        ] {
+            let mut places = five_places(mode);
+            assert_eq!(take(&mut places, size, false), (0, count, across));
+            let mut places = five_places(mode);
+            let rect = match mode {
+                WritingMode::HorizontalTb => (size.0, size.1),
+                WritingMode::VerticalRl => (size.1, size.0),
+            };
+            let size = Size {
+                width: rect.0,
+                height: rect.1,
+            };
+            let (start, end) = places.take_image(Some(size), false).1.along(mode);
+            assert_eq!(end - start, along);
+        }
+    }
+}
+
+#[test]
+fn an_image_without_a_known_size_fills_a_page_or_a_square() {
+    let sizes = [
+        None,
+        Some((0.0, 1.0)),
+        Some((1.0, f32::NAN)),
+        Some((f32::INFINITY, 1.0)),
+    ];
+    for size in sizes.map(|size| size.map(|(width, height)| Size { width, height })) {
+        for mode in MODES {
+            let mut places = five_places(mode);
+            assert_eq!(places.take_line(), 0);
+            assert_eq!(take_size(&mut places, size, false), (0, 5, (0.0, 128.0)));
+        }
+        let mut places = Places::new(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
+        assert_eq!(take_size(&mut places, size, false), (0, 7, (4.0, 164.0)));
+    }
+}
+
+#[test]
+fn a_continuous_surface_ends_with_the_characters_of_its_last_place() {
+    let continuous = || Places::new(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
+    // Up to three times the length of the lines.
+    assert_eq!(
+        take(&mut continuous(), (320.0, 1200.0), false).2,
+        (0.0, 480.0)
+    );
+    // The surface is 32 high with one place, and 56 with two.
+    let mut places = continuous();
+    assert_eq!(take(&mut places, (10.0, 32.0), true), (0, 1, (0.0, 32.0)));
+    let mut places = continuous();
+    assert_eq!(take(&mut places, (10.0, 33.0), true), (0, 2, (11.5, 44.5)));
+    let mut places = continuous();
+    places.take_line();
+    assert_eq!(take(&mut places, (10.0, 24.0), true), (1, 1, (32.0, 56.0)));
+    // A page break changes nothing.
+    places.end_page();
+    assert_eq!(places.take_line(), 2);
+}
+
+#[test]
+fn an_image_does_not_cover_the_line_before_it_in_narrow_spacing() {
+    for mode in MODES {
+        let mut places = Places::new(Frame::grid(mode, 10, 8), metrics(10.0));
+        places.take_line();
+        // The line ends at 32, and the fifth place starts at 40.
+        assert_eq!(take(&mut places, (10.0, 6.0), false), (1, 3, (33.0, 39.0)));
+    }
+}
+
+#[test]
+fn an_image_stays_on_a_page_that_is_smaller_than_a_line() {
+    for mode in MODES {
+        let mut places = Places::new(Frame::page(mode, 20.0, 20.0), metrics(TEST_LINE_HEIGHT));
+        let size = Size {
+            width: 100.0,
+            height: 100.0,
+        };
+        let rect = places.take_image(Some(size), false).1;
+        assert_eq!(
+            [rect.left, rect.top, rect.right, rect.bottom],
+            [0.0, 0.0, 20.0, 20.0]
+        );
+    }
+}

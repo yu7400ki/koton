@@ -30,7 +30,15 @@ impl Measure {
         }
     }
 
-    pub(super) fn holds(&self, length: f32) -> bool {
+    /// Returns the measure that is `characters` ems long.
+    pub(crate) fn of_characters(characters: u32, font_size: f32) -> Self {
+        Self {
+            length: characters as f32 * font_size,
+            font_size,
+        }
+    }
+
+    pub(crate) fn holds(&self, length: f32) -> bool {
         length <= self.length + self.tolerance()
     }
 

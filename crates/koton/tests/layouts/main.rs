@@ -2,6 +2,7 @@
 
 mod fixtures;
 mod fonts;
+mod frames;
 mod invariants;
 mod places;
 mod random;

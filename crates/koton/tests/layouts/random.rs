@@ -1,6 +1,9 @@
 //! Documents and conditions from a fixed random sequence.
 
-use koton::{Decoration, Document, Emphasis, Frame, LayoutOptions, Paragraph, WritingMode};
+use koton::{
+    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, Paragraph, Size,
+    WritingMode,
+};
 
 /// A sequence of numbers that depends only on its seed.
 pub struct Random(u64);
@@ -162,7 +165,8 @@ impl Random {
                 89..=95 => WESTERN,
                 96..=97 => OTHERS,
                 _ => {
-                    text.extend(char::from_u32(self.below(0x3_0000) as u32));
+                    let character = char::from_u32(self.below(0x3_0000) as u32);
+                    text.extend(character.filter(|character| !matches!(character, '\r' | '\n')));
                     continue;
                 }
             };
@@ -170,6 +174,11 @@ impl Random {
             text.push_str(piece);
         }
         text
+    }
+
+    fn line_end(&mut self) -> &'static str {
+        let line_ends: &'static [&'static str] = &["\n", "\r\n", "\r", "\n\n"];
+        line_ends[self.below(line_ends.len())]
     }
 
     fn ruby(&mut self, base: &str) -> String {
@@ -182,7 +191,7 @@ impl Random {
         (0..count).map(|_| *self.pick(RUBY)).collect()
     }
 
-    fn paragraph(&mut self) -> Paragraph {
+    fn paragraph(&mut self, has_line_ends: bool) -> Paragraph {
         let runs = if self.one_in(8) {
             0
         } else {
@@ -197,10 +206,18 @@ impl Random {
                 _ if has_ruby => 1 + self.below(4),
                 _ => 1 + self.below(12),
             };
-            let text = self.text(pieces);
+            let mut text = self.text(pieces);
+            if has_line_ends && self.one_in(6) {
+                text.push_str(self.line_end());
+                text.push_str(&self.text(pieces));
+            }
             let mut decoration = Decoration::new();
             if has_ruby {
-                decoration = decoration.with_ruby(&self.ruby(&text));
+                let mut ruby = self.ruby(&text);
+                if has_line_ends && self.one_in(12) {
+                    ruby.push_str(self.line_end());
+                }
+                decoration = decoration.with_ruby(&ruby);
             }
             if self.one_in(6) {
                 decoration = decoration.with_emphasis(Emphasis::Sesame);
@@ -210,9 +227,34 @@ impl Random {
         paragraph
     }
 
-    pub fn document(&mut self) -> Document {
-        let blocks = 1 + self.below(5);
-        (0..blocks).map(|_| self.paragraph().into()).collect()
+    /// Returns paragraphs without line ends in their texts.
+    pub fn paragraphs(&mut self) -> Vec<Paragraph> {
+        let count = 1 + self.below(5);
+        (0..count).map(|_| self.paragraph(false)).collect()
+    }
+
+    fn image(&mut self, font_size: f32) -> Image {
+        let mut length = || match self.below(5) {
+            0 => font_size * 1000.0 * self.fraction(),
+            1 => font_size * 0.01,
+            2 => font_size * (1 + self.below(12)) as f32,
+            _ => font_size * 30.0 * self.fraction(),
+        };
+        let (width, height) = (length(), length());
+        let size = (!self.one_in(8)).then_some(Size { width, height });
+        Image::new("image", size)
+    }
+
+    /// Returns a document with every kind of block. The sizes of its images are for characters
+    /// of `font_size`.
+    pub fn document(&mut self, font_size: f32) -> Document {
+        let count = self.below(8);
+        let blocks = (0..count).map(|_| match self.below(10) {
+            0 => Block::PageBreak,
+            1..=3 => self.image(font_size).into(),
+            _ => self.paragraph(true).into(),
+        });
+        blocks.collect()
     }
 
     pub fn options(&mut self) -> LayoutOptions {
