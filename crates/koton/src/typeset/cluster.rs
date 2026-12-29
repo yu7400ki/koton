@@ -434,6 +434,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             }
         }
         if let Some(ruby) = run.decoration.ruby.as_deref()
+            && ruby.contains(|character| !matches!(character, '\r' | '\n'))
             && first_cluster < end_cluster
         {
             let indent = run_clusters
@@ -445,7 +446,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             }
             let clusters = first_cluster + indent..end_cluster;
             let start = ruby_text.len();
-            ruby_text.push_str(ruby);
+            ruby_text.extend(ruby.split(['\r', '\n']));
             let ruby = Ruby::shape(style, &ruby_text, start, clusters);
             let glyph_texts = ruby
                 .glyphs

@@ -5,6 +5,7 @@ use icu_segmenter::GraphemeClusterSegmenter;
 use super::annotation::LineGlyph;
 use super::character_class::CharacterClass;
 use super::cluster::{ClusteredParagraph, cluster_paragraph};
+use super::line::Measure;
 use super::line_break::{TextLine, break_paragraph, line_segmenter};
 use super::orientation::GlyphPlacement;
 use super::test_support::*;
@@ -278,7 +279,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
     let lines = break_paragraph(
         text_style(font, EM, mode),
         &paragraph,
-        limit,
+        Measure::new(limit, EM),
         line_segmenter(),
     )
     .lines;

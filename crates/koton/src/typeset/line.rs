@@ -14,7 +14,7 @@ const TOLERANCE: f32 = 0.01;
 
 /// The length that lines are composed to.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Measure {
+pub(crate) struct Measure {
     pub(super) length: f32,
     pub(super) font_size: f32,
 }
@@ -22,7 +22,7 @@ pub(super) struct Measure {
 impl Measure {
     /// Returns the measure for `limit`, which is a whole number of ems when at
     /// least one fits.
-    pub(super) fn new(limit: f32, font_size: f32) -> Self {
+    pub(crate) fn new(limit: f32, font_size: f32) -> Self {
         let ems = (limit / font_size + TOLERANCE).floor();
         Self {
             length: if ems < 1.0 { limit } else { ems * font_size },
@@ -436,7 +436,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(font, EM, mode),
             &paragraph,
-            ems * EM,
+            Measure::new(ems * EM, EM),
             line_segmenter(),
         )
         .lines;

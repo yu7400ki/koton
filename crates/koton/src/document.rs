@@ -21,19 +21,9 @@ impl Document {
         let mut document = Self::new();
         let mut rest = text;
         while !rest.is_empty() {
-            let (line, after) = match rest.find(['\r', '\n']) {
-                Some(end) => {
-                    let line_end = if rest[end..].starts_with("\r\n") {
-                        2
-                    } else {
-                        1
-                    };
-                    (&rest[..end], &rest[end + line_end..])
-                }
-                None => (rest, ""),
-            };
-            document.push(Paragraph::from(line));
-            rest = after;
+            let line_end = find_line_end(rest).unwrap_or(rest.len()..rest.len());
+            document.push(Paragraph::from(&rest[..line_end.start]));
+            rest = &rest[line_end.end..];
         }
         document
     }
@@ -93,6 +83,17 @@ impl Document {
             None => TextPosition::default(),
         }
     }
+}
+
+/// Returns the bytes of the first `\r\n`, `\n`, or `\r` of `text`.
+pub(crate) fn find_line_end(text: &str) -> Option<Range<usize>> {
+    let start = text.find(['\r', '\n'])?;
+    let length = if text[start..].starts_with("\r\n") {
+        2
+    } else {
+        1
+    };
+    Some(start..start + length)
 }
 
 impl FromIterator<Block> for Document {

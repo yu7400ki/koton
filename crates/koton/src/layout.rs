@@ -11,7 +11,9 @@ use crate::font::Font;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, LayoutOptions, Metrics, WritingMode};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{GlyphPlacement, LineGlyph, TextStyle, break_paragraph, line_segmenter};
+use crate::typeset::{
+    GlyphPlacement, LineGlyph, Measure, TextStyle, compose_paragraph, line_segmenter,
+};
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -131,12 +133,13 @@ impl Layout {
         let mut characters = Vec::new();
         let mut ruby_text = String::new();
         let mut missing_characters = Vec::new();
+        let measure = Measure::new(frame.line_limit(), metrics.font_size);
         let segmenter = line_segmenter();
         for (block, content) in document.blocks().iter().enumerate() {
             let Block::Paragraph(paragraph) = content else {
                 continue;
             };
-            let composed = break_paragraph(style, paragraph, frame.line_limit(), segmenter);
+            let composed = compose_paragraph(style, paragraph, measure, segmenter);
             let missing = composed.missing_characters.into_iter();
             missing_characters.extend(missing.map(|(offset, character)| MissingCharacter {
                 character,

@@ -572,6 +572,11 @@ fn characters_without_a_glyph_are_reported_in_the_order_of_the_text() {
                 ('\u{E003}', position(1, 16)),
             ]
         );
+        // The font has the letter of the grapheme, but not its mark.
+        assert_eq!(
+            missing("か\u{1AB0}".into(), mode),
+            [('\u{1AB0}', position(1, 3))]
+        );
         // Selectors and joiners have no form of their own.
         for text in [
             "山\u{E0101}\u{FE00}",
@@ -585,5 +590,40 @@ fn characters_without_a_glyph_are_reported_in_the_order_of_the_text() {
             Decoration::new().with_emphasis(Emphasis::Sesame),
         );
         assert_eq!(missing(decorated, mode), [('\u{E000}', position(1, 0))]);
+    }
+}
+
+#[test]
+fn a_line_end_in_the_text_has_no_width() {
+    for mode in MODES {
+        let layout = layout_paragraph("あい\nう\r\n\nえ　\r".into(), mode, 10);
+        assert_boxes(
+            &layout,
+            &[
+                ("あ", 0, 0.0, 1.0),
+                ("い", 0, 1.0, 2.0),
+                ("\n", 0, 2.0, 2.0),
+                ("う", 1, 0.0, 1.0),
+                ("\r\n", 1, 1.0, 1.0),
+                ("\n", 2, 0.0, 0.0),
+                ("え", 3, 0.0, 1.0),
+                ("　", 3, 1.0, 1.0),
+                ("\r", 3, 1.0, 1.0),
+            ],
+        );
+        let line = |index: usize| MIDDLE + TEST_LINE_HEIGHT * index as f32;
+        // Before the line end, which belongs to the line.
+        assert_eq!(hit(&layout, 5.0, line(0)), (position(0, 6), 0, false));
+        assert_eq!(hit(&layout, 5.0, line(1)), (position(0, 10), 1, false));
+        assert_eq!(hit(&layout, 5.0, line(2)), (position(0, 12), 2, false));
+        assert_eq!(hit(&layout, 0.0, line(4)), (position(0, 20), 4, false));
+
+        assert_eq!(layout.line_count(), 5);
+        let starts: Vec<_> = layout.lines().map(|line| line.range().start()).collect();
+        assert_eq!(starts, [0, 7, 12, 13, 20].map(|offset| position(0, offset)));
+        // Between the two characters of a line end, and after the last one.
+        assert_eq!(layout.line_of(position(0, 11)), Some(1));
+        let caret = layout.caret(position(0, 20)).expect("a line");
+        assert_eq!((caret.line, along(caret.rect, mode)), (4, (0.0, 0.0)));
     }
 }

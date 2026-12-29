@@ -1,0 +1,187 @@
+//! The sections of a paragraph, which the line ends of its text divide.
+
+use std::borrow::Cow;
+use std::ops::Range;
+
+use icu_segmenter::LineSegmenterBorrowed;
+
+use super::line::Measure;
+use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph};
+use super::style::TextStyle;
+use crate::document::{Paragraph, find_line_end};
+
+/// The text up to a line end or to the end of the paragraph.
+struct Section<'a> {
+    start: usize,
+    paragraph: Cow<'a, Paragraph>,
+    /// The bytes of the line end after the text, which the last section does not have.
+    line_end: Option<Range<usize>>,
+}
+
+/// Divides `paragraph` at the line ends of its text.
+///
+/// A ruby stands over the first section that has a character of its base.
+fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
+    let text = paragraph.as_str();
+    let mut sections = Vec::new();
+    let runs = paragraph.runs();
+    // Whether a section before the current one has a part of the run.
+    let mut is_continued = vec![false; runs.len()];
+    let mut start = 0;
+    loop {
+        let line_end = find_line_end(&text[start..])
+            .map(|line_end| start + line_end.start..start + line_end.end);
+        if start == 0 && line_end.is_none() {
+            let paragraph = Cow::Borrowed(paragraph);
+            return vec![Section {
+                start,
+                paragraph,
+                line_end,
+            }];
+        }
+        let end = line_end
+            .as_ref()
+            .map_or(text.len(), |line_end| line_end.start);
+        let mut section = Paragraph::new();
+        let first = runs.partition_point(|run| run.bytes.end < start);
+        let following = runs[first..].iter().zip(&mut is_continued[first..]);
+        for (run, is_continued) in following.take_while(|(run, _)| run.bytes.start <= end) {
+            let part = &text[run.bytes.start.max(start)..run.bytes.end.min(end)];
+            if part.is_empty() && !run.bytes.is_empty() {
+                continue;
+            }
+            let mut decoration = run.decoration.clone();
+            if *is_continued {
+                decoration.ruby = None;
+            }
+            *is_continued = true;
+            section = section.decorated(part, decoration);
+        }
+        sections.push(Section {
+            start,
+            paragraph: Cow::Owned(section),
+            line_end: line_end.clone(),
+        });
+        match line_end {
+            Some(line_end) => start = line_end.end,
+            None => return sections,
+        }
+    }
+}
+
+/// Composes `paragraph` into lines that fit `measure`. A line end of the text ends the line.
+pub(crate) fn compose_paragraph(
+    style: TextStyle<'_>,
+    paragraph: &Paragraph,
+    measure: Measure,
+    segmenter: LineSegmenterBorrowed<'static>,
+) -> ComposedParagraph {
+    let mut composed = ComposedParagraph::default();
+    for section in sections(paragraph) {
+        let lines = break_paragraph(style, &section.paragraph, measure, segmenter);
+        composed.append(lines, section.start);
+        if let (Some(line_end), Some(line)) = (section.line_end, composed.lines.last_mut()) {
+            line.characters.push(LineCharacter {
+                start_byte: line_end.start,
+                start: line.extent,
+            });
+        }
+    }
+    composed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::*;
+    use super::*;
+    use crate::document::{Decoration, Emphasis};
+
+    /// Returns the start and the text of each section.
+    fn split(text: &str) -> Vec<(usize, String)> {
+        let paragraph = Paragraph::from(text);
+        let sections = sections(&paragraph);
+        let parts = sections.iter().map(|section| {
+            let text = section.paragraph.as_str().to_owned();
+            (section.start, text)
+        });
+        parts.collect()
+    }
+
+    #[test]
+    fn a_line_end_divides_the_text() {
+        let sections = |parts: &[(usize, &str)]| -> Vec<(usize, String)> {
+            let parts = parts.iter().map(|&(start, text)| (start, text.to_owned()));
+            parts.collect()
+        };
+        assert_eq!(split("ab"), sections(&[(0, "ab")]));
+        assert_eq!(
+            split("a\nb\r\nc\rd"),
+            sections(&[(0, "a"), (2, "b"), (5, "c"), (7, "d")])
+        );
+        assert_eq!(split("\n"), sections(&[(0, ""), (1, "")]));
+        assert_eq!(
+            split("\n\na\r\r\n"),
+            sections(&[(0, ""), (1, ""), (2, "a"), (4, ""), (6, "")])
+        );
+        // The other characters that end lines in UAX #14 do not divide the paragraph.
+        let text = "a\u{2028}b\u{2029}c\u{85}d\u{B}e\u{C}f";
+        assert_eq!(split(text), sections(&[(0, text)]));
+    }
+
+    #[test]
+    fn a_line_end_can_be_in_two_runs() {
+        let paragraph = Paragraph::new().emphasis("a\r").text("\nb");
+        let sections = sections(&paragraph);
+        let texts: Vec<_> = sections
+            .iter()
+            .map(|part| part.paragraph.as_str())
+            .collect();
+        assert_eq!(texts, ["a", "b"]);
+        assert_eq!(sections[0].line_end, Some(1..3));
+    }
+
+    #[test]
+    fn a_ruby_stands_over_the_first_part_of_its_base() {
+        let ruby = |base: &str| -> Vec<Paragraph> {
+            let paragraph = Paragraph::new().decorated(
+                base,
+                Decoration::new()
+                    .with_ruby("る")
+                    .with_emphasis(Emphasis::Sesame),
+            );
+            let sections = sections(&paragraph);
+            let paragraphs = sections.into_iter().map(|part| part.paragraph.into_owned());
+            paragraphs.collect()
+        };
+        let both = |text: &str| {
+            let decoration = Decoration::new()
+                .with_ruby("る")
+                .with_emphasis(Emphasis::Sesame);
+            Paragraph::new().decorated(text, decoration)
+        };
+        let mark = |text: &str| Paragraph::new().emphasis(text);
+        assert_eq!(ruby("山\n川\n谷"), [both("山"), mark("川"), mark("谷")]);
+        assert_eq!(
+            ruby("\r\n\n山\n川"),
+            ["".into(), "".into(), both("山"), mark("川")]
+        );
+        assert_eq!(ruby("\n"), [Paragraph::new(), Paragraph::new()]);
+    }
+
+    #[test]
+    fn line_ends_in_a_ruby_are_left_out() {
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, crate::WritingMode::HorizontalTb);
+        let compose = |ruby: &str| {
+            let paragraph = Paragraph::new().text("あ").ruby("山", ruby);
+            let measure = Measure::new(200.0, TEST_FONT_SIZE);
+            let segmenter = super::super::line_break::line_segmenter();
+            format!(
+                "{:?}",
+                compose_paragraph(style, &paragraph, measure, segmenter)
+            )
+        };
+        assert_eq!(compose("や\r\nま\n"), compose("やま"));
+        assert_eq!(compose("\n"), compose(""));
+    }
+}
