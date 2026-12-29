@@ -207,6 +207,12 @@ HALF_WIDTH_DIGITS = (
     + "} hwid;"
 )
 NEGATIVE_ADVANCE = "feature kern { pos A <0 0 -1200 0>; } kern;"
+BOX_SUBSTITUTION = """
+feature ccmp {
+    sub .notdef by .notdef .notdef;
+    sub kawa.kan by .notdef;
+} ccmp;
+"""
 VERTICAL_FORMS = """
 feature vert {
     sub comma.full by comma.vert;
@@ -363,6 +369,11 @@ def build_all_minimal() -> None:
         "visible-controls": build_minimal(
             "visible-controls",
             added={0x0009: "ichi.kan", 0x0600: "yama.kan", 0x2028: "kawa.kan"},
+        ),
+        # A substitution of the box takes away the property by which shaping hides a character.
+        "substituted-box": build_minimal(
+            "substituted-box",
+            features=(DASH_LIGATURE, HALF_WIDTH_DIGITS, BOX_SUBSTITUTION, VERTICAL_FORMS),
         ),
         "only-vrt2": build_minimal(
             "only-vrt2",

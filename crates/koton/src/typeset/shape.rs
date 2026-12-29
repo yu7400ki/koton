@@ -61,6 +61,11 @@ impl ShapingFont {
         self.vertical_cells.is_none()
     }
 
+    /// Returns whether the font has a glyph for `character`.
+    pub(crate) fn has_glyph(&self, character: char) -> bool {
+        self.charmap().map_unicode(character).is_some()
+    }
+
     /// Returns a plan for `buffer`, whose segment properties are set.
     fn plan(&self, buffer: &Buffer, features: &[Feature]) -> Arc<ShapePlan> {
         let (script, direction) = (buffer.script(), buffer.direction());
@@ -103,6 +108,9 @@ pub(super) struct RunGlyph {
     pub(super) text: Range<usize>,
     /// Whether the glyph takes its space without being drawn.
     pub(super) is_hidden: bool,
+    /// The visible character that the font has no glyph for, and its offset, when the glyph is the
+    /// box for it.
+    pub(super) missing: Option<(usize, char)>,
     /// The distance in the direction of the text at which the space of the glyph starts.
     pub(super) pen: f32,
 }
@@ -176,15 +184,22 @@ fn shape_with_features(
     let has_missing = buffer.glyph_infos().iter().any(|info| info.glyph_id == 0);
     // The glyphs of a grapheme share a cluster, which does not tell which of its characters one
     // stands for. The other level has the same glyphs with a cluster for each character.
-    let characters =
-        (has_missing && text.contains(is_invisible)).then(|| shape_at(ClusterLevel::Characters));
-    let is_hidden = |index: usize| {
-        let infos = characters.as_ref().map(Buffer::glyph_infos);
-        infos
-            .and_then(|infos| infos.get(index))
-            .filter(|info| info.glyph_id == 0)
-            .and_then(|info| text.get(info.cluster as usize..)?.chars().next())
-            .is_some_and(is_invisible)
+    let characters = has_missing.then(|| shape_at(ClusterLevel::Characters));
+    let glyph_ids = |buffer: &Buffer| -> Vec<u32> {
+        let infos = buffer.glyph_infos().iter();
+        infos.map(|info| info.glyph_id).collect()
+    };
+    debug_assert!(
+        characters
+            .as_ref()
+            .is_none_or(|characters| glyph_ids(characters) == glyph_ids(&buffer))
+    );
+    // Returns the character that the glyph at `index` is the box for, and its offset.
+    let boxed_character = |index: usize| {
+        let info = characters.as_ref()?.glyph_infos().get(index)?;
+        let offset = info.cluster as usize;
+        let character = text.get(offset..)?.chars().next()?;
+        (info.glyph_id == 0).then_some((offset, character))
     };
 
     let units_per_em = f32::from(font.units_per_em());
@@ -209,13 +224,16 @@ fn shape_with_features(
                 advance,
             )
         };
+        let boxed = boxed_character(index);
+        let is_hidden = boxed.is_some_and(|(_, character)| is_invisible(character));
         glyphs.push(RunGlyph {
             glyph_id: info.glyph_id,
             x,
             y,
             advance,
             text: info.cluster as usize..info.cluster as usize,
-            is_hidden: is_hidden(index),
+            is_hidden,
+            missing: boxed.filter(|&(_, character)| !is_hidden && !font.has_glyph(character)),
             pen,
         });
         pen += advance;

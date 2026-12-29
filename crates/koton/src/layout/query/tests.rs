@@ -610,6 +610,20 @@ fn characters_without_a_glyph_are_reported_in_the_order_of_the_text() {
                 ('\u{E003}', position(1, 16)),
             ]
         );
+        // Ruby that is set in parts reports each occurrence.
+        // Shaping puts the marks of a Hebrew letter in the reverse order.
+        for (text, expected) in [
+            (
+                "\u{E001}a\u{E000}a\u{E001}",
+                ['\u{E001}', '\u{E000}', '\u{E001}'],
+            ),
+            ("\u{5E9}\u{711}\u{1AB0}", ['\u{5E9}', '\u{711}', '\u{1AB0}']),
+        ] {
+            assert_eq!(
+                missing(Paragraph::new().ruby("山", text), mode),
+                expected.map(|character| (character, position(1, 0)))
+            );
+        }
         // The font has the letter of the grapheme, but not its mark.
         assert_eq!(
             missing("か\u{1AB0}".into(), mode),

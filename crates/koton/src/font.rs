@@ -182,7 +182,7 @@ impl Font {
 
     /// Returns whether the font has a glyph for `character`.
     pub fn has_glyph(&self, character: char) -> bool {
-        self.0.face.charmap().map_unicode(character).is_some()
+        self.0.face.has_glyph(character)
     }
 
     /// Returns what the layout does in place of the glyphs and values that the font lacks.

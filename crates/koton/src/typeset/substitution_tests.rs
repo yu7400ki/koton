@@ -750,6 +750,26 @@ fn invisible_characters_without_a_glyph_take_their_space_without_a_box() {
 }
 
 #[test]
+fn a_font_that_substitutes_its_box_shows_none_for_an_invisible_character() {
+    let font = minimal!("substituted-box");
+    for text in ["1\u{200D}2", "!\u{FE00}?", "あ\u{200D}山", "a\u{34F}A"] {
+        for mode in [HorizontalTb, VerticalRl] {
+            for paragraph in [Paragraph::from(text), Paragraph::new().ruby("山山", text)] {
+                let layout = lay_out(&font, paragraph, mode, 20);
+                let mut glyphs = layout.glyph_runs().flat_map(|run| run.glyphs());
+                assert!(glyphs.all(|glyph| glyph.id() != 0), "{text:?}");
+                assert_eq!(layout.missing_characters(), [], "{text:?}");
+            }
+        }
+    }
+    // A character is missing once, and not when it is the font that gives it the box.
+    let layout = lay_out(&font, "川1\u{E000}".into(), VerticalRl, 20);
+    let missing = layout.missing_characters().iter();
+    let characters: Vec<_> = missing.map(|missing| missing.character).collect();
+    assert_eq!(characters, ['\u{E000}']);
+}
+
+#[test]
 fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
     let font = test_font();
     let place = |text: &str, start| (text.to_owned(), start);
@@ -776,16 +796,25 @@ fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
 
 #[test]
 fn a_character_with_the_glyph_of_another_one_is_not_missing() {
-    // Shaping draws U+2003 with the glyph of the space, and the mark has no glyph.
+    // Shaping draws spaces with the glyph of U+0020, and the mark has no glyph.
     let font = minimal!("complete");
-    assert!(!font.has_glyph('\u{2003}') && !font.has_glyph('\u{3099}'));
-    let text = "\u{2003}\t\u{3099}";
-    for paragraph in [Paragraph::from(text), Paragraph::new().ruby("山", text)] {
-        for mode in [HorizontalTb, VerticalRl] {
-            let layout = lay_out(&font, paragraph.clone(), mode, 20);
-            let missing = layout.missing_characters().iter();
-            let characters: Vec<_> = missing.map(|missing| missing.character).collect();
-            assert_eq!(characters, ['\u{3099}']);
+    for character in ['\u{A0}', '\u{2003}', '\u{202F}', '\u{3099}'] {
+        assert!(!font.has_glyph(character));
+    }
+    for text in [
+        "\u{2003}\u{3099}",
+        "\u{A0}\u{3099}\u{3099}",
+        "あ\u{202F}\u{3099}",
+        "\u{2003}\t\u{3099}",
+    ] {
+        for paragraph in [Paragraph::from(text), Paragraph::new().ruby("山", text)] {
+            for mode in [HorizontalTb, VerticalRl] {
+                let layout = lay_out(&font, paragraph.clone(), mode, 20);
+                let missing = layout.missing_characters().iter();
+                let characters: Vec<_> = missing.map(|missing| missing.character).collect();
+                let marks = text.matches('\u{3099}').count();
+                assert_eq!(characters, vec!['\u{3099}'; marks], "{text:?}");
+            }
         }
     }
 }
