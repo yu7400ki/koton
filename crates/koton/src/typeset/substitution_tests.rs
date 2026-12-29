@@ -659,6 +659,13 @@ fn narrow_punctuation_adds_no_space() {
     assert_eq!(lines("あかき、あ", 3), [0, "あか".len()]);
 }
 
+/// Returns the start of `character` in `text`, which is a horizontal line.
+fn start_of(layout: &Layout, text: &str, character: char) -> f32 {
+    let offset = text.find(character).expect("a part of the text");
+    let caret = layout.caret(TextPosition { block: 0, offset });
+    caret.expect("a line").rect.left
+}
+
 #[test]
 fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
     // The font has no glyph for U+0711 and draws a box of one em.
@@ -684,13 +691,14 @@ fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
         // After Hebrew letters, the box of U+10D6B has no width and stands before the full stop.
         let text = "\u{5E9}。\u{10D6B}い";
         let layout = lay_out(&font, text.into(), HorizontalTb, 20);
-        let start = |character| {
-            let offset = text.find(character).expect("a part of the text");
-            let caret = layout.caret(TextPosition { block: 0, offset });
-            caret.expect("a line").rect.left
-        };
-        let extent = start('い') - start('。');
+        let extent = start_of(&layout, text, 'い') - start_of(&layout, text, '。');
         assert!((extent - EM).abs() < 0.01, "{extent}");
+        // The glyph of the bracket is one of those for the mark before it. The invisible glyph of
+        // U+200C, which the bracket has instead, is not narrow punctuation.
+        let text = "\u{10D69}（\u{35D}\u{200C}い";
+        let layout = lay_out(&font, text.into(), HorizontalTb, 20);
+        let start = start_of(&layout, text, 'い');
+        assert!((start - 3.5 * EM).abs() < 0.01, "{start}");
     }
 }
 

@@ -380,10 +380,11 @@ impl ClusterBuilder<'_> {
                 (0.0, advance)
             };
             // A combining mark stands before or after the glyph of its character. The box that a
-            // font without the mark has for it can add to the advance of the cluster.
+            // font without the mark has for it can add to the advance of the cluster, and an
+            // invisible character has a glyph without a width.
             let widest = glyphs[next_glyph..end_glyph]
                 .iter()
-                .filter(|glyph| glyph.glyph_id != 0)
+                .filter(|glyph| glyph.glyph_id != 0 && glyph.advance > 0.0)
                 .map(|glyph| glyph.advance)
                 .reduce(f32::max);
             let is_full_width = widest.is_none_or(|advance| is_full_advance(advance, font_size));
