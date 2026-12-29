@@ -978,6 +978,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn long_western_words_keep_enough_characters_on_both_lines() {
+        for (divided, undivided) in [
+            // The word is longer than 12 characters.
+            ("abcdefg/|hijkl", "abcdefg/hijk"),
+            // A hyphen has three letters on both sides.
+            ("abc-|defghijklm", "ab-cdefghijklm"),
+            ("abcdefghij-|klm", "abcdefghijk-lm"),
+            // Another mark leaves four characters before the break and two after it.
+            ("abc/|defghijklm", "ab/cdefghijklm"),
+            ("abcdefghijk/|lm", "abcdefghijkl/m"),
+        ] {
+            let (first, second) = divided.split_once('|').expect("the word is divided");
+            assert_eq!(allowed_run_breaks(&format!("{first}{second}")), [first]);
+            assert!(allowed_run_breaks(undivided).is_empty(), "{undivided}");
+        }
+    }
+
+    #[test]
+    fn half_width_small_kana_do_not_start_lines() {
+        for character in '\u{FF67}'..='\u{FF70}' {
+            let divided = divided(&[&format!("アイ{character}ウ")], WritingMode::HorizontalTb);
+            assert_eq!(divided, format!("ア|イ{character}|ウ"));
+        }
+    }
+
     fn divided(runs: &[&str], mode: WritingMode) -> String {
         let paragraph = runs
             .iter()

@@ -663,6 +663,18 @@ mod tests {
     }
 
     #[test]
+    fn a_measure_is_a_whole_number_of_characters_unless_it_is_shorter_than_one() {
+        for (limit, length) in [
+            (3.0 * EM, 3.0 * EM),
+            (3.7 * EM, 3.0 * EM),
+            (EM, EM),
+            (0.7 * EM, 0.7 * EM),
+        ] {
+            assert_eq!(Measure::new(limit, EM).length, length, "{limit}");
+        }
+    }
+
+    #[test]
     fn a_line_exceeds_the_measure_by_a_hundredth_of_an_em_at_most() {
         let measure = Measure::new(10.0 * EM, EM);
         assert!(measure.holds((10.0 + 0.0095) * EM));
