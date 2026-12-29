@@ -2,6 +2,7 @@ package me.yu7400ki.koton
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiFont
 import me.yu7400ki.koton.ffi.FfiFrame
@@ -14,12 +15,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class BindingsTest {
     private val layout by lazy {
         val block = FfiBlock.Paragraph(listOf(FfiRun("一一一", null, null)))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
-        FfiLayout(FfiFont(testFont("complete.ttf"), 0u, emptyList()), listOf(block), FfiOptions(20f, 34f), frame)
+        FfiLayout(FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList()), listOf(block), FfiOptions(20f, 34f), frame)
     }
 
     @Test

@@ -14,11 +14,47 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
     }
+
+    // The tests in `sharedTest` run both on the platform of the build and on devices.
+    sourceSets {
+        for (name in listOf("test", "androidTest")) {
+            named(name) {
+                kotlin.directories.add("src/sharedTest/kotlin")
+                resources.directories.add("../../fixtures/fonts")
+            }
+        }
+        named("androidTest") {
+            assets.directories.add("../../fixtures/fonts/minimal")
+        }
+    }
 }
 
 // Apps do not use the bindings, whose names are public because UniFFI has no other setting.
 tasks.named<KotlinApiBuildTask>("apiBuild") {
     ignoredPackages.add("me.yu7400ki.koton.ffi")
+}
+
+val testsWithoutLibrary = "*WithoutNativeLibraryTest"
+
+val testWithoutNativeLibrary =
+    tasks.register<Test>("testWithoutNativeLibrary") {
+        group = "verification"
+        description = "Runs the tests for a platform without the native library."
+        val unitTest = tasks.named<Test>("testDebugUnitTest").get()
+        testClassesDirs = unitTest.testClassesDirs
+        classpath = unitTest.classpath
+        systemProperties.remove("jna.library.path")
+        filter.includeTestsMatching(testsWithoutLibrary)
+    }
+
+tasks.withType<Test>().configureEach {
+    if (name != "testWithoutNativeLibrary") {
+        filter.excludeTestsMatching(testsWithoutLibrary)
+    }
+}
+
+tasks.named("check") {
+    dependsOn(testWithoutNativeLibrary)
 }
 
 dependencies {
@@ -29,16 +65,10 @@ dependencies {
         }
     }
 
-    testImplementation(libs.junit)
+    testImplementation(libs.androidx.test.junit)
     testImplementation(libs.robolectric)
     testRuntimeOnly(libs.jna)
 
+    androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.junit)
-}
-
-tasks.withType<Test>().configureEach {
-    val fixtures = layout.settingsDirectory.dir("../fixtures")
-    inputs.dir(fixtures).withPropertyName("fixtures").withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("koton.fixtures", fixtures.asFile.path)
 }

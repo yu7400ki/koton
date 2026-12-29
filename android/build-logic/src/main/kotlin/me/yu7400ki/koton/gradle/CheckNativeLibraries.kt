@@ -27,7 +27,7 @@ private const val PAGE_SIZE = 16 * 1024
 
 private val abis = setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 
-/** Checks what an AAR has to have for the apps that use it, and the libraries of its dependencies. */
+/** Checks what an AAR has to have for the apps that use it, and the native libraries of its dependencies. */
 abstract class CheckAar : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
@@ -44,10 +44,6 @@ abstract class CheckAar : DefaultTask() {
     fun check() {
         val problems = mutableListOf<String>()
         ZipFile(aar.get().asFile).use { aar ->
-            val libraries = aar.nativeLibraries()
-            for (abi in abis - libraries.keys.map { it.split('/')[1] }.toSet()) {
-                problems += "The AAR has no library for $abi."
-            }
             if (aar.getEntry("proguard.txt") == null) {
                 problems += "The AAR has no rules for R8."
             }
@@ -58,18 +54,26 @@ abstract class CheckAar : DefaultTask() {
                 problems += "The minCompileSdk of the AAR is $actual instead of ${minCompileSdk.get()}."
             }
         }
-        for (file in dependencies.files + aar.get().asFile) {
-            problems += misalignedLibraries(file)
+        for (file in listOf(aar.get().asFile) + dependenciesWithLibraries()) {
+            problems += problemsOfLibraries(file)
         }
         if (problems.isNotEmpty()) {
             throw GradleException(problems.joinToString("\n"))
         }
     }
 
-    private fun misalignedLibraries(file: File): List<String> = ZipFile(file).use { zip ->
-        zip.nativeLibraries().filterValues { !isAligned(it) }.keys.map {
-            "A segment of $it in ${file.name} is not aligned to 16 KB."
-        }
+    private fun dependenciesWithLibraries(): List<File> {
+        val files = dependencies.files.filter { file -> ZipFile(file).use { it.nativeLibraries().isNotEmpty() } }
+        return files.ifEmpty { throw GradleException("No dependency has the native libraries of the bindings.") }
+    }
+
+    private fun problemsOfLibraries(file: File): List<String> = ZipFile(file).use { zip ->
+        val libraries = zip.nativeLibraries()
+        logger.info("{} has {}", file.name, libraries.keys)
+        val missing = abis - libraries.keys.map { it.split('/')[1] }.toSet()
+        val misaligned = libraries.filterValues { !isAligned(it) }.keys
+        missing.map { "${file.name} has no library for $it." } +
+            misaligned.map { "A segment of $it in ${file.name} is not aligned to 16 KB." }
     }
 
     private fun ZipFile.nativeLibraries(): Map<String, ByteBuffer> = entries()

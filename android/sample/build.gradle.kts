@@ -36,6 +36,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
+    sourceSets {
+        named("main") {
+            assets.directories.add("../../fixtures/fonts")
+        }
+    }
+
     lint {
         disable += "GradleDependency"
     }
@@ -65,4 +71,5 @@ androidComponents {
 
 dependencies {
     implementation(project(":koton-android"))
+    implementation(libs.androidx.annotation)
 }

@@ -81,4 +81,6 @@ androidComponents {
 tasks.withType<Test>().configureEach {
     inputs.files(buildHostLibrary).withPropertyName("hostLibrary").withPathSensitivity(PathSensitivity.NAME_ONLY)
     systemProperty("jna.library.path", generated.get().dir("host").asFile.path)
+    // The bindings release memory with the cleaner of the system from API level 34. That of Robolectric is this one.
+    jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
 }
