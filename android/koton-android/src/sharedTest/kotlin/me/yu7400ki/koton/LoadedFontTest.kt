@@ -51,8 +51,8 @@ class LoadedFontTest {
                 val font = loadTestFont("variable.ttf", variations = it)
                 val run = font.layOut(document, options, frame).drawing.runs.single()
                 val paint = Paint(Paint.LINEAR_TEXT_FLAG).apply { textSize = run.size }
-                val drawn = font.androidFont.getGlyphBounds(run.ids[0], paint, RectF())
-                val laidOut = run.positions[2] - run.positions[0]
+                val drawn = font.androidFont.getGlyphBounds(run.glyphs.ids[0], paint, RectF())
+                val laidOut = run.glyphs.positions[2] - run.glyphs.positions[0]
                 assertEquals("$it", drawn, laidOut, 0.01f)
                 laidOut
             }
@@ -61,8 +61,8 @@ class LoadedFontTest {
 
     @Test
     fun axesThatTheFontLacksMakeNoDifference() {
-        val expected = loadTestFont().layOut(document, options, frame).drawing.runs.single()
-        val actual = loadTestFont(variations = axes(700f)).layOut(document, options, frame).drawing.runs.single()
+        val expected = loadTestFont().layOut(document, options, frame).drawing.runs.single().glyphs
+        val actual = loadTestFont(variations = axes(700f)).layOut(document, options, frame).drawing.runs.single().glyphs
 
         assertTrue(expected.ids.contentEquals(actual.ids))
         assertTrue(expected.positions.contentEquals(actual.positions))

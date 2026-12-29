@@ -128,10 +128,10 @@ class PlacesTest {
 
     /** Returns the id, whether it is sideways, and the place on the page of each glyph. */
     private fun GlyphRun.origins(): List<List<Number>> =
-        ids.indices.map {
-            val x = positions[it * 2]
-            val y = positions[it * 2 + 1]
-            if (isSideways) listOf(ids[it], 1, 0f - y, x) else listOf(ids[it], 0, x, y)
+        glyphs.ids.indices.map {
+            val x = glyphs.positions[it * 2]
+            val y = glyphs.positions[it * 2 + 1]
+            if (isSideways) listOf(glyphs.ids[it], 1, 0f - y, x) else listOf(glyphs.ids[it], 0, x, y)
         }
 
     @Test

@@ -2,7 +2,10 @@ mod recorded;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use koton::{Block, Decoration, Emphasis, Image, Paragraph, Role, Size, TextPosition};
+use koton::{
+    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, Paragraph, Role, Size,
+    TextPosition, WritingMode,
+};
 
 use super::*;
 
@@ -10,8 +13,6 @@ const SERIF: &[u8] = include_bytes!("../../../fixtures/fonts/KotonTestSerif-Regu
 const COMPLETE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/complete.ttf");
 const NO_DASH: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-dash.ttf");
 const NO_MARKS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-emphasis-marks.ttf");
-const NO_ORIGINS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-origins.otf");
-const TALL_LINE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/tall-line.ttf");
 const VARIABLE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/variable.ttf");
 
 const FONT_SIZE: f32 = 20.0;
@@ -421,54 +422,6 @@ fn a_surrogate_pair_beside_a_decoration_is_one_character() {
             }
         }
     }
-}
-
-/// The first line starts with characters of one em.
-#[test]
-fn a_character_starts_before_the_origin_of_its_glyph() {
-    for (data, has_the_ascent) in [
-        (SERIF, true),
-        (COMPLETE, true),
-        (NO_ORIGINS, true),
-        (TALL_LINE, false),
-    ] {
-        let font = font(data);
-        for frame in FRAMES {
-            let runs = vec![run("一山", None, None)];
-            let blocks = vec![FfiBlock::Paragraph { runs }];
-            let layout = FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, frame.clone());
-            let layout = layout.expect("a layout");
-            let tables = layout.tables();
-            let mut buffers = Buffers::new(&tables, 0);
-            buffers.copy(&layout, 0);
-            let positions = floats(&buffers.positions);
-            let along = match Frame::from(frame).writing_mode() {
-                WritingMode::HorizontalTb => 0,
-                WritingMode::VerticalRl => 1,
-            };
-            let distance = tables.runs[0].start_distance;
-            assert_eq!(positions[along], distance);
-            assert_eq!(positions[2 + along], FONT_SIZE + distance);
-            if along == 0 {
-                assert_eq!(distance, 0.0);
-            } else {
-                let is_ascent = (distance - tables.metrics.column_ascent).abs() < 1e-3;
-                assert_eq!(is_ascent, has_the_ascent);
-            }
-        }
-    }
-}
-
-#[test]
-fn a_sideways_character_starts_at_the_origin_of_its_glyph() {
-    let (layout, _) = layouts(SERIF).swap_remove(0);
-    let runs = layout.tables().runs;
-    let sideways = runs
-        .iter()
-        .find(|run| run.orientation == FfiOrientation::Sideways);
-    let sideways = sideways.expect("a sideways run");
-    assert_eq!(sideways.role, FfiRole::from(Role::Body));
-    assert_eq!(sideways.start_distance, 0.0);
 }
 
 #[test]

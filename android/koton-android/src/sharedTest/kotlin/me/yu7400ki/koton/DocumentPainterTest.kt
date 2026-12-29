@@ -101,23 +101,53 @@ class DocumentPainterTest {
     }
 
     @Test
-    fun fadesTheCharactersThatStartBefore() {
+    fun fadesTheCharactersWhoseInkStartsBefore() {
+        val document =
+            buildDocument {
+                paragraph {
+                    text("「")
+                    ruby("川", "あ")
+                    text("12")
+                    emphasis("山")
+                    text("Aa")
+                }
+                paragraph("山山山山山山山山、")
+            }
         for (mode in WritingMode.entries) {
-            val layout = layOut(mode)
-            // `A` is sideways in vertical lines.
-            val starts = listOf(0f, 40f, 80f, startOfA(layout))
-            for ((index, start) in starts.withIndex()) {
-                for ((threshold, faded) in listOf(start to index, start + 0.5f to index + 1)) {
-                    val bitmap = draw(layout, 0..0, TextParts.Body, fadeBefore = threshold, fadeAlpha = 0.5f)
+            for (name in listOf("complete.ttf", "no-emphasis-marks.ttf")) {
+                val layout = loadTestFont(name).layOut(document, options, frame(mode))
+                for ((line, parts, count) in listOf(
+                    Triple(0, TextParts.Body, if (mode == WritingMode.VerticalRl) 6 else 7),
+                    Triple(0, TextParts.Annotations, 2),
+                    Triple(1, TextParts.Body, 9),
+                )) {
+                    val message = "$mode $name $line $parts"
+                    val inks = inksAlong(draw(layout, line..line, parts), mode)
+                    assertEquals(message, count, inks.size)
+                    for ((index, ink) in inks.withIndex()) {
+                        for ((threshold, faded) in listOf(ink.first - 0.5f to index, ink.first + 1.5f to index + 1)) {
+                            val bitmap = draw(layout, line..line, parts, fadeBefore = threshold, fadeAlpha = 0.5f)
 
-                    val strengths = starts.map { strengthAlong(bitmap, mode, it.toInt() + 1, it.toInt() + 20) }
-                    val expected = starts.indices.map { if (it < faded) 0x80 else 0xFF }
-                    assertTrue(
-                        "$mode $threshold: $strengths",
-                        strengths.zip(expected).all { (a, b) -> abs(a - b) <= 1 },
-                    )
+                            val strengths = inksAlong(bitmap, mode).map { it.strength }
+                            val expected = inks.indices.map { if (it < faded) 0x80 else 0xFF }
+                            assertTrue(
+                                "$message $threshold: $strengths",
+                                strengths.size == count && strengths.zip(expected).all { (a, b) -> abs(a - b) <= 1 },
+                            )
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    @Test
+    fun aCharacterWithItsOriginBeforeTheLineIsWholeAtTheStartOfTheLine() {
+        val document = buildDocument { paragraph("「山」") }
+        for (mode in WritingMode.entries) {
+            val layout = font.layOut(document, options, frame(mode))
+
+            assertTrue(draw(layout, 0..0).sameAs(draw(layout, 0..0, fadeBefore = 0f)))
         }
     }
 
@@ -157,24 +187,19 @@ class DocumentPainterTest {
 
     @Test
     fun glyphsBeyondTheCanvasAreLeftOut() {
-        val run =
-            GlyphRun(
-                font = font.androidFont,
-                size = 40f,
-                isAnnotation = false,
-                isSideways = false,
-                startDistance = 0f,
+        val glyphs =
+            Glyphs(
                 ids = intArrayOf(0x1_0001, 1, 0xFFFF, 0x1_0000, -1, 2),
                 positions = FloatArray(12) { it.toFloat() },
                 lineStarts = intArrayOf(0, 1, 4, 5, 6),
             )
 
-        val drawable = run.withoutGlyphsBeyondCanvas()
+        val drawable = glyphs.withoutThoseBeyondCanvas()
 
         assertArrayEquals(intArrayOf(1, 0xFFFF, 2), drawable.ids)
         assertArrayEquals(floatArrayOf(2f, 3f, 4f, 5f, 10f, 11f), drawable.positions, 0f)
         assertArrayEquals(intArrayOf(0, 0, 2, 2, 3), drawable.lineStarts)
-        assertSame(drawable, drawable.withoutGlyphsBeyondCanvas())
+        assertSame(drawable, drawable.withoutThoseBeyondCanvas())
     }
 
     @Test
@@ -224,28 +249,31 @@ class DocumentPainterTest {
         }
     }
 
-    /** Returns the distance from the start of the first line to its `A`. */
-    private fun startOfA(layout: DocumentLayout): Float {
-        val positions = layout.drawing.runs.flatMap { run -> run.ids.indices.map { run to it } }
-        val glyphOfA = loadTestFont().layOut(buildDocument { paragraph("A") }, options, frame(WritingMode.HorizontalTb))
-        val id = glyphOfA.drawing.runs.single().ids.single()
-        val (run, index) = positions.single { (run, index) -> run.ids[index] == id }
-        return run.positions[index * 2]
-    }
+    /** The ink of characters between two distances along their line, and its greatest opacity. */
+    private data class InkAlong(val first: Int, val last: Int, val strength: Int)
 
-    /** Returns the greatest opacity of the pixels between two distances along the lines. */
-    private fun strengthAlong(
-        bitmap: Bitmap,
-        mode: WritingMode,
-        from: Int,
-        until: Int,
-    ): Int {
+    /** Returns the parts along the lines that have ink, which space separates. */
+    private fun inksAlong(bitmap: Bitmap, mode: WritingMode): List<InkAlong> {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         val isVertical = mode == WritingMode.VerticalRl
-        val across = if (isVertical) bitmap.width else bitmap.height
-        return (from until until).maxOf { along ->
-            (0 until across).maxOf {
-                Color.alpha(if (isVertical) bitmap.getPixel(it, along) else bitmap.getPixel(along, it))
+        val strengths = IntArray(if (isVertical) bitmap.height else bitmap.width)
+        for ((index, pixel) in pixels.withIndex()) {
+            val along = if (isVertical) index / bitmap.width else index % bitmap.width
+            strengths[along] = maxOf(strengths[along], Color.alpha(pixel))
+        }
+        val inks = mutableListOf<InkAlong>()
+        for ((along, strength) in strengths.withIndex()) {
+            val previous = inks.lastOrNull()
+            when {
+                strength == 0 -> {}
+
+                previous?.last == along - 1 ->
+                    inks[inks.lastIndex] = previous.copy(last = along, strength = maxOf(previous.strength, strength))
+
+                else -> inks += InkAlong(along, along, strength)
             }
         }
+        return inks
     }
 }
