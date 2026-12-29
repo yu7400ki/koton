@@ -180,8 +180,11 @@ impl FfiLayout {
 
     pub fn hit_test(&self, page: u32, x: f32, y: f32) -> Option<FfiHit> {
         let hit = self.0.hit_test(page as usize, Point { x, y })?;
+        let mut cursor = Utf16Cursor::new(self.0.document());
         Some(FfiHit {
-            position: Utf16Cursor::new(self.0.document()).position(hit.position),
+            character_start: cursor.position(hit.character.start()),
+            position: cursor.position(hit.position),
+            character_end: cursor.position(hit.character.end()),
             line: to_u32(hit.line),
             inside: hit.inside,
         })

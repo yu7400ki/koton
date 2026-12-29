@@ -25,6 +25,8 @@ from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTCollection, TTFont
 from fontTools.varLib import build as build_variable
+from fontTools.varLib.builder import buildVarIdxMap
+from fontTools.varLib.varStore import OnlineVarStoreBuilder
 
 ROOT = Path(__file__).resolve().parents[2]
 FONTS = ROOT / "fixtures" / "fonts"
@@ -207,6 +209,12 @@ HALF_WIDTH_DIGITS = (
     + "} hwid;"
 )
 NEGATIVE_ADVANCE = "feature kern { pos A <0 0 -1200 0>; } kern;"
+BOX_SUBSTITUTION = """
+feature ccmp {
+    sub .notdef by .notdef .notdef;
+    sub kawa.kan by .notdef;
+} ccmp;
+"""
 VERTICAL_FORMS = """
 feature vert {
     sub comma.full by comma.vert;
@@ -268,7 +276,7 @@ def build_minimal(
     return builder.font
 
 
-def with_cff(font: TTFont, name: str) -> TTFont:
+def with_cff(font: TTFont, name: str, *, vertical_origins: bool = True) -> TTFont:
     """Replaces the outlines of `font` with the same ones in a `CFF` table."""
     metrics = font["hmtx"].metrics
     char_strings = {}
@@ -281,7 +289,8 @@ def with_cff(font: TTFont, name: str) -> TTFont:
     font.sfntVersion = "OTTO"
     builder = FontBuilder(font=font)
     builder.setupCFF(f"KotonMinimal-{name}", {}, char_strings, {})
-    builder.setupVerticalOrigins({}, defaultVerticalOrigin=ASCENT)
+    if vertical_origins:
+        builder.setupVerticalOrigins({}, defaultVerticalOrigin=ASCENT)
     builder.setupMaxp()
     builder.setupPost(keepGlyphNames=False)
     return font
@@ -304,6 +313,39 @@ def build_weights() -> TTFont:
     space.addSourceDescriptor(font=light, location={"Weight": 400})
     space.addSourceDescriptor(font=bold, location={"Weight": 900})
     font, _, _ = build_variable(space, exclude=["STAT"])
+    font.recalcTimestamp = False
+    return font
+
+
+def build_heights(*, bearing_changes: bool = False) -> TTFont:
+    """Builds a `CFF2` font without vertical origins, on whose `wght` axis `一` grows higher.
+
+    With `bearing_changes`, the font states that the top side bearing of `一` shrinks more than
+    the character grows, so that its origin moves down.
+    """
+    light, bold = (
+        with_cff(
+            build_minimal("no-origins", changed={"ichi.kan": (EM, (50, 340, 950, top))}),
+            "no-origins",
+            vertical_origins=False,
+        )
+        for top in (420, 520)
+    )
+    space = DesignSpaceDocument()
+    space.addAxisDescriptor(tag="wght", name="Weight", minimum=400, default=400, maximum=900)
+    space.addSourceDescriptor(font=light, location={"Weight": 400})
+    space.addSourceDescriptor(font=bold, location={"Weight": 900})
+    font, _, _ = build_variable(space, exclude=["STAT"])
+    if bearing_changes:
+        glyphs = font.getGlyphOrder()
+        store = OnlineVarStoreBuilder(["wght"])
+        store.setSupports([{}, {"wght": (0, 1, 1)}])
+        changes = [store.storeDeltas([-130 if glyph == "ichi.kan" else 0]) for glyph in glyphs]
+        unchanged = store.storeDeltas([0])
+        table = font["VVAR"].table
+        table.VarStore = store.finish()
+        table.AdvHeightMap = buildVarIdxMap([unchanged] * len(glyphs), glyphs)
+        table.TsbMap = buildVarIdxMap(changes, glyphs)
     font.recalcTimestamp = False
     return font
 
@@ -364,6 +406,11 @@ def build_all_minimal() -> None:
             "visible-controls",
             added={0x0009: "ichi.kan", 0x0600: "yama.kan", 0x2028: "kawa.kan"},
         ),
+        # A substitution of the box takes away the property by which shaping hides a character.
+        "substituted-box": build_minimal(
+            "substituted-box",
+            features=(DASH_LIGATURE, HALF_WIDTH_DIGITS, BOX_SUBSTITUTION, VERTICAL_FORMS),
+        ),
         "only-vrt2": build_minimal(
             "only-vrt2",
             features=(
@@ -397,9 +444,12 @@ def build_all_minimal() -> None:
         ),
         "variable": build_weights(),
         "cff": with_cff(build_minimal("cff"), "cff"),
+        "no-origins": with_cff(build_minimal("no-origins"), "no-origins", vertical_origins=False),
+        "no-origins-variable": build_heights(),
+        "no-origins-moving": build_heights(bearing_changes=True),
     }
     for name, font in fonts.items():
-        extension = "otf" if "CFF " in font else "ttf"
+        extension = "ttf" if "glyf" in font else "otf"
         font.save(directory / f"{name}.{extension}")
     collection = TTCollection()
     collection.fonts = [

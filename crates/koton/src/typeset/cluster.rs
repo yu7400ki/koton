@@ -4,10 +4,7 @@ use std::ops::Range;
 
 use icu_segmenter::GraphemeClusterSegmenter;
 
-use super::character_class::{
-    CharacterClass, classify, is_invisible, is_shared_quotation_mark, is_unit, japanese_dashes,
-    upright_half_width_ranges,
-};
+use super::character_class::{CharacterClass, classify, is_shared_quotation_mark, japanese_dashes};
 use super::dash::DashGlyphs;
 use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_run};
@@ -15,6 +12,7 @@ use super::ruby::Ruby;
 use super::shape::shape_group;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
+use super::word::{Orientation, oriented_parts};
 use crate::document::Paragraph;
 use crate::font::Font;
 use crate::options::WritingMode;
@@ -133,33 +131,12 @@ struct Piece {
     setting: Setting,
 }
 
-/// Returns the visible characters of `text` that `glyphs`, which are drawn, do not show, with
-/// their offsets. Each glyph has its number and the range that it stands for.
-fn missing_characters<'a>(
-    font: &Font,
-    text: &str,
-    glyphs: impl Iterator<Item = (u32, &'a Range<usize>)>,
-) -> Vec<(usize, char)> {
-    let mut missing = Vec::new();
-    // The characters of the current glyph, until they are searched.
-    let mut unsearched = 0..0;
-    for (glyph_id, range) in glyphs {
-        if !range.is_empty() {
-            unsearched = range.clone();
-        }
-        if glyph_id == 0 {
-            let start = unsearched.start;
-            let characters = text.get(unsearched).unwrap_or_default().char_indices();
-            missing.extend(
-                characters
-                    .filter(|&(_, character)| {
-                        !font.has_glyph(character) && !is_invisible(character)
-                    })
-                    .map(|(offset, character)| (start + offset, character)),
-            );
-            unsearched = 0..0;
-        }
-    }
+/// Returns the characters of `missing`, which can have one several times, in the order of the
+/// text.
+fn in_text_order(missing: impl Iterator<Item = (usize, char)>) -> Vec<(usize, char)> {
+    let mut missing: Vec<_> = missing.collect();
+    missing.sort_unstable();
+    missing.dedup();
     missing
 }
 
@@ -177,60 +154,44 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) 
         .filter_map(|&start| text[start..].chars().next())
         .collect();
     let dashes = japanese_dashes(&firsts);
-    let mut pieces: Vec<Piece> = firsts
-        .iter()
-        .enumerate()
-        .map(|(index, &first)| {
-            let (start, end) = (boundaries[index], boundaries[index + 1]);
-            let setting = if dashes[index] && end - start == first.len_utf8() {
-                Setting::Dash
-            } else if mode == WritingMode::HorizontalTb {
-                Setting::Horizontal
-            } else if font.is_sideways_cluster(&text[start..end]) {
-                Setting::Sideways
-            } else {
-                Setting::Upright
-            };
-            Piece {
-                start,
-                end,
-                first,
-                before: text[..start].chars().next_back(),
-                after: text[end..].chars().next(),
-                setting,
-            }
-        })
-        .collect();
+    let piece = |characters: Range<usize>, setting: Setting| {
+        let (start, end) = (boundaries[characters.start], boundaries[characters.end]);
+        let first = firsts[characters.start];
+        let is_dash = dashes[characters.start] && end - start == first.len_utf8();
+        Piece {
+            start,
+            end,
+            first,
+            before: text[..start].chars().next_back(),
+            after: text[end..].chars().next(),
+            setting: if is_dash { Setting::Dash } else { setting },
+        }
+    };
     if mode == WritingMode::HorizontalTb {
-        return pieces;
+        return (0..firsts.len())
+            .map(|index| piece(index..index + 1, Setting::Horizontal))
+            .collect();
     }
-    let mut grouped = vec![false; pieces.len()];
-    for (first, end) in upright_half_width_ranges(&firsts) {
-        let (start_byte, end_byte) = (pieces[first].start, pieces[end - 1].end);
-        let run_end = run_ends.partition_point(|&run_end| run_end <= start_byte);
-        if end - first == 1 {
-            pieces[first].setting = Setting::Upright;
-        } else if run_ends[run_end] >= end_byte {
-            pieces[first].end = end_byte;
-            pieces[first].after = pieces[end - 1].after;
-            pieces[first].setting = Setting::Group;
-            grouped[first + 1..end].fill(true);
-        }
-    }
-    for index in 1..pieces.len() {
-        let number = &pieces[index - 1];
-        if !grouped[index - 1]
-            && number.setting == Setting::Sideways
-            && number.first.is_ascii_digit()
-            && is_unit(pieces[index].first)
-        {
-            pieces[index].setting = Setting::Sideways;
-        }
-    }
-    pieces
+    let is_sideways: Vec<bool> = boundaries
+        .windows(2)
+        .map(|bounds| font.is_sideways_cluster(&text[bounds[0]..bounds[1]]))
+        .collect();
+    let is_divided = |characters: &Range<usize>| {
+        let inner = &boundaries[characters.start + 1..characters.end];
+        inner
+            .iter()
+            .any(|start| run_ends.binary_search(start).is_ok())
+    };
+    oriented_parts(&firsts, &is_sideways, is_divided)
         .into_iter()
-        .zip(grouped)
-        .filter_map(|(piece, grouped)| (!grouped).then_some(piece))
+        .map(|part| {
+            let setting = match part.orientation {
+                Orientation::Upright => Setting::Upright,
+                Orientation::Sideways => Setting::Sideways,
+                Orientation::Group => Setting::Group,
+            };
+            piece(part.characters, setting)
+        })
         .collect()
 }
 
@@ -282,16 +243,10 @@ impl ClusterBuilder<'_> {
         });
     }
 
-    /// Notes the characters of `text`, which starts at `start`, that `glyphs` do not show.
-    fn note_missing<'t>(
-        &mut self,
-        start: usize,
-        text: &str,
-        glyphs: impl Iterator<Item = (u32, &'t Range<usize>)>,
-    ) {
-        let missing = missing_characters(self.style.font, text, glyphs);
+    /// Notes the characters without a glyph in a text that starts at `start`.
+    fn note_missing(&mut self, start: usize, missing: impl Iterator<Item = (usize, char)>) {
         self.missing_characters.extend(
-            missing
+            in_text_order(missing)
                 .into_iter()
                 .map(|(offset, character)| (start + offset, character)),
         );
@@ -309,11 +264,7 @@ impl ClusterBuilder<'_> {
             size = font.group_font_size(font_size);
             (width, shaped) = shape_group(font.face(), text, size);
         }
-        let glyph_texts = shaped
-            .iter()
-            .filter(|glyph| !glyph.is_hidden)
-            .map(|glyph| (glyph.glyph_id, &glyph.text));
-        self.note_missing(piece.start, text, glyph_texts);
+        self.note_missing(piece.start, shaped.iter().filter_map(|glyph| glyph.missing));
         let baseline = font.column_center(size) + font.column_width(font_size) / 2.0;
         self.push(
             piece,
@@ -344,11 +295,7 @@ impl ClusterBuilder<'_> {
         let text = &self.text[first.start..last.end];
         let sideways = first.setting == Setting::Sideways;
         let (extent, glyphs) = place_run(self.style, text, sideways);
-        let glyph_texts = glyphs
-            .iter()
-            .filter(|glyph| !glyph.is_hidden)
-            .map(|glyph| (glyph.glyph_id, &glyph.text));
-        self.note_missing(first.start, text, glyph_texts);
+        self.note_missing(first.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         let font_size = self.style.font_size;
         let mut next_glyph = 0usize;
         let mut index = 0usize;
@@ -471,7 +418,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 cluster.emphasis = true;
             }
         }
-        if let Some(ruby) = run.decoration.ruby.as_deref()
+        if let Some(ruby) = run.decoration.ruby.as_ref().map(|ruby| ruby.as_str())
             && ruby.contains(|character| !matches!(character, '\r' | '\n'))
             && first_cluster < end_cluster
         {
@@ -486,12 +433,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             let start = ruby_text.len();
             ruby_text.extend(ruby.split(['\r', '\n']));
             let ruby = Ruby::shape(style, &ruby_text, start, clusters);
-            let glyph_texts = ruby
-                .glyphs
-                .iter()
-                .filter(|glyph| !glyph.is_hidden)
-                .map(|glyph| (glyph.glyph_id, &glyph.text));
-            let missing = missing_characters(style.font, &ruby_text[start..], glyph_texts);
+            let missing = in_text_order(ruby.glyphs.iter().filter_map(|glyph| glyph.missing));
             builder.missing_characters.extend(
                 missing
                     .into_iter()

@@ -165,6 +165,11 @@ impl<'a> Glyph<'a> {
 
     /// Returns the characters that the glyph stands for. When several glyphs stand for the same
     /// characters, the first one returns them. An emphasis mark returns `None`.
+    ///
+    /// The invisible characters that the font lacks can have no glyph. [`Document::text`] returns
+    /// the whole text of a range.
+    ///
+    /// [`Document::text`]: crate::Document::text
     pub fn text(&self) -> Option<&'a str> {
         let glyph = self.placed();
         let range = glyph.text_start as usize..glyph.text_end as usize;

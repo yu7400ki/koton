@@ -1,16 +1,21 @@
 //! The positions and the places of the characters.
 
+use std::ops::Range;
+
 use super::{Layout, PlacedCharacter, PlacedLine};
 use crate::geometry::{Point, Rect};
 use crate::options::WritingMode;
 use crate::position::{PositionRange, TextPosition};
 
-/// The position in the text that is nearest to a point.
+/// The position and the character that are nearest to a point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Hit {
     /// The boundary between two characters that is nearest to the point along the line.
     pub position: TextPosition,
+    /// The character that is nearest to the point along the line, or an empty range on a line
+    /// without characters. Characters that stand side by side in one em of a vertical line are one.
+    pub character: PositionRange,
     /// The index of the line that is nearest to the point.
     pub line: usize,
     /// Whether the point is on a character of the line or on its annotations.
@@ -76,14 +81,45 @@ impl Layout {
             let distance = (along - coordinate).abs();
             distance.total_cmp(&(along - other).abs())
         });
-        Some(Hit {
-            position: TextPosition {
-                block: placed.start.block,
-                offset: nearest.map_or(placed.start.offset, |(offset, _)| offset),
+        let block = placed.start.block;
+        let position = TextPosition {
+            block,
+            offset: nearest.map_or(placed.start.offset, |(offset, _)| offset),
+        };
+        let character = self.character_at(line, along).map_or(
+            PositionRange::new(position, position),
+            |character| {
+                let at = |offset| TextPosition { block, offset };
+                PositionRange::new(at(character.start), at(character.end))
             },
+        );
+        Some(Hit {
+            position,
+            character,
             line,
             inside: part != LinePart::Outside && start < end && start <= along && along <= end,
         })
+    }
+
+    /// Returns the bytes of the character of `line` that is nearest to the coordinate `along` it.
+    /// Characters without a width are left out.
+    fn character_at(&self, line: usize, along: f32) -> Option<Range<usize>> {
+        let placed = &self.0.lines[line];
+        let (_, line_end) = placed.rect.along(self.frame().writing_mode());
+        let characters = self.characters(placed);
+        let starts = characters.iter().map(|character| character.start);
+        let ends = starts.clone().skip(1).chain([line_end]);
+        let mut found = None;
+        for (index, (start, end)) in starts.zip(ends).enumerate() {
+            if start < end && (found.is_none() || start <= along) {
+                found = Some(index);
+            }
+        }
+        let index = found?;
+        let end = characters
+            .get(index + 1)
+            .map_or(self.line_end(line).offset, PlacedCharacter::offset);
+        Some(characters[index].offset()..end)
     }
 
     /// Returns the part of `line` at the coordinate `across` the lines, and the distance to the
@@ -141,7 +177,13 @@ impl Layout {
         })
     }
 
-    /// Returns one rectangle for each line with characters of `range`, in the order of the lines.
+    /// Returns the rectangles of the characters of `range`, in the order of the text. Characters that
+    /// follow each other on a line share one.
+    ///
+    /// An invisible character can have no space of its own. [`Document::text`] returns every
+    /// character of a range.
+    ///
+    /// [`Document::text`]: crate::Document::text
     pub fn rects(&self, range: PositionRange) -> Vec<LineRect> {
         let start = self.document().resolve(range.start());
         let end = self.document().resolve(range.end());

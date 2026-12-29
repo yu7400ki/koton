@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use koton::{
-    Block, Item, Layout, LineRect, Point, PositionRange, Rect, Role, ShapeKind, TextPosition,
+    Block, Hit, Item, Layout, LineRect, Point, PositionRange, Rect, Role, ShapeKind, TextPosition,
     WritingMode,
 };
 
@@ -162,12 +162,34 @@ fn check_hits(layout: &Layout, context: &str) {
             };
             let hit = layout.hit_test(caret.page, center).expect("a page");
             assert_eq!(hit.line, caret.line, "{context} at {offset}");
+            check_character(layout, hit, center, context);
             assert_eq!(hit.position.block, caret_block(layout, caret), "{context}");
             if layout.line_of(hit.position) == Some(caret.line) {
                 let hit = layout.caret(hit.position).expect("a line");
                 assert_eq!(hit.rect, caret.rect, "{context} at {offset}");
             }
         }
+    }
+}
+
+/// Checks that the rectangle of the character of `hit` contains `point` when the point is on the
+/// characters of the line.
+fn check_character(layout: &Layout, hit: Hit, point: Point, context: &str) {
+    if hit.character.is_empty() {
+        assert_eq!(hit.character.start(), hit.position, "{context}");
+        return;
+    }
+    let rects = layout.rects(hit.character);
+    let [rect] = rects[..] else {
+        panic!("{context}: {rects:?} is not one character");
+    };
+    let line = layout.line(hit.line).expect("the line of a hit");
+    assert_eq!((rect.page, rect.line), (line.page(), line.index()));
+    let is_in = |rect: Rect| {
+        (rect.left..=rect.right).contains(&point.x) && (rect.top..=rect.bottom).contains(&point.y)
+    };
+    if is_in(line.rect()) {
+        assert!(is_in(rect.rect), "{context}: {point:?} is not in {rect:?}");
     }
 }
 
@@ -208,6 +230,7 @@ fn check_any_place(layout: &Layout, random: &mut Random, context: &str) {
             let line = layout.line(hit.line).expect("the line of a hit");
             assert_eq!(line.page(), page, "{context}");
             assert_eq!(line.block(), hit.position.block, "{context}");
+            check_character(layout, hit, point, context);
         }
     }
 }

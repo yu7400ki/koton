@@ -14,11 +14,15 @@ use WritingMode::{HorizontalTb, VerticalRl};
 
 macro_rules! minimal {
     ($name:literal) => {
+        minimal!($name, "ttf")
+    };
+    ($name:literal, $extension:literal) => {
         Font::from_data(
             include_bytes!(concat!(
                 "../../../../fixtures/fonts/minimal/",
                 $name,
-                ".ttf"
+                ".",
+                $extension
             )),
             0,
         )
@@ -415,10 +419,10 @@ fn each_advance_that_matters_is_measured() {
     assert_eq!(with_advance(&complete, '?', 500).substitutions(), []);
 }
 
-/// Returns the complete font with `glyph` as the number of the glyph of `character`, which is
-/// next to no other character of the font.
-fn with_glyph(character: char, glyph: u16) -> Font {
-    let mut data = minimal!("complete").data().to_vec();
+/// Returns `font` with `glyph` as the number of the glyph of `character`, which is next to no
+/// other character of the font.
+fn with_glyph(font: &Font, character: char, glyph: u16) -> Font {
+    let mut data = font.data().to_vec();
     // The segments of a cmap subtable of the format 4: the ends, two bytes, the starts, and the
     // differences between the characters and the glyphs.
     let subtable = table(&data, b"cmap") + 20;
@@ -438,23 +442,49 @@ fn with_glyph(character: char, glyph: u16) -> Font {
 
 #[test]
 fn the_format_of_the_outlines_does_not_matter() {
-    let data = include_bytes!("../../../../fixtures/fonts/minimal/cff.otf");
-    let font = Font::from_data(data, 0).expect("the font loads");
-    assert_eq!(font.substitutions(), []);
-    let paragraph = Paragraph::new()
-        .text("あ、「か」12か―――!?")
-        .emphasis("きっ");
-    for mode in [HorizontalTb, VerticalRl] {
-        assert_eq!(
-            draw(&font, paragraph.clone(), mode),
-            draw(&minimal!("complete"), paragraph.clone(), mode)
-        );
+    // The second font has top side bearings but no `VORG` table.
+    for font in [minimal!("cff", "otf"), minimal!("no-origins", "otf")] {
+        assert_eq!(font.substitutions(), []);
+        let paragraph = Paragraph::new()
+            .text("あ、「か」12か―――!?一")
+            .emphasis("きっ");
+        for mode in [HorizontalTb, VerticalRl] {
+            assert_eq!(
+                draw(&font, paragraph.clone(), mode),
+                draw(&minimal!("complete"), paragraph.clone(), mode)
+            );
+        }
+    }
+}
+
+#[test]
+fn vertical_origins_follow_the_top_side_bearings_of_a_variable_font() {
+    // The character is 180 high at the end of the axis, and 80 at the start.
+    for (font, weight, top, bottom) in [
+        (minimal!("no-origins-variable", "otf"), 400.0, 0.46, 0.54),
+        (minimal!("no-origins-variable", "otf"), 900.0, 0.36, 0.54),
+        (minimal!("no-origins-moving", "otf"), 400.0, 0.46, 0.54),
+        (minimal!("no-origins-moving", "otf"), 650.0, 0.395, 0.525),
+        (minimal!("no-origins-moving", "otf"), 900.0, 0.33, 0.51),
+    ] {
+        let tag = *b"wght";
+        let variation = crate::font::Variation { tag, value: weight };
+        let font = font
+            .with_variations(&[variation])
+            .expect("the axis is known");
+        let drawn = draw(&font, "一", VerticalRl);
+        let [character] = drawn[..] else {
+            panic!("{drawn:?} is not one character");
+        };
+        let (start, end) = character.ink.along(VerticalRl);
+        assert!((start / EM - top).abs() < 0.002, "{weight} {start}");
+        assert!((end / EM - bottom).abs() < 0.002, "{weight} {end}");
     }
 }
 
 #[test]
 fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
-    let font = with_glyph('丶', 0);
+    let font = with_glyph(&minimal!("complete"), '丶', 0);
     assert_eq!(font.substitutions(), [SesameMark]);
     assert!(!font.has_glyph('丶'));
 }
@@ -463,7 +493,7 @@ fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
 fn a_glyph_beyond_those_of_the_font_has_a_place() {
     for character in ['丶', '山', '─', '…'] {
         for glyph in [70, 5000, u16::MAX] {
-            let font = with_glyph(character, glyph);
+            let font = with_glyph(&minimal!("complete"), character, glyph);
             assert!(font.has_glyph(character), "{character} {glyph}");
             let text = format!("あ{character}あ{character}{character}");
             for mode in [HorizontalTb, VerticalRl] {
@@ -504,6 +534,11 @@ fn vertical_forms_stand_in_for_those_that_the_font_lacks() {
             orientations,
             [(Orientation::Upright, 1), (Orientation::Sideways, 3)]
         );
+
+        // The box for a character without a glyph stays in the center of its cell.
+        let without_kana = with_glyph(&font, 'っ', 0);
+        let drawn = draw(&without_kana, "あっ", VerticalRl);
+        assert_ink(&drawn[1], VerticalRl, (110.0, 190.0), (10.0, 90.0));
 
         // Ruby moves by the parts of its own size.
         let ruby = Paragraph::new().ruby("山川", "あっ");
@@ -694,9 +729,12 @@ fn glyph_places(font: &Font, paragraph: impl Into<Paragraph>) -> Vec<(String, f3
 }
 
 #[test]
-fn controls_without_a_glyph_take_their_space_without_a_box() {
+fn invisible_characters_without_a_glyph_take_their_space_without_a_box() {
     for font in [test_font(), minimal!("complete")] {
-        for character in ["\t", "\u{1}", "\u{85}", "\u{FFF9}", "\u{2028}", "\u{2029}"] {
+        for character in [
+            "\t", "\u{1}", "\u{85}", "\u{FFF9}", "\u{2028}", "\u{2029}", "\u{115F}", "\u{1160}",
+            "\u{3164}", "\u{FFA0}",
+        ] {
             let text = format!("あ{character}い");
             for mode in [HorizontalTb, VerticalRl] {
                 let layout = lay_out(&font, text.as_str().into(), mode, 20);
@@ -747,7 +785,27 @@ fn controls_without_a_glyph_take_their_space_without_a_box() {
 }
 
 #[test]
-fn a_character_keeps_its_box_beside_a_control() {
+fn a_font_that_substitutes_its_box_shows_none_for_an_invisible_character() {
+    let font = minimal!("substituted-box");
+    for text in ["1\u{200D}2", "!\u{FE00}?", "あ\u{200D}山", "a\u{34F}A"] {
+        for mode in [HorizontalTb, VerticalRl] {
+            for paragraph in [Paragraph::from(text), Paragraph::new().ruby("山山", text)] {
+                let layout = lay_out(&font, paragraph, mode, 20);
+                let mut glyphs = layout.glyph_runs().flat_map(|run| run.glyphs());
+                assert!(glyphs.all(|glyph| glyph.id() != 0), "{text:?}");
+                assert_eq!(layout.missing_characters(), [], "{text:?}");
+            }
+        }
+    }
+    // A character is missing once, and not when it is the font that gives it the box.
+    let layout = lay_out(&font, "川1\u{E000}".into(), VerticalRl, 20);
+    let missing = layout.missing_characters().iter();
+    let characters: Vec<_> = missing.map(|missing| missing.character).collect();
+    assert_eq!(characters, ['\u{E000}']);
+}
+
+#[test]
+fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
     let font = test_font();
     let place = |text: &str, start| (text.to_owned(), start);
     // The font has no glyph for U+0711.
@@ -773,16 +831,25 @@ fn a_character_keeps_its_box_beside_a_control() {
 
 #[test]
 fn a_character_with_the_glyph_of_another_one_is_not_missing() {
-    // Shaping draws U+2003 with the glyph of the space, and the mark has no glyph.
+    // Shaping draws spaces with the glyph of U+0020, and the mark has no glyph.
     let font = minimal!("complete");
-    assert!(!font.has_glyph('\u{2003}') && !font.has_glyph('\u{3099}'));
-    let text = "\u{2003}\t\u{3099}";
-    for paragraph in [Paragraph::from(text), Paragraph::new().ruby("山", text)] {
-        for mode in [HorizontalTb, VerticalRl] {
-            let layout = lay_out(&font, paragraph.clone(), mode, 20);
-            let missing = layout.missing_characters().iter();
-            let characters: Vec<_> = missing.map(|missing| missing.character).collect();
-            assert_eq!(characters, ['\u{3099}']);
+    for character in ['\u{A0}', '\u{2003}', '\u{202F}', '\u{3099}'] {
+        assert!(!font.has_glyph(character));
+    }
+    for text in [
+        "\u{2003}\u{3099}",
+        "\u{A0}\u{3099}\u{3099}",
+        "あ\u{202F}\u{3099}",
+        "\u{2003}\t\u{3099}",
+    ] {
+        for paragraph in [Paragraph::from(text), Paragraph::new().ruby("山", text)] {
+            for mode in [HorizontalTb, VerticalRl] {
+                let layout = lay_out(&font, paragraph.clone(), mode, 20);
+                let missing = layout.missing_characters().iter();
+                let characters: Vec<_> = missing.map(|missing| missing.character).collect();
+                let marks = text.matches('\u{3099}').count();
+                assert_eq!(characters, vec!['\u{3099}'; marks], "{text:?}");
+            }
         }
     }
 }
@@ -869,7 +936,7 @@ fn decorations_do_not_change_the_rectangle_of_a_dash() {
     let font = minimal!("no-bar");
     let decoration = Decoration::new()
         .with_ruby("あ")
-        .with_emphasis(Emphasis::Sesame);
+        .with_emphasis(Emphasis::Standard);
     for mode in [HorizontalTb, VerticalRl] {
         let paragraph = Paragraph::new().decorated("――", decoration.clone());
         let drawn = draw(&font, paragraph, mode);

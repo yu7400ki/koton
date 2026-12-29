@@ -117,8 +117,9 @@ impl Layout {
             if let Block::Paragraph(paragraph) = block {
                 byte_count = byte_count.saturating_add(paragraph.as_str().len());
                 for run in paragraph.runs() {
-                    let ruby = run.decoration.ruby.as_deref().unwrap_or_default();
-                    byte_count = byte_count.saturating_add(ruby.len());
+                    let ruby = run.decoration.ruby.as_ref();
+                    let ruby_length = ruby.map_or(0, |ruby| ruby.as_str().len());
+                    byte_count = byte_count.saturating_add(ruby_length);
                 }
             }
         }
@@ -177,7 +178,8 @@ impl Layout {
         &self.0.fonts
     }
 
-    /// Returns the size of a page, or of the whole surface of a continuous frame.
+    /// Returns the size of a page, or of the whole surface of a continuous frame. A comma or a full
+    /// stop beyond the end of a line can lie outside, by at most half of an em.
     pub fn page_size(&self) -> Size {
         self.0.page_size
     }
@@ -271,7 +273,8 @@ impl Layout {
     }
 
     /// Returns the visible characters without a glyph in the font, in the order of the text.
-    /// Control characters, format characters, and line and paragraph separators count as invisible.
+    /// Control characters, format characters, line and paragraph separators, and the characters with
+    /// the Unicode property `Default_Ignorable_Code_Point` count as invisible.
     pub fn missing_characters(&self) -> &[MissingCharacter] {
         &self.0.missing_characters
     }

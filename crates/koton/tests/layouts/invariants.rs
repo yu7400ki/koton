@@ -176,6 +176,22 @@ fn narrow_page_lays_out_all_characters_without_failing() {
     assert_eq!(body, 3);
 }
 
+#[test]
+fn a_paragraph_can_be_made_again_from_its_runs() {
+    let document = sample_document();
+    for block in document.blocks() {
+        let koton::Block::Paragraph(paragraph) = block else {
+            continue;
+        };
+        let runs = paragraph.runs().iter();
+        let copy = runs.fold(Paragraph::new(), |copy, run| {
+            let text = &paragraph.as_str()[run.bytes.clone()];
+            copy.decorated(text, run.decoration.clone())
+        });
+        assert_eq!(copy, *paragraph);
+    }
+}
+
 /// Every length must give a layout or an error, whatever the font lacks.
 #[test]
 fn every_font_and_length_has_a_result() {

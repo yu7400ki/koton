@@ -56,15 +56,15 @@ fn run(text: &str, ruby: Option<&str>, emphasis: Option<FfiEmphasis>) -> FfiRun 
 
 /// Returns a document with every kind of block and decoration, as it is on both sides.
 fn documents() -> (Vec<FfiBlock>, Document) {
-    let sesame = Some(FfiEmphasis::Sesame);
+    let standard = Some(FfiEmphasis::Standard);
     let blocks = vec![
         FfiBlock::Paragraph {
             runs: vec![
                 run("「𠮷野", None, None),
                 run("星𠮷", Some("ほし𠮷"), None),
                 run("か\u{3099}――12月のWi-Fi", None, None),
-                run("静か", None, sesame),
-                run("灯", Some("ひ"), sesame),
+                run("静か", None, standard),
+                run("灯", Some("ひ"), standard),
                 run("。\r\n\n改行、\u{2028}行", None, None),
             ],
         },
@@ -84,7 +84,7 @@ fn documents() -> (Vec<FfiBlock>, Document) {
     ];
     let both = Decoration::new()
         .with_ruby("ひ")
-        .with_emphasis(Emphasis::Sesame);
+        .with_emphasis(Emphasis::Standard);
     let size = Size {
         width: 40.0,
         height: 60.0,
@@ -376,6 +376,8 @@ fn places_are_those_of_the_layout() {
                 let hit = expected.hit_test(page, Point { x, y });
                 let hit = hit.map(|hit| FfiHit {
                     position: in_utf16(document, hit.position),
+                    character_start: in_utf16(document, hit.character.start()),
+                    character_end: in_utf16(document, hit.character.end()),
                     line: hit.line as u32,
                     inside: hit.inside,
                 });

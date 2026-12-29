@@ -10,6 +10,13 @@ pub struct TextPosition {
     pub offset: usize,
 }
 
+impl TextPosition {
+    /// Makes the position after `offset` UTF-8 bytes of the block at `block`.
+    pub fn new(block: usize, offset: usize) -> Self {
+        Self { block, offset }
+    }
+}
+
 /// The text from one position to another. The order of the two arguments makes no difference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PositionRange {

@@ -283,7 +283,7 @@ mod tests {
         let font = test_font();
         let decoration = Decoration::new()
             .with_ruby("い")
-            .with_emphasis(Emphasis::Sesame);
+            .with_emphasis(Emphasis::Standard);
         let runs = Paragraph::new().decorated("あ", decoration);
 
         let horizontal = layout_runs(&font, runs.clone(), horizontal_options(200.0, 200.0));
@@ -318,7 +318,7 @@ mod tests {
             "あ",
             Decoration::new()
                 .with_ruby("かい")
-                .with_emphasis(Emphasis::Sesame),
+                .with_emphasis(Emphasis::Standard),
         );
 
         let horizontal = layout_runs(&font, runs.clone(), horizontal_options(200.0, 300.0));
@@ -447,7 +447,7 @@ mod tests {
                     "あい",
                     Decoration::new()
                         .with_ruby("か")
-                        .with_emphasis(Emphasis::Sesame),
+                        .with_emphasis(Emphasis::Standard),
                 ),
                 options,
             );

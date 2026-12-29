@@ -22,6 +22,7 @@ mod style;
 mod substitution_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
+mod word;
 
 pub(crate) use annotation::LineGlyph;
 pub(crate) use line::Measure;

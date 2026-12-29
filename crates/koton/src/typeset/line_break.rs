@@ -10,7 +10,7 @@ use super::character_class::{
     CharacterClass, is_dash_character, is_ellipsis, is_japanese_width, is_western,
 };
 use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
-use super::line::{ComposedLine, Fit, Measure};
+use super::line::{FittedLine, Measure};
 use super::style::TextStyle;
 use crate::document::Paragraph;
 use crate::drawing::Role;
@@ -266,31 +266,42 @@ fn break_ranks(text: &str, clusters: &[Cluster], rule_breaks: &[usize]) -> Vec<B
     ranks
 }
 
-/// Returns the shortest line from `start` with a break of `rank` that fills the
-/// measure without growing, or the longest one inside it when none does.
-fn choose_line(
+/// Returns the lines from `start` that end at a break of `rank` and fit the measure, from the
+/// longest one to the first that does not have to shrink.
+fn fitted_lines(
     paragraph: &ClusteredParagraph,
     ranks: &[BreakRank],
     rank: BreakRank,
     start: usize,
     farthest: usize,
     measure: Measure,
-) -> Option<(ComposedLine, Fit)> {
-    let mut adjusted: Option<(ComposedLine, Fit)> = None;
+) -> Vec<FittedLine> {
+    let mut lines = Vec::new();
     for end in (start + 1..=farthest).rev() {
         if ranks[end] != rank {
             continue;
         }
-        let Some((line, fit)) = paragraph.fitted_line(start, end, measure) else {
+        let Some(line) = paragraph.fitted_line(start, end, measure) else {
             continue;
         };
-        if let Fit::Natural { rest } = fit {
-            let full = rest <= measure.tolerance();
-            return adjusted.filter(|_| !full).or(Some((line, fit)));
+        let is_natural = line.is_natural();
+        lines.push(line);
+        if is_natural {
+            break;
         }
-        adjusted = Some((line, fit));
     }
-    adjusted
+    lines
+}
+
+/// Returns the shortest of `lines` that fills the measure without growing, or the last one when
+/// none does.
+fn choose_line(mut lines: Vec<FittedLine>, measure: Measure) -> Option<FittedLine> {
+    let shortest = lines.pop()?;
+    if shortest.is_loose(measure) {
+        lines.pop().or(Some(shortest))
+    } else {
+        Some(shortest)
+    }
 }
 
 /// Composes `paragraph`, which has no line end in its text, into lines that fit `measure`.
@@ -319,25 +330,24 @@ pub(super) fn break_paragraph(
     let mut start = 0usize;
     while start < clustered.clusters.len() {
         let farthest = clustered.farthest_end(start, measure);
-        let (line, fit) = [
+        let line = [
             BreakRank::Rule,
             BreakRank::Permissible,
             BreakRank::Forbidden,
         ]
         .into_iter()
-        .find_map(|rank| choose_line(&clustered, &ranks, rank, start, farthest, measure))
+        .find_map(|rank| {
+            let lines = fitted_lines(&clustered, &ranks, rank, start, farthest, measure);
+            choose_line(lines, measure)
+        })
         .unwrap_or_else(|| {
             let end = (start + 1..ranks.len())
                 .find(|&end| ranks[end] != BreakRank::Never)
                 .unwrap_or(clustered.clusters.len());
-            (
-                clustered.compose(start, end, measure),
-                Fit::Natural { rest: 0.0 },
-            )
+            clustered.unadjusted_line(start, end, measure)
         });
-        let end = line.end;
-        lines.push(line.place(style, &clustered, text, fit, measure));
-        start = end;
+        start = line.end();
+        lines.push(line.place(style, &clustered, text, measure));
     }
     ComposedParagraph {
         lines,

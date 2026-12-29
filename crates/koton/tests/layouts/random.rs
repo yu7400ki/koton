@@ -220,7 +220,7 @@ impl Random {
                 decoration = decoration.with_ruby(&ruby);
             }
             if self.one_in(6) {
-                decoration = decoration.with_emphasis(Emphasis::Sesame);
+                decoration = decoration.with_emphasis(Emphasis::Standard);
             }
             paragraph = paragraph.decorated(&text, decoration);
         }

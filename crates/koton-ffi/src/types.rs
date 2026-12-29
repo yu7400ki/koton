@@ -65,7 +65,7 @@ pub struct FfiRun {
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum FfiEmphasis {
-    Sesame,
+    Standard,
 }
 
 /// `offset` counts UTF-16 units.
@@ -164,6 +164,8 @@ pub struct FfiMissingCharacter {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiHit {
     pub position: FfiPosition,
+    pub character_start: FfiPosition,
+    pub character_end: FfiPosition,
     pub line: u32,
     pub inside: bool,
 }
@@ -295,8 +297,8 @@ fn with_run(paragraph: Paragraph, run: FfiRun) -> Paragraph {
     if let Some(ruby) = run.ruby {
         decoration = decoration.with_ruby(&ruby);
     }
-    if let Some(FfiEmphasis::Sesame) = run.emphasis {
-        decoration = decoration.with_emphasis(Emphasis::Sesame);
+    if let Some(FfiEmphasis::Standard) = run.emphasis {
+        decoration = decoration.with_emphasis(Emphasis::Standard);
     }
     paragraph.decorated(&run.text, decoration)
 }

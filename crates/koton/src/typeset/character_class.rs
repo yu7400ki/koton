@@ -59,22 +59,15 @@ const DASHES: &str = "—―─";
 const SMALL_KANA: &str =
     "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ";
 
-/// Returns whether `character` controls the text around it, as a control or format character or a
-/// separator of lines or paragraphs does.
-pub(super) fn is_control(character: char) -> bool {
+/// Returns whether `character` has no form of its own. A space, which has a width, is not such a
+/// character.
+pub(super) fn is_invisible(character: char) -> bool {
     use GeneralCategory::{Control, Format, LineSeparator, ParagraphSeparator};
     let category = CodePointMapData::<GeneralCategory>::new().get(character);
     matches!(
         category,
         Control | Format | LineSeparator | ParagraphSeparator
-    )
-}
-
-/// Returns whether `character` has no form of its own. A space, which has a width, is not such a
-/// character.
-pub(super) fn is_invisible(character: char) -> bool {
-    is_control(character)
-        || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
+    ) || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
 }
 
 pub(super) fn is_small_kana(character: char) -> bool {
@@ -218,88 +211,10 @@ pub(super) fn japanese_dashes(characters: &[char]) -> Vec<bool> {
     dashes
 }
 
-/// Returns the ranges of `characters` that stand upright in a vertical line
-/// although they are half-width.
-///
-/// A range is one or two digits, two exclamation or question marks, or one
-/// such mark. Digits that belong to a longer number or a Western word are
-/// excluded.
-pub(super) fn upright_half_width_ranges(characters: &[char]) -> Vec<(usize, usize)> {
-    let is_mark = |character: char| matches!(character, '!' | '?');
-    let mut ranges = Vec::new();
-    let mut start = 0usize;
-    while start < characters.len() {
-        if !is_western(characters[start]) {
-            start += 1;
-            continue;
-        }
-        let end = characters[start..]
-            .iter()
-            .position(|&character| !is_western(character))
-            .map_or(characters.len(), |length| start + length);
-        let word = &characters[start..end];
-        let digits = word.iter().take_while(|c| c.is_ascii_digit()).count();
-        let marks = word[digits..].iter().filter(|&&c| is_mark(c)).count();
-        let next_word = characters[end..].iter().copied().find(|&c| c != ' ');
-        let last_word = characters[..start]
-            .iter()
-            .rev()
-            .copied()
-            .find(|&c| c != ' ');
-        let alone = !next_word.is_some_and(is_western) && !last_word.is_some_and(is_western);
-        if alone && digits <= 2 && digits + marks == word.len() {
-            if digits > 0 {
-                ranges.push((start, start + digits));
-            }
-            if marks == 2 {
-                ranges.push((start + digits, end));
-            } else {
-                ranges.extend((start + digits..end).map(|index| (index, index + 1)));
-            }
-        }
-        start = end;
-    }
-    ranges
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::spacing::{Spacing, gap_between};
     use super::*;
-
-    fn upright(text: &str) -> Vec<String> {
-        let characters: Vec<char> = text.chars().collect();
-        upright_half_width_ranges(&characters)
-            .into_iter()
-            .map(|(start, end)| characters[start..end].iter().collect())
-            .collect()
-    }
-
-    #[test]
-    fn short_numbers_and_marks_stand_upright() {
-        assert_eq!(upright("6時12分"), ["6", "12"]);
-        assert_eq!(upright("えっ!?なに!!もう!"), ["!?", "!!", "!"]);
-        assert_eq!(upright("あと12!!"), ["12", "!!"]);
-        assert_eq!(upright("ええ!!!"), ["!", "!", "!"]);
-    }
-
-    #[test]
-    fn long_numbers_and_words_do_not_stand_upright() {
-        for text in [
-            "2026年",
-            "100回",
-            "-5℃",
-            "80%",
-            "1,234円",
-            "LV.5",
-            "Chapter 12",
-            "12 monkeys",
-            "What!?",
-            "Wi-Fi",
-        ] {
-            assert!(upright(text).is_empty(), "{text}");
-        }
-    }
 
     #[test]
     fn dashes_between_western_letters_are_not_japanese() {

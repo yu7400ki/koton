@@ -49,6 +49,10 @@ pub(super) struct ShapedGlyph {
     pub(super) text: Range<usize>,
     /// Whether the glyph takes its space without being drawn.
     pub(super) is_hidden: bool,
+    /// The character without a glyph, as in [`RunGlyph::missing`].
+    ///
+    /// [`RunGlyph::missing`]: super::shape::RunGlyph::missing
+    pub(super) missing: Option<(usize, char)>,
     /// The distance along the line at which the space of the glyph starts.
     pub(super) pen: f32,
     pub(super) advance: f32,
@@ -103,6 +107,7 @@ pub(super) fn place_run(
             },
             text: glyph.text,
             is_hidden: glyph.is_hidden,
+            missing: glyph.missing,
             pen: glyph.pen,
             advance: glyph.advance,
         })
@@ -135,6 +140,7 @@ pub(super) fn shape_text(style: TextStyle<'_>, text: &str) -> (f32, Vec<ShapedGl
         glyphs.extend(run_glyphs.into_iter().map(|glyph| ShapedGlyph {
             placement: glyph.placement.shifted(0.0, offset),
             text: start + glyph.text.start..start + glyph.text.end,
+            missing: glyph.missing.map(|(at, character)| (start + at, character)),
             pen: offset + glyph.pen,
             ..glyph
         }));

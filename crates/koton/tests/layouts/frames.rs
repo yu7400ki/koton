@@ -89,7 +89,7 @@ fn lines_and_pages_cover_the_document() {
 
 #[test]
 fn the_order_of_the_calls_does_not_matter() {
-    let emphasis = Emphasis::Sesame;
+    let emphasis = Emphasis::Standard;
     let decorations = [
         Decoration::new().with_ruby("やま").with_emphasis(emphasis),
         Decoration::new().with_emphasis(emphasis).with_ruby("やま"),
