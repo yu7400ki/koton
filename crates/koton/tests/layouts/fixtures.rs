@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
-    LineAdjustment, Paragraph, Size, TextAlignment, TextOrientation, WritingMode,
+    LineAdjustment, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, WritingMode,
 };
 use serde_json::Value;
 
@@ -217,6 +217,39 @@ fn document_of_rubies() -> Document {
     Document::from_iter([paragraph.into()])
 }
 
+/// Returns a document of paragraphs that have a format.
+fn document_of_formats() -> Document {
+    let format = ParagraphFormat::new;
+    let ruby = |text: &str| Paragraph::new().ruby("山", "かきかき").text(text);
+    Document::from_iter([
+        Paragraph::from("山か「川か」、山かきか。")
+            .with_format(format().with_first_indent(1.0))
+            .into(),
+        Paragraph::from("・山か川か、\n山かきか。")
+            .with_format(
+                format()
+                    .with_indent(1.5)
+                    .with_rest_indent(1.0)
+                    .with_end_indent(1.0)
+                    .with_lines_before(1),
+            )
+            .into(),
+        ruby("か、山か川か。")
+            .with_format(
+                format()
+                    .with_alignment(TextAlignment::Center)
+                    .with_lines_after(2),
+            )
+            .into(),
+        ruby("か川")
+            .with_format(format().with_alignment(TextAlignment::End))
+            .into(),
+        Paragraph::from("山か、山かきか川か。")
+            .with_format(format().with_alignment(TextAlignment::Start))
+            .into(),
+    ])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -225,6 +258,7 @@ fn written_cases() -> Vec<Case> {
             "blocks" => document_of_all_blocks(),
             "words" => document_of_words(),
             "rubies" => document_of_rubies(),
+            "formats" => document_of_formats(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -234,11 +268,14 @@ fn written_cases() -> Vec<Case> {
     let grids =
         [WritingMode::HorizontalTb, WritingMode::VerticalRl].map(|mode| Frame::grid(mode, 8, 6));
     let frames = grids.into_iter().chain([Frame::continuous(130.0)]);
-    let blocks = frames.map(|frame| case("blocks", ("serif", serif()), frame));
+    let blocks = frames
+        .clone()
+        .map(|frame| case("blocks", ("serif", serif()), frame));
     let words = grids.into_iter().flat_map(|frame| {
         [("serif", serif()), ("sans", sans())].map(|font| case("words", font, frame))
     });
     let rubies = grids.map(|frame| case("rubies", ("serif", serif()), frame));
+    let formats = frames.map(|frame| case("formats", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
@@ -246,6 +283,7 @@ fn written_cases() -> Vec<Case> {
         .chain(substitutes)
         .chain(words)
         .chain(rubies)
+        .chain(formats)
         .collect()
 }
 

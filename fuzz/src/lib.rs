@@ -131,6 +131,10 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
     if u.arbitrary()? {
         format.alignment = Some(*u.choose(&ALIGNMENTS)?);
     }
+    if u.arbitrary()? {
+        format.lines_before = u.int_in_range(0..=30)?;
+        format.lines_after = u.int_in_range(0..=30)?;
+    }
     Ok(format)
 }
 

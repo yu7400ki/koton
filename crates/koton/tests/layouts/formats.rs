@@ -484,3 +484,86 @@ fn an_indent_is_a_finite_length() {
         }
     }
 }
+
+#[test]
+fn the_lines_after_a_paragraph_stand_where_those_of_a_plain_document_do() {
+    let mut random = Random::new(33);
+    let font = serif();
+    for index in 0..300 {
+        let options = random.options();
+        let em = options.font_size();
+        let line_count = 1 + random.below(9) as u32;
+        let paragraphs: Vec<Paragraph> = random.paragraphs();
+        let formats: Vec<ParagraphFormat> = (0..paragraphs.len())
+            .map(|_| {
+                ParagraphFormat::new()
+                    .with_indent(random.below(3) as f32)
+                    .with_lines_before(random.below(4) as u32)
+                    .with_lines_after(random.below(4) as u32)
+            })
+            .collect();
+        for mode in MODES {
+            for frame in [
+                Frame::grid(mode, 12, line_count),
+                Frame::continuous(12.5 * em),
+            ] {
+                let blocks = paragraphs.iter().zip(&formats);
+                let document = Document::from_iter(blocks.map(|(paragraph, format)| {
+                    paragraph.clone().with_format(format.clone()).into()
+                }));
+                let layout = Layout::new(&document, &font, &options, frame)
+                    .expect("the document is laid out");
+                let metrics = layout.metrics();
+                let place_of = |line: Line<'_>| {
+                    let rect = line.rect();
+                    let distance = match frame.writing_mode() {
+                        WritingMode::HorizontalTb => rect.top,
+                        WritingMode::VerticalRl => layout.page_size().width - rect.right,
+                    };
+                    let place = (distance - metrics.annotation_band) / metrics.line_height;
+                    assert!((place - place.round()).abs() < 0.01, "document {index}");
+                    place.round() as u32
+                };
+                // The place that the rules give to each line.
+                let is_paged = frame != Frame::continuous(12.5 * em);
+                let mut next = (0, 0);
+                let mut after = 0;
+                let mut previous_block = None;
+                for line in layout.lines() {
+                    let mut before = 0;
+                    if previous_block != Some(line.block()) {
+                        previous_block = Some(line.block());
+                        before = formats[line.block()].lines_before;
+                        next.1 += after;
+                        after = formats[line.block()].lines_after;
+                    }
+                    if is_paged {
+                        next.1 = next.1.min(line_count);
+                        if next.1 + before >= line_count && next.1 > 0 {
+                            next = (next.0 + 1, 0);
+                        }
+                        before = before.min(line_count - 1);
+                    }
+                    next.1 += before;
+                    assert_eq!((line.page(), place_of(line)), next, "document {index}");
+                    next.1 += 1;
+                }
+                let pages = layout.pages().map(|page| page.lines());
+                assert!(pages.into_iter().all(|lines| !lines.is_empty()));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_space_is_too_large_only_on_a_continuous_surface() {
+    let format = ParagraphFormat::new().with_lines_before(u32::MAX);
+    let document = Document::from_iter([Paragraph::from("あ").with_format(format).into()]);
+    let lay_out = |frame| Layout::new(&document, &serif(), &LayoutOptions::new(EM), frame);
+    let layout = lay_out(Frame::continuous(100.0));
+    assert!(matches!(layout, Err(LayoutError::TooLarge)), "{layout:?}");
+    for mode in MODES {
+        let layout = lay_out(Frame::grid(mode, 5, 4)).expect("the document is laid out");
+        assert_eq!((layout.page_count(), layout.line_count()), (1, 1));
+    }
+}

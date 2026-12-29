@@ -43,7 +43,10 @@ fn take(
 }
 
 fn take_size(places: &mut Places, size: Option<Size>, is_last: bool) -> (usize, usize, (f32, f32)) {
-    let (first, rect) = places.take_image(size, is_last);
+    let (page_count, taken) = (places.page_count, places.taken);
+    let rect = places.take_image(size, is_last);
+    let starts_page = places.page_count > page_count;
+    let first = if starts_page { 0 } else { taken };
     let mode = places.frame.writing_mode();
     let (start, end) = rect.along(mode);
     assert_eq!(
@@ -170,7 +173,7 @@ fn a_large_image_is_scaled_down_to_the_page() {
                 width: rect.0,
                 height: rect.1,
             };
-            let (start, end) = places.take_image(Some(size), false).1.along(mode);
+            let (start, end) = places.take_image(Some(size), false).along(mode);
             assert_eq!(end - start, along);
         }
     }
@@ -235,10 +238,107 @@ fn an_image_stays_on_a_page_that_is_smaller_than_a_line() {
             width: 100.0,
             height: 100.0,
         };
-        let rect = places.take_image(Some(size), false).1;
+        let rect = places.take_image(Some(size), false);
         assert_eq!(
             [rect.left, rect.top, rect.right, rect.bottom],
             [0.0, 0.0, 20.0, 20.0]
         );
+    }
+}
+
+/// Takes the places of a paragraph of `lines` with the spaces `before` and `after` it. Returns the
+/// page and the place of each line.
+fn take_paragraph(
+    places: &mut Places,
+    before: usize,
+    lines: usize,
+    after: usize,
+) -> Vec<(usize, usize)> {
+    places.leave_before(before);
+    let taken = (0..lines).map(|_| {
+        let place = places.take_line();
+        (places.page(), place)
+    });
+    let taken = taken.collect();
+    places.leave_after(after);
+    taken
+}
+
+#[test]
+fn a_paragraph_leaves_places_empty_beside_it() {
+    for mode in MODES {
+        let mut places = five_places(mode);
+        // The space before the first paragraph of a page stays.
+        assert_eq!(take_paragraph(&mut places, 1, 1, 1), [(0, 1)]);
+        // The spaces of two paragraphs add up.
+        assert_eq!(take_paragraph(&mut places, 1, 2, 0), [(0, 4), (1, 0)]);
+        // The space before a line does not divide.
+        assert_eq!(take_paragraph(&mut places, 3, 1, 0), [(1, 4)]);
+        assert_eq!(take_paragraph(&mut places, 0, 4, 0)[3], (2, 3));
+        assert_eq!(take_paragraph(&mut places, 1, 1, 0), [(3, 1)]);
+    }
+}
+
+#[test]
+fn the_space_after_a_paragraph_ends_with_the_page() {
+    for mode in MODES {
+        for (lines, after, before, expected) in [
+            (3, 1, 0, (0, 4)),
+            (3, 2, 0, (1, 0)),
+            (3, 9, 0, (1, 0)),
+            (5, 1, 0, (1, 0)),
+            (3, 9, 2, (1, 2)),
+            (3, 1, 1, (1, 1)),
+            (2, 1, 1, (0, 4)),
+        ] {
+            let mut places = five_places(mode);
+            take_paragraph(&mut places, 0, lines, after);
+            let line = take_paragraph(&mut places, before, 1, 0);
+            assert_eq!(line, [expected], "{lines} {after} {before}");
+        }
+        let mut places = five_places(mode);
+        take_paragraph(&mut places, 0, 1, 2);
+        places.end_page();
+        assert_eq!(take_paragraph(&mut places, 0, 1, 0), [(1, 0)]);
+    }
+}
+
+#[test]
+fn a_page_has_a_place_for_the_line_after_a_long_space() {
+    for mode in MODES {
+        for before in [4, 5, 100, usize::MAX] {
+            let mut places = five_places(mode);
+            assert_eq!(take_paragraph(&mut places, before, 1, 0), [(0, 4)]);
+            assert_eq!(take_paragraph(&mut places, before, 1, 0), [(1, 4)]);
+        }
+        let mut places = places(Frame::grid(mode, 10, 1), metrics(TEST_LINE_HEIGHT));
+        assert_eq!(
+            take_paragraph(&mut places, 1, 2, usize::MAX),
+            [(0, 0), (1, 0)]
+        );
+        assert_eq!(take_paragraph(&mut places, 1, 1, 0), [(2, 0)]);
+    }
+}
+
+#[test]
+fn a_continuous_surface_has_every_space_between_two_lines() {
+    let mut places = places(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
+    assert_eq!(take_paragraph(&mut places, 2, 1, 1), [(0, 2)]);
+    places.end_page();
+    assert_eq!(take_paragraph(&mut places, 30, 1, 3), [(0, 34)]);
+    // The space after the last paragraph does not make the surface longer.
+    assert_eq!(places.taken(), 35);
+}
+
+#[test]
+fn an_image_after_a_space_starts_at_a_place() {
+    for mode in MODES {
+        let mut places = five_places(mode);
+        take_paragraph(&mut places, 0, 1, 1);
+        assert_eq!(take(&mut places, (10.0, 24.0), false), (1, 2, (48.0, 72.0)));
+        // The space leaves no place for the image.
+        take_paragraph(&mut places, 0, 1, 1);
+        assert_eq!(take(&mut places, (10.0, 24.0), false), (0, 1, (0.0, 24.0)));
+        assert_eq!(places.page(), 1);
     }
 }

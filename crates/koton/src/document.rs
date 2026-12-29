@@ -218,7 +218,8 @@ impl From<&str> for Paragraph {
     }
 }
 
-/// Where the lines of a [`Paragraph`] stand. By default, they fill the length of the lines.
+/// Where the lines of a [`Paragraph`] stand. By default, they fill the length of the lines, and no
+/// space is around the paragraph.
 ///
 /// The indents are multiples of the font size of the body, and are 0 or more.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -234,6 +235,11 @@ pub struct ParagraphFormat {
     pub rest_indent: f32,
     /// Where the lines end. With `None`, it is where the options of the layout say.
     pub alignment: Option<TextAlignment>,
+    /// The number of lines of the body that are left empty before the paragraph.
+    pub lines_before: u32,
+    /// The number of lines of the body that are left empty after the paragraph. None of them starts
+    /// a page.
+    pub lines_after: u32,
 }
 
 impl ParagraphFormat {
@@ -269,6 +275,18 @@ impl ParagraphFormat {
     /// Sets where the lines end.
     pub fn with_alignment(mut self, alignment: TextAlignment) -> Self {
         self.alignment = Some(alignment);
+        self
+    }
+
+    /// Sets the number of empty lines before the paragraph.
+    pub fn with_lines_before(mut self, lines: u32) -> Self {
+        self.lines_before = lines;
+        self
+    }
+
+    /// Sets the number of empty lines after the paragraph.
+    pub fn with_lines_after(mut self, lines: u32) -> Self {
+        self.lines_after = lines;
         self
     }
 

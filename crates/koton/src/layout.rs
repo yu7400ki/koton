@@ -147,9 +147,9 @@ impl Layout {
                 Block::Paragraph(paragraph) => {
                     let format = paragraph.format();
                     let alignment = options.line_alignment(format.alignment, room);
-                    let format = LineFormat::new(format, measure, alignment);
-                    let composed = compose_paragraph(style, paragraph, format, segmenter);
-                    builder.push_paragraph(index, composed);
+                    let line_format = LineFormat::new(format, measure, alignment);
+                    let composed = compose_paragraph(style, paragraph, line_format, segmenter);
+                    builder.push_paragraph(index, composed, format);
                 }
                 Block::Image(image) => {
                     builder.push_image(index, image, last_content == Some(index));
