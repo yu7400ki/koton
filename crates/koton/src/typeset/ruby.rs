@@ -178,10 +178,6 @@ impl BasePlace {
     }
 }
 
-/// The number of ruby characters by which ruby at an edge of the line may
-/// cover the kana next to its base.
-const EDGE_RUBY_OVERHANG: f32 = 1.5;
-
 /// The start of ruby relative to its first base cluster on the line.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct PlacedRuby {
@@ -195,32 +191,15 @@ pub(super) struct PlacedRuby {
 impl ClusteredParagraph {
     /// Returns how far a ruby may reach over `gap` and the cluster at `index`,
     /// which stands before the base when `before`.
-    ///
-    /// Ruby whose base stands at the other edge of the line reaches farther
-    /// over a kana.
-    fn ruby_room(
-        &self,
-        gap: f32,
-        index: usize,
-        before: bool,
-        at_edge: bool,
-        font_size: f32,
-    ) -> f32 {
+    fn ruby_room(&self, gap: f32, index: usize, before: bool, font_size: f32) -> f32 {
         let cluster = &self.clusters[index];
-        let ruby_em = Font::annotation_font_size(font_size);
-        let limit = if at_edge && cluster.class == CharacterClass::Kana {
-            EDGE_RUBY_OVERHANG * ruby_em
-        } else {
-            ruby_em
-        };
-        let overhang = if cluster.emphasis {
+        // The band next to the body has the ruby or the mark of the cluster.
+        let overhang = if cluster.emphasis || self.is_ruby_base(index) {
             0.0
-        } else if at_edge && cluster.class == CharacterClass::Kana {
-            limit
         } else {
             cluster.class.ruby_overhang(before) * font_size
         };
-        (gap + overhang.min(cluster.extent)).min(limit)
+        (gap + overhang.min(cluster.extent)).min(Font::annotation_font_size(font_size))
     }
 
     /// Places the ruby of `line` and widens the gaps beside bases whose ruby
@@ -275,17 +254,16 @@ impl ClusteredParagraph {
             let original_gap = line.gaps[first - start].natural;
             let at_end = base_end == bases_end;
             let font_size = measure.font_size;
-            let room_before = |at_edge: bool| {
-                if first == start {
-                    return 0.0;
-                }
-                self.ruby_room(original_gap, first - 1, true, at_edge, font_size)
+            let room_before = if first == start {
+                0.0
+            } else {
+                self.ruby_room(original_gap, first - 1, true, font_size)
             };
             let room_after = if at_end {
                 0.0
             } else {
                 let gap = line.gaps[base_end - start].width;
-                self.ruby_room(gap, base_end, false, first == start, font_size)
+                self.ruby_room(gap, base_end, false, font_size)
             };
             let nearest_start = previous.as_ref().map(|previous| {
                 let distance = match previous {
@@ -296,31 +274,29 @@ impl ClusteredParagraph {
                 previous.end + distance
             });
             let current_gap = line.gaps[first - start].width;
-            let gap_with = |before: f32, room: f32| {
+            let gap_with = |before: f32| {
                 let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
                 current_gap
-                    .max(original_gap + (before - room).max(0.0))
+                    .max(original_gap + (before - room_before).max(0.0))
                     .max(apart)
             };
 
             let half = excess / 2.0;
-            let mut room = room_before(false);
             let before = if is_long {
                 let place = if first == start {
                     BasePlace::LineStart
                 } else if !at_end {
                     BasePlace::Inside {
-                        before: nearest_start.map_or(room, |nearest| {
-                            between_zero_and(room, pen + current_gap - nearest)
+                        before: nearest_start.map_or(room_before, |nearest| {
+                            between_zero_and(room_before, pen + current_gap - nearest)
                         }),
                         after: room_after,
                     }
                 } else if text_end == TextEnd::Paragraph
-                    && measure.holds(pen + gap_with(half, room) + base + half)
+                    && measure.holds(pen + gap_with(half) + base + half)
                 {
                     BasePlace::BeforeRoom
                 } else {
-                    room = room_before(true);
                     BasePlace::LineEnd
                 };
                 place.excess_before(excess)
@@ -336,9 +312,9 @@ impl ClusteredParagraph {
 
             if first > start {
                 let gap = &mut line.gaps[first - start];
-                gap.width = gap_with(before, room);
+                gap.width = gap_with(before);
                 pen += gap.width;
-                gap.keep(original_gap.min(before) + (before - room).max(0.0));
+                gap.keep(original_gap.min(before) + (before - room_before).max(0.0));
             }
             if let (Some(previous), Some(nearest)) = (&previous, nearest_start) {
                 let mut slack = (pen - before - nearest).max(0.0);
@@ -670,6 +646,41 @@ mod tests {
     }
 
     #[test]
+    fn long_ruby_covers_one_ruby_character_of_a_space_and_a_kana_together() {
+        for font in test_fonts() {
+            let runs = Paragraph::new()
+                .text("の")
+                .ruby("A", "かきくけこ")
+                .text("の");
+            let page = &layout_runs(&font, runs, horizontal_options(160.0, 200.0))[0];
+            let body = &page.body.upright;
+            let width = glyph_h_advance(&font, body[1].glyph_id, TEST_FONT_SIZE);
+            // A quarter of an em is between the scripts, and the ruby takes it.
+            let expected = 16.0 + 4.0 + ((40.0 - width) / 2.0 - 8.0);
+            assert!((body[1].x - expected).abs() < 0.01, "{body:?}");
+            assert!((body[2].x - expected - width - expected + 16.0).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn long_ruby_does_not_cover_a_character_with_ruby() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("あの", "か")
+                .ruby("掌", "かきく")
+                .text("山"),
+            &[0.0, 16.0, 36.0, 56.0],
+            &[12.0, 32.0, 40.0, 48.0],
+        );
+        // The space before a base is not a part of it.
+        assert_starts(
+            Paragraph::new().ruby("掌", "かきくけ").ruby("　山", "や"),
+            &[0.0, 24.0, 40.0],
+            &[0.0, 8.0, 16.0, 24.0, 44.0],
+        );
+    }
+
+    #[test]
     fn rubies_that_fit_their_bases_keep_the_line_solid() {
         assert_starts(
             Paragraph::new()
@@ -986,11 +997,12 @@ mod tests {
         );
     }
 
+    /// JLREQ 3.3.8.
     #[test]
-    fn long_ruby_at_a_line_edge_covers_more_of_a_kana() {
+    fn long_ruby_at_a_line_edge_covers_one_ruby_character_of_a_kana() {
         assert_starts(
             Paragraph::new().ruby("掌", "てのひら").text("の山"),
-            &[0.0, 20.0, 36.0],
+            &[0.0, 24.0, 40.0],
             &[0.0, 8.0, 16.0, 24.0],
         );
         assert_starts(
@@ -999,7 +1011,7 @@ mod tests {
                 .ruby("掌", "てのひら")
                 .text("山"),
             &[
-                0.0, 16.0, 30.0, 46.0, 60.0, 76.0, 92.0, 108.0, 124.0, 144.0, 0.0,
+                0.0, 16.0, 28.0, 44.0, 56.0, 72.0, 88.0, 104.0, 120.0, 144.0, 0.0,
             ],
             &[128.0, 136.0, 144.0, 152.0],
         );
