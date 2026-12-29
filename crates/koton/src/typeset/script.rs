@@ -6,7 +6,7 @@ use harfrust::Script as ScriptTag;
 use icu_properties::props::{GeneralCategory, GeneralCategoryGroup, Script};
 use icu_properties::{CodePointMapData, PropertyNamesShort};
 
-use super::character_class::{CharacterClass, is_japanese_width};
+use super::character_class::CharacterClass;
 
 /// The script of characters that are shaped together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,29 +17,26 @@ pub(super) enum ShapingScript {
 }
 
 impl ShapingScript {
-    /// Returns the script of `character`, which has `class`, or `None` when it takes that of the
-    /// letters beside it.
-    fn of(character: char, class: CharacterClass) -> Option<Self> {
-        if class == CharacterClass::Kana {
-            return Some(Self::Japanese);
-        }
-        if character.is_ascii_alphabetic() {
-            return Some(Self::Other(Script::Latin));
-        }
-        if character.is_ascii() {
-            return class.has_japanese_form().then_some(Self::Japanese);
-        }
+    /// Returns the script of `character`, which has `class`.
+    ///
+    /// Western digits and marks are Latin beside any other character, so that they look the same
+    /// everywhere in a text. Digits that stand upright in a vertical line are Japanese.
+    pub(super) fn of(character: char, class: CharacterClass) -> Self {
         match CodePointMapData::<Script>::new().get(character) {
-            _ if class.has_japanese_form() => Some(Self::Japanese),
-            Script::Han | Script::Hiragana | Script::Katakana | Script::Bopomofo => {
-                Some(Self::Japanese)
-            }
-            Script::Common | Script::Inherited | Script::Unknown => {
-                is_japanese_width(character).then_some(Self::Japanese)
-            }
+            Script::Han | Script::Hiragana | Script::Katakana | Script::Bopomofo => Self::Japanese,
+            Script::Common | Script::Inherited | Script::Unknown => Self::without_letter(class),
             // A mark without a letter of its own.
-            _ if is_mark(character) => None,
-            script => Some(Self::Other(script)),
+            _ if is_mark(character) => Self::without_letter(class),
+            script => Self::Other(script),
+        }
+    }
+
+    /// Returns the script of a character of `class` that does not belong to one script.
+    fn without_letter(class: CharacterClass) -> Self {
+        if class.is_western() || class == CharacterClass::WesternSpace {
+            Self::Other(Script::Latin)
+        } else {
+            Self::Japanese
         }
     }
 
@@ -62,37 +59,6 @@ fn is_mark(character: char) -> bool {
     GeneralCategoryGroup::Mark.contains(category)
 }
 
-/// Returns the scripts of `characters`, which have the classes beside them.
-///
-/// Digits, spaces, and marks between two Japanese characters take the script of the letter before
-/// them, or of the first one after them. Without a letter there, they are Japanese.
-pub(super) fn shaping_scripts(
-    characters: impl Iterator<Item = (char, CharacterClass)>,
-) -> Vec<ShapingScript> {
-    let mut scripts = Vec::with_capacity(characters.size_hint().0);
-    // The first character without a script of its own after a Japanese one.
-    let mut start = 0;
-    let mut letter = None;
-    for (character, class) in characters {
-        match ShapingScript::of(character, class) {
-            Some(ShapingScript::Japanese) => {
-                scripts.push(ShapingScript::Japanese);
-                start = scripts.len();
-                letter = None;
-            }
-            Some(script) => {
-                if letter.is_none() {
-                    scripts[start..].fill(script);
-                }
-                scripts.push(script);
-                letter = Some(script);
-            }
-            None => scripts.push(letter.unwrap_or(ShapingScript::Japanese)),
-        }
-    }
-    scripts
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::character_class::classify;
@@ -102,11 +68,11 @@ mod tests {
     /// Returns a letter for the script of each character of `text`.
     fn scripts(text: &str) -> String {
         let characters: Vec<char> = text.chars().collect();
-        let classes = characters.iter().enumerate().map(|(index, &character)| {
+        let scripts = characters.iter().enumerate().map(|(index, &character)| {
             let before = index.checked_sub(1).map(|index| characters[index]);
             let after = characters.get(index + 1).copied();
             let class = classify(character, before, after, WritingMode::HorizontalTb);
-            (character, class)
+            ShapingScript::of(character, class)
         });
         let letter = |script| match script {
             ShapingScript::Japanese => 'J',
@@ -116,27 +82,24 @@ mod tests {
             ShapingScript::Other(Script::Hangul) => 'H',
             ShapingScript::Other(_) => '?',
         };
-        shaping_scripts(classes).into_iter().map(letter).collect()
+        scripts.map(letter).collect()
     }
 
     #[test]
-    fn marks_and_digits_have_the_script_of_the_letters_beside_them() {
+    fn western_digits_and_marks_are_latin_beside_every_character() {
         for (text, expected) in [
             ("あア漢ー々ｱ", "JJJJJJ"),
             ("AIの", "LLJ"),
             ("(A4) の", "LLLLLJ"),
             ("の“A”の", "JLLLJ"),
-            ("12か34", "JJJJJ"),
-            ("Aか12か", "LJJJJ"),
-            ("か 12 か", "JJJJJJ"),
-            ("か 12 A 34か", "JLLLLLLLLJ"),
-            ("Aα5ж-한", "LGGCCH"),
-            ("5α", "GG"),
-            ("→A→", "LLL"),
-            ("→あ→", "JJJ"),
+            ("の“あ”の", "JJJJJ"),
+            ("12か3,456円", "LLJLLLLLJ"),
+            ("か 12 か", "JLLLLJ"),
+            ("Aα5ж-한", "LGLCLH"),
+            ("5°５°", "LLJJ"),
+            ("A→①♪", "LJJJ"),
             ("don’t", "LLLLL"),
-            ("ne\u{301}e", "LLLL"),
-            ("か\u{711}か", "JJJ"),
+            ("か\u{301}か", "JJJ"),
         ] {
             assert_eq!(scripts(text), expected, "{text}");
         }

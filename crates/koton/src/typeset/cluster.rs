@@ -13,7 +13,7 @@ use super::dash::DashGlyphs;
 use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_group, place_run};
 use super::ruby::Ruby;
-use super::script::{ShapingScript, shaping_scripts};
+use super::script::ShapingScript;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
@@ -147,7 +147,8 @@ struct Piece {
 }
 
 impl Piece {
-    /// Sets the class that the characters beside the piece and its setting give to it.
+    /// Sets the class that the characters beside the piece and its setting give to it, and its
+    /// script.
     fn classify(&mut self, mode: WritingMode) {
         let &mut Self {
             first,
@@ -160,6 +161,7 @@ impl Piece {
             Setting::Group | Setting::Upright => classify_upright(first, before, after),
             Setting::Horizontal | Setting::Sideways => classify(first, before, after, mode),
         };
+        self.script = ShapingScript::of(first, self.class);
     }
 }
 
@@ -191,7 +193,7 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
         let (start, end) = (boundaries[characters.start], boundaries[characters.end]);
         let first = firsts[characters.start];
         let is_dash = dashes[characters.start] && end - start == first.len_utf8();
-        Piece {
+        let mut piece = Piece {
             start,
             end,
             first,
@@ -200,11 +202,14 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
             setting: if is_dash { Setting::Dash } else { setting },
             class: CharacterClass::Symbol,
             script: ShapingScript::Japanese,
-        }
+        };
+        piece.classify(mode);
+        piece
     };
     if mode == WritingMode::HorizontalTb {
-        let pieces = (0..firsts.len()).map(|index| piece(index..index + 1, Setting::Horizontal));
-        return classified(pieces.collect(), mode);
+        return (0..firsts.len())
+            .map(|index| piece(index..index + 1, Setting::Horizontal))
+            .collect();
     }
     let is_sideways: Vec<bool> = boundaries
         .windows(2)
@@ -226,7 +231,7 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
         }
     };
     let settings: Vec<_> = firsts.iter().zip(&boundaries).map(setting).collect();
-    let pieces = oriented_parts(&firsts, &is_sideways, &settings, is_divided)
+    oriented_parts(&firsts, &is_sideways, &settings, is_divided)
         .into_iter()
         .map(|part| {
             let setting = match part.orientation {
@@ -235,21 +240,8 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
                 Orientation::Group => Setting::Group,
             };
             piece(part.characters, setting)
-        });
-    classified(pieces.collect(), mode)
-}
-
-/// Returns `pieces`, which are all of a paragraph, with their classes and scripts.
-fn classified(mut pieces: Vec<Piece>, mode: WritingMode) -> Vec<Piece> {
-    for piece in &mut pieces {
-        piece.classify(mode);
-    }
-    let characters = pieces.iter().map(|piece| (piece.first, piece.class));
-    let scripts = shaping_scripts(characters);
-    for (piece, script) in pieces.iter_mut().zip(scripts) {
-        piece.script = script;
-    }
-    pieces
+        })
+        .collect()
 }
 
 /// Shapes pieces and collects their clusters.

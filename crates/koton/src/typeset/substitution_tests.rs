@@ -809,23 +809,20 @@ fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
     let font = test_font();
     let place = |text: &str, start| (text.to_owned(), start);
     // The font has no glyph for U+0711.
-    assert_eq!(
-        glyph_places(&font, "あ\t\u{711}い"),
-        [place("あ", 0.0), place("\t\u{711}", 2.0), place("い", 3.0)]
-    );
-    // Shaping puts the glyphs of a grapheme in the reverse order after a Hebrew letter.
-    assert_eq!(
-        glyph_places(&font, "\u{5E9}\t\u{711}い"),
-        [
-            place("\u{5E9}", 0.0),
-            place("\t\u{711}", 1.0),
-            place("い", 2.0)
-        ]
-    );
+    for letter in ["あ", "\u{5E9}"] {
+        assert_eq!(
+            glyph_places(&font, [letter, "\t\u{711}い"].concat().as_str()),
+            [
+                place(letter, 0.0),
+                place("\t\u{711}", 2.0),
+                place("い", 3.0)
+            ]
+        );
+    }
     // The font has a glyph for the mark.
     assert_eq!(
         glyph_places(&font, "あ\t\u{3099}い"),
-        [place("あ", 0.0), place("\t\u{3099}", 2.0), place("い", 2.0)]
+        [place("あ", 0.0), place("\u{3099}", 2.0), place("い", 2.0)]
     );
 }
 

@@ -6,7 +6,7 @@ use harfrust::Direction;
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
-use super::script::{ShapingScript, shaping_scripts};
+use super::script::ShapingScript;
 use super::shape::{Shaping, shape_group, shape_run};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
@@ -250,26 +250,16 @@ fn classified_parts(
     parts: impl Iterator<Item = (usize, Orientation)>,
     mode: WritingMode,
 ) -> Vec<TextPart> {
-    let characters: Vec<_> = parts
+    parts
         .map(|(start, orientation)| {
-            let character = text[start..].chars().next().unwrap_or_default();
             let class = part_class(text, start, orientation, mode);
-            (start, orientation, character, class)
-        })
-        .collect();
-    let scripts = shaping_scripts(
-        characters
-            .iter()
-            .map(|&(_, _, character, class)| (character, class)),
-    );
-    characters
-        .into_iter()
-        .zip(scripts)
-        .map(|((start, orientation, _, class), script)| TextPart {
-            start,
-            orientation,
-            class,
-            script,
+            let character = text[start..].chars().next().unwrap_or_default();
+            TextPart {
+                start,
+                orientation,
+                class,
+                script: ShapingScript::of(character, class),
+            }
         })
         .collect()
 }

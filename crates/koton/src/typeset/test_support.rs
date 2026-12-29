@@ -15,7 +15,7 @@ use super::character_class::classify;
 use super::line::{Justification, Measure};
 use super::line_break::TextLine;
 use super::line_format::{Alignment, LineFormat};
-use super::script::{ShapingScript, shaping_scripts};
+use super::script::ShapingScript;
 use super::shape::{RunGlyph, Shaping, ShapingFont, shape_run};
 use super::style::TextStyle;
 
@@ -307,16 +307,15 @@ pub(super) fn shape_letters(
     font_size: f32,
     direction: Direction,
 ) -> Vec<RunGlyph> {
-    let class = |character| classify(character, None, None, WritingMode::HorizontalTb);
-    let scripts = shaping_scripts(text.chars().map(|character| (character, class(character))));
-    let is_other = |script: &&ShapingScript| **script != ShapingScript::Japanese;
-    let script = scripts
-        .iter()
-        .find(is_other)
-        .unwrap_or(&ShapingScript::Japanese);
+    let mut scripts = text.chars().map(|character| {
+        let class = classify(character, None, None, WritingMode::HorizontalTb);
+        ShapingScript::of(character, class)
+    });
+    let is_other = |script: &ShapingScript| *script != ShapingScript::Japanese;
+    let script = scripts.find(is_other).unwrap_or(ShapingScript::Japanese);
     let shaping = Shaping {
         direction,
-        script: *script,
+        script,
         has_ligatures: true,
     };
     shape_run(font, text, font_size, shaping)
