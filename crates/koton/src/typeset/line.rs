@@ -1211,7 +1211,7 @@ mod tests {
     }
 
     fn shape_width(font: &Font, text: &str) -> f32 {
-        super::super::shape::shape_with_direction(
+        super::super::test_support::shape_letters(
             font.face(),
             text,
             1.0,

@@ -3,16 +3,14 @@
 use std::ops::Range;
 
 use super::annotation::LineGlyph;
-use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
+use super::character_class::CharacterClass;
 use super::cluster::ClusteredParagraph;
 use super::line::{ComposedLine, Measure, TextEnd, TextStart};
 use super::line_break::TextLine;
-use super::orientation::{ShapedGlyph, ShapedText, TextPart, shape_text};
+use super::orientation::{ShapedGlyph, ShapedText, shape_text};
 use super::style::TextStyle;
-use super::word::Orientation;
 use crate::drawing::Role;
 use crate::font::Font;
-use crate::options::WritingMode;
 
 /// Ruby text over the clusters from `first` to `end`, which leave out the
 /// spaces that the base starts with unless it has only spaces.
@@ -60,7 +58,7 @@ impl Ruby {
             first: clusters.start,
             end: clusters.end,
             extent: shaped.extent,
-            openings: ruby_openings(text, &shaped, style.mode),
+            openings: ruby_openings(&shaped),
             glyphs: shaped.glyphs,
             text_start,
         }
@@ -94,22 +92,6 @@ impl Ruby {
     }
 }
 
-/// Returns the class of the part of the ruby `text`.
-fn ruby_class(text: &str, part: TextPart, mode: WritingMode) -> CharacterClass {
-    let mut following = text[part.start..].chars();
-    let character = following.next().unwrap_or_default();
-    if is_dash_character(character) {
-        return CharacterClass::Inseparable;
-    }
-    let before = text[..part.start].chars().next_back();
-    let is_upright = part.orientation != Orientation::Sideways;
-    if mode == WritingMode::VerticalRl && is_upright {
-        classify_upright(character, before, following.next())
-    } else {
-        classify(character, before, following.next(), mode)
-    }
-}
-
 /// Returns whether ruby characters of these classes are read or drawn as one,
 /// as in Western words, numbers with their symbols, ellipses and dashes.
 fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
@@ -132,18 +114,13 @@ fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
 
 /// Returns the indexes of the glyphs that start a part of the ruby `text`, except between two parts
 /// that stay together.
-fn ruby_openings(text: &str, shaped: &ShapedText, mode: WritingMode) -> Vec<usize> {
-    let ShapedText { glyphs, parts, .. } = shaped;
-    let classes: Vec<_> = parts
-        .iter()
-        .map(|&part| ruby_class(text, part, mode))
-        .collect();
+fn ruby_openings(ShapedText { glyphs, parts, .. }: &ShapedText) -> Vec<usize> {
     let part_of =
         |glyph: &ShapedGlyph| parts.partition_point(|part| part.start <= glyph.text.start) - 1;
     (1..glyphs.len())
         .filter(|&index| {
             let (previous, part) = (part_of(&glyphs[index - 1]), part_of(&glyphs[index]));
-            previous != part && !stay_together(classes[previous], classes[part])
+            previous != part && !stay_together(parts[previous].class, parts[part].class)
         })
         .collect()
 }
@@ -432,7 +409,6 @@ fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) ->
 
 #[cfg(test)]
 mod tests {
-    use super::super::shape::shape_with_direction;
     use super::super::test_support::*;
     use super::{BasePlace, between_zero_and};
     use crate::document::Paragraph;
@@ -935,8 +911,7 @@ mod tests {
                 }
                 for word in words {
                     let origins = ruby_origins(&font, "漢字漢字", word, vertical);
-                    let shaped =
-                        shape_with_direction(font.face(), word, 8.0, Direction::LeftToRight);
+                    let shaped = shape_letters(font.face(), word, 8.0, Direction::LeftToRight);
                     let length: f32 = shaped.iter().map(|glyph| glyph.advance).sum();
                     assert_eq!(origins.len(), shaped.len());
                     for (origin, glyph) in origins.iter().zip(&shaped) {
@@ -954,7 +929,7 @@ mod tests {
     #[test]
     fn western_words_beside_kana_are_spread_as_one_character() {
         let font = test_font();
-        let width: f32 = shape_with_direction(font.face(), "AB", 8.0, Direction::LeftToRight)
+        let width: f32 = shape_letters(font.face(), "AB", 8.0, Direction::LeftToRight)
             .iter()
             .map(|glyph| glyph.advance)
             .sum();
@@ -962,7 +937,7 @@ mod tests {
         let space = (64.0 - width - 16.0) / 3.0;
         let first = glyph_h_advance(
             &font,
-            shape_with_direction(font.face(), "A", 8.0, Direction::LeftToRight)[0].glyph_id,
+            shape_letters(font.face(), "A", 8.0, Direction::LeftToRight)[0].glyph_id,
             8.0,
         );
         assert!((origins[0] - space / 2.0).abs() < 0.01, "{origins:?}");
@@ -1455,7 +1430,7 @@ mod tests {
     fn vertical_ruby_uses_body_cluster_orientation_rules() {
         let font = test_font();
         let annotation_font_size = TEST_FONT_SIZE / 2.0;
-        let expected = shape_with_direction(
+        let expected = shape_letters(
             font.face(),
             "A‘",
             annotation_font_size,

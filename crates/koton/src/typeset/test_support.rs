@@ -11,10 +11,12 @@ use crate::layout::{Layout, Page};
 use crate::options::{Frame, LayoutOptions, WritingMode};
 use crate::position::TextPosition;
 
+use super::character_class::classify;
 use super::line::{Justification, Measure};
 use super::line_break::TextLine;
 use super::line_format::{Alignment, LineFormat};
-use super::shape::shape_with_direction;
+use super::script::{ShapingScript, shaping_scripts};
+use super::shape::{RunGlyph, ShapingFont, shape_with_direction};
 use super::style::TextStyle;
 
 const SERIF: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSerif-Regular.otf");
@@ -139,7 +141,7 @@ pub(crate) fn justified(measure: Measure) -> LineFormat {
 
 /// Returns the advances of the glyphs of `text` in a horizontal line.
 pub(crate) fn horizontal_advances(font: &Font, text: &str, font_size: f32) -> Vec<f32> {
-    shape_with_direction(font.face(), text, font_size, Direction::LeftToRight)
+    shape_letters(font.face(), text, font_size, Direction::LeftToRight)
         .iter()
         .map(|glyph| glyph.advance)
         .collect()
@@ -295,4 +297,21 @@ pub(crate) fn line_text<'a>(text: &'a str, lines: &[TextLine], index: usize) -> 
         .get(index + 1)
         .map_or(text.len(), |next| next.start_byte);
     &text[start..end]
+}
+
+/// Shapes `text` in the script of its first letter that is not Japanese, if it has one.
+pub(super) fn shape_letters(
+    font: &ShapingFont,
+    text: &str,
+    font_size: f32,
+    direction: Direction,
+) -> Vec<RunGlyph> {
+    let class = |character| classify(character, None, None, WritingMode::HorizontalTb);
+    let scripts = shaping_scripts(text.chars().map(|character| (character, class(character))));
+    let is_other = |script: &&ShapingScript| **script != ShapingScript::Japanese;
+    let script = scripts
+        .iter()
+        .find(is_other)
+        .unwrap_or(&ShapingScript::Japanese);
+    shape_with_direction(font, text, font_size, direction, *script)
 }

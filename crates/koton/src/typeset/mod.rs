@@ -16,6 +16,7 @@ mod outline;
 #[cfg(test)]
 mod random_text_tests;
 mod ruby;
+mod script;
 mod section;
 mod shape;
 mod spacing;

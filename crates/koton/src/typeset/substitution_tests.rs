@@ -894,11 +894,12 @@ fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
         });
         let start = caret.expect("a line").rect.left;
         assert!((start - EM).abs() < 0.01, "{start}");
-        // After Hebrew letters, the box of U+10D6B has no width and stands before the full stop.
-        let text = "\u{5E9}。\u{10D6B}い";
-        let layout = lay_out(&font, text.into(), HorizontalTb, 20);
-        let extent = start_of(&layout, text, 'い') - start_of(&layout, text, '。');
-        assert!((extent - EM).abs() < 0.01, "{extent}");
+        // The box of U+10D6B has the same width after Hebrew letters as after Japanese ones.
+        let [hebrew, japanese] = ["\u{5E9}。\u{10D6B}い", "あ。\u{10D6B}い"].map(|text| {
+            let layout = lay_out(&font, text.into(), HorizontalTb, 20);
+            start_of(&layout, text, 'い') - start_of(&layout, text, '。')
+        });
+        assert!((hebrew - japanese).abs() < 0.01, "{hebrew} {japanese}");
         // The glyph of the bracket is one of those for the mark before it. The invisible glyph of
         // U+200C, which the bracket has instead, is not narrow punctuation.
         let text = "\u{10D69}（\u{35D}\u{200C}い";

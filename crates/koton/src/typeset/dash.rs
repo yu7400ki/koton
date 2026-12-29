@@ -4,6 +4,7 @@ use harfrust::Direction;
 
 use super::measures::Ink;
 use super::orientation::{ShapedGlyph, place_run};
+use super::script::ShapingScript;
 use super::shape::{ShapingFont, shape_with_direction};
 use super::style::TextStyle;
 use crate::options::WritingMode;
@@ -106,7 +107,13 @@ impl DashMeasures {
 /// Returns whether one glyph draws two of [`DASH`].
 fn joins_dashes(face: &ShapingFont) -> bool {
     let text = String::from_iter([DASH; 2]);
-    let glyphs = shape_with_direction(face, &text, 1.0, Direction::LeftToRight);
+    let glyphs = shape_with_direction(
+        face,
+        &text,
+        1.0,
+        Direction::LeftToRight,
+        ShapingScript::Japanese,
+    );
     matches!(&glyphs[..], [glyph] if glyph.glyph_id != 0 && face.ink(glyph.glyph_id).is_some())
 }
 
@@ -133,7 +140,14 @@ pub(super) enum DashPart<'a> {
 impl DashGlyphs {
     pub(super) fn shape(style: TextStyle<'_>) -> Self {
         let font_size = style.font_size;
-        let shape = |text: &[char]| place_run(style, &String::from_iter(text), true);
+        let shape = |text: &[char]| {
+            place_run(
+                style,
+                &String::from_iter(text),
+                ShapingScript::Japanese,
+                true,
+            )
+        };
         let DashMeasures { form, single, .. } = style.font.measures().dash;
         let single = single.map(|character| {
             let (extent, mut glyphs) = shape(&[character]);

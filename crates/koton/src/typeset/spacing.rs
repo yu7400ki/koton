@@ -81,6 +81,12 @@ impl CharacterClass {
         )
     }
 
+    /// Returns whether clusters of this class look the same beside Western letters as in Japanese
+    /// text.
+    pub(super) fn has_japanese_form(self) -> bool {
+        self.is_half_body() || matches!(self, Self::Dividing | Self::Hyphen | Self::Inseparable)
+    }
+
     /// Returns the distance in ems from the start of the full-width cell to the body.
     pub(super) fn body_offset(self) -> f32 {
         match self {

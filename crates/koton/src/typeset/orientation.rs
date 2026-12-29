@@ -5,6 +5,8 @@ use std::ops::Range;
 use harfrust::Direction;
 use icu_segmenter::GraphemeClusterSegmenter;
 
+use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
+use super::script::{ShapingScript, shaping_scripts};
 use super::shape::{shape_group, shape_with_direction};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
@@ -63,12 +65,13 @@ pub(super) struct ShapedGlyph {
     pub(super) advance: f32,
 }
 
-/// Shapes `text`, whose clusters share an orientation, from the start of a line.
+/// Shapes `text`, whose clusters share `script` and an orientation, from the start of a line.
 ///
 /// `sideways` applies to vertical lines.
 pub(super) fn place_run(
     style: TextStyle<'_>,
     text: &str,
+    script: ShapingScript,
     sideways: bool,
 ) -> (f32, Vec<ShapedGlyph>) {
     let TextStyle {
@@ -81,7 +84,7 @@ pub(super) fn place_run(
         _ => Direction::LeftToRight,
     };
     let center = font.column_center(font_size);
-    let shaped = shape_with_direction(font.face(), text, font_size, shaping_direction);
+    let shaped = shape_with_direction(font.face(), text, font_size, shaping_direction, script);
     let extent = shaped.iter().map(|glyph| glyph.advance).sum();
     // The glyphs that stand for the same characters move together.
     let mut shift = (0.0, 0.0);
@@ -163,6 +166,8 @@ pub(super) struct ShapedText {
 pub(super) struct TextPart {
     pub(super) start: usize,
     pub(super) orientation: Orientation,
+    pub(super) class: CharacterClass,
+    script: ShapingScript,
 }
 
 /// Shapes `text` as one line, whose words stand in a vertical line like those of the body.
@@ -174,16 +179,22 @@ pub(super) fn shape_text(style: TextStyle<'_>, text: &str) -> ShapedText {
         parts: text_parts(style, text, &boundaries),
     };
     let is_joined = |left: &TextPart, right: &TextPart| {
-        left.orientation == right.orientation && left.orientation != Orientation::Group
+        (left.orientation, left.script) == (right.orientation, right.script)
+            && left.orientation != Orientation::Group
     };
     let mut starts = result.parts.iter().map(|part| part.start).skip(1);
     for run in result.parts.chunk_by(is_joined) {
-        let start = run[0].start;
+        let TextPart {
+            start,
+            orientation,
+            script,
+            ..
+        } = run[0];
         let end = starts.nth(run.len() - 1).unwrap_or(text.len());
         let text = &text[start..end];
-        let (extent, glyphs) = match run[0].orientation {
-            Orientation::Upright => place_run(style, text, false),
-            Orientation::Sideways => place_run(style, text, true),
+        let (extent, glyphs) = match orientation {
+            Orientation::Upright => place_run(style, text, script, false),
+            Orientation::Sideways => place_run(style, text, script, true),
             Orientation::Group => (style.font_size, place_group(style, text)),
         };
         let offset = result.extent;
@@ -208,24 +219,70 @@ fn text_parts(style: TextStyle<'_>, text: &str, boundaries: &[usize]) -> Vec<Tex
         .windows(2)
         .map(|bounds| &text[bounds[0]..bounds[1]]);
     if style.mode == WritingMode::HorizontalTb {
-        let part = |&start: &usize| TextPart {
-            start,
-            orientation: Orientation::Upright,
-        };
-        return boundaries[..clusters.len()].iter().map(part).collect();
+        let starts = boundaries[..clusters.len()].iter();
+        let parts = starts.map(|&start| (start, Orientation::Upright));
+        return classified_parts(text, parts, style.mode);
     }
     let characters: Vec<char> = clusters.clone().filter_map(|c| c.chars().next()).collect();
     let is_sideways: Vec<bool> = clusters
         .map(|cluster| style.font.is_sideways_cluster(cluster))
         .collect();
     let settings = vec![None; characters.len()];
-    oriented_parts(&characters, &is_sideways, &settings, |_| false)
+    let parts = oriented_parts(&characters, &is_sideways, &settings, |_| false)
         .into_iter()
-        .map(|part| TextPart {
-            start: boundaries[part.characters.start],
-            orientation: part.orientation,
+        .map(|part| (boundaries[part.characters.start], part.orientation));
+    classified_parts(text, parts, style.mode)
+}
+
+/// Returns the parts of `text` that have the starts and the orientations `parts`.
+fn classified_parts(
+    text: &str,
+    parts: impl Iterator<Item = (usize, Orientation)>,
+    mode: WritingMode,
+) -> Vec<TextPart> {
+    let characters: Vec<_> = parts
+        .map(|(start, orientation)| {
+            let character = text[start..].chars().next().unwrap_or_default();
+            let class = part_class(text, start, orientation, mode);
+            (start, orientation, character, class)
+        })
+        .collect();
+    let scripts = shaping_scripts(
+        characters
+            .iter()
+            .map(|&(_, _, character, class)| (character, class)),
+    );
+    characters
+        .into_iter()
+        .zip(scripts)
+        .map(|((start, orientation, _, class), script)| TextPart {
+            start,
+            orientation,
+            class,
+            script,
         })
         .collect()
+}
+
+/// Returns the class of the part of `text` that starts at `start`.
+fn part_class(
+    text: &str,
+    start: usize,
+    orientation: Orientation,
+    mode: WritingMode,
+) -> CharacterClass {
+    let mut following = text[start..].chars();
+    let character = following.next().unwrap_or_default();
+    if is_dash_character(character) {
+        return CharacterClass::Inseparable;
+    }
+    let before = text[..start].chars().next_back();
+    let is_upright = orientation != Orientation::Sideways;
+    if mode == WritingMode::VerticalRl && is_upright {
+        classify_upright(character, before, following.next())
+    } else {
+        classify(character, before, following.next(), mode)
+    }
 }
 
 #[cfg(test)]
@@ -270,8 +327,7 @@ mod tests {
             let result = layout_pages(&font, &paragraph_document(&[text]), &options);
             let page = &result[0];
             let sideways = &page.body.sideways;
-            let horizontal =
-                shape_with_direction(font.face(), text, font_size, Direction::LeftToRight);
+            let horizontal = shape_letters(font.face(), text, font_size, Direction::LeftToRight);
             assert_eq!(sideways.len(), horizontal.len());
             assert!(page.body.upright.is_empty());
             for pair in 0..horizontal.len() - 1 {
@@ -295,8 +351,7 @@ mod tests {
     fn vertical_find_shapes_fi_ligature_as_rotated_glyph() {
         let font = test_font();
         let font_size = 32.0;
-        let horizontal =
-            shape_with_direction(font.face(), "find", font_size, Direction::LeftToRight);
+        let horizontal = shape_letters(font.face(), "find", font_size, Direction::LeftToRight);
         assert_eq!(
             horizontal.len(),
             3,
@@ -402,8 +457,7 @@ mod tests {
     fn vertical_emoji_cluster_is_not_split_from_vs16() {
         let font = test_font();
         let text = "♥\u{FE0F}";
-        let expected =
-            shape_with_direction(font.face(), text, TEST_FONT_SIZE, Direction::TopToBottom);
+        let expected = shape_letters(font.face(), text, TEST_FONT_SIZE, Direction::TopToBottom);
         let result = layout_pages(
             &font,
             &paragraph_document(&[text]),

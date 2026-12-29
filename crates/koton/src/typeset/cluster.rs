@@ -13,6 +13,7 @@ use super::dash::DashGlyphs;
 use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_group, place_run};
 use super::ruby::Ruby;
+use super::script::{ShapingScript, shaping_scripts};
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
@@ -138,6 +139,26 @@ struct Piece {
     before: Option<char>,
     after: Option<char>,
     setting: Setting,
+    /// The class that determines the space around the piece.
+    class: CharacterClass,
+    script: ShapingScript,
+}
+
+impl Piece {
+    /// Sets the class that the characters beside the piece and its setting give to it.
+    fn classify(&mut self, mode: WritingMode) {
+        let &mut Self {
+            first,
+            before,
+            after,
+            ..
+        } = self;
+        self.class = match self.setting {
+            Setting::Dash => CharacterClass::Inseparable,
+            Setting::Group | Setting::Upright => classify_upright(first, before, after),
+            Setting::Horizontal | Setting::Sideways => classify(first, before, after, mode),
+        };
+    }
 }
 
 /// Returns the characters of `missing`, which can have one several times, in the order of the
@@ -175,12 +196,13 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
             before: text[..start].chars().next_back(),
             after: text[end..].chars().next(),
             setting: if is_dash { Setting::Dash } else { setting },
+            class: CharacterClass::Symbol,
+            script: ShapingScript::Japanese,
         }
     };
     if mode == WritingMode::HorizontalTb {
-        return (0..firsts.len())
-            .map(|index| piece(index..index + 1, Setting::Horizontal))
-            .collect();
+        let pieces = (0..firsts.len()).map(|index| piece(index..index + 1, Setting::Horizontal));
+        return classified(pieces.collect(), mode);
     }
     let is_sideways: Vec<bool> = boundaries
         .windows(2)
@@ -202,7 +224,7 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
         }
     };
     let settings: Vec<_> = firsts.iter().zip(&boundaries).map(setting).collect();
-    oriented_parts(&firsts, &is_sideways, &settings, is_divided)
+    let pieces = oriented_parts(&firsts, &is_sideways, &settings, is_divided)
         .into_iter()
         .map(|part| {
             let setting = match part.orientation {
@@ -211,23 +233,21 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
                 Orientation::Group => Setting::Group,
             };
             piece(part.characters, setting)
-        })
-        .collect()
+        });
+    classified(pieces.collect(), mode)
 }
 
-/// Returns the class that determines the space around `piece`.
-fn piece_class(piece: &Piece, mode: WritingMode) -> CharacterClass {
-    let &Piece {
-        first,
-        before,
-        after,
-        ..
-    } = piece;
-    match piece.setting {
-        Setting::Dash => CharacterClass::Inseparable,
-        Setting::Group | Setting::Upright => classify_upright(first, before, after),
-        Setting::Horizontal | Setting::Sideways => classify(first, before, after, mode),
+/// Returns `pieces`, which are all of a paragraph, with their classes and scripts.
+fn classified(mut pieces: Vec<Piece>, mode: WritingMode) -> Vec<Piece> {
+    for piece in &mut pieces {
+        piece.classify(mode);
     }
+    let characters = pieces.iter().map(|piece| (piece.first, piece.class));
+    let scripts = shaping_scripts(characters);
+    for (piece, script) in pieces.iter_mut().zip(scripts) {
+        piece.script = script;
+    }
+    pieces
 }
 
 /// Shapes pieces and collects their clusters.
@@ -254,7 +274,7 @@ impl ClusterBuilder<'_> {
         self.clusters.push(Cluster {
             start: piece.start,
             end: piece.end,
-            class: piece_class(piece, self.style.mode),
+            class: piece.class,
             extent,
             has_own_space,
             is_unit_of_number: is_unit_of_number(piece.before, piece.first),
@@ -297,7 +317,7 @@ impl ClusterBuilder<'_> {
         );
     }
 
-    /// Shapes `pieces`, which share a setting, together and adds a cluster for
+    /// Shapes `pieces`, which share a setting and a script, together and adds a cluster for
     /// each of them, or one for those that a ligature joins.
     fn push_shaped(&mut self, pieces: &[Piece]) {
         let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else {
@@ -305,7 +325,7 @@ impl ClusterBuilder<'_> {
         };
         let text = &self.text[first.start..last.end];
         let sideways = first.setting == Setting::Sideways;
-        let (extent, glyphs) = place_run(self.style, text, sideways);
+        let (extent, glyphs) = place_run(self.style, text, first.script, sideways);
         self.note_missing(first.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         let font_size = self.style.font_size;
         let mut next_glyph = 0usize;
@@ -331,12 +351,15 @@ impl ClusterBuilder<'_> {
             let pen_at = |glyph: usize| glyphs.get(glyph).map_or(extent, |glyph| glyph.pen);
             let start_pen = pen_at(next_glyph);
             let advance = pen_at(end_glyph) - start_pen;
-            let piece = Piece {
+            let mut piece = Piece {
                 end: pieces[end_index - 1].end,
                 after: pieces[end_index - 1].after,
                 ..pieces[index]
             };
-            let class = piece_class(&piece, self.style.mode);
+            if end_index - index > 1 {
+                piece.classify(self.style.mode);
+            }
+            let class = piece.class;
             let trimmed = class.is_half_body() && is_full_advance(advance, font_size);
             let (offset, body) = if trimmed {
                 (class.body_offset() * font_size, advance / 2.0)
@@ -402,7 +425,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 Setting::Dash | Setting::Group => 1,
                 setting => pieces
                     .iter()
-                    .position(|piece| piece.setting != setting)
+                    .position(|piece| (piece.setting, piece.script) != (setting, first.script))
                     .unwrap_or(pieces.len()),
             };
             let (segment, rest) = pieces.split_at(length);
@@ -490,7 +513,6 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
 #[cfg(test)]
 mod tests {
     use super::super::orientation::GlyphPlacement;
-    use super::super::shape::shape_with_direction;
     use super::super::test_support::*;
     use super::*;
     use crate::document::Decoration;
@@ -544,8 +566,42 @@ mod tests {
             );
         }
         let space = &clustered.clusters[4];
-        let width = shape_with_direction(font.face(), " ", TEST_FONT_SIZE, Direction::LeftToRight);
+        let width = shape_letters(font.face(), " ", TEST_FONT_SIZE, Direction::LeftToRight);
         assert_eq!(space.extent, width[0].advance);
+    }
+
+    #[test]
+    fn characters_look_the_same_after_letters_of_another_script() {
+        for font in test_fonts() {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let style = text_style(&font, TEST_FONT_SIZE, mode);
+                // Returns the extent and the glyphs of each cluster of the text after `before`.
+                let clusters = |before: &str, text: &str| -> Vec<(f32, Vec<u32>)> {
+                    let paragraph = Paragraph::new().text(&format!("{before}{text}"));
+                    let paragraph = cluster_paragraph(style, &paragraph);
+                    let clusters = paragraph.clusters.iter();
+                    clusters
+                        .filter(|cluster| cluster.start >= before.len())
+                        .map(|cluster| {
+                            let glyphs = paragraph.glyphs[cluster.glyphs.clone()].iter();
+                            (cluster.extent, glyphs.map(|glyph| glyph.glyph_id).collect())
+                        })
+                        .collect()
+                };
+                for text in ["……は", "⋯⋯", "〜Z", "、", "「山", "100", "A4の……", "abc…"]
+                {
+                    let [japanese, western] = ["Aの", "のαの"].map(|before| clusters(before, text));
+                    assert_eq!(japanese, western, "{text} {mode:?}");
+                }
+                for text in ["……は", "⋯⋯", "〜Z", "、は"] {
+                    let [japanese, western] = ["の", "AI"].map(|before| clusters(before, text));
+                    assert_eq!(japanese, western, "{text} {mode:?}");
+                    let extent = western[0].0;
+                    let expected = if text == "、は" { 0.5 } else { 1.0 };
+                    assert_eq!(extent, expected * TEST_FONT_SIZE, "{text} {mode:?}");
+                }
+            }
+        }
     }
 
     #[test]
