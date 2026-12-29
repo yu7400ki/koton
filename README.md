@@ -23,6 +23,7 @@ koton is under development. There is no release, and the API changes without not
 `fuzz` has targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), which need a C++ compiler. `cargo xtask check-fuzz` checks them. These commands run them, with the small fonts of the tests as the start of the first one:
 
 ```sh
+mkdir -p fuzz/corpus/fonts
 cargo +nightly fuzz run fonts fuzz/corpus/fonts fixtures/fonts/minimal
 cargo +nightly fuzz run documents
 cargo +nightly fuzz run lengths
