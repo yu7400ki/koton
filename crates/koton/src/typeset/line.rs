@@ -5,6 +5,7 @@ use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
 use super::dash::DashPart;
 use super::line_break::{LineCharacter, TextLine};
+use super::line_format::LineArea;
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
 use super::style::TextStyle;
@@ -69,9 +70,11 @@ impl Default for Justification {
     fn default() -> Self {
         let options = crate::options::LayoutOptions::new(1.0);
         let room = crate::options::Frame::continuous(f32::MAX).line_room(&options);
-        options
-            .justification(room)
-            .expect("lines end at the same place")
+        let super::line_format::Alignment::Justify(justification) = options.line_alignment(room)
+        else {
+            panic!("the lines end at different places");
+        };
+        justification
     }
 }
 
@@ -393,13 +396,13 @@ impl ComposedLine {
 }
 
 impl FittedLine {
-    /// Returns the adjusted line, measured from its start.
+    /// Returns the adjusted line in `area`.
     pub(super) fn place(
         self,
         style: TextStyle<'_>,
         paragraph: &ClusteredParagraph,
         text: &str,
-        measure: Measure,
+        area: LineArea,
     ) -> TextLine {
         let Self {
             mut line, changes, ..
@@ -407,21 +410,23 @@ impl FittedLine {
         for (gap, change) in line.gaps.iter_mut().zip(changes) {
             gap.width += change;
         }
-        line.place(style, paragraph, text, measure)
+        line.place(style, paragraph, text, area)
     }
 }
 
 impl ComposedLine {
-    /// Returns the line, measured from its start.
+    /// Returns the line in `area`.
     fn place(
         self,
         style: TextStyle<'_>,
         paragraph: &ClusteredParagraph,
         text: &str,
-        measure: Measure,
+        area: LineArea,
     ) -> TextLine {
+        let measure = area.measure;
         let mut line = TextLine {
             start_byte: paragraph.clusters[self.start].start,
+            start: area.start,
             glyphs: Vec::with_capacity(self.end - self.start),
             ..TextLine::default()
         };
@@ -581,8 +586,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(font, EM, mode),
             &paragraph,
-            Measure::new(ems * EM, EM),
-            justification,
+            line_format(Measure::new(ems * EM, EM), justification),
             line_segmenter(),
         )
         .lines;

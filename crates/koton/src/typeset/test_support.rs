@@ -11,7 +11,9 @@ use crate::layout::{Layout, Page};
 use crate::options::{Frame, LayoutOptions, WritingMode};
 use crate::position::TextPosition;
 
+use super::line::{Justification, Measure};
 use super::line_break::TextLine;
+use super::line_format::{Alignment, LineFormat};
 use super::shape::shape_with_direction;
 use super::style::TextStyle;
 
@@ -121,6 +123,18 @@ pub(crate) fn text_style(font: &Font, font_size: f32, mode: WritingMode) -> Text
         font_size,
         mode,
     }
+}
+
+/// Returns the format of lines that fill `measure`, and that end at the same place with a
+/// `justification`.
+pub(crate) fn line_format(measure: Measure, justification: Option<Justification>) -> LineFormat {
+    let alignment = justification.map_or(Alignment::Start, Alignment::Justify);
+    LineFormat::new(measure, alignment)
+}
+
+/// Returns the format of lines that fill `measure` with the default options.
+pub(crate) fn justified(measure: Measure) -> LineFormat {
+    line_format(measure, Some(Justification::default()))
 }
 
 /// Returns the advances of the glyphs of `text` in a horizontal line.

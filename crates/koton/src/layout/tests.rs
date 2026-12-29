@@ -6,7 +6,7 @@ use crate::document::Paragraph;
 use crate::drawing::{Orientation, Role};
 use crate::options::WritingMode;
 use crate::typeset::test_support::*;
-use crate::typeset::{Justification, Measure, compose_paragraph, line_segmenter};
+use crate::typeset::{Measure, compose_paragraph, line_segmenter};
 
 /// Returns the number of lines on a page of `options`.
 fn lines_per_page(font: &Font, options: &PageOptions) -> usize {
@@ -319,8 +319,7 @@ fn page_starts_match_first_lines_and_locate_every_line() {
         for line in compose_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            Measure::new(page_width, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(page_width, TEST_FONT_SIZE)),
             segmenter,
         )
         .lines

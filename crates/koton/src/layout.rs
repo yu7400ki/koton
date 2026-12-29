@@ -14,7 +14,7 @@ use crate::font::Font;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, LayoutOptions, Metrics};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{TextStyle, compose_paragraph, line_segmenter};
+use crate::typeset::{LineFormat, TextStyle, compose_paragraph, line_segmenter};
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -127,7 +127,7 @@ impl Layout {
 
         let room = frame.line_room(options);
         let measure = frame.measure(room, &metrics);
-        let justification = options.justification(room);
+        let format = LineFormat::new(measure, options.line_alignment(room));
         let style = TextStyle {
             font,
             font_size: metrics.font_size,
@@ -142,8 +142,7 @@ impl Layout {
         for (index, block) in blocks.iter().enumerate() {
             match block {
                 Block::Paragraph(paragraph) => {
-                    let composed =
-                        compose_paragraph(style, paragraph, measure, justification, segmenter);
+                    let composed = compose_paragraph(style, paragraph, format, segmenter);
                     builder.push_paragraph(index, composed);
                 }
                 Block::Image(image) => {

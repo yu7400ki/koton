@@ -11,6 +11,7 @@ use super::character_class::{
 };
 use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
+use super::line_format::LineFormat;
 use super::style::TextStyle;
 use crate::document::Paragraph;
 use crate::drawing::Role;
@@ -58,6 +59,9 @@ impl ComposedParagraph {
 pub(crate) struct TextLine {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
+    /// The distance from the edge of the page to the start of the line, from which the glyphs, the
+    /// shapes, and the characters are measured.
+    pub(crate) start: f32,
     pub(crate) glyphs: Vec<LineGlyph>,
     pub(crate) shapes: Vec<LineShape>,
     /// The characters in the order of the text. Each of them ends where the next one starts,
@@ -328,18 +332,21 @@ fn choose_line(
     }
 }
 
-/// Composes `paragraph`, which has no line end in its text, into lines that fit `measure`.
+/// Composes `paragraph`, which has no line end in its text, into lines at the places of `format`.
 pub(super) fn break_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
-    measure: Measure,
-    justification: Option<Justification>,
+    format: LineFormat,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let text = paragraph.as_str();
+    let area = format.area();
     if text.is_empty() {
         return ComposedParagraph {
-            lines: vec![TextLine::default()],
+            lines: vec![TextLine {
+                start: area.start,
+                ..TextLine::default()
+            }],
             ruby_text: String::new(),
             missing_characters: Vec::new(),
         };
@@ -347,6 +354,8 @@ pub(super) fn break_paragraph(
     let clustered = cluster_paragraph(style, paragraph);
     let ranks = break_ranks(text, &clustered.clusters, segmenter);
 
+    let measure = area.measure;
+    let justification = format.justification();
     let mut lines = Vec::new();
     let mut start = 0usize;
     while start < clustered.clusters.len() {
@@ -376,7 +385,7 @@ pub(super) fn break_paragraph(
             clustered.unadjusted_line(start, end, measure)
         });
         start = line.end();
-        lines.push(line.place(style, &clustered, text, measure));
+        lines.push(line.place(style, &clustered, text, area));
     }
     ComposedParagraph {
         lines,
@@ -402,7 +411,13 @@ mod tests {
     ) -> Vec<TextLine> {
         let font = test_font();
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
-        break_paragraph(style, paragraph, measure, justification, line_segmenter()).lines
+        break_paragraph(
+            style,
+            paragraph,
+            line_format(measure, justification),
+            line_segmenter(),
+        )
+        .lines
     }
 
     /// Returns the greatest change of `gaps` that adds up to `growth`, or `None` when they cannot
@@ -592,8 +607,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            Measure::new(page_width, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(page_width, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -619,8 +633,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &Paragraph::new().ruby(text, "か"),
-            Measure::new(TEST_FONT_SIZE * 3.0, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(TEST_FONT_SIZE * 3.0, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -659,8 +672,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -721,8 +733,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
-            Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -769,8 +780,7 @@ mod tests {
         let lines = break_paragraph(
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &empty,
-            Measure::new(100.0, TEST_FONT_SIZE),
-            Some(Justification::default()),
+            justified(Measure::new(100.0, TEST_FONT_SIZE)),
             line_segmenter(),
         )
         .lines;
@@ -804,8 +814,7 @@ mod tests {
             let lines = break_paragraph(
                 text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
                 &paragraph,
-                Measure::new(page_width, TEST_FONT_SIZE),
-                Some(Justification::default()),
+                justified(Measure::new(page_width, TEST_FONT_SIZE)),
                 line_segmenter(),
             )
             .lines;
@@ -862,8 +871,7 @@ mod tests {
             let lines = break_paragraph(
                 text_style(&font, TEST_FONT_SIZE, mode),
                 &paragraph,
-                Measure::new(TEST_FONT_SIZE, TEST_FONT_SIZE),
-                Some(Justification::default()),
+                justified(Measure::new(TEST_FONT_SIZE, TEST_FONT_SIZE)),
                 line_segmenter(),
             )
             .lines;

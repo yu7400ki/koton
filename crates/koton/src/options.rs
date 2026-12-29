@@ -1,7 +1,7 @@
 use crate::font::Font;
 use crate::geometry::Size;
 use crate::layout::LayoutError;
-use crate::typeset::{Justification, Measure, whole_ems};
+use crate::typeset::{Alignment, Justification, Measure, whole_ems};
 
 /// The direction of the lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -89,14 +89,14 @@ impl LayoutOptions {
         self.hanging_punctuation
     }
 
-    /// Returns how lines with `room` reach the same end, or `None` when they do not.
-    pub(crate) fn justification(&self, room: LineRoom) -> Option<Justification> {
+    /// Returns where lines with `room` end.
+    pub(crate) fn line_alignment(&self, room: LineRoom) -> Alignment {
         match self.alignment {
-            TextAlignment::Justify => Some(Justification {
+            TextAlignment::Justify => Alignment::Justify(Justification {
                 adjustment: self.line_adjustment,
                 hangs: room.hanging > 0.0,
             }),
-            TextAlignment::Start => None,
+            TextAlignment::Start => Alignment::Start,
         }
     }
 
@@ -283,19 +283,20 @@ impl Frame {
         }
     }
 
-    /// Returns the origin of the line at `place` on its page. It is at the start of the
-    /// line, on the baseline of a horizontal line and in the center of a vertical one.
-    pub(crate) fn line_origin(&self, metrics: &Metrics, place: usize) -> (f32, f32) {
+    /// Returns the origin of the line at `place` on its page, which starts at the distance `start`
+    /// from the edge. The origin is on the baseline of a horizontal line and in the center of a
+    /// vertical one.
+    pub(crate) fn line_origin(&self, metrics: &Metrics, place: usize, start: f32) -> (f32, f32) {
         let distance = place as f32 * metrics.line_height;
         match self.writing_mode() {
             WritingMode::HorizontalTb => (
-                0.0,
+                start,
                 metrics.annotation_band + distance + metrics.column_ascent,
             ),
             WritingMode::VerticalRl => {
                 let width = self.extent_across(metrics, 0);
                 let band = metrics.annotation_band;
-                (width - band - metrics.column_width / 2.0 - distance, 0.0)
+                (width - band - metrics.column_width / 2.0 - distance, start)
             }
         }
     }
@@ -500,7 +501,9 @@ mod tests {
             for frame in frames(extent) {
                 let room = frame.line_room(&options);
                 assert_eq!(room, LineRoom { length, hanging }, "{frame:?}");
-                let justification = options.justification(room).expect("a common end");
+                let Alignment::Justify(justification) = options.line_alignment(room) else {
+                    panic!("the lines end at different places");
+                };
                 assert_eq!(justification.hangs, hanging > 0.0, "{frame:?}");
                 for options in &without_marks {
                     let (length, hanging) = (extent, 0.0);

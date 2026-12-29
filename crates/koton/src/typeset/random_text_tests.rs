@@ -354,8 +354,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
     let lines = break_paragraph(
         text_style(font, EM, mode),
         &paragraph,
-        Measure::new(limit, EM),
-        Some(Justification::default()),
+        justified(Measure::new(limit, EM)),
         line_segmenter(),
     )
     .lines;
@@ -558,8 +557,12 @@ fn spaces_change_within_their_limits_to_reach_the_line_end() {
             let justifications =
                 adjustments.map(|adjustment| Some(Justification { adjustment, hangs }));
             for justification in justifications.into_iter().chain([None]) {
-                let composed =
-                    break_paragraph(style, &paragraph, measure, justification, line_segmenter());
+                let composed = break_paragraph(
+                    style,
+                    &paragraph,
+                    line_format(measure, justification),
+                    line_segmenter(),
+                );
                 let text = paragraph.as_str();
                 check_spaces(&clustered, &composed.lines, measure, justification, text);
             }

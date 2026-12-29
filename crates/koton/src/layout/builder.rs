@@ -84,7 +84,7 @@ impl LayoutBuilder {
         for line in paragraph.lines {
             let place = self.places.take_line();
             let page = self.page_with(place);
-            let origin = self.frame.line_origin(&self.metrics, place);
+            let origin = self.frame.line_origin(&self.metrics, place, line.start);
             self.strands
                 .push_line(origin, &line.glyphs, self.ruby_text.len());
             let shapes = line.shapes.iter().map(|shape| Shape {
@@ -97,7 +97,7 @@ impl LayoutBuilder {
             let first_character = self.characters.len();
             let characters = line.characters.iter().map(|character| PlacedCharacter {
                 offset: character.start_byte as u32,
-                start: character.start,
+                start: line.start + character.start,
             });
             self.characters.extend(characters);
             self.lines.push(PlacedLine {
@@ -106,7 +106,7 @@ impl LayoutBuilder {
                     block,
                     offset: line.start_byte,
                 },
-                rect: self.line_rect(place, origin, line.extent),
+                rect: self.line_rect(place, origin, (line.start, line.start + line.extent)),
                 characters: first_character..self.characters.len(),
             });
         }
@@ -160,8 +160,8 @@ impl LayoutBuilder {
         }
     }
 
-    /// Returns the rectangle of a line of `extent` at `place` on its page.
-    fn line_rect(&self, place: usize, origin: (f32, f32), extent: f32) -> Rect {
+    /// Returns the rectangle of a line at `place` on its page with the sides `along` it.
+    fn line_rect(&self, place: usize, origin: (f32, f32), along: (f32, f32)) -> Rect {
         let mode = self.frame.writing_mode();
         let metrics = &self.metrics;
         let across = match mode {
@@ -174,7 +174,7 @@ impl LayoutBuilder {
                 (origin.0 - half, origin.0 + half)
             }
         };
-        Rect::from_sides(mode, (0.0, extent), across)
+        Rect::from_sides(mode, along, across)
     }
 }
 
