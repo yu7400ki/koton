@@ -1,0 +1,322 @@
+package me.yu7400ki.koton.compose
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import me.yu7400ki.koton.TextPosition
+
+/** What stays in its place on the screen when scrolled text is laid out again or the size of the screen changes. */
+internal sealed interface StripAnchor {
+    /** The space above the first line begins at the top of the screen. */
+    data object Beginning : StripAnchor
+
+    /** The line of [position] is the first one below the reading edge. */
+    data class LineStart(val position: TextPosition) : StripAnchor
+
+    /**
+     * The line of [position] starts [distance] pixels below a place that is [readingEdge] pixels from the top of the
+     * screen, or above it when negative. The place of the line is [height] pixels high.
+     */
+    data class Line(val position: TextPosition, val distance: Double, val height: Double, val readingEdge: Int) :
+        StripAnchor
+
+    /** The section after the text starts at [TextStrip.openedSectionTop]. */
+    data object SectionStart : StripAnchor
+
+    /** The section after the text starts [distance] pixels below the middle of the screen, or above it when negative. */
+    data class Section(val distance: Double) : StripAnchor
+}
+
+/**
+ * The screen of a [TextStrip] in pixels.
+ *
+ * [topCover] and [bottomCover] are the heights that hide text at the top and the bottom. The line that is read starts
+ * at [readingEdge] from the top. The last line counts as shown when it is [endCover] above the bottom. [beginning] is
+ * the space above the first line. Text without a section can be scrolled until it is [restCover] above the bottom.
+ * With [endFillsScreen], the section is as high as the screen.
+ */
+internal data class StripView(
+    val height: Int,
+    val topCover: Int = 0,
+    val readingEdge: Int = topCover,
+    val bottomCover: Int = 0,
+    val endCover: Int = 0,
+    val beginning: Int = 0,
+    val restCover: Int = 0,
+    val endFillsScreen: Boolean = false
+)
+
+/**
+ * The places of lines below each other, as distances in pixels from the top of the first one.
+ *
+ * A line has characters from its top to its bottom, and annotations above them from its band on. The place of a line
+ * starts where the characters of the line before end or where its own band does, whichever is lower. That of a line with
+ * outer annotations, which fill the band, starts with the band.
+ *
+ * @param starts the start of each line, of which there is at least one.
+ */
+internal class StripLines(
+    private val starts: List<TextPosition>,
+    private val bands: DoubleArray,
+    private val tops: DoubleArray,
+    private val bottoms: DoubleArray,
+    hasOuterAnnotations: (line: Int) -> Boolean = { false }
+) {
+    val count: Int = starts.size
+
+    private val places =
+        DoubleArray(count) {
+            if (it == 0 || hasOuterAnnotations(it)) bands[it] else maxOf(bands[it], bottoms[it - 1])
+        }
+
+    /** The place at which the last line ends, in whole pixels. */
+    val end: Int = ceil(bottoms[count - 1]).toInt()
+
+    fun startOf(line: Int): TextPosition = starts[line]
+
+    fun bandOf(line: Int): Double = bands[line]
+
+    fun topOf(line: Int): Double = tops[line]
+
+    fun bottomOf(line: Int): Double = bottoms[line]
+
+    fun placeOf(line: Int): Double = places[line]
+
+    /** Returns where the place of [line] ends, which is where that of the next one starts. */
+    fun placeEnd(line: Int): Double = if (line + 1 < count) places[line + 1] else bottoms[line]
+
+    /** Returns the last line that starts at [position] or before it, or the first line. */
+    fun lineOf(position: TextPosition): Int = (first { starts[it] > position } - 1).coerceAtLeast(0)
+
+    /** Returns the first line for which [matches] holds, as it does for all lines after it, or [count]. */
+    inline fun first(matches: (line: Int) -> Boolean): Int {
+        var low = 0
+        var high = count
+        while (low < high) {
+            val middle = (low + high) / 2
+            if (matches(middle)) high = middle else low = middle + 1
+        }
+        return low
+    }
+}
+
+/**
+ * [lines] followed by a section, seen through [view]. The section is [endHeight] pixels high, but at least a pixel more
+ * than half of the screen. With null, nothing follows the lines.
+ *
+ * A scroll position is the distance from the top of the first line to the top of the screen, called the top.
+ */
+internal class TextStrip(private val lines: StripLines, private val endHeight: Int?, private val view: StripView) {
+    /** The place of the section, which follows the last line. */
+    val sectionStart: Int = lines.end
+
+    private val beginningTop = -view.beginning.toDouble()
+
+    /** The top from which the last line is shown whole. */
+    private val endTop = (sectionStart - view.height + view.endCover).toDouble()
+
+    /** Whether the section is in the middle of the screen, or above it, at the beginning of the text. */
+    private val hasEarlySection = sectionStart <= beginningTop + view.height / 2.0
+
+    /** The distance from the top of the screen at which the section starts when it is opened directly. */
+    val openedSectionTop: Int = if (view.endFillsScreen || hasEarlySection) 0 else minOf(view.topCover, view.height / 2)
+
+    /** The tops that the user can scroll to. */
+    val tops: ClosedFloatingPointRange<Double> = run {
+        val lowest = if (view.endFillsScreen) view.height else view.height / 2 + 1
+        val below = endHeight?.let { maxOf(it, lowest) } ?: view.restCover
+        beginningTop..maxOf(beginningTop, (sectionStart + below - view.height).toDouble())
+    }
+
+    /** Whether the text fits the screen as a whole. */
+    private val fitsScreen: Boolean get() = endTop <= beginningTop
+
+    /** The number of places that a slider can move to. */
+    val stopCount: Int by lazy(LazyThreadSafetyMode.NONE) {
+        if (fitsScreen) 1 else minOf(maxOf(lines.first { topOfLine(it) >= endTop }, 1) + 1, lines.count)
+    }
+
+    /** Returns the top at which [line] is at the reading edge. */
+    private fun topOfLine(line: Int): Double =
+        if (line == 0) beginningTop else maxOf(lines.placeOf(line) - view.readingEdge, beginningTop)
+
+    /** Returns the top at which [anchor] holds, or the nearest one that the user can scroll to. */
+    fun topOf(anchor: StripAnchor): Double = when (anchor) {
+        StripAnchor.Beginning -> beginningTop
+
+        is StripAnchor.LineStart -> topOfLine(lines.lineOf(anchor.position))
+
+        is StripAnchor.Line -> {
+            val line = lines.lineOf(anchor.position)
+            val place = lines.placeOf(line)
+            val height = lines.placeEnd(line) - place
+            // The hidden part of the line keeps its ratio, and a part of the line stays below the reading edge.
+            val below =
+                if (anchor.distance < 0) {
+                    maxOf(anchor.distance * height / anchor.height, ROUNDING + INEXACT - height)
+                } else {
+                    anchor.distance
+                }
+            place - anchor.readingEdge - below
+        }
+
+        StripAnchor.SectionStart -> (sectionStart - openedSectionTop).toDouble()
+
+        is StripAnchor.Section -> sectionStart - view.height / 2.0 - anchor.distance
+    }.coerceIn(tops)
+
+    /** Returns the anchor that keeps what is on the screen at [top]. */
+    fun anchorAt(top: Double): StripAnchor {
+        val line = readingLineAt(top)
+        return when {
+            top <= beginningTop -> StripAnchor.Beginning
+
+            isAtEnd(top) || line == null -> StripAnchor.Section(sectionStart - top - view.height / 2.0)
+
+            else -> {
+                val place = lines.placeOf(line)
+                val height = lines.placeEnd(line) - place
+                StripAnchor.Line(lines.startOf(line), place - top - view.readingEdge, height, view.readingEdge)
+            }
+        }
+    }
+
+    /** Returns the line whose place is at the reading edge, or null when the text is above it. */
+    private fun readingLineAt(top: Double): Int? {
+        // The first lines can be above the reading edge at the beginning.
+        if (top <= beginningTop) return 0
+        val edge = top + view.readingEdge + ROUNDING
+        return lines.first { lines.placeEnd(it) > edge }.takeIf { it < lines.count }
+    }
+
+    /**
+     * Returns whether the user is in the section at [top]. The section is in the middle of the screen then, or has the
+     * whole screen when it is already in the middle at the beginning of the text.
+     */
+    fun isAtEnd(top: Double): Boolean {
+        if (endHeight == null) return false
+        return sectionStart <= if (hasEarlySection) top else top + view.height / 2.0
+    }
+
+    /** Returns whether the last line is shown whole or is above the screen. */
+    fun showsTextEnd(top: Double): Boolean = top >= endTop - INEXACT
+
+    /**
+     * Returns the start of the line at the reading edge. In the section, it is that of the place where the last line is
+     * at the bottom of the screen.
+     */
+    fun positionAt(top: Double): TextPosition {
+        val read = if (isAtEnd(top)) endTop.coerceIn(tops) else top
+        return lines.startOf(readingLineAt(read) ?: (lines.count - 1))
+    }
+
+    /** Returns how much of the text is read, from 0 to 100, which it is when the last line is shown. */
+    fun percentAt(top: Double): Int = if (showsTextEnd(top)) {
+        100
+    } else {
+        (100 * (top - beginningTop) / (endTop - beginningTop)).toInt().coerceIn(0, 99)
+    }
+
+    /** Returns the stop of a slider nearest to [top]. */
+    fun stopAt(top: Double): Int {
+        if (showsTextEnd(top)) return stopCount - 1
+        val line = minOf(readingLineAt(top) ?: 0, stopCount - 1)
+        val next = minOf(line + 1, stopCount - 1)
+        return if (abs(topOfLine(next) - top) < abs(topOfLine(line) - top)) next else line
+    }
+
+    /** Returns the position to jump to for [stop]. */
+    fun positionOfStop(stop: Int): TextPosition = lines.startOf(stop.coerceIn(0, stopCount - 1))
+
+    /** Returns [percentAt] after a jump to [stop]. */
+    fun percentOfStop(stop: Int): Int = percentAt(topOfLine(stop.coerceIn(0, stopCount - 1)).coerceIn(tops))
+
+    /** Returns the lines whose characters are not covered at [top]. The range is empty in the section. */
+    fun readableLines(top: Double): IntRange {
+        val start = top + view.readingEdge - ROUNDING
+        return lines.first { lines.topOf(it) >= start } until lineEndingBelow(top + clearBottom + ROUNDING)
+    }
+
+    /** The distance from the top of the screen to the lowest place at which text is not covered. */
+    private val clearBottom = maxOf(view.height - view.bottomCover, view.readingEdge + 1)
+
+    /** Returns the first line whose characters end below [place], or the number of lines. */
+    private fun lineEndingBelow(place: Double): Int = lines.first { lines.bottomOf(it) > place }
+
+    /**
+     * Returns the distance from [top] to the next screen of whole lines, or to the one before when not [forward], as a
+     * negative number. A line that is higher than the screen takes several screens.
+     */
+    fun pageDistance(top: Double, forward: Boolean): Double =
+        if (forward) distanceToNextPage(top) else -distanceToPageBefore(top)
+
+    private fun distanceToNextPage(top: Double): Double {
+        val clear = clearBottom - view.readingEdge.toDouble()
+        val shown = readableLines(top)
+        val next =
+            if (shown.isEmpty()) {
+                // Only a part of a high line is shown. The first line that starts after it can be cut at the bottom.
+                lines.first { lines.placeOf(it) > top + view.readingEdge + ROUNDING }
+            } else {
+                shown.last + 1
+            }
+        val distance = if (next < lines.count) topOfLine(next) - top else clear
+        return if (shown.isEmpty()) minOf(distance, clear) else distance
+    }
+
+    private fun distanceToPageBefore(top: Double): Double {
+        val clear = clearBottom - view.readingEdge.toDouble()
+        val shown = readableLines(top)
+        // The last line that starts above the reading edge, of which a part is hidden there.
+        val hidden = lines.first { lines.topOf(it) >= top + view.readingEdge - ROUNDING } - 1
+        val last = maxOf(hidden, 0)
+        val isHigh = lines.bottomOf(last) - lines.placeOf(last) > clear
+        if (isHigh || (shown.isEmpty() && hidden >= lines.count - 1)) {
+            val start = if (isHigh) maxOf(top - topOfLine(last), 0.0) else clear
+            return minOf(start, clear)
+        }
+        val first = lines.first { lines.bandOf(it) > lines.bottomOf(last) - clear - INEXACT }
+        return maxOf(top - topOfLine(minOf(first, last)), 0.0)
+    }
+
+    /**
+     * Returns the top at which a fling from [top] ends that would end at [target].
+     *
+     * A line starts at the reading edge there, unless the fling reaches the end of the text or the section after it, or
+     * ends inside of a line that is higher than the screen. A target outside of [tops] is returned as it is. A fling
+     * goes on to another line than the one that starts at [top], unless it [continues] one that already did.
+     */
+    fun flingEnd(top: Double, target: Double, continues: Boolean = false): Double {
+        if (target >= endTop || target <= beginningTop) return target
+        val next = lines.first { topOfLine(it) > target }
+        val before = maxOf(next - 1, 0)
+        val after = minOf(next, lines.count - 1)
+        if (lines.placeEnd(before) - lines.placeOf(before) > clearBottom - view.readingEdge) return target
+        val nearest = if (topOfLine(after) - target < target - topOfLine(before)) after else before
+        val line =
+            when {
+                continues -> nearest
+                target > top && topOfLine(nearest) < top + 1 -> after
+                target < top && topOfLine(nearest) > top - 1 -> before
+                else -> nearest
+            }
+        return topOfLine(line).coerceIn(tops)
+    }
+
+    /** Returns the distance from [top] to the first line that starts in [range] below it, or null when none does. */
+    fun lineStartIn(top: Double, range: ClosedFloatingPointRange<Double>): Double? {
+        val line = lines.first { lines.placeOf(it) - top >= range.start - ROUNDING }
+        return if (line < lines.count) (lines.placeOf(line) - top).takeIf { it <= range.endInclusive } else null
+    }
+
+    /** Returns the distance from [top] to the end of the last line that ends in [range] below it, or null. */
+    fun lineEndIn(top: Double, range: ClosedFloatingPointRange<Double>): Double? {
+        val line = lineEndingBelow(top + range.endInclusive + ROUNDING) - 1
+        return if (line >= 0) (lines.bottomOf(line) - top).takeIf { it >= range.start } else null
+    }
+}
+
+/** The part of a pixel that placing the lines on whole pixels can move them. */
+private const val ROUNDING = 0.5
+
+/** The error of calculated places. */
+private const val INEXACT = 1e-3
