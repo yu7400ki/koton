@@ -10,9 +10,6 @@ Usage: cargo xtask <task>
 
 Tasks:
   check  Run every check of the continuous integration
-  compare <crate> [arguments]
-         Compare the layouts with those of the implementation that koton replaces,
-         whose `spine-core` crate is at <crate>. `--help` lists the arguments
 ";
 
 /// The commands of the `check` task, in the order in which they run.
@@ -47,7 +44,6 @@ fn main() -> ExitCode {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match arguments.as_slice() {
         ["check"] => check(),
-        ["compare", path, arguments @ ..] => compare(path, arguments),
         _ => Err(USAGE.to_owned()),
     };
     match result {
@@ -90,24 +86,6 @@ fn check_licenses(path: &str) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Runs the comparison with the crate at `path`.
-fn compare(path: &str, arguments: &[&str]) -> Result<(), String> {
-    let path = std::path::absolute(path).map_err(|error| format!("{path}: {error}"))?;
-    // The path is only known here, so that it is not in the manifest.
-    let patch = format!("patch.crates-io.spine-core.path='{}'", path.display());
-    let mut command = vec![
-        "run",
-        "--release",
-        "--locked",
-        "--manifest-path=tools/compare/Cargo.toml",
-        "--config",
-        &patch,
-        "--",
-    ];
-    command.extend(arguments);
-    cargo(&command)
 }
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
