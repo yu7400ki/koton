@@ -1,23 +1,33 @@
 use crate::options::WritingMode;
 
+/// A place on a page.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point {
+    /// The distance from the left side of the page.
     pub x: f32,
+    /// The distance from the top of the page.
     pub y: f32,
 }
 
+/// The size of a page or an image.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Size {
+    /// The horizontal extent.
     pub width: f32,
+    /// The vertical extent.
     pub height: f32,
 }
 
 /// A rectangle. `y` grows downward.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Rect {
+    /// The `x` of the left side.
     pub left: f32,
+    /// The `y` of the upper side.
     pub top: f32,
+    /// The `x` of the right side.
     pub right: f32,
+    /// The `y` of the lower side.
     pub bottom: f32,
 }
 

@@ -3,6 +3,7 @@ use crate::geometry::Size;
 use crate::layout::LayoutError;
 use crate::typeset::Measure;
 
+/// The direction of the lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WritingMode {
     /// Horizontal lines from top to bottom.
@@ -11,6 +12,7 @@ pub enum WritingMode {
     VerticalRl,
 }
 
+/// The size and the distance of the lines.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutOptions {
     font_size: f32,
@@ -35,10 +37,12 @@ impl LayoutOptions {
         self
     }
 
+    /// Returns the length of one em.
     pub fn font_size(&self) -> f32 {
         self.font_size
     }
 
+    /// Returns the distance between the starts of two lines.
     pub fn line_height(&self) -> f32 {
         self.line_height
             .unwrap_or(self.font_size * LINE_HEIGHT_RATIO)
@@ -90,6 +94,7 @@ impl Frame {
         Self(FrameKind::Continuous { line_length })
     }
 
+    /// Returns the direction of the lines.
     pub fn writing_mode(&self) -> WritingMode {
         match self.0 {
             FrameKind::Page { mode, .. } | FrameKind::Grid { mode, .. } => mode,
@@ -216,7 +221,9 @@ impl Frame {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Metrics {
+    /// The length of one em.
     pub font_size: f32,
+    /// The distance between the starts of two lines.
     pub line_height: f32,
     /// The space for ruby and emphasis marks beside a line: above a horizontal one, at the right of a vertical one.
     pub annotation_band: f32,
@@ -227,6 +234,8 @@ pub struct Metrics {
 }
 
 impl Metrics {
+    /// Returns the measures that a layout with `font` and `options` has. A length of `options` that
+    /// is not a finite positive number is an error.
     pub fn new(font: &Font, options: &LayoutOptions) -> Result<Self, LayoutError> {
         let font_size = options.font_size();
         let line_height = options.line_height();

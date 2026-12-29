@@ -133,8 +133,8 @@ struct Piece {
     setting: Setting,
 }
 
-/// Returns the visible characters of `text` that `glyphs` do not show, with their offsets. Each
-/// glyph has its number and the range that it stands for.
+/// Returns the visible characters of `text` that `glyphs`, which are drawn, do not show, with
+/// their offsets. Each glyph has its number and the range that it stands for.
 fn missing_characters<'a>(
     font: &Font,
     text: &str,
@@ -309,7 +309,10 @@ impl ClusterBuilder<'_> {
             size = font.group_font_size(font_size);
             (width, shaped) = shape_group(font.face(), text, size);
         }
-        let glyph_texts = shaped.iter().map(|glyph| (glyph.glyph_id, &glyph.text));
+        let glyph_texts = shaped
+            .iter()
+            .filter(|glyph| !glyph.is_hidden)
+            .map(|glyph| (glyph.glyph_id, &glyph.text));
         self.note_missing(piece.start, text, glyph_texts);
         let baseline = font.column_center(size) + font.column_width(font_size) / 2.0;
         self.push(
@@ -341,7 +344,10 @@ impl ClusterBuilder<'_> {
         let text = &self.text[first.start..last.end];
         let sideways = first.setting == Setting::Sideways;
         let (extent, glyphs) = place_run(self.style, text, sideways);
-        let glyph_texts = glyphs.iter().map(|glyph| (glyph.glyph_id, &glyph.text));
+        let glyph_texts = glyphs
+            .iter()
+            .filter(|glyph| !glyph.is_hidden)
+            .map(|glyph| (glyph.glyph_id, &glyph.text));
         self.note_missing(first.start, text, glyph_texts);
         let font_size = self.style.font_size;
         let mut next_glyph = 0usize;
@@ -483,6 +489,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             let glyph_texts = ruby
                 .glyphs
                 .iter()
+                .filter(|glyph| !glyph.is_hidden)
                 .map(|glyph| (glyph.glyph_id, &glyph.text));
             let missing = missing_characters(style.font, &ruby_text[start..], glyph_texts);
             builder.missing_characters.extend(

@@ -10,7 +10,7 @@ use harfrust::{
 use read_fonts::TableProvider;
 use read_fonts::types::{GlyphId, Tag};
 
-use super::character_class::{is_invisible, is_japanese_width};
+use super::character_class::{is_control, is_japanese_width};
 
 /// The number of plans that a font keeps.
 const PLAN_LIMIT: usize = 16;
@@ -177,14 +177,14 @@ fn shape_with_features(
     // The glyphs of a grapheme share a cluster, which does not tell which of its characters one
     // stands for. The other level has the same glyphs with a cluster for each character.
     let characters =
-        (has_missing && text.contains(is_invisible)).then(|| shape_at(ClusterLevel::Characters));
+        (has_missing && text.contains(is_control)).then(|| shape_at(ClusterLevel::Characters));
     let is_hidden = |index: usize| {
         let infos = characters.as_ref().map(Buffer::glyph_infos);
         infos
             .and_then(|infos| infos.get(index))
             .filter(|info| info.glyph_id == 0)
             .and_then(|info| text.get(info.cluster as usize..)?.chars().next())
-            .is_some_and(is_invisible)
+            .is_some_and(is_control)
     };
 
     let units_per_em = f32::from(font.units_per_em());
