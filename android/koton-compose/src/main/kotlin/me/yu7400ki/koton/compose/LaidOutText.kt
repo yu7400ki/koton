@@ -35,7 +35,7 @@ internal fun LaidOutText(
     val typesetter = LocalTypesetter.current
     val isSubstituted = typesetter == null
     LaunchedEffect(state, typesetter) { typesetter?.let { state.layOut(it) } }
-    LaunchedEffect(state) { state.followPages() }
+    LaunchedEffect(state) { state.followText() }
     BoxWithConstraints(modifier) {
         check(constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
             "The reader needs a width and a height. A parent that scrolls gives it none in its direction."

@@ -51,6 +51,14 @@ public class ReadingProgress private constructor(
             percents = { percentOfPages(it, pageCount, isAtEnd = false) },
             positions = startOf
         )
+
+        internal fun ofLines(stop: Int, percent: Int, strip: TextStrip): ReadingProgress = ReadingProgress(
+            stop = stop,
+            stopCount = strip.stopCount,
+            percent = percent,
+            percents = strip::percentOfStop,
+            positions = strip::positionOfStop
+        )
     }
 }
 

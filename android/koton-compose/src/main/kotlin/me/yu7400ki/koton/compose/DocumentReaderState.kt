@@ -56,15 +56,15 @@ public class DocumentReaderState(
     isInitiallyAtEnd: Boolean = false
 ) {
     /** A layout on the reader, or the text without a layout, at the place of [request]. */
-    private class Shown(val request: LayoutRequest, val layout: DocumentLayout?, val pages: PagedText?)
+    private class Shown(val request: LayoutRequest, val layout: DocumentLayout?, val text: MovableText)
 
-    /** The place that was known last. The user can have turned pages since. */
+    /** The place that was known last. The user can have moved the text since. */
     private var lastPlace by mutableStateOf(Place(initialPosition, isInitiallyAtEnd))
     private var input: ReaderInput? by mutableStateOf(null)
     private var shown: Shown? by mutableStateOf(null)
 
     private val place: Place
-        get() = shown?.pages?.placeAfter(lastPlace) ?: lastPlace
+        get() = shown?.text?.placeAfter(lastPlace) ?: lastPlace
 
     /** What tells the document of this state from other documents. It is saved with the state. */
     public val key: String = key
@@ -92,7 +92,8 @@ public class DocumentReaderState(
 
     /**
      * The place that is read. It is the start of the page or line that the user last moved to, or the place that
-     * was last requested. A turn changes it when its target is decided, and a new layout keeps it.
+     * was last requested. A turn changes it when its target is decided, a scroll while it moves, and a new layout keeps
+     * it.
      *
      * The content after the text has no position, and a move to it leaves this one as it is.
      */
@@ -105,7 +106,7 @@ public class DocumentReaderState(
 
     /** Whether a part of the content after the text is on the screen. */
     public val isEndVisible: Boolean
-        get() = shown?.pages?.isEndVisible == true
+        get() = shown?.text?.isEndVisible == true
 
     /**
      * Where the text rests, or null before it is shown. It changes once after each move, also when the move leads to
@@ -114,13 +115,13 @@ public class DocumentReaderState(
     public var settled: ReaderStop? by mutableStateOf(null)
         private set
 
-    /** Whether a decided turn is moving, or the user scrolls the text. */
+    /** Whether a decided turn is moving, or the text scrolls. */
     public val isMoving: Boolean
-        get() = shown?.pages?.pager?.isTurning == true
+        get() = shown?.text?.isMoving == true
 
     /** The stops of a slider through the text, or null until the text is laid out. */
     public val progress: ReadingProgress?
-        get() = shown?.pages?.progress
+        get() = shown?.text?.progress
 
     /** What to lay the text out for, or null while the text on the reader has the latest conditions. */
     private val wanted: LayoutRequest?
@@ -131,7 +132,7 @@ public class DocumentReaderState(
     /**
      * Shows [position] without a motion. Before the text is laid out, the request waits for the layout.
      *
-     * It ends a turn, and [settled] becomes a [MoveCause.Jump].
+     * It ends a turn or a scroll, and [settled] becomes a [MoveCause.Jump].
      */
     public fun requestScrollTo(position: TextPosition) {
         moveTo(Place(position))
@@ -142,8 +143,10 @@ public class DocumentReaderState(
      * stops becomes the nearest one. Before the text is laid out, it does nothing.
      */
     public fun requestScrollToStop(stop: Int) {
-        val pages = shown?.pages ?: return
-        moveTo(Place(pages.positionOn(pages.progress.nearest(stop), position)))
+        val text = shown?.text ?: return
+        follow()
+        lastPlace = text.showStop(stop, lastPlace)
+        follow()
     }
 
     /**
@@ -151,7 +154,7 @@ public class DocumentReaderState(
      * viewport until the user moves away. On pages, it always does.
      *
      * Before the text is laid out, the request waits for the layout. In a reader without content after the text, it
-     * shows the last page.
+     * shows the last page or the last lines.
      */
     public fun requestScrollToEnd(fillsScreen: Boolean = false) {
         moveTo(Place(position, isAtEnd = true, endFillsScreen = fillsScreen))
@@ -162,24 +165,24 @@ public class DocumentReaderState(
      *
      * It returns when the motion has ended. A cancellation of the caller leaves the text moving.
      */
-    public suspend fun moveForward(): Boolean = turn(forward = true)
+    public suspend fun moveForward(): Boolean = move(forward = true)
 
     /**
      * Moves back by a page or by a screen of whole lines. Returns false when there is nothing to move to.
      *
      * It returns when the motion has ended. A cancellation of the caller leaves the text moving.
      */
-    public suspend fun moveBackward(): Boolean = turn(forward = false)
+    public suspend fun moveBackward(): Boolean = move(forward = false)
 
-    /** Ends a moving turn at its target. */
+    /** Ends a moving turn, or a motion of [moveForward] or [moveBackward], at its target. */
     public fun settleNow() {
-        shown?.pages?.pager?.settleNow()
+        shown?.text?.settleNow()
         follow()
     }
 
     /** Gives the keyboard focus to the text. */
     public fun requestFocus() {
-        shown?.pages?.pager?.requestFocus()
+        shown?.text?.requestFocus()
     }
 
     /** Loads the font and lays the text out again after a failure. */
@@ -194,7 +197,7 @@ public class DocumentReaderState(
      * turn moves to.
      */
     public fun hitTest(point: Offset): TextHit? {
-        val text = shownText() ?: return null
+        val text = shown?.text?.visibleText() ?: return null
         val inPage = point - text.origin
         return text.layout.hitTest(text.layout.lines[text.lines.first].page, inPage.x, inPage.y)
     }
@@ -205,29 +208,16 @@ public class DocumentReaderState(
      * They are in pixels from the top left corner of the reader. During a turn, they are those on the page that the
      * turn moves to.
      */
-    public fun rects(range: PositionRange): List<Rect> = shownText()?.rects(range).orEmpty()
-
-    private fun shownText(): VisibleText? =
-        shown?.pages?.takeUnless { it.pager.isAtEnd }?.run { textOn(pager.currentPage, origin) }
-
-    /** The place of the origin of each page on the reader. */
-    internal val origin: Offset
-        get() {
-            val (request, layout) = shown?.run { request to layout } ?: return Offset.Zero
-            // The annotations of the first horizontal line are above the characters, and inside of the page.
-            val isHorizontal = request.conditions.mode != ReaderMode.VerticalPages
-            val band = if (isHorizontal) layout?.metrics?.annotationBand ?: 0f else 0f
-            return Offset(request.left, request.top - band)
-        }
+    public fun rects(range: PositionRange): List<Rect> = shown?.text?.visibleText()?.rects(range).orEmpty()
 
     /** The size of the reader and its content insets. It is empty before the reader is on the screen. */
     internal val area: ReaderArea
         get() = input?.area ?: ReaderArea(0, 0)
 
-    private suspend fun turn(forward: Boolean): Boolean {
-        val pager = shown?.pages?.pager ?: return false
+    private suspend fun move(forward: Boolean): Boolean {
+        val text = shown?.text ?: return false
         return try {
-            if (forward) pager.turnForward() else pager.turnBackward()
+            text.move(forward)
         } finally {
             follow()
         }
@@ -236,46 +226,26 @@ public class DocumentReaderState(
     private fun moveTo(place: Place) {
         follow()
         lastPlace = shown?.request?.run { place.within(conditions.document) } ?: place
-        shown?.pages?.show(lastPlace)
+        shown?.text?.show(lastPlace)
         follow()
     }
 
-    /** Takes over the turns of the user, and reports where the pages rest. */
+    /** Takes over the moves of the user, and reports where the text rests. */
     private fun follow() {
-        val pages = shown?.pages ?: return
-        val place = pages.placeAfter(lastPlace)
+        val text = shown?.text ?: return
+        val place = text.placeAfter(lastPlace)
         lastPlace = place
-        val stop = pages.pager.settled ?: return
-        if (stop === pages.lastStop) return
-        pages.lastStop = stop
-        val before = settled
-        val cause =
-            when (stop.cause) {
-                MoveCause.User, MoveCause.Jump -> stop.cause
-                MoveCause.Relayout, MoveCause.Restore -> if (before == null) MoveCause.Restore else MoveCause.Relayout
-            }
-        val isMove = cause == MoveCause.User || cause == MoveCause.Jump
-        val position = if (stop.isAtEnd) place.position else pages.positionOn(stop.page, place.position)
-        settled =
-            ReaderStop(
-                position = position,
-                cause = cause,
-                isForward =
-                    isMove && before != null && Place(position, stop.isAtEnd).isAfter(before.position, before.isAtEnd),
-                percent = pages.percentAt(stop),
-                isTextEndShown = pages.isTextEndShownAt(stop),
-                isAtEnd = stop.isAtEnd
-            )
+        text.takeStop(place, settled)?.let { settled = it }
     }
 
-    /** Follows the pages on the reader until it is cancelled. */
-    internal suspend fun followPages() {
-        snapshotFlow { shown?.pages?.pager?.run { listOf(this, settled, currentPage, isAtEnd) } }.collect { follow() }
+    /** Follows the text on the reader until it is cancelled. */
+    internal suspend fun followText() {
+        snapshotFlow { shown?.text?.run { listOf(this, lastRest, placeAfter(lastPlace)) } }.collect { follow() }
     }
 
-    /** Returns the pages to show for [document], or null when they are not ready or belong to another text. */
-    internal fun pagesOf(document: Document): PagedText? =
-        shown?.takeIf { it.request.conditions.document.hasSameContentAs(document) }?.pages
+    /** Returns the text to show for [document], or null when it is not ready or belongs to another one. */
+    internal fun textOf(document: Document): MovableText? =
+        shown?.takeIf { it.request.conditions.document.hasSameContentAs(document) }?.text
 
     /** Follows a change of what the app and the screen ask for. */
     internal fun update(input: ReaderInput) {
@@ -296,16 +266,21 @@ public class DocumentReaderState(
 
             Change.KeepText, Change.None -> {
                 // The same layout can have another place on the reader.
-                shown = shown?.let { if (it.request.conditions == conditions) it.at(input.request) else it }
+                shown = shown?.let {
+                    val request = if (it.request.conditions == conditions) input.request else it.request
+                    it.text.placeOn(request.on(input))
+                    Shown(request, it.layout, it.text)
+                }
             }
         }
         if (input.isSubstituted) {
             lastPlace = lastPlace.within(input.document)
-            shown = Shown(input.request, null, shown?.pages ?: PagedText(key, null, lastPlace))
+            val text = shown?.text ?: PagedText(key, null, lastPlace, input.request.on(input))
+            shown = Shown(input.request, null, text)
         }
     }
 
-    private fun Shown.at(request: LayoutRequest) = Shown(request, layout, pages)
+    private fun LayoutRequest.on(input: ReaderInput) = TextScreen(left, top, input.area, input.density)
 
     /** Lays the text out with [typesetter] whenever the conditions change, until it is cancelled. */
     internal suspend fun layOut(typesetter: Typesetter) {
@@ -340,12 +315,21 @@ public class DocumentReaderState(
         result
             .onSuccess {
                 lastPlace = lastPlace.within(finished.conditions.document)
-                val pages = if (finished.conditions.mode.hasPages) PagedText(key, it, lastPlace) else null
-                shown = Shown(latestInFinishedSize, it, pages)
+                shown = Shown(latestInFinishedSize, it, textOf(it, latestInFinishedSize, input))
             }.onFailure {
                 shown = null
                 failure = it as KotonException
             }
+    }
+
+    /** Returns the text that shows [layout]. Scrolled text stays the same one, so that a scroll goes on. */
+    private fun textOf(layout: DocumentLayout, request: LayoutRequest, input: ReaderInput): MovableText {
+        val screen = request.on(input)
+        if (request.conditions.mode != ReaderMode.HorizontalScroll) return PagedText(key, layout, lastPlace, screen)
+        val before = shown?.text as? ScrolledText ?: return ScrolledText(layout, lastPlace, screen)
+        before.placeOn(screen)
+        before.replaceLayout(layout)
+        return before
     }
 
     /** Functions that make a [DocumentReaderState]. */
@@ -401,8 +385,6 @@ public enum class ReaderStatus {
     /** Plain text stands in for the layout, in a preview or a test without the native library. */
     Substituted
 }
-
-private val ReaderMode.hasPages: Boolean get() = this != ReaderMode.HorizontalScroll
 
 private fun Document.hasSameContentAs(other: Document): Boolean = this === other || contentKey == other.contentKey
 

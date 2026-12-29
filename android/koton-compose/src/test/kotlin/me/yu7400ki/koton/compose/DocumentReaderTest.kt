@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -111,37 +110,6 @@ class DocumentReaderTest : ReaderTest() {
             end = end
         )
     }
-
-    private val reader get() = composeRule.onNodeWithTag("reader")
-
-    /** Draws the reader as it is now. */
-    private fun pixels(): PixelMap {
-        val node = reader.fetchSemanticsNode()
-        val image = ImageBitmap(node.size.width, node.size.height)
-        composeRule.runOnUiThread {
-            val canvas = Canvas(image.asAndroidBitmap())
-            canvas.translate(-node.positionInRoot.x, -node.positionInRoot.y)
-            (node.root as ViewRootForTest).view.draw(canvas)
-        }
-        return image.toPixelMap()
-    }
-
-    /** Returns the smallest area that has every pixel of [matches], or null without one. */
-    private fun PixelMap.boundsOf(matches: (Color) -> Boolean): Rect? {
-        val points = (0 until height).flatMap { y -> (0 until width).filter { matches(this[it, y]) }.map { it to y } }
-        if (points.isEmpty()) return null
-        return Rect(
-            points.minOf { it.first }.toFloat(),
-            points.minOf { it.second }.toFloat(),
-            points.maxOf { it.first } + 1f,
-            points.maxOf { it.second } + 1f
-        )
-    }
-
-    private operator fun PixelMap.get(point: Offset) = this[point.x.toInt(), point.y.toInt()]
-
-    private fun character(block: Int, offset: Int) =
-        PositionRange(TextPosition(block, offset), TextPosition(block, offset + 1))
 
     private val pageModes = listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)
 

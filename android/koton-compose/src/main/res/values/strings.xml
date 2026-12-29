@@ -9,4 +9,5 @@
     <string name="koton_compose_too_large">The text is too long to be shown.</string>
     <string name="koton_compose_native_library_missing">This app cannot show the text on this device.</string>
     <string name="koton_compose_internal">The text cannot be shown.</string>
+    <string name="koton_compose_center">Show or hide the controls</string>
 </resources>

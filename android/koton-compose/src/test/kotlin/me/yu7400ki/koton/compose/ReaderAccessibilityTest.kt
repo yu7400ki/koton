@@ -2,10 +2,14 @@ package me.yu7400ki.koton.compose
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,9 +22,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.buildDocument
 import me.yu7400ki.koton.pager.MoveCause
 import me.yu7400ki.koton.test.ScreenReader
@@ -30,12 +36,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Tests what a reader of pages offers to screen readers. */
+/** Tests what a reader offers to screen readers. */
 class ReaderAccessibilityTest : ReaderTest() {
     private val screenReader = ScreenReader(composeRule)
     private val buttons = listOf("Next page", "Show or hide the controls", "Previous page")
     private var hasControls by mutableStateOf(false)
     private var imageClicks = 0
+    private var centerTaps = 0
+    private var end: @Composable EndScope.() -> Unit by mutableStateOf({ BasicText("end") })
 
     @Composable
     override fun Text(state: DocumentReaderState) {
@@ -47,7 +55,7 @@ class ReaderAccessibilityTest : ReaderTest() {
             style = style,
             framePolicy = framePolicy,
             contentInsets = contentInsets,
-            onCenterTap = {},
+            onCenterTap = { centerTaps += 1 },
             image = {
                 Box(Modifier.fillMaxSize()) {
                     Box(Modifier.align(Alignment.Center).size(20.dp).clickable { imageClicks += 1 }) {
@@ -56,7 +64,7 @@ class ReaderAccessibilityTest : ReaderTest() {
                 }
             },
             imageHasControls = { hasControls },
-            end = if (hasEnd) ({ BasicText("end") }) else null
+            end = if (hasEnd) end else null
         )
     }
 
@@ -187,5 +195,142 @@ class ReaderAccessibilityTest : ReaderTest() {
         change { state.requestScrollTo(state.startOf(last)) }
         assertRange(last.toFloat(), last.toFloat())
         assertFalse(scroll(1f))
+    }
+
+    private val scrolledDown = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+        SemanticsMatcher.keyIsDefined(SemanticsActions.GetScrollViewportLength)
+
+    /** Scrolls down as a screen reader does, which moves by the length that the text tells. */
+    private fun scrollDown(forward: Boolean = true): Boolean {
+        val config = composeRule.onNode(scrolledDown).fetchSemanticsNode().config
+        val moves = composeRule.runOnIdle {
+            val length = mutableListOf<Float>()
+            config[SemanticsActions.GetScrollViewportLength].action!!(length)
+            config[SemanticsActions.ScrollBy].action!!(0f, if (forward) length.single() else -length.single())
+        }
+        composeRule.waitForIdle()
+        return moves
+    }
+
+    private val center = "Show or hide the controls"
+
+    @Test
+    fun scrolledTextIsReadWithoutRubyThenTheButton() {
+        document = illustrated
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        hasEnd = false
+        show()
+        val text = listOf("少年は灯台を見た。", "霧が晴れた。", "島の地図", "船が来た。", "button of sign")
+        assertEquals(text + center, screenReader.read().order)
+        composeRule.onNodeWithContentDescription(center).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, centerTaps)
+    }
+
+    @Test
+    fun aScrollByScreensReadsEachLineOnceInOrder() {
+        document = Document.fromPlainText(List(120) { "第${it}段落" }.joinToString("\n"))
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        val state = showReady()
+        val read = mutableListOf<String>()
+        do {
+            val order = screenReader.read().order
+            if (!state.isAtEnd) assertEquals(center, order.last())
+            read += order.filter { it.startsWith("第") }
+        } while (!state.isAtEnd && scrollDown())
+        assertTrue(state.isAtEnd)
+        assertEquals(List(120) { "第${it}段落" }, read.distinct())
+        assertTrue("${read.size}", read.size < 160)
+        assertTrue(stops.all { it.cause == MoveCause.User && it.isForward })
+        assertTrue(scrollDown(forward = false))
+        assertFalse(stops.last().isForward)
+    }
+
+    @Test
+    fun aPartOfAParagraphIsReadOnTheScreenThatHasIt() {
+        document = Document.fromPlainText("あいうえお".repeat(400))
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        val state = showReady()
+        val first = screenReader.read().order.first()
+        assertTrue(first.length in 100..1_500)
+        assertTrue(document.text(PositionRange(TextPosition.Start, document.end)).startsWith(first))
+        scrollDown()
+        val second = screenReader.read().order.first()
+        assertEquals(first.length, state.position.offset)
+        assertTrue(document.text(PositionRange(state.position, document.end)).startsWith(second))
+    }
+
+    @Test
+    fun aTouchOnScrolledTextFindsTheParagraphOrTheButton() {
+        document = illustrated
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        hasEnd = false
+        val state = show()
+        val first = state.rects(checkNotNull(state.layout?.rangeOf(0..0))).first()
+        val origin = composeRule.onNodeWithContentDescription(center).fetchSemanticsNode().boundsInRoot.topLeft
+        assertEquals("少年は灯台を見た。", screenReader.touchExplored(first.center + origin))
+        assertEquals(center, screenReader.touchExplored(Offset(3f, 700f) + origin))
+    }
+
+    @Test
+    fun scrolledTextTellsItsPlaceAndItsEnds() {
+        document = document(paragraphs = 10)
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        val state = showReady()
+        val node = composeRule.onNode(scrolledDown)
+        val config = node.fetchSemanticsNode().config
+        val range = config[SemanticsProperties.VerticalScrollAxisRange]
+        assertEquals(0f, range.value(), 0f)
+        assertTrue(range.maxValue() > 100f)
+        assertFalse(scrollDown(forward = false))
+        val by = { distance: Float ->
+            composeRule.runOnIdle { config[SemanticsActions.ScrollBy].action!!(0f, distance) }.also {
+                composeRule.waitForIdle()
+            }
+        }
+        assertFalse(by(0f))
+        assertTrue(by(50f))
+        assertEquals(50f, range.value(), 1f)
+        assertEquals(1, stops.size)
+        while (scrollDown()) Unit
+        assertEquals(range.maxValue(), range.value(), 0.5f)
+        assertTrue(state.isAtEnd)
+    }
+
+    @Test
+    fun theEndOfScrolledTextHasTheButtonWhereItAsksForIt() {
+        end = {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                ScreenReaderButtons()
+                BasicText("end")
+                Spacer(Modifier.size(3_000.dp))
+            }
+        }
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        val state = showReady()
+        assertEquals(1, screenReader.read().parts.count { it == center })
+        change { state.requestScrollToEnd(fillsScreen = true) }
+        val reading = screenReader.read()
+        assertEquals("${reading.parts}", 1, reading.parts.count { it == center })
+        assertTrue("end" in reading.parts)
+        composeRule.onNodeWithContentDescription(center).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(1, centerTaps)
+        change { state.requestScrollTo(TextPosition.Start) }
+        assertEquals(1, screenReader.read().parts.count { it == center })
+    }
+
+    @Test
+    fun aHighImageIsReadWhileItCoversTheScreen() {
+        document = buildDocument {
+            paragraph("前")
+            image("map", 100f, 3_000f, "島の地図")
+            paragraph("後")
+        }
+        framePolicy = ReaderFramePolicy.Default
+        size = DpSize(400.dp, 250.dp)
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        val state = showReady()
+        val read = mutableListOf<String>()
+        do read += screenReader.read().order.filter { it != center } while (!state.isAtEnd && scrollDown())
+        assertEquals(listOf("前", "島の地図", "後", "end"), read.distinct())
     }
 }

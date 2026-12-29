@@ -25,7 +25,7 @@ import me.yu7400ki.koton.pager.TapZones
  * Equal arguments do not lay the text out again.
  *
  * Screen readers read each paragraph of a page without its ruby, and each image that has a description. When they go on
- * from the last one, the page turns.
+ * from the last one, the page turns or the text scrolls.
  *
  * @param document the text and its images.
  * @param font the font of all characters.
@@ -91,15 +91,33 @@ public fun DocumentReader(
         modifier = modifier
     ) {
         Box(Modifier.fillMaxSize().background(colors.background).detectsLongPresses(state, onTextLongPress)) {
-            val pages = state.pagesOf(document)
+            val text = state.textOf(document)
             val error = state.failure
             when {
                 error != null -> failure(error, state::retry)
 
-                pages == null -> loading()
+                text == null -> loading()
 
                 else ->
-                    ReaderPages(state, pages, look, contentInsets, tapZones, labels, onCenterTap, pageOverlay, end)
+                    Box(Modifier.takesFocusOnceFor(text)) {
+                        when (text) {
+                            is PagedText ->
+                                ReaderPages(
+                                    state,
+                                    text,
+                                    look,
+                                    contentInsets,
+                                    tapZones,
+                                    labels,
+                                    onCenterTap,
+                                    pageOverlay,
+                                    end
+                                )
+
+                            is ScrolledText ->
+                                ReaderScroll(state, text, look, contentInsets, labels, onCenterTap, end)
+                        }
+                    }
             }
         }
     }

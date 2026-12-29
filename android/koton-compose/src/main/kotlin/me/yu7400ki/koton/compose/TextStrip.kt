@@ -52,17 +52,19 @@ internal data class StripView(
  * starts where the characters of the line before end or where its own band does, whichever is lower. That of a line with
  * outer annotations, which fill the band, starts with the band.
  *
- * @param starts the start of each line, of which there is at least one.
+ * @param count the number of lines, which is at least one.
+ * @param startOf returns the start of a line. The starts can be in another order than the lines.
+ * @param lineOf returns the line that has a position, or the nearest one.
  */
 internal class StripLines(
-    private val starts: List<TextPosition>,
+    val count: Int,
+    val startOf: (line: Int) -> TextPosition,
+    val lineOf: (position: TextPosition) -> Int,
     private val bands: DoubleArray,
     private val tops: DoubleArray,
     private val bottoms: DoubleArray,
     hasOuterAnnotations: (line: Int) -> Boolean = { false }
 ) {
-    val count: Int = starts.size
-
     private val places =
         DoubleArray(count) {
             if (it == 0 || hasOuterAnnotations(it)) bands[it] else maxOf(bands[it], bottoms[it - 1])
@@ -70,8 +72,6 @@ internal class StripLines(
 
     /** The place at which the last line ends, in whole pixels. */
     val end: Int = ceil(bottoms[count - 1]).toInt()
-
-    fun startOf(line: Int): TextPosition = starts[line]
 
     fun bandOf(line: Int): Double = bands[line]
 
@@ -83,9 +83,6 @@ internal class StripLines(
 
     /** Returns where the place of [line] ends, which is where that of the next one starts. */
     fun placeEnd(line: Int): Double = if (line + 1 < count) places[line + 1] else bottoms[line]
-
-    /** Returns the last line that starts at [position] or before it, or the first line. */
-    fun lineOf(position: TextPosition): Int = (first { starts[it] > position } - 1).coerceAtLeast(0)
 
     /** Returns the first line for which [matches] holds, as it does for all lines after it, or [count]. */
     inline fun first(matches: (line: Int) -> Boolean): Int {
@@ -234,6 +231,17 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     fun readableLines(top: Double): IntRange {
         val start = top + view.readingEdge - ROUNDING
         return lines.first { lines.topOf(it) >= start } until lineEndingBelow(top + clearBottom + ROUNDING)
+    }
+
+    /**
+     * Returns the lines that can be read at [top], which are the [readableLines]. A line that is higher than the space
+     * between the covers can be read when a part of it fills that space.
+     */
+    fun spokenLines(top: Double): IntRange {
+        val lines = readableLines(top)
+        val line = readingLineAt(top)
+        val isCut = lines.isEmpty() && line != null && this.lines.bottomOf(line) > top + clearBottom
+        return if (isCut) line!!..line else lines
     }
 
     /** The distance from the top of the screen to the lowest place at which text is not covered. */

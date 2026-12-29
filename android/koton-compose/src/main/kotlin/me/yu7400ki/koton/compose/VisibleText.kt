@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.roundToIntRect
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.DocumentLayout
+import me.yu7400ki.koton.PlacedImage
 import me.yu7400ki.koton.PositionRange
 
 /** The text that `drawBehindText` draws behind. The origin of the drawing is that of [rects]. */
@@ -21,19 +22,23 @@ public class VisibleText internal constructor(
     internal val origin: Offset
 ) {
     /** Returns the rectangles of the characters of [range] on [lines], in the order of the text. */
-    public fun rects(range: PositionRange): List<Rect> {
-        val start = maxOf(range.start, this.range.start)
-        val end = minOf(range.end, this.range.end)
-        if (start >= end) return emptyList()
-        return layout.rects(PositionRange(start, end)).map { it.rect.toRect().translate(origin) }
+    public fun rects(range: PositionRange): List<Rect> = textOfLines().flatMap { shown ->
+        val start = maxOf(range.start, shown.start)
+        val end = minOf(range.end, shown.end)
+        if (start < end) layout.rects(PositionRange(start, end)) else emptyList()
+    }.map { it.rect.toRect().translate(origin) }
+
+    /** Returns the text of [lines], in a range for each group of lines whose texts follow each other. */
+    private fun textOfLines(): List<PositionRange> = buildList {
+        for (line in lines) {
+            val text = layout.lines[line].range
+            val before = lastOrNull()
+            if (before?.end == text.start) this[lastIndex] = PositionRange(before.start, text.end) else add(text)
+        }
     }
 
     /** Returns the images on [lines] with their places on the reader. */
-    internal fun images(): List<ImagePlace> = layout.images.filter { it.line in lines }.map {
-        ImagePlace(it.image, it.line, it.rect.toRect().translate(origin).roundToIntRect())
-    }
-
-    private fun RectF.toRect() = Rect(left, top, right, bottom)
+    internal fun images(): List<ImagePlace> = layout.images.filter { it.line in lines }.map { it.placedFrom(origin) }
 
     internal companion object {
         /** Returns the text of [lines] with the origin of their page at [origin], or null without a line. */
@@ -41,6 +46,12 @@ public class VisibleText internal constructor(
             layout.rangeOf(lines)?.let { VisibleText(layout, lines, it, origin) }
     }
 }
+
+private fun RectF.toRect() = Rect(left, top, right, bottom)
+
+/** Returns this image with the origin of its layout at [origin]. */
+internal fun PlacedImage.placedFrom(origin: Offset): ImagePlace =
+    ImagePlace(image, line, rect.toRect().translate(origin).roundToIntRect())
 
 /** An image on [line], which covers [bounds] of the reader. */
 internal class ImagePlace(val image: Block.Image, val line: Int, val bounds: IntRect)

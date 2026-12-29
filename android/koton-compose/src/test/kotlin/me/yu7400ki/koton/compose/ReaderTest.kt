@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import android.graphics.Canvas
 import android.graphics.fonts.Font
 import android.graphics.fonts.FontVariationAxis
 import androidx.compose.foundation.layout.Box
@@ -15,12 +16,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -38,6 +48,7 @@ import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.FontSource
 import me.yu7400ki.koton.KotonException
+import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.pager.MoveCause
 import org.junit.Assert.assertEquals
@@ -210,6 +221,42 @@ abstract class ReaderTest {
         checkNotNull(checkNotNull(layout).run { rangeOf(linesOf(page)) }).start
 
     protected val DocumentReaderState.lastPage: Int get() = checkNotNull(layout).pageCount - 1
+
+    /** The place of the origin of the layout on the reader. */
+    protected val DocumentReaderState.origin: Offset
+        get() = checkNotNull(textOf(document)?.visibleText()).origin
+
+    /** The reader that has the tag "reader". */
+    protected val reader get() = composeRule.onNodeWithTag("reader")
+
+    /** Draws the reader as it is now. */
+    protected fun pixels(): PixelMap {
+        val node = reader.fetchSemanticsNode()
+        val image = ImageBitmap(node.size.width, node.size.height)
+        composeRule.runOnUiThread {
+            val canvas = Canvas(image.asAndroidBitmap())
+            canvas.translate(-node.positionInRoot.x, -node.positionInRoot.y)
+            (node.root as ViewRootForTest).view.draw(canvas)
+        }
+        return image.toPixelMap()
+    }
+
+    /** Returns the smallest area that has every pixel of [matches], or null without one. */
+    protected fun PixelMap.boundsOf(matches: (Color) -> Boolean): Rect? {
+        val points = (0 until height).flatMap { y -> (0 until width).filter { matches(this[it, y]) }.map { it to y } }
+        if (points.isEmpty()) return null
+        return Rect(
+            points.minOf { it.first }.toFloat(),
+            points.minOf { it.second }.toFloat(),
+            points.maxOf { it.first } + 1f,
+            points.maxOf { it.second } + 1f
+        )
+    }
+
+    protected operator fun PixelMap.get(point: Offset) = this[point.x.toInt(), point.y.toInt()]
+
+    protected fun character(block: Int, offset: Int) =
+        PositionRange(TextPosition(block, offset), TextPosition(block, offset + 1))
 
     protected fun assertStop(
         position: TextPosition,

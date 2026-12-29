@@ -2,6 +2,7 @@ package me.yu7400ki.koton.compose
 
 import kotlin.math.abs
 import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.pager.MoveCause
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,8 +30,11 @@ class TextStripTest {
     ): StripLines {
         val tops = DoubleArray(count)
         for (line in 1 until count) tops[line] = tops[line - 1] + (heights[line - 1] ?: size) + (pitch - 1) * size
+        val starts = List(count) { TextPosition(it * characters / 100, it * characters % 100) }
         return StripLines(
-            starts = List(count) { TextPosition(it * characters / 100, it * characters % 100) },
+            count = count,
+            startOf = starts::get,
+            lineOf = { position -> starts.indexOfLast { it <= position }.coerceAtLeast(0) },
             bands = DoubleArray(count) { if (it in heights) tops[it] else tops[it] - size },
             tops = tops,
             bottoms = DoubleArray(count) { tops[it] + (heights[it] ?: size) },
@@ -373,5 +377,44 @@ class TextStripTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun theLinesNeedNotBeInTheOrderOfTheirPositions() {
+        // The lines of paragraph 50 are between those of the others.
+        val starts = List(100) { if (it in 40..49) TextPosition(50, it - 40) else TextPosition(it / 10, it % 10) }
+        val tops = DoubleArray(100) { it * 34.0 }
+        val lines =
+            StripLines(
+                count = 100,
+                startOf = starts::get,
+                lineOf = starts::indexOf,
+                bands = DoubleArray(100) { tops[it] - 20 },
+                tops = tops,
+                bottoms = DoubleArray(100) { tops[it] + 20 }
+            )
+        val strip = TextStrip(lines, 600, view)
+        for (line in listOf(38, 39, 40, 45, 49, 50, 70)) {
+            val top = strip.topOf(StripAnchor.LineStart(starts[line]))
+            assertEquals(starts[line], strip.positionAt(top))
+            assertEquals(line, strip.readableLines(top).first)
+            assertEquals(line, strip.stopAt(top))
+            assertEquals(top + 5, strip.topOf(strip.anchorAt(top + 5)), EXACT)
+        }
+    }
+
+    @Test
+    fun aPlaceIsAfterAStopInTheOrderOfTheLines() {
+        fun stopAt(position: TextPosition, isAtEnd: Boolean = false) =
+            ReaderStop(position, MoveCause.User, isForward = false, percent = 0, isTextEndShown = false, isAtEnd)
+        val note = TextPosition(9, 0)
+        val lines = mapOf(TextPosition(1, 0) to 0, TextPosition(1, 2) to 0, note to 1, TextPosition(2, 0) to 2)
+        assertTrue(Place(TextPosition(2, 0)).isAfter(stopAt(note), lines::get))
+        assertFalse(Place(note).isAfter(stopAt(TextPosition(2, 0)), lines::get))
+        assertTrue(Place(TextPosition(1, 2)).isAfter(stopAt(TextPosition(1, 0)), lines::get))
+        assertFalse(Place(note).isAfter(stopAt(note), lines::get))
+        assertTrue(Place(note, isAtEnd = true).isAfter(stopAt(TextPosition(2, 0)), lines::get))
+        assertFalse(Place(TextPosition(2, 0)).isAfter(stopAt(note, isAtEnd = true), lines::get))
+        assertTrue(Place(TextPosition(2, 0)).isAfter(stopAt(note)) { null }.not())
     }
 }

@@ -9,4 +9,5 @@
     <string name="koton_compose_too_large">本文が長すぎるため表示できません</string>
     <string name="koton_compose_native_library_missing">このアプリは、この端末で本文を表示できません</string>
     <string name="koton_compose_internal">本文を表示できません</string>
+    <string name="koton_compose_center">操作の部品の表示を切り替える</string>
 </resources>

@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import android.graphics.Canvas
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -85,7 +86,7 @@ internal fun ReaderPages(
     var pager: LayoutCoordinates? by remember { mutableStateOf(null) }
     ReaderPager(
         state = pages.pager,
-        modifier = Modifier.takesFocusOnceFor(pages).onPlaced { pager = it },
+        modifier = Modifier.onPlaced { pager = it },
         direction = if (pages.isVertical) PageDirection.RightToLeft else PageDirection.LeftToRight,
         tapZones = tapZones,
         tapInsets = insets,
@@ -100,21 +101,21 @@ internal fun ReaderPages(
             }
         }
     ) { page ->
-        val origin = state.origin
-        val text = remember(pages, page, origin) { pages.textOn(page, origin) }
+        val origin = pages.origin
+        val text = remember(pages, page, origin) { pages.textOn(page) }
         TextPage(text, look, Modifier.scrollsPages(state, pages, hasEnd = end != null)) { overlay(page) }
     }
 }
 
 /**
- * Lets the pages inside take the focus when they appear for the first time. When other [pages] follow, those take it
- * only if the ones before had it, and leave it to another part of the app otherwise.
+ * Lets the [text] inside take the focus when it appears for the first time. When another one follows, that takes it
+ * only if the one before had it, and leaves it to another part of the app otherwise.
  */
 @Composable
-private fun Modifier.takesFocusOnceFor(pages: PagedText): Modifier {
+internal fun Modifier.takesFocusOnceFor(text: MovableText): Modifier {
     val focus = remember { ReaderFocus() }
-    val entry = remember(pages) { FocusEntry(isWithheld = !focus.isTaken) }
-    // The pages ask for the focus in the frame in which they appear.
+    val entry = remember(text) { FocusEntry(isWithheld = !focus.isTaken) }
+    // The text asks for the focus in the frame in which they appear.
     LaunchedEffect(entry) {
         withFrameNanos {}
         entry.isWithheld = false
@@ -124,12 +125,12 @@ private fun Modifier.takesFocusOnceFor(pages: PagedText): Modifier {
         .focusGroup()
 }
 
-/** Whether the pages have the focus. Those that appear first may take it like those that follow pages with it. */
+/** Whether the text has the focus. The one that appears first may take it like one that follows a text with it. */
 private class ReaderFocus {
     var isTaken = true
 }
 
-/** Whether the pages of one layout may not take the focus now. */
+/** Whether a text may not take the focus now. */
 private class FocusEntry(var isWithheld: Boolean)
 
 /** The page that has [content]. [onMoved] receives its place whenever that changes, and null when it is gone. */
@@ -233,20 +234,19 @@ private fun PageDrawing(text: VisibleText, look: TextLook) {
             look.drawBehindText(this, text)
             // Only vertical lines have characters that start above the edge and end below it.
             val isVertical = text.layout.frame.writingMode == WritingMode.VerticalRl
-            val top = if (settling > 0f && isVertical) look.obscuredEdges().top.toPx() - text.origin.y else 0f
-            // A character that starts at the top of the page can have its origin above.
-            drawText(painter, text, if (top > 0f) top else Float.NEGATIVE_INFINITY, fadeAlpha = 1 - settling)
+            val top = if (isVertical) look.obscuredEdges().top.toPx() - text.origin.y else Float.NEGATIVE_INFINITY
+            drawText(text) { painter.draw(it, text.layout, text.lines, fadeBefore = top, fadeAlpha = 1 - settling) }
         }
     )
 }
 
-/** Draws the characters of [text] with [painter]. Those that start above [fadeBefore] of the page have [fadeAlpha]. */
-private fun DrawScope.drawText(painter: DocumentPainter, text: VisibleText, fadeBefore: Float, fadeAlpha: Float) {
+/** Calls [draw] with the canvas moved to the origin of [text]. */
+internal inline fun DrawScope.drawText(text: VisibleText, draw: (Canvas) -> Unit) {
     drawIntoCanvas {
         val canvas = it.nativeCanvas
         canvas.save()
         canvas.translate(text.origin.x, text.origin.y)
-        painter.draw(canvas, text.layout, text.lines, fadeBefore = fadeBefore, fadeAlpha = fadeAlpha)
+        draw(canvas)
         canvas.restore()
     }
 }
@@ -269,12 +269,7 @@ private fun TextParts(text: VisibleText, look: TextLook, modifier: Modifier) {
         }
     ) {
         for (part in spoken) {
-            Spacer(
-                Modifier.placedAt(part.bounds.translate(-area.topLeft)).semantics {
-                    this.text = AnnotatedString(part.text)
-                    traversalIndex = order(part.firstLine)
-                }
-            )
+            SpokenText(part, order(part.firstLine), Modifier.placedAt(part.bounds.translate(-area.topLeft)))
         }
         for (placed in images) {
             val place = Modifier.placedAt(placed.bounds.translate(-area.topLeft))
@@ -283,12 +278,23 @@ private fun TextParts(text: VisibleText, look: TextLook, modifier: Modifier) {
     }
 }
 
+/** What screen readers read of [part] at the place [order]. */
+@Composable
+internal fun SpokenText(part: SpokenPart, order: Float, modifier: Modifier = Modifier) {
+    Spacer(
+        modifier.semantics {
+            text = AnnotatedString(part.text)
+            traversalIndex = order
+        }
+    )
+}
+
 /**
  * Shows [image] and gives screen readers its description at the place [order]. The parts of the image follow, but only
  * when it has controls or no description.
  */
 @Composable
-private fun VisibleImage(image: Block.Image, look: TextLook, order: Float, modifier: Modifier) {
+internal fun VisibleImage(image: Block.Image, look: TextLook, order: Float, modifier: Modifier) {
     val description = image.description
     val hidesParts = description != null && !look.imageHasControls(image)
     val group =
@@ -313,11 +319,13 @@ private fun VisibleImage(image: Block.Image, look: TextLook, order: Float, modif
     }
 }
 
-private fun IntRect.union(other: IntRect) =
+internal fun IntRect.union(other: IntRect) =
     IntRect(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))
+
+internal fun IntRect.toConstraints(): Constraints = Constraints.fixed(width.coerceAtLeast(0), height.coerceAtLeast(0))
 
 /** Gives a part of a reader the place and the size of [bounds]. */
 private fun Modifier.placedAt(bounds: IntRect): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(Constraints.fixed(bounds.width.coerceAtLeast(0), bounds.height.coerceAtLeast(0)))
+    val placeable = measurable.measure(bounds.toConstraints())
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(bounds.topLeft) }
 }

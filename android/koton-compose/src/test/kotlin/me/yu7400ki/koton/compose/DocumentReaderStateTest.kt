@@ -491,7 +491,7 @@ class DocumentReaderStateTest : ReaderTest() {
         change { document = document("い", paragraphs = 5) }
         assertEquals(ReaderStatus.Substituted, state.status)
         assertPlace(state, document.end)
-        assertNotNull(state.pagesOf(document))
+        assertNotNull(state.textOf(document))
 
         change { key = "second" }
         assertEquals(ReaderStatus.Substituted, state.status)
