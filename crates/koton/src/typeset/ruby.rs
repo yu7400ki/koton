@@ -28,6 +28,20 @@ pub(super) struct Ruby {
 /// apart.
 const MAX_RUBY_SPACE: f32 = 2.0;
 
+/// Returns `value`, or the nearer of 0 and `max` when it is not between them.
+///
+/// Unlike [`f32::clamp`], it takes a negative `max`, which comes from fonts whose glyphs
+/// have negative advances.
+fn between_zero_and(max: f32, value: f32) -> f32 {
+    if value < 0.0 {
+        0.0
+    } else if value > max {
+        max
+    } else {
+        value
+    }
+}
+
 impl Ruby {
     /// Shapes `text` as the ruby of `clusters`, whose characters have `style`.
     pub(super) fn shape(style: TextStyle<'_>, text: &str, clusters: Range<usize>) -> Self {
@@ -45,7 +59,7 @@ impl Ruby {
     /// the length `base`, with at least half of it left at both ends.
     pub(super) fn space_over(&self, base: f32, ruby_em: f32) -> f32 {
         let space = (base - self.extent) / (self.openings.len() + 1) as f32;
-        space.clamp(0.0, MAX_RUBY_SPACE * ruby_em)
+        between_zero_and(MAX_RUBY_SPACE * ruby_em, space)
     }
 
     /// Returns the length that `space` at each opening adds to the ruby.
@@ -247,10 +261,10 @@ impl ClusteredParagraph {
             } else if !at_end {
                 // The space that is free without moving the base.
                 let free = nearest_start.map_or(room, |nearest| {
-                    (pen + current_gap - nearest).clamp(0.0, room)
+                    between_zero_and(room, pen + current_gap - nearest)
                 });
                 (
-                    ((excess + free - room_after) / 2.0).clamp(0.0, excess),
+                    between_zero_and(excess, (excess + free - room_after) / 2.0),
                     room,
                 )
             } else if text_end == TextEnd::Paragraph
@@ -354,9 +368,32 @@ fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) ->
 mod tests {
     use super::super::shape::shape_with_direction;
     use super::super::test_support::*;
+    use super::between_zero_and;
     use crate::document::Paragraph;
     use crate::font::Font;
     use harfrust::Direction;
+
+    #[test]
+    fn a_limited_value_is_that_of_clamp() {
+        let values = [
+            f32::NEG_INFINITY,
+            -1.0,
+            -0.0,
+            0.0,
+            0.5,
+            1.0,
+            2.0,
+            f32::INFINITY,
+            f32::NAN,
+        ];
+        for value in values {
+            for max in [0.0, 0.5, 1.0, f32::INFINITY] {
+                let expected = value.clamp(0.0, max);
+                let actual = between_zero_and(max, value);
+                assert_eq!(actual.to_bits(), expected.to_bits(), "{value} up to {max}");
+            }
+        }
+    }
 
     #[test]
     fn ruby_is_centered_over_base_text_in_both_directions() {

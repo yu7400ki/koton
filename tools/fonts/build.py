@@ -5,7 +5,7 @@
 """Builds the fonts of `fixtures/fonts`.
 
 `minimal` builds small fonts of boxes. `complete.ttf` has all that the layout
-uses, and each of the others lacks one part of it.
+uses, and each of the others lacks one part of it or has one with unusual values.
 
 `subset` cuts the Noto fonts down to the characters of the tests. It takes
 `Serif/SubsetOTF/JP/NotoSerifJP-Regular.otf` and
@@ -206,6 +206,7 @@ HALF_WIDTH_DIGITS = (
     + "".join(f"sub digit{digit} by digit{digit}.half;" for digit in range(10))
     + "} hwid;"
 )
+NEGATIVE_ADVANCE = "feature kern { pos A <0 0 -1200 0>; } kern;"
 VERTICAL_FORMS = """
 feature vert {
     sub comma.full by comma.vert;
@@ -310,6 +311,10 @@ def build_all_minimal() -> None:
                 "bracketright.full": (500, (50, -80, 350, 800)),
                 "middledot.full": (500, (150, 280, 350, 480)),
             },
+        ),
+        "negative-advance": build_minimal(
+            "negative-advance",
+            features=(DASH_LIGATURE, HALF_WIDTH_DIGITS, NEGATIVE_ADVANCE, VERTICAL_FORMS),
         ),
         "variable": build_weights(),
     }

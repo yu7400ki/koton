@@ -1,6 +1,6 @@
 //! What holds for the pages and the lines of the sample document.
 
-use crate::fixtures::{fonts, sample_document, serif};
+use crate::fixtures::{fonts, minimal_fonts, sample_document, serif};
 use koton::{
     Document, Frame, GlyphRun, Item, Layout, LayoutOptions, Orientation, Paragraph, Role,
     TextPosition, WritingMode,
@@ -173,4 +173,39 @@ fn narrow_page_lays_out_all_characters_without_failing() {
     assert_eq!(first.range().start().offset, 0);
     let [body, ..] = count(layout.pages().flat_map(|page| page.items()));
     assert_eq!(body, 3);
+}
+
+/// Every length must give a layout or an error, whatever the font lacks.
+#[test]
+fn every_font_and_length_has_a_result() {
+    let document = sample_document();
+    let decorated = Paragraph::new()
+        .ruby("山", "やまかわ")
+        .ruby("aA", "あ")
+        .emphasis("――12。")
+        .ruby("川", "か")
+        .text("AA")
+        .ruby("山", "やまかわ")
+        .text("！\u{3099}\u{200D}\u{E0100}🙂\r\n\t\0");
+    let decorated = Document::from_iter([decorated.into()]);
+    let sizes = [f32::MIN_POSITIVE, 1e-30, 0.1, 16.0, 1e30, f32::MAX];
+    for (_, font) in fonts().into_iter().chain(minimal_fonts()) {
+        for (document, sizes) in [(&document, &[16.0][..]), (&decorated, &sizes[..])] {
+            for &font_size in sizes {
+                for &length in sizes {
+                    let options = LayoutOptions::new(font_size);
+                    for frame in [
+                        Frame::page(WritingMode::HorizontalTb, length, length),
+                        Frame::page(WritingMode::VerticalRl, length, length),
+                        Frame::continuous(length),
+                    ] {
+                        let result = Layout::new(document, &font, &options, frame);
+                        if let Ok(layout) = result {
+                            assert!(layout.line_count() > 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

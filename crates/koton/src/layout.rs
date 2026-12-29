@@ -70,6 +70,10 @@ impl Layout {
         for block in document.blocks() {
             if let Block::Paragraph(paragraph) = block {
                 byte_count = byte_count.saturating_add(paragraph.as_str().len());
+                for run in paragraph.runs() {
+                    let ruby = run.decoration.ruby.as_deref().unwrap_or_default();
+                    byte_count = byte_count.saturating_add(ruby.len());
+                }
             }
         }
         check_count(byte_count)?;

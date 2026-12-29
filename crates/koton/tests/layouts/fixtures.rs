@@ -11,6 +11,33 @@ pub fn fonts() -> [(&'static str, Font); 2] {
     ]
 }
 
+/// Returns the fonts of boxes, most of which lack one part each.
+pub fn minimal_fonts() -> [(&'static str, Font); 12] {
+    macro_rules! minimal {
+        ($($name:literal)*) => {
+            [$((
+                $name,
+                include_bytes!(concat!("../../../../fixtures/fonts/minimal/", $name)).as_slice(),
+            )),*]
+        };
+    }
+    let fonts = minimal![
+        "complete.ttf"
+        "no-sesame-mark.ttf"
+        "no-sesame-marks.ttf"
+        "no-dash.ttf"
+        "no-long-dash.ttf"
+        "no-vertical-forms.ttf"
+        "no-vertical-metrics.ttf"
+        "tall-line.ttf"
+        "wide-digits.ttf"
+        "narrow-punctuation.ttf"
+        "negative-advance.ttf"
+        "variable.ttf"
+    ];
+    fonts.map(|(name, data)| (name, Font::from_data(data, 0).expect("the font loads")))
+}
+
 pub fn serif() -> Font {
     let data = include_bytes!("../../../../fixtures/fonts/KotonTestSerif-Regular.otf");
     Font::from_data(data, 0).expect("the serif font loads")
