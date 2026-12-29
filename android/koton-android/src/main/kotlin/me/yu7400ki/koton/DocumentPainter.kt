@@ -15,8 +15,8 @@ class DocumentPainter(@ColorInt var ink: Int) {
     /**
      * Draws [parts] of [lines] with the origin of their page at the origin of [canvas].
      *
-     * The opacity of the ink is multiplied by [alpha]. The characters that start before [fadeBefore]
-     * along their line are drawn with [fadeAlpha] times that opacity.
+     * The opacity of the ink is multiplied by [alpha]. The characters whose ink starts
+     * before [fadeBefore] along their line are drawn with [fadeAlpha] times that opacity.
      */
     fun draw(
         canvas: Canvas,
@@ -39,7 +39,7 @@ class DocumentPainter(@ColorInt var ink: Int) {
         val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
         for (run in layout.drawing.runs) {
             if (parts.include(run.isAnnotation)) {
-                drawRun(canvas, run, first, last, isVertical, fadeBefore, color, fadedColor)
+                drawRun(canvas, run, first, last, fadeBefore, color, fadedColor)
             }
         }
         for (shape in layout.drawing.shapes) {
@@ -56,20 +56,16 @@ class DocumentPainter(@ColorInt var ink: Int) {
         run: GlyphRun,
         firstLine: Int,
         lastLine: Int,
-        isVertical: Boolean,
         fadeBefore: Float,
         color: Int,
         fadedColor: Int
     ) {
-        val end = run.lineStarts[lastLine + 1]
-        var start = run.lineStarts[firstLine]
+        val glyphs = run.glyphs
+        val end = glyphs.lineStarts[lastLine + 1]
+        var start = glyphs.lineStarts[firstLine]
         if (start == end) {
             return
         }
-        // The canvas is turned for sideways glyphs, so that x is along the line for all but upright vertical ones.
-        val along = if (isVertical && !run.isSideways) 1 else 0
-        // The distance is added to one side only, because subtracting it from each origin would round.
-        val fadeBeforeOrigin = fadeBefore + run.startDistance
 
         paint.textSize = run.size
         val saveCount = canvas.save()
@@ -77,13 +73,13 @@ class DocumentPainter(@ColorInt var ink: Int) {
             canvas.rotate(90f)
         }
         while (start < end) {
-            val isFaded = run.positions[start * 2 + along] < fadeBeforeOrigin
+            val isFaded = run.inkStarts[start] < fadeBefore
             var next = start + 1
-            while (next < end && run.positions[next * 2 + along] < fadeBeforeOrigin == isFaded) {
+            while (next < end && run.inkStarts[next] < fadeBefore == isFaded) {
                 next++
             }
             paint.color = if (isFaded) fadedColor else color
-            canvas.drawGlyphs(run.ids, start, run.positions, start * 2, next - start, run.font, paint)
+            canvas.drawGlyphs(glyphs.ids, start, glyphs.positions, start * 2, next - start, run.font, paint)
             start = next
         }
         canvas.restoreToCount(saveCount)

@@ -8,8 +8,7 @@ mod types;
 use std::sync::Arc;
 
 use koton::{
-    Document, Font, FontData, Frame, GlyphRun, Layout, LayoutOptions, Line, Metrics, Orientation,
-    Point, PositionRange, ShapeKind, Variation, WritingMode,
+    Font, FontData, Layout, Line, Metrics, Orientation, Point, PositionRange, ShapeKind, Variation,
 };
 
 use self::offsets::{Utf16Cursor, from_utf16, to_u32};
@@ -97,7 +96,6 @@ impl FfiLayout {
                     role: run.role().into(),
                     orientation: run.orientation().into(),
                     glyph_count: to_u32(run.glyphs().len()),
-                    start_distance: start_distance(&run, layout.frame().writing_mode()),
                 })
                 .collect(),
             shapes: layout
@@ -208,26 +206,6 @@ fn ffi_line(line: Line<'_>, cursor: &mut Utf16Cursor<'_>) -> FfiLine {
         start: cursor.offset(line.range().start()),
         rect: line.rect().into(),
     }
-}
-
-/// Returns the distance from the start of a character along its line to the origin of its glyph.
-fn start_distance(run: &GlyphRun<'_>, mode: WritingMode) -> f32 {
-    match (mode, run.orientation()) {
-        (WritingMode::VerticalRl, Orientation::Upright) => {
-            vertical_origin(run.font(), run.size()).unwrap_or_default()
-        }
-        _ => 0.0,
-    }
-}
-
-/// Returns the distance from the start of a full-width character in a vertical line to the origin of
-/// its glyph, which is not always the ascent of the line.
-fn vertical_origin(font: &Font, size: f32) -> Option<f32> {
-    let document = Document::from_plain_text("一");
-    let frame = Frame::grid(WritingMode::VerticalRl, 1, 1);
-    let layout = Layout::new(&document, font, &LayoutOptions::new(size), frame).ok()?;
-    let glyph = layout.glyph_runs().next()?.glyphs().next()?;
-    Some(glyph.origin().y - layout.line(0)?.rect().top)
 }
 
 #[cfg(test)]

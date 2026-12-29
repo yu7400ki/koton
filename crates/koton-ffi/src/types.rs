@@ -146,8 +146,6 @@ pub struct FfiGlyphRun {
     pub role: FfiRole,
     pub orientation: FfiOrientation,
     pub glyph_count: u32,
-    /// The distance from the start of a character along the line to the origin of its glyph.
-    pub start_distance: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]

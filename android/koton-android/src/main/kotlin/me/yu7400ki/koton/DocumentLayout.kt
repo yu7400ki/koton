@@ -77,7 +77,7 @@ class DocumentLayout internal constructor(
             }
         missingCharacters = tables.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
         isBlank = tables.isBlank
-        drawing = Drawing.of(native, tables, font.androidFont)
+        drawing = Drawing.of(native, tables, frame.writingMode, font.androidFont)
     }
 
     /** The number of pages, which is 1 for a continuous frame with a line and 0 without lines. */
