@@ -490,7 +490,7 @@ impl ComposedLine {
         text: &str,
         fit: Fit,
         measure: Measure,
-        direction: WritingMode,
+        mode: WritingMode,
     ) -> (Vec<LineGlyph>, f32) {
         let ends_paragraph = self.end == paragraph.clusters.len();
         match fit {
@@ -507,7 +507,7 @@ impl ComposedLine {
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
             position += gap.natural;
-            let (dx, dy) = direction.advance(position);
+            let (dx, dy) = mode.advance(position);
             if cluster.kind == ClusterKind::Dash
                 && let Some(dash) = &paragraph.dash
             {
@@ -515,7 +515,7 @@ impl ComposedLine {
                 let before = (self.start..index).rev().take_while(is_dash).count();
                 let after = (index + 1..self.end).take_while(is_dash).count();
                 let (dash_glyphs, shift) = dash.at(before, before + 1 + after, measure.font_size);
-                let (dx, dy) = direction.advance(position + shift);
+                let (dx, dy) = mode.advance(position + shift);
                 glyphs.extend(dash_glyphs.iter().map(|glyph| LineGlyph {
                     glyph_id: glyph.glyph_id,
                     placement: glyph.placement.shifted(dx, dy),
@@ -534,7 +534,7 @@ impl ComposedLine {
                 place_emphasis(
                     font,
                     measure.font_size,
-                    direction,
+                    mode,
                     cluster,
                     cluster_text,
                     position,
@@ -547,7 +547,7 @@ impl ComposedLine {
                 place_ruby(
                     font,
                     measure.font_size,
-                    direction,
+                    mode,
                     &paragraph.rubies[placed.ruby],
                     cluster.emphasis,
                     position + placed.offset,
@@ -584,7 +584,7 @@ mod tests {
 
     struct Glyph {
         id: u32,
-        rotated: bool,
+        sideways: bool,
         /// The start of the full-width cell from the start of the line.
         start: f32,
         /// The start and the end of the ink from the start of the line.
@@ -599,13 +599,13 @@ mod tests {
         }
     }
 
-    fn compose(font: &Font, text: &str, ems: f32, direction: WritingMode) -> Vec<Line> {
+    fn compose(font: &Font, text: &str, ems: f32, mode: WritingMode) -> Vec<Line> {
         let paragraph = Paragraph::from(text);
-        let lines = break_paragraph(font, &paragraph, EM, ems * EM, line_segmenter(), direction);
+        let lines = break_paragraph(font, &paragraph, EM, ems * EM, line_segmenter(), mode);
         let place = |glyph: &super::LineGlyph| {
             let [left, top, right, bottom] = glyph_ink(font, glyph.glyph_id, EM);
-            let (rotated, start, ink, across) = match glyph.placement {
-                GlyphPlacement::Upright { x, y } if direction == HorizontalTb => {
+            let (sideways, start, ink, across) = match glyph.placement {
+                GlyphPlacement::Upright { x, y } if mode == HorizontalTb => {
                     (false, x, [x + left, x + right], [y + top, y + bottom])
                 }
                 GlyphPlacement::Upright { x, y } => (
@@ -614,13 +614,13 @@ mod tests {
                     [y + top, y + bottom],
                     [x + left, x + right],
                 ),
-                GlyphPlacement::Rotated { x, y } => {
+                GlyphPlacement::Sideways { x, y } => {
                     (true, y, [y + left, y + right], [x - bottom, x - top])
                 }
             };
             Glyph {
                 id: glyph.glyph_id,
-                rotated,
+                sideways,
                 start: start / EM,
                 ink: ink.map(|value| value / EM),
                 across: across.map(|value| value / EM),
@@ -663,13 +663,13 @@ mod tests {
     /// Checks the lines of `text` in both fonts and directions.
     fn assert_lines(text: &str, ems: f32, expected: &[(&str, &[f32])]) {
         for font in test_fonts() {
-            for direction in [HorizontalTb, VerticalRl] {
-                let lines = compose(&font, text, ems, direction);
+            for mode in [HorizontalTb, VerticalRl] {
+                let lines = compose(&font, text, ems, mode);
                 let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
                 let expected_texts: Vec<&str> = expected.iter().map(|&(text, _)| text).collect();
                 assert_eq!(texts, expected_texts);
                 for (line, (text, starts)) in lines.iter().zip(expected) {
-                    assert_close(&line.starts(), starts, &format!("{text} {direction:?}"));
+                    assert_close(&line.starts(), starts, &format!("{text} {mode:?}"));
                 }
             }
         }
@@ -772,9 +772,9 @@ mod tests {
     fn a_line_ends_where_its_spaces_shrink_the_least() {
         // The mark after the next letter could hang if the spaces shrank more.
         for font in test_fonts() {
-            for direction in [HorizontalTb, VerticalRl] {
+            for mode in [HorizontalTb, VerticalRl] {
                 let text = "が」と、がと、空は波、「と」と、船と波、は海海灯";
-                let line = compose(&font, text, 17.0, direction).remove(0);
+                let line = compose(&font, text, 17.0, mode).remove(0);
                 assert_eq!(line.text, "が」と、がと、空は波、「と」と、船と");
             }
         }
@@ -783,14 +783,11 @@ mod tests {
     #[test]
     fn hanging_marks_reach_no_farther_than_the_margin() {
         for font in test_fonts() {
-            for direction in [HorizontalTb, VerticalRl] {
+            for mode in [HorizontalTb, VerticalRl] {
                 for mark in ["、", "。", "，", "．"] {
-                    let lines = compose(&font, &format!("あいう{mark}えお"), 3.0, direction);
+                    let lines = compose(&font, &format!("あいう{mark}えお"), 3.0, mode);
                     let ink = lines[0].glyphs[3].ink;
-                    assert!(
-                        ink[0] >= 3.0 && ink[1] <= 3.41,
-                        "{mark} {direction:?} {ink:?}"
-                    );
+                    assert!(ink[0] >= 3.0 && ink[1] <= 3.41, "{mark} {mode:?} {ink:?}");
                 }
             }
         }
@@ -910,13 +907,13 @@ mod tests {
     #[test]
     fn quarter_em_separates_japanese_from_western() {
         for font in test_fonts() {
-            for (direction, text) in [
+            for (mode, text) in [
                 (HorizontalTb, "あabcい"),
                 (HorizontalTb, "あ12い"),
                 (VerticalRl, "あabcい"),
                 (VerticalRl, "あ123い"),
             ] {
-                let line = compose(&font, text, 9.0, direction).remove(0);
+                let line = compose(&font, text, 9.0, mode).remove(0);
                 let word = shape_width(&font, text.trim_matches(['あ', 'い']));
                 let last = line.glyphs.len() - 1;
                 assert!((line.glyphs[1].start - 1.25).abs() < 0.03, "{text}");
@@ -924,7 +921,7 @@ mod tests {
                     (line.glyphs[last].start - (1.5 + word)).abs() < 0.002,
                     "{text}"
                 );
-                assert_eq!(line.glyphs[1].rotated, direction == VerticalRl);
+                assert_eq!(line.glyphs[1].sideways, mode == VerticalRl);
             }
         }
     }
@@ -950,7 +947,7 @@ mod tests {
                 assert_eq!(last, digits.len() + 1);
                 assert_close(&[line.glyphs[last].start], &[2.0], digits);
                 let digits = &line.glyphs[1..last];
-                assert!(digits.iter().all(|glyph| !glyph.rotated));
+                assert!(digits.iter().all(|glyph| !glyph.sideways));
                 let left = digits
                     .iter()
                     .map(|glyph| glyph.across[0])
@@ -975,7 +972,7 @@ mod tests {
                 let line = compose(&font, &format!("え{marks}」"), 9.0, VerticalRl).remove(0);
                 assert_close(&[line.glyphs[3].start], &[2.0], marks);
                 for glyph in &line.glyphs[1..3] {
-                    assert!(!glyph.rotated);
+                    assert!(!glyph.sideways);
                     assert!(glyph.across[0] >= -0.5 && glyph.across[1] <= 0.5);
                 }
             }
@@ -989,7 +986,7 @@ mod tests {
             let line = compose(&font, text, 9.0, VerticalRl).remove(0);
             let last = line.glyphs.len() - 1;
             assert!(
-                line.glyphs[1..last].iter().all(|glyph| glyph.rotated),
+                line.glyphs[1..last].iter().all(|glyph| glyph.sideways),
                 "{text}"
             );
         }
@@ -1004,11 +1001,11 @@ mod tests {
     #[test]
     fn dashes_are_drawn_without_seams() {
         for font in test_fonts() {
-            for direction in [HorizontalTb, VerticalRl] {
+            for mode in [HorizontalTb, VerticalRl] {
                 for character in ["—", "―"] {
                     for length in 2..=9_usize {
                         let text = format!("あ{}い", character.repeat(length));
-                        let line = compose(&font, &text, 20.0, direction).remove(0);
+                        let line = compose(&font, &text, 20.0, mode).remove(0);
                         let last = line.glyphs.len() - 1;
                         let end = 1.0 + length as f32;
                         assert_close(&[line.glyphs[last].start], &[end], &text);
@@ -1031,8 +1028,8 @@ mod tests {
         for mark in ["——", "……"] {
             let text = format!("あいう{mark}えおかき");
             for font in test_fonts() {
-                for direction in [HorizontalTb, VerticalRl] {
-                    let lines = compose(&font, &text, 4.0, direction);
+                for mode in [HorizontalTb, VerticalRl] {
+                    let lines = compose(&font, &text, 4.0, mode);
                     assert_eq!(lines[0].text, "あいう");
                     assert_eq!(lines[1].text, format!("{mark}えお"));
                 }
@@ -1052,8 +1049,8 @@ mod tests {
         for mark in ["—", "…"] {
             let text = format!("あいう{}え", mark.repeat(6));
             for font in test_fonts() {
-                for direction in [HorizontalTb, VerticalRl] {
-                    let lines = compose(&font, &text, 8.0, direction);
+                for mode in [HorizontalTb, VerticalRl] {
+                    let lines = compose(&font, &text, 8.0, mode);
                     let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
                     let first = format!("あいう{}", mark.repeat(4));
                     let second = format!("{}え", mark.repeat(2));
@@ -1068,8 +1065,8 @@ mod tests {
         for rule in ["━", "═", "█"] {
             let text = format!("これはまたもや{}です「あ", rule.repeat(3));
             for font in test_fonts() {
-                for direction in [HorizontalTb, VerticalRl] {
-                    let line = compose(&font, &text, 13.0, direction).remove(0);
+                for mode in [HorizontalTb, VerticalRl] {
+                    let line = compose(&font, &text, 13.0, mode).remove(0);
                     assert_eq!(line.glyphs.len(), 12, "{text}");
                     let rules = &line.starts()[7..10];
                     assert!(rules[0] > 7.5, "{text} is spread");
@@ -1109,13 +1106,13 @@ mod tests {
                     let last = line.glyphs.len() - 1;
                     let turned: Vec<bool> = line.glyphs[1..last]
                         .iter()
-                        .map(|glyph| glyph.rotated)
+                        .map(|glyph| glyph.sideways)
                         .collect();
-                    assert!(turned.iter().all(|&rotated| rotated), "{text} {turned:?}");
+                    assert!(turned.iter().all(|&sideways| sideways), "{text} {turned:?}");
                 }
                 for text in [format!("夜25{unit}の"), format!("夜５{unit}の")] {
                     let line = compose(&font, &text, 9.0, VerticalRl).remove(0);
-                    assert!(line.glyphs.iter().all(|glyph| !glyph.rotated), "{text}");
+                    assert!(line.glyphs.iter().all(|glyph| !glyph.sideways), "{text}");
                 }
             }
         }
@@ -1125,9 +1122,9 @@ mod tests {
     fn a_unit_is_not_spaced_from_its_number() {
         for font in test_fonts() {
             for unit in ["℃", "％"] {
-                for direction in [HorizontalTb, VerticalRl] {
+                for mode in [HorizontalTb, VerticalRl] {
                     let text = format!("あ100{unit}い");
-                    let line = compose(&font, &text, 9.0, direction).remove(0);
+                    let line = compose(&font, &text, 9.0, mode).remove(0);
                     let word = shape_width(&font, "100");
                     assert_close(
                         &[line.glyphs[4].start, line.glyphs[5].start],
@@ -1170,9 +1167,9 @@ mod tests {
     #[test]
     fn dashes_keep_the_marks_combined_with_them() {
         for font in test_fonts() {
-            for direction in [HorizontalTb, VerticalRl] {
-                let mark = compose(&font, "山\u{3099}", 9.0, direction)[0].glyphs[1].id;
-                let line = compose(&font, "あ――\u{3099}い", 9.0, direction).remove(0);
+            for mode in [HorizontalTb, VerticalRl] {
+                let mark = compose(&font, "山\u{3099}", 9.0, mode)[0].glyphs[1].id;
+                let line = compose(&font, "あ――\u{3099}い", 9.0, mode).remove(0);
                 assert!(line.glyphs.iter().any(|glyph| glyph.id == mark));
             }
         }
@@ -1201,15 +1198,15 @@ mod tests {
     fn tightened_marks_do_not_touch() {
         let marks = "「」『』（）〔〕【】〈〉《》、。，．";
         for font in test_fonts() {
-            for direction in [HorizontalTb, VerticalRl] {
+            for mode in [HorizontalTb, VerticalRl] {
                 for left in marks.chars() {
                     for right in marks.chars().chain("あ・！".chars()) {
                         let text = format!("あ{left}{right}あ");
-                        let line = compose(&font, &text, 9.0, direction).remove(0);
+                        let line = compose(&font, &text, 9.0, mode).remove(0);
                         for pair in line.glyphs.windows(2) {
                             assert!(
                                 pair[0].ink[1] <= pair[1].ink[0] + 0.02,
-                                "{text} {direction:?}: {} and {} overlap",
+                                "{text} {mode:?}: {} and {} overlap",
                                 pair[0].id,
                                 pair[1].id
                             );

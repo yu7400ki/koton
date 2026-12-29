@@ -5,10 +5,18 @@ use super::shape::shape_with_direction;
 use crate::font::Font;
 use crate::options::WritingMode;
 
+/// The orientation of a glyph and its origin.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum GlyphPlacement {
-    Upright { x: f32, y: f32 },
-    Rotated { x: f32, y: f32 },
+    Upright {
+        x: f32,
+        y: f32,
+    },
+    /// Turned clockwise by 90 degrees.
+    Sideways {
+        x: f32,
+        y: f32,
+    },
 }
 
 impl GlyphPlacement {
@@ -18,7 +26,7 @@ impl GlyphPlacement {
                 x: x + dx,
                 y: y + dy,
             },
-            Self::Rotated { x, y } => Self::Rotated {
+            Self::Sideways { x, y } => Self::Sideways {
                 x: x + dx,
                 y: y + dy,
             },
@@ -26,27 +34,30 @@ impl GlyphPlacement {
     }
 }
 
+/// A glyph of a text that is shaped from the start of a line.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ShapedGlyph {
     pub(super) glyph_id: u32,
     pub(super) placement: GlyphPlacement,
+    /// The byte offset in the text of the first character that the glyph stands for.
     pub(super) cluster: usize,
+    /// The distance along the line at which the space of the glyph starts.
     pub(super) pen: f32,
     pub(super) advance: f32,
 }
 
 /// Shapes `text`, whose clusters share an orientation, from the start of a line.
 ///
-/// `rotated` applies to vertical lines.
+/// `sideways` applies to vertical lines.
 pub(super) fn place_run(
     font: &Font,
     text: &str,
     font_size: f32,
-    direction: WritingMode,
-    rotated: bool,
+    mode: WritingMode,
+    sideways: bool,
 ) -> (f32, Vec<ShapedGlyph>) {
-    let shaping_direction = match direction {
-        WritingMode::VerticalRl if !rotated => Direction::TopToBottom,
+    let shaping_direction = match mode {
+        WritingMode::VerticalRl if !sideways => Direction::TopToBottom,
         _ => Direction::LeftToRight,
     };
     let center = font.column_center(font_size);
@@ -56,8 +67,8 @@ pub(super) fn place_run(
         .into_iter()
         .map(|glyph| ShapedGlyph {
             glyph_id: glyph.glyph_id,
-            placement: if direction == WritingMode::VerticalRl && rotated {
-                GlyphPlacement::Rotated {
+            placement: if mode == WritingMode::VerticalRl && sideways {
+                GlyphPlacement::Sideways {
                     x: -glyph.y - center,
                     y: glyph.x,
                 }
@@ -75,32 +86,31 @@ pub(super) fn place_run(
     (extent, glyphs)
 }
 
-/// Shapes `text` as one line and turns the clusters that a vertical line rotates.
+/// Shapes `text` as one line and turns the clusters that lie sideways in a vertical line.
 pub(super) fn shape_text(
     font: &Font,
     text: &str,
     font_size: f32,
-    direction: WritingMode,
+    mode: WritingMode,
 ) -> (f32, Vec<ShapedGlyph>) {
-    if direction == WritingMode::HorizontalTb {
-        return place_run(font, text, font_size, direction, false);
+    if mode == WritingMode::HorizontalTb {
+        return place_run(font, text, font_size, mode, false);
     }
     let mut runs: Vec<(usize, bool)> = Vec::new();
     let mut cluster_start = 0usize;
     for cluster_end in GraphemeClusterSegmenter::new().segment_str(text).skip(1) {
-        let rotated = font.is_rotated_cluster(&text[cluster_start..cluster_end]);
+        let sideways = font.is_sideways_cluster(&text[cluster_start..cluster_end]);
         match runs.last_mut() {
-            Some((end, last_rotated)) if *last_rotated == rotated => *end = cluster_end,
-            _ => runs.push((cluster_end, rotated)),
+            Some((end, last_sideways)) if *last_sideways == sideways => *end = cluster_end,
+            _ => runs.push((cluster_end, sideways)),
         }
         cluster_start = cluster_end;
     }
     let mut start = 0usize;
     let mut offset = 0.0_f32;
     let mut glyphs = Vec::new();
-    for (end, rotated) in runs {
-        let (extent, run_glyphs) =
-            place_run(font, &text[start..end], font_size, direction, rotated);
+    for (end, sideways) in runs {
+        let (extent, run_glyphs) = place_run(font, &text[start..end], font_size, mode, sideways);
         glyphs.extend(run_glyphs.into_iter().map(|glyph| ShapedGlyph {
             placement: glyph.placement.shifted(0.0, offset),
             cluster: start + glyph.cluster,
@@ -131,7 +141,7 @@ mod tests {
         let vertical_glyphs = &vertical[0].body.upright;
         assert_eq!(horizontal_glyphs.len(), text.chars().count());
         assert_eq!(vertical_glyphs.len(), text.chars().count());
-        assert!(vertical[0].body.rotated.is_empty());
+        assert!(vertical[0].body.sideways.is_empty());
         for (index, character) in text.chars().enumerate() {
             assert_ne!(
                 vertical_glyphs[index].glyph_id, horizontal_glyphs[index].glyph_id,
@@ -149,18 +159,18 @@ mod tests {
             page_height: 500.0,
             font_size,
             line_height: 48.0,
-            direction: WritingMode::VerticalRl,
+            mode: WritingMode::VerticalRl,
         };
         for text in ["Hello", "2026"] {
             let result = layout_pages(&font, &paragraph_document(&[text]), &options);
             let page = &result[0];
-            let rotated = &page.body.rotated;
+            let sideways = &page.body.sideways;
             let horizontal =
                 shape_with_direction(font.face(), text, font_size, Direction::LeftToRight);
-            assert_eq!(rotated.len(), horizontal.len());
+            assert_eq!(sideways.len(), horizontal.len());
             assert!(page.body.upright.is_empty());
             for pair in 0..horizontal.len() - 1 {
-                let vertical_gap = rotated[pair + 1].y - rotated[pair].y;
+                let vertical_gap = sideways[pair + 1].y - sideways[pair].y;
                 let horizontal_gap = horizontal[pair + 1].x - horizontal[pair].x;
                 assert!(
                     (vertical_gap - horizontal_gap).abs() < 0.01,
@@ -192,18 +202,18 @@ mod tests {
             page_height: 400.0,
             font_size,
             line_height: 48.0,
-            direction: WritingMode::VerticalRl,
+            mode: WritingMode::VerticalRl,
         };
         let result = layout_pages(&font, &paragraph_document(&["find"]), &options);
         let page = &result[0];
-        let rotated = &page.body.rotated;
+        let sideways = &page.body.sideways;
         assert_eq!(
-            rotated.len(),
+            sideways.len(),
             3,
-            "expected the fi ligature, n, and d as rotated glyphs"
+            "expected the fi ligature, n, and d as sideways glyphs"
         );
         assert_eq!(
-            rotated
+            sideways
                 .iter()
                 .map(|glyph| glyph.glyph_id)
                 .collect::<Vec<_>>(),
@@ -227,13 +237,13 @@ mod tests {
             page_height: 400.0,
             font_size,
             line_height: 48.0,
-            direction: WritingMode::VerticalRl,
+            mode: WritingMode::VerticalRl,
         };
         let result = layout_pages(&font, &paragraph_document(&["2026年"]), &options);
         let page = &result[0];
-        let rotated = &page.body.rotated;
+        let sideways = &page.body.sideways;
         let upright = &page.body.upright;
-        assert_eq!(rotated.len(), 4);
+        assert_eq!(sideways.len(), 4);
         assert_eq!(upright.len(), 1);
 
         let shaper = ShaperFont::new(font.face());
@@ -249,11 +259,11 @@ mod tests {
         let advance =
             shaper.default_glyph_h_advance(GlyphId::new(upright[0].glyph_id)) as f32 * scale;
         let upright_center = upright[0].x + advance / 2.0;
-        for (index, glyph) in rotated.iter().enumerate() {
-            let rotated_center = glyph.x + em_box_center_offset;
+        for (index, glyph) in sideways.iter().enumerate() {
+            let sideways_center = glyph.x + em_box_center_offset;
             assert!(
-                (rotated_center - upright_center).abs() < 0.01,
-                "rotated glyph {index} em center {rotated_center} != upright column center {upright_center}"
+                (sideways_center - upright_center).abs() < 0.01,
+                "sideways glyph {index} em center {sideways_center} != upright column center {upright_center}"
             );
         }
     }
@@ -272,7 +282,7 @@ mod tests {
             &vertical_options(200.0, 400.0),
         );
         let page = &result[0];
-        assert!(page.body.rotated.is_empty());
+        assert!(page.body.sideways.is_empty());
         assert_eq!(
             page.body
                 .upright
@@ -296,7 +306,7 @@ mod tests {
         );
         let page = &result[0];
         assert!(
-            page.body.rotated.is_empty(),
+            page.body.sideways.is_empty(),
             "a cluster takes its first character's upright orientation"
         );
         assert_eq!(

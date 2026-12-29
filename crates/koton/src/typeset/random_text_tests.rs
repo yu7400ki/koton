@@ -5,7 +5,7 @@ use icu_segmenter::GraphemeClusterSegmenter;
 use super::annotation::LineGlyph;
 use super::character_class::CharacterClass;
 use super::cluster::{ClusteredParagraph, cluster_paragraph};
-use super::line_break::{LineRange, break_paragraph, line_segmenter};
+use super::line_break::{TextLine, break_paragraph, line_segmenter};
 use super::orientation::GlyphPlacement;
 use super::test_support::*;
 use crate::document::{Decoration, Emphasis, Paragraph};
@@ -112,25 +112,25 @@ fn paragraph(runs: &[TestRun]) -> Paragraph {
 }
 
 /// Returns the start of the em box of `glyph` along the line.
-fn start(font: &Font, glyph: &LineGlyph, em: f32, direction: WritingMode) -> f32 {
-    match (glyph.placement, direction) {
+fn start(font: &Font, glyph: &LineGlyph, em: f32, mode: WritingMode) -> f32 {
+    match (glyph.placement, mode) {
         (GlyphPlacement::Upright { x, .. }, WritingMode::HorizontalTb) => x,
         (GlyphPlacement::Upright { y, .. }, WritingMode::VerticalRl) => y - font.column_ascent(em),
-        (GlyphPlacement::Rotated { y, .. }, _) => y,
+        (GlyphPlacement::Sideways { y, .. }, _) => y,
     }
 }
 
 /// Returns the end of the ink of `glyph` along the line.
-fn ink_end(font: &Font, glyph: &LineGlyph, direction: WritingMode) -> Option<f32> {
+fn ink_end(font: &Font, glyph: &LineGlyph, mode: WritingMode) -> Option<f32> {
     let (_, end) = font
         .horizontal_ink(glyph.glyph_id, EM)
         .filter(|(start, end)| end > start)?;
-    Some(match (glyph.placement, direction) {
+    Some(match (glyph.placement, mode) {
         (GlyphPlacement::Upright { x, .. }, WritingMode::HorizontalTb) => x + end,
         (GlyphPlacement::Upright { y, .. }, WritingMode::VerticalRl) => {
             y + glyph_ink(font, glyph.glyph_id, EM)[3]
         }
-        (GlyphPlacement::Rotated { y, .. }, _) => y + end,
+        (GlyphPlacement::Sideways { y, .. }, _) => y + end,
     })
 }
 
@@ -139,9 +139,9 @@ fn ink_end(font: &Font, glyph: &LineGlyph, direction: WritingMode) -> Option<f32
 fn check_rubies(
     font: &Font,
     runs: &[TestRun],
-    lines: &[LineRange],
+    lines: &[TextLine],
     length: f32,
-    direction: WritingMode,
+    mode: WritingMode,
     context: &str,
 ) {
     let is_ruby = |glyph: &&LineGlyph| glyph.role == Role::Ruby;
@@ -149,7 +149,7 @@ fn check_rubies(
         line.glyphs
             .iter()
             .filter(is_ruby)
-            .map(|glyph| start(font, glyph, RUBY_EM, direction))
+            .map(|glyph| start(font, glyph, RUBY_EM, mode))
             .collect::<Vec<f32>>()
     });
     let mut starts = line_starts.next().expect("a paragraph has a line");
@@ -215,13 +215,13 @@ fn check_rubies(
 fn check_ruby_ends(
     font: &Font,
     clustered: &ClusteredParagraph,
-    lines: &[LineRange],
-    direction: WritingMode,
+    lines: &[TextLine],
+    mode: WritingMode,
     context: &str,
 ) {
-    let along = |placement: GlyphPlacement| match (placement, direction) {
+    let along = |placement: GlyphPlacement| match (placement, mode) {
         (GlyphPlacement::Upright { x, .. }, WritingMode::HorizontalTb) => x,
-        (GlyphPlacement::Upright { y, .. } | GlyphPlacement::Rotated { y, .. }, _) => y,
+        (GlyphPlacement::Upright { y, .. } | GlyphPlacement::Sideways { y, .. }, _) => y,
     };
     let glyphs = || {
         let numbered = lines.iter().enumerate();
@@ -240,7 +240,7 @@ fn check_ruby_ends(
     };
     let mut ruby_starts = glyphs()
         .filter(|(_, glyph)| glyph.role == Role::Ruby)
-        .map(|(_, glyph)| start(font, glyph, RUBY_EM, direction));
+        .map(|(_, glyph)| start(font, glyph, RUBY_EM, mode));
     for ruby in &clustered.rubies {
         let starts: Vec<f32> = ruby_starts.by_ref().take(ruby.glyphs.len()).collect();
         let last = &clustered.clusters[ruby.end - 1];
@@ -263,7 +263,7 @@ fn check_ruby_ends(
     }
 }
 
-fn check(font: &Font, runs: &[TestRun], limit: f32, direction: WritingMode) {
+fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
     let paragraph = paragraph(runs);
     let text = paragraph.as_str();
     let described: Vec<String> = runs
@@ -274,8 +274,8 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, direction: WritingMode) {
             (ruby, _) => format!("{{{}|{ruby}}}", run.text),
         })
         .collect();
-    let context = format!("{} at {limit} {direction:?}", described.concat());
-    let lines = break_paragraph(font, &paragraph, EM, limit, line_segmenter(), direction);
+    let context = format!("{} at {limit} {mode:?}", described.concat());
+    let lines = break_paragraph(font, &paragraph, EM, limit, line_segmenter(), mode);
 
     let graphemes: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     assert_eq!(lines[0].start_byte, 0, "{context}");
@@ -289,7 +289,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, direction: WritingMode) {
         );
     }
 
-    let clustered = cluster_paragraph(font, &paragraph, EM, direction);
+    let clustered = cluster_paragraph(font, &paragraph, EM, mode);
     let mut expected: Vec<u32> = clustered.glyphs.iter().map(|&(id, _)| id).collect();
     let mut actual: Vec<u32> = lines
         .iter()
@@ -302,7 +302,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, direction: WritingMode) {
         expected.sort_unstable();
         actual.sort_unstable();
         assert_eq!(actual, expected, "{context}: the glyphs differ");
-        check_ruby_ends(font, &clustered, &lines, direction, &context);
+        check_ruby_ends(font, &clustered, &lines, mode, &context);
     } else {
         assert!(actual.len() >= expected.len(), "{context}: glyphs are lost");
     }
@@ -310,7 +310,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, direction: WritingMode) {
     let length = (limit / EM).floor() * EM;
     for line in &lines {
         for glyph in line.glyphs.iter().filter(|glyph| glyph.role == Role::Body) {
-            if let Some(end) = ink_end(font, glyph, direction) {
+            if let Some(end) = ink_end(font, glyph, mode) {
                 assert!(
                     end <= length + EM * 0.42,
                     "{context}: ink reaches {end} beyond {length}"
@@ -318,7 +318,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, direction: WritingMode) {
             }
         }
     }
-    check_rubies(font, runs, &lines, length, direction, &context);
+    check_rubies(font, runs, &lines, length, mode, &context);
 }
 
 #[test]
@@ -329,8 +329,8 @@ fn every_line_is_complete_and_keeps_its_ruby_apart() {
         let runs = random_runs(&mut random);
         let limit = EM * (3 + random.below(12)) as f32 + random.below(20) as f32;
         let font = &fonts[usize::from(random.below(4) == 0)];
-        for direction in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-            check(font, &runs, limit, direction);
+        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            check(font, &runs, limit, mode);
         }
     }
 }
@@ -350,8 +350,8 @@ fn spaces_between_bases_do_not_bring_rubies_together() {
     ];
     for font in test_fonts() {
         for ems in 3..12 {
-            for direction in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-                check(&font, &runs, EM * ems as f32, direction);
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                check(&font, &runs, EM * ems as f32, mode);
             }
         }
     }

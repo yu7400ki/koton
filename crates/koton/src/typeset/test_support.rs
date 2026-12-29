@@ -10,7 +10,7 @@ use crate::layout::{Layout, Page};
 use crate::options::{Frame, LayoutOptions, WritingMode};
 use crate::position::TextPosition;
 
-use super::line_break::LineRange;
+use super::line_break::TextLine;
 use super::shape::shape_with_direction;
 
 const SERIF: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSerif-Regular.otf");
@@ -73,7 +73,7 @@ pub(crate) struct PageOptions {
     pub(crate) page_height: f32,
     pub(crate) font_size: f32,
     pub(crate) line_height: f32,
-    pub(crate) direction: WritingMode,
+    pub(crate) mode: WritingMode,
 }
 
 impl PageOptions {
@@ -82,7 +82,7 @@ impl PageOptions {
     }
 
     pub(crate) fn frame(&self) -> Frame {
-        Frame::page(self.direction, self.page_width, self.page_height)
+        Frame::page(self.mode, self.page_width, self.page_height)
     }
 }
 
@@ -92,13 +92,13 @@ pub(crate) fn horizontal_options(page_width: f32, page_height: f32) -> PageOptio
         page_height,
         font_size: TEST_FONT_SIZE,
         line_height: TEST_LINE_HEIGHT,
-        direction: WritingMode::HorizontalTb,
+        mode: WritingMode::HorizontalTb,
     }
 }
 
 pub(crate) fn vertical_options(page_width: f32, page_height: f32) -> PageOptions {
     PageOptions {
-        direction: WritingMode::VerticalRl,
+        mode: WritingMode::VerticalRl,
         ..horizontal_options(page_width, page_height)
     }
 }
@@ -117,7 +117,7 @@ pub(crate) struct RoleGlyphs {
     /// It is 0 without glyphs.
     pub(crate) font_size: f32,
     pub(crate) upright: Vec<PlacedGlyph>,
-    pub(crate) rotated: Vec<PlacedGlyph>,
+    pub(crate) sideways: Vec<PlacedGlyph>,
 }
 
 pub(crate) fn placed_glyphs(run: &GlyphRun<'_>) -> Vec<PlacedGlyph> {
@@ -149,7 +149,7 @@ pub(crate) fn page_glyphs(page: Page<'_>) -> PageGlyphs {
         role.font_size = run.size();
         match run.orientation() {
             Orientation::Upright => role.upright = placed_glyphs(&run),
-            Orientation::Sideways => role.rotated = placed_glyphs(&run),
+            Orientation::Sideways => role.sideways = placed_glyphs(&run),
         }
     }
     glyphs
@@ -196,7 +196,7 @@ pub(crate) fn page_starts(pages: &[PageGlyphs]) -> Vec<(usize, usize)> {
         .collect()
 }
 
-pub(crate) fn line_text<'a>(text: &'a str, lines: &[LineRange], index: usize) -> &'a str {
+pub(crate) fn line_text<'a>(text: &'a str, lines: &[TextLine], index: usize) -> &'a str {
     let start = lines[index].start_byte;
     let end = lines
         .get(index + 1)

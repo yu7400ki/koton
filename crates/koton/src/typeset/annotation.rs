@@ -30,6 +30,7 @@ fn is_punctuation(character: char) -> bool {
     )
 }
 
+/// Returns whether the character `cluster` takes an emphasis mark.
 fn is_emphasis_target(cluster: &str) -> bool {
     let Some(first) = cluster.chars().next() else {
         return false;
@@ -38,6 +39,7 @@ fn is_emphasis_target(cluster: &str) -> bool {
 }
 
 impl WritingMode {
+    /// Returns the offset that is `distance` along a line.
     pub(super) fn advance(self, distance: f32) -> (f32, f32) {
         match self {
             Self::HorizontalTb => (distance, 0.0),
@@ -78,7 +80,7 @@ impl WritingMode {
 pub(super) fn place_emphasis(
     font: &Font,
     font_size: f32,
-    direction: WritingMode,
+    mode: WritingMode,
     cluster: &Cluster,
     text: &str,
     position: f32,
@@ -91,13 +93,13 @@ pub(super) fn place_emphasis(
         ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
         ClusterKind::Dash | ClusterKind::UprightGroup => vec![0, text.len()],
     };
-    let (band_x, band_y) = direction.inner_band_center(font, font_size);
+    let (band_x, band_y) = mode.inner_band_center(font, font_size);
     let step = cluster.extent / (boundaries.len() - 1) as f32;
     for (index, bounds) in boundaries.windows(2).enumerate() {
         if !is_emphasis_target(&text[bounds[0]..bounds[1]]) {
             continue;
         }
-        let (dx, dy) = direction.advance(position + step * (index as f32 + 0.5));
+        let (dx, dy) = mode.advance(position + step * (index as f32 + 0.5));
         glyphs.push(LineGlyph {
             glyph_id,
             placement: GlyphPlacement::Upright {
@@ -116,7 +118,7 @@ pub(super) fn place_emphasis(
 pub(super) fn place_ruby(
     font: &Font,
     font_size: f32,
-    direction: WritingMode,
+    mode: WritingMode,
     ruby: &Ruby,
     outer: bool,
     position: f32,
@@ -125,10 +127,10 @@ pub(super) fn place_ruby(
     glyphs: &mut Vec<LineGlyph>,
 ) {
     let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
-    let (band_dx, band_dy) = direction.ruby_offset(font, font_size, outer);
+    let (band_dx, band_dy) = mode.ruby_offset(font, font_size, outer);
     for (glyph, openings) in ruby.spread_glyphs() {
         let spread = space * openings as f32;
-        let (dx, dy) = direction.advance(position - glyph.pen + glyph.pen * compression + spread);
+        let (dx, dy) = mode.advance(position - glyph.pen + glyph.pen * compression + spread);
         glyphs.push(LineGlyph {
             glyph_id: glyph.glyph_id,
             placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),
@@ -137,6 +139,7 @@ pub(super) fn place_ruby(
     }
 }
 
+/// Returns the ratio of the distances between `ruby_glyphs` at which they fit `span`.
 fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) -> f32 {
     if ruby_extent <= span {
         return 1.0;
@@ -469,7 +472,7 @@ mod tests {
             .upright
             .iter()
             .map(|glyph| if vertical { glyph.y } else { glyph.x })
-            .chain(ruby.rotated.iter().map(|glyph| glyph.y))
+            .chain(ruby.sideways.iter().map(|glyph| glyph.y))
             .collect();
         origins.sort_by(f32::total_cmp);
         origins
@@ -902,7 +905,7 @@ mod tests {
         assert!(page.ruby.upright.is_empty());
         assert_eq!(
             page.ruby
-                .rotated
+                .sideways
                 .iter()
                 .map(|glyph| glyph.glyph_id)
                 .collect::<Vec<_>>(),
@@ -991,7 +994,7 @@ mod tests {
         let font = test_font();
         let glyphs = |runs| {
             let page = &layout_runs(&font, runs, vertical_options(100.0, 300.0))[0];
-            (page.body.upright.len(), page.body.rotated.len())
+            (page.body.upright.len(), page.body.sideways.len())
         };
         assert_eq!(glyphs(Paragraph::from("月12日")), (4, 0));
         assert_eq!(glyphs(Paragraph::new().text("月1").emphasis("2日")), (2, 2));
@@ -1113,26 +1116,26 @@ mod tests {
             );
         }
 
-        let rotated = layout_runs(
+        let sideways = layout_runs(
             &font,
             Paragraph::new().ruby("あ", "AB"),
             vertical_options(100.0, 300.0),
         );
-        let page = &rotated[0];
-        let rotated_glyphs = &page.ruby.rotated;
-        assert!(!rotated_glyphs.is_empty());
+        let page = &sideways[0];
+        let sideways_glyphs = &page.ruby.sideways;
+        assert!(!sideways_glyphs.is_empty());
         let ascender = TEST_ANNOTATION_ASCENDER;
         let descender = TEST_ANNOTATION_DESCENDER;
-        for glyph in rotated_glyphs {
+        for glyph in sideways_glyphs {
             let left = glyph.x + descender;
             let right = glyph.x + ascender;
             assert!(
                 left >= -0.01,
-                "rotated annotation left {left} is outside the page"
+                "sideways annotation left {left} is outside the page"
             );
             assert!(
                 right <= 100.0 + 0.01,
-                "rotated annotation right {right} exceeds page width"
+                "sideways annotation right {right} exceeds page width"
             );
         }
     }

@@ -159,7 +159,7 @@ pub(super) struct DashGlyphs {
 
 /// The character whose glyphs draw every Japanese dash.
 ///
-/// Bundled fonts give it the width of one em and join two of them into one
+/// The Noto CJK fonts give it the width of one em and join two of them into one
 /// glyph, unlike U+2014.
 const DASH: &str = "\u{2015}";
 
@@ -171,8 +171,8 @@ const BAR: &str = "\u{2500}";
 const BAR_OVERLAP: f32 = 0.03;
 
 impl DashGlyphs {
-    fn shape(font: &Font, font_size: f32, direction: WritingMode) -> Self {
-        let shape = |text: &str| place_run(font, text, font_size, direction, true).1;
+    fn shape(font: &Font, font_size: f32, mode: WritingMode) -> Self {
+        let shape = |text: &str| place_run(font, text, font_size, mode, true).1;
         let double = shape(&DASH.repeat(2));
         let mut extension = shape(BAR);
         let ink = |glyphs: &[ShapedGlyph]| {
@@ -183,7 +183,7 @@ impl DashGlyphs {
         };
         let double_pen = double.last().map_or(0.0, |glyph| glyph.pen);
         let shift = double_pen + ink(&double).1 - 2.0 * font_size - ink(&extension).0;
-        let (dx, dy) = direction.advance(shift);
+        let (dx, dy) = mode.advance(shift);
         for glyph in &mut extension {
             glyph.placement = glyph.placement.shifted(dx, dy);
         }
@@ -209,15 +209,22 @@ impl DashGlyphs {
     }
 }
 
+/// How the glyphs of a piece are shaped and placed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Setting {
+    /// In a horizontal line.
     Horizontal,
+    /// Upright in a vertical line.
     Upright,
-    Rotated,
+    /// Turned in a vertical line.
+    Sideways,
+    /// Side by side in one em of a vertical line.
     Group,
+    /// As one em of a Japanese dash.
     Dash,
 }
 
+/// A part of the text that becomes a cluster unless a ligature joins it with others.
 struct Piece {
     start: usize,
     end: usize,
@@ -227,11 +234,9 @@ struct Piece {
     setting: Setting,
 }
 
-fn half_width_digits(font_text: &str) -> Vec<Feature> {
-    if font_text
-        .chars()
-        .all(|character| character.is_ascii_digit())
-    {
+/// Returns the features that set a text of digits alone in narrow glyphs.
+fn half_width_digits(text: &str) -> Vec<Feature> {
+    if text.chars().all(|character| character.is_ascii_digit()) {
         vec![Feature::new(Tag::new(b"hwid"), 1, ..)]
     } else {
         Vec::new()
@@ -242,7 +247,7 @@ fn half_width_digits(font_text: &str) -> Vec<Feature> {
 ///
 /// `run_ends` holds the byte offsets at which the runs of the paragraph end.
 /// No piece crosses them.
-fn split_pieces(font: &Font, text: &str, run_ends: &[usize], direction: WritingMode) -> Vec<Piece> {
+fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) -> Vec<Piece> {
     let mut boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     boundaries.extend(run_ends);
     boundaries.sort_unstable();
@@ -259,10 +264,10 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], direction: WritingM
             let (start, end) = (boundaries[index], boundaries[index + 1]);
             let setting = if dashes[index] && end - start == first.len_utf8() {
                 Setting::Dash
-            } else if direction == WritingMode::HorizontalTb {
+            } else if mode == WritingMode::HorizontalTb {
                 Setting::Horizontal
-            } else if font.is_rotated_cluster(&text[start..end]) {
-                Setting::Rotated
+            } else if font.is_sideways_cluster(&text[start..end]) {
+                Setting::Sideways
             } else {
                 Setting::Upright
             };
@@ -276,7 +281,7 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], direction: WritingM
             }
         })
         .collect();
-    if direction == WritingMode::HorizontalTb {
+    if mode == WritingMode::HorizontalTb {
         return pieces;
     }
     let mut grouped = vec![false; pieces.len()];
@@ -295,11 +300,11 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], direction: WritingM
     for index in 1..pieces.len() {
         let number = &pieces[index - 1];
         if !grouped[index - 1]
-            && number.setting == Setting::Rotated
+            && number.setting == Setting::Sideways
             && number.first.is_ascii_digit()
             && is_unit(pieces[index].first)
         {
-            pieces[index].setting = Setting::Rotated;
+            pieces[index].setting = Setting::Sideways;
         }
     }
     pieces
@@ -309,7 +314,8 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], direction: WritingM
         .collect()
 }
 
-fn piece_class(piece: &Piece, direction: WritingMode) -> CharacterClass {
+/// Returns the class that determines the space around `piece`.
+fn piece_class(piece: &Piece, mode: WritingMode) -> CharacterClass {
     match piece.setting {
         Setting::Dash => CharacterClass::Inseparable,
         Setting::Group | Setting::Upright if matches!(piece.first, '!' | '?') => {
@@ -318,20 +324,22 @@ fn piece_class(piece: &Piece, direction: WritingMode) -> CharacterClass {
         Setting::Group | Setting::Upright if piece.first.is_ascii_digit() => {
             CharacterClass::UprightDigits
         }
-        _ => classify(piece.first, piece.before, piece.after, direction),
+        _ => classify(piece.first, piece.before, piece.after, mode),
     }
 }
 
+/// Shapes pieces and collects their clusters.
 struct ClusterBuilder<'a> {
     font: &'a Font,
     text: &'a str,
     font_size: f32,
-    direction: WritingMode,
+    mode: WritingMode,
     clusters: Vec<Cluster>,
     glyphs: Vec<(u32, GlyphPlacement)>,
 }
 
 impl ClusterBuilder<'_> {
+    /// Adds a cluster for `piece`. `glyphs` are relative to the start of its extent.
     fn push(
         &mut self,
         piece: &Piece,
@@ -344,7 +352,7 @@ impl ClusterBuilder<'_> {
         self.clusters.push(Cluster {
             start: piece.start,
             end: piece.end,
-            class: piece_class(piece, self.direction),
+            class: piece_class(piece, self.mode),
             extent,
             glyphs: first_glyph..self.glyphs.len(),
             kind,
@@ -353,6 +361,7 @@ impl ClusterBuilder<'_> {
         });
     }
 
+    /// Adds a cluster for `piece`, whose characters share one em of a vertical line.
     fn push_group(&mut self, piece: &Piece) {
         let text = &self.text[piece.start..piece.end];
         let shaped = shape_with_features(
@@ -391,8 +400,8 @@ impl ClusterBuilder<'_> {
             self.font,
             text,
             self.font_size,
-            self.direction,
-            first.setting == Setting::Rotated,
+            self.mode,
+            first.setting == Setting::Sideways,
         );
         let mut next_glyph = 0usize;
         let mut index = 0usize;
@@ -422,7 +431,7 @@ impl ClusterBuilder<'_> {
                 after: pieces[end_index - 1].after,
                 ..pieces[index]
             };
-            let class = piece_class(&piece, self.direction);
+            let class = piece_class(&piece, self.mode);
             let trimmed =
                 class.is_half_body() && (advance - self.font_size).abs() < self.font_size * 0.01;
             let (offset, body) = if trimmed {
@@ -430,7 +439,7 @@ impl ClusterBuilder<'_> {
             } else {
                 (0.0, advance)
             };
-            let (dx, dy) = self.direction.advance(-(start_pen + offset));
+            let (dx, dy) = self.mode.advance(-(start_pen + offset));
             self.push(
                 &piece,
                 ClusterKind::Plain,
@@ -450,16 +459,16 @@ pub(super) fn cluster_paragraph(
     font: &Font,
     paragraph: &Paragraph,
     font_size: f32,
-    direction: WritingMode,
+    mode: WritingMode,
 ) -> ClusteredParagraph {
     let text = paragraph.as_str();
     let run_ends: Vec<usize> = paragraph.runs().iter().map(|run| run.bytes.end).collect();
-    let pieces = split_pieces(font, text, &run_ends, direction);
+    let pieces = split_pieces(font, text, &run_ends, mode);
     let mut builder = ClusterBuilder {
         font,
         text,
         font_size,
-        direction,
+        mode,
         clusters: Vec::with_capacity(pieces.len()),
         glyphs: Vec::with_capacity(pieces.len()),
     };
@@ -506,7 +515,7 @@ pub(super) fn cluster_paragraph(
                 cluster.ruby = Some(rubies.len());
             }
             let ruby_size = Font::annotation_font_size(font_size);
-            let (extent, glyphs) = shape_text(font, ruby_text, ruby_size, direction);
+            let (extent, glyphs) = shape_text(font, ruby_text, ruby_size, mode);
             rubies.push(Ruby {
                 first: first_cluster + indent,
                 end: end_cluster,
@@ -535,7 +544,7 @@ pub(super) fn cluster_paragraph(
     let dash = clusters
         .iter()
         .any(|cluster| cluster.kind == ClusterKind::Dash)
-        .then(|| DashGlyphs::shape(font, font_size, direction));
+        .then(|| DashGlyphs::shape(font, font_size, mode));
     ClusteredParagraph {
         clusters,
         gaps,

@@ -51,6 +51,7 @@ const INSEPARABLE: &str = "…‥⋯";
 /// The horizontal bars that are set as one Japanese dash.
 const DASHES: &str = "—―─";
 
+/// Returns whether `character` can be a part of a Japanese dash.
 pub(super) fn is_dash_character(character: char) -> bool {
     DASHES.contains(character)
 }
@@ -61,6 +62,8 @@ fn is_box_drawing(character: char) -> bool {
     ('\u{2500}'..='\u{259F}').contains(&character)
 }
 
+/// Returns whether `character` has the width of a Japanese character, half-width katakana
+/// included.
 pub(super) fn is_japanese_width(character: char) -> bool {
     matches!(
         CodePointMapData::<EastAsianWidth>::new().get(character),
@@ -68,6 +71,7 @@ pub(super) fn is_japanese_width(character: char) -> bool {
     )
 }
 
+/// Returns whether `character` is a part of a Western word.
 pub(super) fn is_western(character: char) -> bool {
     character.is_ascii_graphic()
         || (!character.is_ascii()
@@ -112,7 +116,7 @@ pub(super) fn classify(
     character: char,
     before: Option<char>,
     after: Option<char>,
-    direction: WritingMode,
+    mode: WritingMode,
 ) -> CharacterClass {
     use CharacterClass::*;
     match character {
@@ -124,7 +128,7 @@ pub(super) fn classify(
             WesternMark
         }
         // The ink of the vertical glyph fills more than the middle of the em box.
-        '；' if direction == WritingMode::VerticalRl => Hyphen,
+        '；' if mode == WritingMode::VerticalRl => Hyphen,
         _ if OPENING.contains(character) => Opening,
         _ if CLOSING.contains(character) => Closing,
         _ if COMMAS.contains(character) => Comma,

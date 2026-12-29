@@ -55,13 +55,16 @@ impl Deref for ShapingFont {
     }
 }
 
+/// A glyph of a text that is shaped in one direction, with `y` downward.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RunGlyph {
     pub(super) glyph_id: u32,
     pub(super) x: f32,
     pub(super) y: f32,
     pub(super) advance: f32,
+    /// The byte offset in the text of the first character that the glyph stands for.
     pub(super) cluster: usize,
+    /// The distance in the direction of the text at which the space of the glyph starts.
     pub(super) pen: f32,
 }
 
@@ -94,6 +97,7 @@ pub(super) fn shape_with_direction(
     shape_with_features(font, text, font_size, direction, &unkerned_japanese(text))
 }
 
+/// Shapes `text` with `features`.
 pub(super) fn shape_with_features(
     font: &ShapingFont,
     text: &str,

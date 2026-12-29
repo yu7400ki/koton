@@ -52,10 +52,12 @@ const QUARTER: f32 = 1.0 / 4.0;
 const THIRD: f32 = 1.0 / 3.0;
 const EIGHTH: f32 = 1.0 / 8.0;
 
+// The stages of `Gap::shrink`.
 const SHRINK_MIDDLE_DOT: usize = 0;
 const SHRINK_PUNCTUATION: usize = 1;
 const SHRINK_WESTERN: usize = 2;
 
+// The stages of `Gap::stretch`.
 const STRETCH_WORD_SPACE: usize = 0;
 const STRETCH_WESTERN: usize = 1;
 const STRETCH_ANY: usize = 2;
@@ -138,6 +140,7 @@ impl CharacterClass {
     }
 }
 
+/// Returns the space in ems between clusters on a line that is not adjusted.
 fn natural_gap(before: CharacterClass, after: CharacterClass) -> f32 {
     use CharacterClass::*;
     let after_space = match after {

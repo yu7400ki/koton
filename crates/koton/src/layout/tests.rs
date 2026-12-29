@@ -21,7 +21,7 @@ fn layout_continuous(font: &Font, document: &Document, line_length: f32) -> Layo
 
 /// Returns the ink of the glyphs of `layer` across the lines, from the edge
 /// that faces the line before to the other one.
-fn ink_across(font: &Font, layer: &RoleGlyphs, direction: WritingMode) -> Vec<(f32, f32)> {
+fn ink_across(font: &Font, layer: &RoleGlyphs, mode: WritingMode) -> Vec<(f32, f32)> {
     let ink = |glyph: &PlacedGlyph| {
         ShaperFont::new(font.face())
             .glyph_extents(GlyphId::new(glyph.glyph_id))
@@ -29,17 +29,17 @@ fn ink_across(font: &Font, layer: &RoleGlyphs, direction: WritingMode) -> Vec<(f
     };
     let upright = layer.upright.iter().filter_map(|glyph| {
         let [left, top, right, bottom] = ink(glyph)?;
-        Some(match direction {
+        Some(match mode {
             WritingMode::HorizontalTb => (glyph.y + top, glyph.y + bottom),
             WritingMode::VerticalRl => (-glyph.x - right, -glyph.x - left),
         })
     });
     // A turned glyph has its upper side at the right.
-    let rotated = layer.rotated.iter().filter_map(|glyph| {
+    let sideways = layer.sideways.iter().filter_map(|glyph| {
         let [_, top, _, bottom] = ink(glyph)?;
         Some((-glyph.x + top, -glyph.x + bottom))
     });
-    upright.chain(rotated).collect()
+    upright.chain(sideways).collect()
 }
 
 #[test]
@@ -47,23 +47,23 @@ fn hanging_punctuation_shows_less_than_half_a_character() {
     // A margin of this part of a character holds the mark.
     const PART: f32 = 0.42;
     for (name, font) in ["serif", "sans"].into_iter().zip(test_fonts()) {
-        for direction in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+        for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
             let options = PageOptions {
                 page_width: 20.0,
                 page_height: 20.0,
                 font_size: 1.0,
                 line_height: 2.0,
-                direction,
+                mode,
             };
             for mark in ["、", "。"] {
                 let page = layout_pages(&font, &paragraph_document(&[mark]), &options).remove(0);
                 let glyph = &page.body.upright[0];
                 let [_, _, right, bottom] = glyph_ink(&font, glyph.glyph_id, 1.0);
-                let end = match direction {
+                let end = match mode {
                     WritingMode::VerticalRl => glyph.y + bottom,
                     WritingMode::HorizontalTb => glyph.x + right,
                 };
-                assert!(end <= PART, "{mark}, {direction:?}, {name}: {end}");
+                assert!(end <= PART, "{mark}, {mode:?}, {name}: {end}");
             }
         }
     }
@@ -80,14 +80,14 @@ fn annotations_do_not_overlap_the_line_before_with_the_narrowest_spacing() {
         ("gjpqyQ|()[]", DESCENDER),
     ];
     for (name, font) in ["serif", "sans"].into_iter().zip(test_fonts()) {
-        for direction in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+        for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
             for font_size in [14.0_f32, 20.0, 32.0] {
                 let options = PageOptions {
                     page_width: 1000.0,
                     page_height: 2000.0,
                     font_size,
                     line_height: font_size * RATIO,
-                    direction,
+                    mode,
                 };
                 // The marks and the ruby beside a line take half a character.
                 assert!(
@@ -105,14 +105,14 @@ fn annotations_do_not_overlap_the_line_before_with_the_narrowest_spacing() {
                 ];
                 for (body, reach) in bodies {
                     let before = Paragraph::from(body);
-                    let above_end = ink_across(&font, &page(&[&before]).body, direction)
+                    let above_end = ink_across(&font, &page(&[&before]).body, mode)
                         .into_iter()
                         .map(|(_, end)| end)
                         .fold(f32::NEG_INFINITY, f32::max);
                     for paragraph in &annotated {
                         let page = page(&[&before, paragraph]);
-                        let mut annotations = ink_across(&font, &page.ruby, direction);
-                        annotations.extend(ink_across(&font, &page.emphasis, direction));
+                        let mut annotations = ink_across(&font, &page.ruby, mode);
+                        annotations.extend(ink_across(&font, &page.emphasis, mode));
                         assert!(!annotations.is_empty(), "{paragraph:?}");
                         let start = annotations
                             .into_iter()
@@ -120,7 +120,7 @@ fn annotations_do_not_overlap_the_line_before_with_the_narrowest_spacing() {
                             .fold(f32::INFINITY, f32::min);
                         assert!(
                             start >= above_end - reach * font_size,
-                            "{paragraph:?}, {direction:?}, {name} at {font_size}: {start} is before {above_end}"
+                            "{paragraph:?}, {mode:?}, {name} at {font_size}: {start} is before {above_end}"
                         );
                     }
                 }
@@ -140,13 +140,13 @@ fn vertical_upright_glyph_positions_match_font_metrics() {
         page_height: 400.0,
         font_size,
         line_height,
-        direction: WritingMode::VerticalRl,
+        mode: WritingMode::VerticalRl,
     };
     let result = layout_pages(&font, &paragraph_document(&["あい"]), &options);
     let page = &result[0];
     let glyphs = &page.body.upright;
     assert_eq!(glyphs.len(), 2);
-    assert!(page.body.rotated.is_empty());
+    assert!(page.body.sideways.is_empty());
 
     let shaper = ShaperFont::new(font.face());
     let scale = font_size / f32::from(font.face().units_per_em());
@@ -189,10 +189,10 @@ fn vertical_wi_fi_column_fits_page_height_and_stays_below_top() {
         &vertical_options(page_width, page_height),
     );
     let page = &result[0];
-    let rotated = &page.body.rotated;
+    let sideways = &page.body.sideways;
     let advances = horizontal_advances(&font, "Wi-Fi", font_size);
     assert_eq!(
-        rotated.len(),
+        sideways.len(),
         advances.len(),
         "Wi-Fi must fit in one column without wrapping"
     );
@@ -202,7 +202,7 @@ fn vertical_wi_fi_column_fits_page_height_and_stays_below_top() {
         total_advance <= page_height + 0.01,
         "Wi-Fi column width {total_advance} exceeds page height {page_height}"
     );
-    for (index, glyph) in rotated.iter().enumerate() {
+    for (index, glyph) in sideways.iter().enumerate() {
         assert!(
             glyph.y >= 0.0,
             "glyph {index} y {} is above the page top",
@@ -214,7 +214,7 @@ fn vertical_wi_fi_column_fits_page_height_and_stays_below_top() {
             glyph.y
         );
     }
-    let last = rotated.last().expect("Wi-Fi has glyphs");
+    let last = sideways.last().expect("Wi-Fi has glyphs");
     let last_advance = advances.last().expect("Wi-Fi has glyphs");
     assert!(
         last.y + last_advance <= page_height + 0.01,
@@ -236,7 +236,7 @@ fn vertical_columns_fit_within_page_width_for_tight_line_height() {
         page_height,
         font_size,
         line_height,
-        direction: WritingMode::VerticalRl,
+        mode: WritingMode::VerticalRl,
     };
     let result = layout_pages(&font, &paragraph_document(&[text]), &options);
     assert!(
@@ -256,7 +256,7 @@ fn vertical_columns_fit_within_page_width_for_tight_line_height() {
     let descender = line.descender.to_f32() * scale;
 
     let mut upright_count = 0usize;
-    let mut rotated_count = 0usize;
+    let mut sideways_count = 0usize;
     for page in &result {
         for glyph in &page.body.upright {
             upright_count += 1;
@@ -273,22 +273,22 @@ fn vertical_columns_fit_within_page_width_for_tight_line_height() {
                 glyph.x + advance
             );
         }
-        for glyph in &page.body.rotated {
-            rotated_count += 1;
+        for glyph in &page.body.sideways {
+            sideways_count += 1;
             let left = glyph.x + descender;
             let right = glyph.x + ascender;
             assert!(
                 left >= -0.01,
-                "rotated glyph left edge {left} is left of the page"
+                "sideways glyph left edge {left} is left of the page"
             );
             assert!(
                 right <= page_width + 0.01,
-                "rotated glyph right edge {right} exceeds page width {page_width}"
+                "sideways glyph right edge {right} exceeds page width {page_width}"
             );
         }
     }
     assert!(upright_count > 0);
-    assert!(rotated_count > 0);
+    assert!(sideways_count > 0);
 }
 
 #[test]
@@ -296,7 +296,7 @@ fn horizontal_layout_leaves_rotated_columns_empty() {
     let font = test_font();
     let result = layout_paragraphs(&font, &["Hello 2026 あ"], 300.0, 300.0);
     for page in &result {
-        assert!(page.body.rotated.is_empty());
+        assert!(page.body.sideways.is_empty());
     }
 }
 
@@ -598,13 +598,13 @@ fn layout_document_validates_layout_options() {
         (100.0, 200.0, TEST_LINE_HEIGHT, 0.0, "font_size"),
         (100.0, 200.0, TEST_LINE_HEIGHT, -1.0, "font_size"),
     ] {
-        for direction in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             let options = PageOptions {
                 page_width: width,
                 page_height: height,
                 font_size,
                 line_height,
-                direction,
+                mode,
             };
             let result = Layout::new(&document, &font, &options.options(), options.frame());
             assert!(
@@ -696,15 +696,15 @@ fn a_line_ends_with_its_last_character() {
     let document = paragraph_document(&["あい", "あ　", "あ。", "", "　"]);
     let ends = [2.0 * em, em, 1.5 * em, 0.0, em];
     let mut options = horizontal_options(em * 5.0, em * 20.0);
-    for direction in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-        options.direction = direction;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        options.mode = mode;
         let layout = Layout::new(&document, &font, &options.options(), options.frame())
             .expect("the layout succeeds");
         assert_eq!(layout.line_count(), ends.len());
         for (index, (line, end)) in layout.lines().zip(ends).enumerate() {
             let rect = line.rect();
             let across = TEST_ANNOTATION_BAND + line_offset(&layout, index);
-            let expected = match direction {
+            let expected = match mode {
                 WritingMode::HorizontalTb => [0.0, across, end, across + TEST_COLUMN_WIDTH],
                 WritingMode::VerticalRl => {
                     let right = options.page_width - across;
@@ -717,7 +717,7 @@ fn a_line_ends_with_its_last_character() {
             {
                 assert!(
                     (actual - expected).abs() < 0.01,
-                    "line {index} {direction:?}: {rect:?} is not {expected:?}"
+                    "line {index} {mode:?}: {rect:?} is not {expected:?}"
                 );
             }
         }

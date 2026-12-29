@@ -15,7 +15,7 @@ use crate::options::WritingMode;
 
 /// A line of a paragraph.
 #[derive(Debug)]
-pub(crate) struct LineRange {
+pub(crate) struct TextLine {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
     pub(crate) glyphs: Vec<LineGlyph>,
@@ -40,6 +40,7 @@ fn is_inseparable(character: char) -> bool {
     INSEPARABLE.contains(character)
 }
 
+/// Returns whether a rule for the start or the end of a line forbids a break at `byte_offset`.
 fn is_forbidden_break(text: &str, byte_offset: usize) -> bool {
     let before = text[..byte_offset].chars().next_back();
     let after = text[byte_offset..].chars().next();
@@ -52,6 +53,7 @@ fn is_forbidden_break(text: &str, byte_offset: usize) -> bool {
     ends_with_open || starts_with_close || between_inseparable
 }
 
+/// Returns the segmenter to pass to [`break_paragraph`].
 pub(crate) fn line_segmenter() -> LineSegmenterBorrowed<'static> {
     let mut options = LineBreakOptions::default();
     options.strictness = Some(LineBreakStrictness::Strict);
@@ -160,12 +162,17 @@ fn run_breaks(text: &str) -> HashMap<usize, bool> {
     breaks
 }
 
-/// How strongly the rules oppose a break, from the breaks to use first.
+/// How strongly the rules oppose a break, in the order in which to use the breaks.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BreakRank {
+    /// The rules allow the break.
     Rule,
-    KinsokuOnly,
-    Any,
+    /// The break divides a word or the base of a ruby, but keeps the characters that may
+    /// not start or end a line in their places.
+    Permissible,
+    /// The break puts a character where the rules forbid it, or divides a dash.
+    Forbidden,
+    /// The break divides a character.
     Never,
 }
 
@@ -191,7 +198,7 @@ fn break_ranks(text: &str, clusters: &[Cluster], rule_breaks: &[usize]) -> Vec<B
             } else if run_break == Some(true) && !in_ruby_base {
                 BreakRank::Rule
             } else if in_dash || is_forbidden_break(text, offset) {
-                BreakRank::Any
+                BreakRank::Forbidden
             } else if rule_breaks.binary_search(&offset).is_ok()
                 && run_break.is_none()
                 && !in_ruby_base
@@ -199,7 +206,7 @@ fn break_ranks(text: &str, clusters: &[Cluster], rule_breaks: &[usize]) -> Vec<B
             {
                 BreakRank::Rule
             } else {
-                BreakRank::KinsokuOnly
+                BreakRank::Permissible
             }
         })
         .collect();
@@ -234,23 +241,24 @@ fn choose_line(
     adjusted
 }
 
+/// Composes `paragraph` into lines that fit `line_limit`.
 pub(crate) fn break_paragraph(
     font: &Font,
     paragraph: &Paragraph,
     font_size: f32,
     line_limit: f32,
     segmenter: LineSegmenterBorrowed<'static>,
-    direction: WritingMode,
-) -> Vec<LineRange> {
+    mode: WritingMode,
+) -> Vec<TextLine> {
     let text = paragraph.as_str();
     if text.is_empty() {
-        return vec![LineRange {
+        return vec![TextLine {
             start_byte: 0,
             glyphs: Vec::new(),
             extent: 0.0,
         }];
     }
-    let clustered = cluster_paragraph(font, paragraph, font_size, direction);
+    let clustered = cluster_paragraph(font, paragraph, font_size, mode);
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
     rule_breaks.extend(japanese_breaks(text));
     rule_breaks.sort_unstable();
@@ -262,21 +270,25 @@ pub(crate) fn break_paragraph(
     let mut start = 0usize;
     while start < clustered.clusters.len() {
         let farthest = clustered.farthest_end(start, measure);
-        let (line, fit) = [BreakRank::Rule, BreakRank::KinsokuOnly, BreakRank::Any]
-            .into_iter()
-            .find_map(|rank| choose_line(&clustered, &ranks, rank, start, farthest, measure))
-            .unwrap_or_else(|| {
-                let end = (start + 1..ranks.len())
-                    .find(|&end| ranks[end] != BreakRank::Never)
-                    .unwrap_or(clustered.clusters.len());
-                (
-                    clustered.compose(start, end, measure),
-                    Fit::Natural { rest: 0.0 },
-                )
-            });
+        let (line, fit) = [
+            BreakRank::Rule,
+            BreakRank::Permissible,
+            BreakRank::Forbidden,
+        ]
+        .into_iter()
+        .find_map(|rank| choose_line(&clustered, &ranks, rank, start, farthest, measure))
+        .unwrap_or_else(|| {
+            let end = (start + 1..ranks.len())
+                .find(|&end| ranks[end] != BreakRank::Never)
+                .unwrap_or(clustered.clusters.len());
+            (
+                clustered.compose(start, end, measure),
+                Fit::Natural { rest: 0.0 },
+            )
+        });
         let end = line.end;
-        let (glyphs, extent) = line.place(font, &clustered, text, fit, measure, direction);
-        lines.push(LineRange {
+        let (glyphs, extent) = line.place(font, &clustered, text, fit, measure, mode);
+        lines.push(TextLine {
             start_byte: clustered.clusters[start].start,
             glyphs,
             extent,
@@ -500,7 +512,7 @@ mod tests {
                         GlyphPlacement::Upright { x, .. } => {
                             Some(x + glyph_ink(&font, glyph.glyph_id, TEST_FONT_SIZE)[2])
                         }
-                        GlyphPlacement::Rotated { .. } => None,
+                        GlyphPlacement::Sideways { .. } => None,
                     })
                     .fold(0.0, f32::max);
                 assert!(
@@ -534,7 +546,7 @@ mod tests {
     #[test]
     fn a_character_divided_by_runs_stays_on_one_line() {
         let font = test_font();
-        for direction in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             let paragraph = Paragraph::new().text("あか").emphasis("\u{FF9E}い");
             let lines = break_paragraph(
                 &font,
@@ -542,7 +554,7 @@ mod tests {
                 TEST_FONT_SIZE,
                 TEST_FONT_SIZE,
                 line_segmenter(),
-                direction,
+                mode,
             );
             let starts: Vec<usize> = lines.iter().map(|line| line.start_byte).collect();
             assert_eq!(starts, [0, "あ".len(), "あか\u{FF9E}".len()]);

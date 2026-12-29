@@ -292,7 +292,7 @@ impl Strands {
         for glyph in glyphs {
             let (orientation, x, y) = match glyph.placement {
                 GlyphPlacement::Upright { x, y } => (Orientation::Upright, x, y),
-                GlyphPlacement::Rotated { x, y } => (Orientation::Sideways, x, y),
+                GlyphPlacement::Sideways { x, y } => (Orientation::Sideways, x, y),
             };
             let strand = self
                 .0

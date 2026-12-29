@@ -91,7 +91,7 @@ impl Font {
         ))
     }
 
-    pub(super) fn is_rotated_cluster(&self, cluster: &str) -> bool {
+    pub(super) fn is_sideways_cluster(&self, cluster: &str) -> bool {
         let Some(first) = cluster.chars().next() else {
             return false;
         };
@@ -181,17 +181,17 @@ mod tests {
             );
         }
         let font = test_font();
-        let rotated = layout_pages(
+        let sideways = layout_pages(
             &font,
             &paragraph_document(&["‘’“”"]),
             &vertical_options(200.0, 400.0),
         );
-        let page = &rotated[0];
+        let page = &sideways[0];
         assert!(
             page.body.upright.is_empty(),
             "‘ ’ “ ” have no vert glyph and must rotate"
         );
-        assert_eq!(page.body.rotated.len(), 4);
+        assert_eq!(page.body.sideways.len(), 4);
 
         let upright_text = "〝〟ー～「」、。";
         let upright = layout_pages(
@@ -201,7 +201,7 @@ mod tests {
         );
         let page = &upright[0];
         assert!(
-            page.body.rotated.is_empty(),
+            page.body.sideways.is_empty(),
             "vert-substituted Tr and Tu glyphs must stay upright"
         );
         assert_eq!(page.body.upright.len(), upright_text.chars().count());
