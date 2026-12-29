@@ -49,17 +49,48 @@ impl Measure {
     }
 }
 
-/// How a composed line meets the end of the measure, from the smallest change
-/// of its spaces to the largest.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Fit {
-    /// The line fits and leaves `rest` empty.
-    Natural { rest: f32 },
-    /// The last comma or full stop stands outside the measure. The spaces
-    /// before it grow by `growth`, or shrink when it is negative.
-    Hanging { growth: f32 },
-    /// The spaces shrink by `amount`.
-    Squeezed { amount: f32 },
+/// How a composed line meets the end of the measure.
+#[derive(Debug, Clone, Copy, Default)]
+struct Fit {
+    /// The length by which the spaces have to grow, or to shrink when it is negative.
+    growth: f32,
+    /// Whether the last comma or full stop stands outside the measure.
+    hangs: bool,
+}
+
+/// The change of the spaces of a line that makes it meet the end of the measure.
+#[derive(Debug, Default)]
+struct Adjustment {
+    fit: Fit,
+    /// The change of the space before each visible cluster. It is empty when the spaces stay as
+    /// they are, as in a line without enough spaces to fill.
+    changes: Vec<f32>,
+}
+
+/// A line that does not exceed the measure once it is adjusted.
+#[derive(Debug)]
+pub(super) struct FittedLine {
+    line: ComposedLine,
+    adjustment: Adjustment,
+}
+
+impl FittedLine {
+    /// Returns the index of the cluster after the line.
+    pub(super) fn end(&self) -> usize {
+        self.line.end
+    }
+
+    /// Returns whether the line fits without shrinking and without a mark outside the measure.
+    pub(super) fn is_natural(&self) -> bool {
+        let Fit { growth, hangs } = self.adjustment.fit;
+        !hangs && growth >= 0.0
+    }
+
+    /// Returns whether the spaces of the line have to grow although no mark hangs.
+    pub(super) fn is_loose(&self, measure: Measure) -> bool {
+        let Fit { growth, hangs } = self.adjustment.fit;
+        !hangs && growth > measure.tolerance()
+    }
 }
 
 /// What follows the text whose ruby must stay on the line.
@@ -135,17 +166,38 @@ impl ClusteredParagraph {
         self.clusters.len()
     }
 
-    /// Returns the line of the clusters from `start` to `end` and how it fits
-    /// `measure`, or `None` when it is too long.
+    /// Returns the line of the clusters from `start` to `end` with its adjustment to `measure`,
+    /// or `None` when it is too long.
     pub(super) fn fitted_line(
         &self,
         start: usize,
         end: usize,
         measure: Measure,
-    ) -> Option<(ComposedLine, Fit)> {
+    ) -> Option<FittedLine> {
+        let (line, mut fit) = self.fit(start, end, measure)?;
+        if end == self.clusters.len() && !fit.hangs {
+            fit.growth = fit.growth.min(0.0);
+        }
+        let changes = line.changes(fit.growth, measure);
+        Some(FittedLine {
+            line,
+            adjustment: Adjustment { fit, changes },
+        })
+    }
+
+    /// Returns the line of the clusters from `start` to `end`, which can be too long, without an
+    /// adjustment.
+    pub(super) fn unadjusted_line(&self, start: usize, end: usize, measure: Measure) -> FittedLine {
+        FittedLine {
+            line: self.compose(start, end, measure),
+            adjustment: Adjustment::default(),
+        }
+    }
+
+    fn fit(&self, start: usize, end: usize, measure: Measure) -> Option<(ComposedLine, Fit)> {
         let line = self.compose(start, end, measure);
         let fit = line.fit(measure)?;
-        if !matches!(fit, Fit::Hanging { .. }) || !line.ruby_covers_hanging_mark(measure) {
+        if !fit.hangs || !line.ruby_covers_hanging_mark(measure) {
             return Some((line, fit));
         }
         let hung = self.compose_until(start, end, TextEnd::HangingMark, measure);
@@ -156,7 +208,7 @@ impl ClusteredParagraph {
     }
 
     /// Composes the line of the clusters from `start` to `end`.
-    pub(super) fn compose(&self, start: usize, end: usize, measure: Measure) -> ComposedLine {
+    fn compose(&self, start: usize, end: usize, measure: Measure) -> ComposedLine {
         let text_end = if end == self.clusters.len() {
             TextEnd::Paragraph
         } else {
@@ -250,7 +302,7 @@ impl ComposedLine {
     }
 
     /// Returns how the line fits `measure`, or `None` when it is too long.
-    pub(super) fn fit(&self, measure: Measure) -> Option<Fit> {
+    fn fit(&self, measure: Measure) -> Option<Fit> {
         if measure.holds(self.length) {
             let rest = (measure.length - self.length).max(0.0);
             let end_space = if self.end_space <= rest + measure.tolerance() {
@@ -258,14 +310,18 @@ impl ComposedLine {
             } else {
                 0.0
             };
-            return Some(Fit::Natural {
-                rest: (rest - end_space).max(0.0),
+            return Some(Fit {
+                growth: (rest - end_space).max(0.0),
+                hangs: false,
             });
         }
         self.hanging_extent
             .map(|extent| measure.length - (self.length - extent))
             .filter(|&growth| -growth <= self.capacity() + measure.tolerance())
-            .map(|growth| Fit::Hanging { growth })
+            .map(|growth| Fit {
+                growth,
+                hangs: true,
+            })
             .or_else(|| self.squeezed(measure))
     }
 
@@ -281,7 +337,10 @@ impl ComposedLine {
     /// enough.
     fn squeezed(&self, measure: Measure) -> Option<Fit> {
         let amount = self.length - measure.length;
-        (amount <= self.capacity() + measure.tolerance()).then_some(Fit::Squeezed { amount })
+        (amount <= self.capacity() + measure.tolerance()).then_some(Fit {
+            growth: -amount,
+            hangs: false,
+        })
     }
 
     fn ruby_covers_hanging_mark(&self, measure: Measure) -> bool {
@@ -289,11 +348,11 @@ impl ComposedLine {
             .is_some_and(|extent| self.ruby_end > self.length - extent + measure.tolerance())
     }
 
-    /// Changes the spaces of the line by `growth`. A line without enough
-    /// spaces to fill keeps its natural ones.
-    fn adjust(&mut self, growth: f32, measure: Measure) {
+    /// Returns the changes of the spaces that make the line longer by `growth`, or nothing when
+    /// they cannot.
+    fn changes(&self, growth: f32, measure: Measure) -> Vec<f32> {
         if growth.abs() <= measure.tolerance() {
-            return;
+            return Vec::new();
         }
         let gaps = self.visible_gaps();
         let changes = if growth > 0.0 {
@@ -301,28 +360,43 @@ impl ComposedLine {
         } else {
             distribute::<SHRINK_STAGES>(gaps, (-growth).min(self.capacity()), |gap| gap.shrink)
         };
-        for (gap, change) in self.gaps.iter_mut().zip(changes.into_iter().flatten()) {
-            gap.natural += change * growth.signum();
+        let mut changes = changes.unwrap_or_default();
+        for change in &mut changes {
+            *change *= growth.signum();
         }
+        changes
     }
+}
 
-    /// Adjusts the line as `fit` describes and returns it, measured from its start.
+impl FittedLine {
+    /// Returns the adjusted line, measured from its start.
     pub(super) fn place(
-        mut self,
+        self,
         style: TextStyle<'_>,
         paragraph: &ClusteredParagraph,
         text: &str,
-        fit: Fit,
         measure: Measure,
     ) -> TextLine {
-        let ends_paragraph = self.end == paragraph.clusters.len();
-        match fit {
-            Fit::Natural { .. } if ends_paragraph => {}
-            Fit::Natural { rest } => self.adjust(rest, measure),
-            Fit::Hanging { growth } => self.adjust(growth, measure),
-            Fit::Squeezed { amount } => self.adjust(-amount, measure),
+        let Self {
+            mut line,
+            adjustment,
+        } = self;
+        for (gap, change) in line.gaps.iter_mut().zip(adjustment.changes) {
+            gap.natural += change;
         }
+        line.place(style, paragraph, text, measure)
+    }
+}
 
+impl ComposedLine {
+    /// Returns the line, measured from its start.
+    fn place(
+        self,
+        style: TextStyle<'_>,
+        paragraph: &ClusteredParagraph,
+        text: &str,
+        measure: Measure,
+    ) -> TextLine {
         let mut line = TextLine {
             start_byte: paragraph.clusters[self.start].start,
             glyphs: Vec::with_capacity(self.end - self.start),
