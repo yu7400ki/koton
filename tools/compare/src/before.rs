@@ -8,7 +8,7 @@ use reference::layout::{
 };
 
 use crate::input::{Conditions, Document, EMPHASIS_MARK, Mode, Run};
-use crate::snapshot::{Glyph, Glyphs, Kind, Length, Line, Page, Position, Snapshot, Surface};
+use crate::snapshot::{Glyph, Glyphs, Kind, Length, Line, Measures, Page, Position, Snapshot};
 
 pub struct Font {
     font: Arc<LayoutFont>,
@@ -51,59 +51,90 @@ impl Font {
     ) -> Result<Snapshot, String> {
         let json = document.to_json();
         let one_line = conditions.with_one_line_on_a_page();
-        let lines: Vec<Line> = pages(&self.font, &json, &one_line)?
+        let mut lines: Vec<Line> = pages(&self.font, &json, &one_line)?
             .iter()
             .map(|page| Line {
                 start: position(document, page.start),
                 counts: self.glyphs(&page.layers).each_ref().map(Vec::len),
+                page: 0,
+                across: [Length::new(0.0); 2],
             })
             .collect();
-        let annotation_size = Length::new(conditions.font_size / 2.0);
-        let sizes = [Length::new(conditions.font_size), annotation_size];
-        match conditions.mode {
-            Mode::HorizontalPages | Mode::VerticalPages => {
-                let pages = pages(&self.font, &json, conditions)?;
-                Ok(Snapshot {
-                    sizes,
-                    pages: pages
-                        .iter()
-                        .map(|page| Page {
-                            start: position(document, page.start),
-                            glyphs: self.glyphs(&page.layers),
-                        })
-                        .collect(),
-                    lines,
-                    surface: None,
+        let flow = flow(&self.font, &json, conditions)?;
+        let mut measures = Measures {
+            width: Length::new(conditions.width()),
+            height: Length::new(conditions.height()),
+            annotation_band: Length::new(flow.body_offset),
+            line_extent: Length::new(flow.line_extent),
+        };
+        let pages: Vec<Page> = match conditions.mode {
+            Mode::HorizontalPages | Mode::VerticalPages => pages(&self.font, &json, conditions)?
+                .iter()
+                .map(|page| Page {
+                    start: position(document, page.start),
+                    glyphs: self.glyphs(&page.layers),
                 })
-            }
+                .collect(),
             Mode::HorizontalSurface => {
-                let flow = flow(&self.font, &json, conditions)?;
-                let glyphs = self.glyphs(&flow.layers);
                 check_lines(document, &lines, &flow)?;
-                Ok(Snapshot {
-                    sizes,
-                    pages: lines
-                        .first()
-                        .map(|line| Page {
-                            start: line.start,
-                            glyphs,
-                        })
-                        .into_iter()
-                        .collect(),
-                    lines,
-                    surface: Some(Surface {
-                        height: Length::new(flow.height),
-                        annotation_band: Length::new(flow.body_offset),
-                        line_extent: Length::new(flow.line_extent),
-                        tops: flow
-                            .lines
-                            .iter()
-                            .map(|line| Length::new(line.top))
-                            .collect(),
-                    }),
-                })
+                measures.height = Length::new(flow.height);
+                let glyphs = self.glyphs(&flow.layers);
+                let start = lines.first().map(|line| line.start);
+                start
+                    .map(|start| Page { start, glyphs })
+                    .into_iter()
+                    .collect()
             }
+        };
+
+        let mut page = 0;
+        let mut index_on_page = 0;
+        for (index, line) in lines.iter_mut().enumerate() {
+            if pages
+                .get(page + 1)
+                .is_some_and(|next| next.start == line.start)
+            {
+                page += 1;
+                index_on_page = 0;
+            }
+            line.page = page;
+            line.across = match conditions.mode {
+                Mode::HorizontalSurface => Self::horizontal_sides(
+                    conditions.font_size,
+                    flow.body_offset + flow.lines[index].top,
+                ),
+                Mode::HorizontalPages => Self::horizontal_sides(
+                    conditions.font_size,
+                    flow.body_offset + index_on_page as f32 * conditions.line_height,
+                ),
+                Mode::VerticalPages => {
+                    let half = Self::column_width(conditions.font_size) / 2.0;
+                    let center = conditions.width()
+                        - flow.body_offset
+                        - half
+                        - index_on_page as f32 * conditions.line_height;
+                    [center - half, center + half]
+                }
+            }
+            .map(Length::new);
+            index_on_page += 1;
         }
+        Ok(Snapshot {
+            measures,
+            pages,
+            lines,
+        })
+    }
+
+    /// Returns the size of the characters across a line.
+    ///
+    /// The Noto fonts have an ascender and a descender that are one em apart.
+    fn column_width(font_size: f32) -> f32 {
+        1000.0 * (font_size / 1000.0)
+    }
+
+    fn horizontal_sides(font_size: f32, top: f32) -> [f32; 2] {
+        [top, top + Self::column_width(font_size)]
     }
 
     /// Divides the annotations into the ruby and the emphasis marks.
@@ -218,11 +249,7 @@ fn upright(layer: &GlyphLayer) -> Vec<Glyph> {
     ids(&layer.upright_glyph_ids)
         .into_iter()
         .zip(positions)
-        .map(|(id, &[x, y])| Glyph {
-            id,
-            x: Length::new(x),
-            y: Length::new(y),
-        })
+        .map(|(id, &[x, y])| Glyph::new(id, layer.font_size, [1.0, 0.0, 0.0, 1.0, x, y]))
         .collect()
 }
 
@@ -232,10 +259,6 @@ fn sideways(layer: &GlyphLayer) -> Vec<Glyph> {
     ids(&layer.rotated_glyph_ids)
         .into_iter()
         .zip(transforms)
-        .map(|(id, &[_, _, x, y])| Glyph {
-            id,
-            x: Length::new(x),
-            y: Length::new(y),
-        })
+        .map(|(id, &[cos, sin, x, y])| Glyph::new(id, layer.font_size, [cos, sin, -sin, cos, x, y]))
         .collect()
 }

@@ -16,10 +16,6 @@ impl Length {
         Self(value.to_bits())
     }
 
-    pub fn value(self) -> f32 {
-        f32::from_bits(self.0)
-    }
-
     /// Returns the next longer length.
     pub fn next(self) -> Self {
         Self(self.0 + 1)
@@ -35,8 +31,20 @@ impl std::fmt::Debug for Length {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Glyph {
     pub id: u32,
-    pub x: Length,
-    pub y: Length,
+    pub size: Length,
+    /// The factors `[a, b, c, d, e, f]` that move a point `(x, y)` of the outline to
+    /// `(a * x + c * y + e, b * x + d * y + f)`.
+    pub transform: [Length; 6],
+}
+
+impl Glyph {
+    pub fn new(id: u32, size: f32, transform: [f32; 6]) -> Self {
+        Self {
+            id,
+            size: Length::new(size),
+            transform: transform.map(Length::new),
+        }
+    }
 }
 
 /// What the glyphs of a group are and how they stand.
@@ -75,34 +83,33 @@ pub struct Line {
     pub start: Position,
     /// The number of glyphs of each [`Kind`].
     pub counts: [usize; Kind::ALL.len()],
+    pub page: usize,
+    /// The start and the end of the characters across the line.
+    pub across: [Length; 2],
 }
 
-/// The measures of a surface.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Surface {
+pub struct Measures {
+    pub width: Length,
     pub height: Length,
     pub annotation_band: Length,
     /// The extent of a line with its annotation band.
     pub line_extent: Length,
-    /// The start of the annotation band of each line.
-    pub tops: Vec<Length>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
-    /// The size of the glyphs of the body and that of the annotations.
-    pub sizes: [Length; 2],
+    pub measures: Measures,
     /// The glyphs of a surface are on one page.
     pub pages: Vec<Page>,
     pub lines: Vec<Line>,
-    pub surface: Option<Surface>,
 }
 
 impl Snapshot {
     /// Describes the first difference between two layouts.
     pub fn difference(&self, other: &Self) -> Option<String> {
-        if self.sizes != other.sizes {
-            return Some(format!("sizes: {:?} and {:?}", self.sizes, other.sizes));
+        if self.measures != other.measures {
+            return Some(format!("{:?} and {:?}", self.measures, other.measures));
         }
         if let Some(difference) = first_difference("line", &self.lines, &other.lines) {
             return Some(difference);
@@ -127,8 +134,7 @@ impl Snapshot {
                 other.pages.len()
             ));
         }
-        (self.surface != other.surface)
-            .then(|| format!("surface: {:?} and {:?}", self.surface, other.surface))
+        None
     }
 }
 
@@ -160,19 +166,19 @@ pub fn check_changes(snapshot: &Snapshot) -> Result<Vec<&'static str>, String> {
         let glyphs = snapshot.pages.iter_mut().flat_map(|page| &mut page.glyphs);
         glyphs.into_iter().find(|glyphs| glyphs.len() >= count)
     }
-    let changes: [(&str, Change); 14] = [
+    let changes: [(&str, Change); 20] = [
         ("glyph id", |s| {
             kind_with(s, 1)?[0].id += 1;
             Some(())
         }),
         ("glyph x", |s| {
             let glyph = kind_with(s, 1)?.last_mut()?;
-            glyph.x = glyph.x.next();
+            glyph.transform[4] = glyph.transform[4].next();
             Some(())
         }),
         ("glyph y", |s| {
             let glyph = kind_with(s, 1)?.last_mut()?;
-            glyph.y = glyph.y.next();
+            glyph.transform[5] = glyph.transform[5].next();
             Some(())
         }),
         ("glyph order", |s| {
@@ -211,13 +217,40 @@ pub fn check_changes(snapshot: &Snapshot) -> Result<Vec<&'static str>, String> {
             s.lines.last_mut()?.counts[0] += 1;
             Some(())
         }),
-        ("font size", |s| {
-            s.sizes[1] = s.sizes[1].next();
+        ("page of a line", |s| {
+            s.lines.last_mut()?.page += 1;
             Some(())
         }),
-        ("surface height", |s| {
-            let surface = s.surface.as_mut()?;
-            surface.height = surface.height.next();
+        ("start of a line across it", |s| {
+            let line = s.lines.last_mut()?;
+            line.across[0] = line.across[0].next();
+            Some(())
+        }),
+        ("end of a line across it", |s| {
+            let line = s.lines.last_mut()?;
+            line.across[1] = line.across[1].next();
+            Some(())
+        }),
+        ("glyph size", |s| {
+            let glyph = kind_with(s, 1)?.last_mut()?;
+            glyph.size = glyph.size.next();
+            Some(())
+        }),
+        ("glyph turn", |s| {
+            let glyph = kind_with(s, 1)?.last_mut()?;
+            glyph.transform[1] = glyph.transform[1].next();
+            Some(())
+        }),
+        ("page width", |s| {
+            s.measures.width = s.measures.width.next();
+            Some(())
+        }),
+        ("page height", |s| {
+            s.measures.height = s.measures.height.next();
+            Some(())
+        }),
+        ("annotation band", |s| {
+            s.measures.annotation_band = s.measures.annotation_band.next();
             Some(())
         }),
     ];

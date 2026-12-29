@@ -1,12 +1,12 @@
 //! The layouts of koton.
 
 use koton::{
-    Decoration, Emphasis, Frame, GlyphRun, Item, Layout, LayoutOptions, Orientation, Paragraph,
-    Role, WritingMode,
+    Decoration, Emphasis, Frame, Item, Layout, LayoutOptions, Orientation, Paragraph, Rect, Role,
+    WritingMode,
 };
 
 use crate::input::{Conditions, Document, Mode};
-use crate::snapshot::{Glyph, Glyphs, Kind, Length, Line, Page, Position, Snapshot, Surface};
+use crate::snapshot::{Glyph, Glyphs, Kind, Length, Line, Measures, Page, Position, Snapshot};
 
 pub struct Font(koton::Font);
 
@@ -41,10 +41,12 @@ impl Font {
         check_views(&layout)?;
         let metrics = layout.metrics();
         Ok(Snapshot {
-            sizes: [
-                Length::new(metrics.font_size),
-                Length::new(annotation_size(&layout).unwrap_or(conditions.font_size / 2.0)),
-            ],
+            measures: Measures {
+                width: Length::new(layout.page_size().width),
+                height: Length::new(layout.page_size().height),
+                annotation_band: Length::new(metrics.annotation_band),
+                line_extent: Length::new(metrics.annotation_band + metrics.column_width),
+            },
             pages: layout
                 .pages()
                 .map(|page| Page {
@@ -57,16 +59,10 @@ impl Font {
                 .map(|line| Line {
                     start: position(line.range().start()),
                     counts: glyphs(line.items()).each_ref().map(Vec::len),
+                    page: line.page(),
+                    across: across(conditions.mode, line.rect()),
                 })
                 .collect(),
-            surface: (conditions.mode == Mode::HorizontalSurface).then(|| Surface {
-                height: Length::new(layout.page_size().height),
-                annotation_band: Length::new(metrics.annotation_band),
-                line_extent: Length::new(metrics.annotation_band + metrics.column_width),
-                tops: (0..layout.line_count())
-                    .map(|index| Length::new(index as f32 * metrics.line_height))
-                    .collect(),
-            }),
         })
     }
 }
@@ -87,9 +83,13 @@ fn to_koton(document: &Document) -> koton::Document {
     paragraphs.map(koton::Block::from).collect()
 }
 
-fn annotation_size(layout: &Layout) -> Option<f32> {
-    let run = layout.glyph_runs().find(|run| run.role() != Role::Body)?;
-    Some(run.size())
+/// Returns the sides of `rect` across the lines.
+fn across(mode: Mode, rect: Rect) -> [Length; 2] {
+    let sides = match mode {
+        Mode::VerticalPages => [rect.left, rect.right],
+        Mode::HorizontalPages | Mode::HorizontalSurface => [rect.top, rect.bottom],
+    };
+    sides.map(Length::new)
 }
 
 /// Checks that the runs of the layout and those of its lines have the glyphs of its pages.
@@ -100,10 +100,17 @@ fn check_views(layout: &Layout) -> Result<(), String> {
     if of_layout != of_pages || of_layout != of_lines {
         return Err("the glyphs of the layout, the pages, and the lines are not the same".into());
     }
-    let has_body_size = |run: GlyphRun<'_>| run.size() == layout.metrics().font_size;
-    let mut body = layout.glyph_runs().filter(|run| run.role() == Role::Body);
-    if !body.all(has_body_size) {
-        return Err("the body does not have the font size".into());
+    let vertical = layout.frame().writing_mode() == WritingMode::VerticalRl;
+    for line in layout.lines() {
+        let rect = line.rect();
+        let (start, end) = if vertical {
+            (rect.top, rect.bottom)
+        } else {
+            (rect.left, rect.right)
+        };
+        if start != 0.0 || !end.is_finite() || end < 0.0 {
+            return Err(format!("the line has the rectangle {rect:?}"));
+        }
     }
     Ok(())
 }
@@ -130,10 +137,11 @@ fn glyphs<'a>(items: impl Iterator<Item = Item<'a>>) -> Glyphs {
             (Role::Emphasis, Orientation::Sideways) => Kind::SidewaysEmphasis,
             _ => unreachable!("the role is new"),
         };
-        glyphs[kind as usize].extend(run.glyphs().map(|glyph| Glyph {
-            id: glyph.id(),
-            x: Length::new(glyph.origin().x),
-            y: Length::new(glyph.origin().y),
+        glyphs[kind as usize].extend(run.glyphs().map(|glyph| {
+            let transform = glyph.transform();
+            let origin = glyph.origin();
+            assert_eq!(transform[4..], [origin.x, origin.y]);
+            Glyph::new(glyph.id(), run.size(), transform)
         }));
     }
     glyphs

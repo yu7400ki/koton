@@ -4,7 +4,6 @@
 mod after;
 mod before;
 mod input;
-mod record;
 mod snapshot;
 
 use std::collections::BTreeMap;
@@ -24,8 +23,6 @@ Options:
   --first <n>    Begin with the document at <n> of the sequence [default: 0]
   --count <n>    Compare <n> random documents [default: 1000]
   --self-test    Check that a change of any part of a layout is reported
-  --record <path>
-                 Write the layouts of `fixtures` by the replaced implementation to <path>
 ";
 
 /// The number of differences to describe.
@@ -37,7 +34,6 @@ struct Arguments {
     first: u64,
     count: u64,
     self_test: bool,
-    record: Option<String>,
 }
 
 impl Arguments {
@@ -48,7 +44,6 @@ impl Arguments {
             first: 0,
             count: 1000,
             self_test: false,
-            record: None,
         };
         while let Some(name) = arguments.next() {
             match name.as_str() {
@@ -57,7 +52,6 @@ impl Arguments {
                 "--first" => parsed.first = arguments.next()?.parse().ok()?,
                 "--count" => parsed.count = arguments.next()?.parse().ok()?,
                 "--self-test" => parsed.self_test = true,
-                "--record" => parsed.record = Some(arguments.next()?),
                 _ => return None,
             }
         }
@@ -205,10 +199,6 @@ fn run(arguments: &Arguments) -> Result<Report, String> {
         .iter()
         .map(|path| Fonts::load(path))
         .collect::<Result<_, _>>()?;
-    if let Some(path) = &arguments.record {
-        let layouts = record::layouts(&fonts)?;
-        std::fs::write(path, layouts).map_err(|error| format!("{path}: {error}"))?;
-    }
     let mut report = Report::default();
     for (name, document) in samples()? {
         for fonts in &fonts {
