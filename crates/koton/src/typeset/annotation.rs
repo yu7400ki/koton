@@ -73,52 +73,63 @@ impl WritingMode {
 }
 
 impl TextStyle<'_> {
-    /// Returns the center of the band for annotations next to the body.
-    fn inner_band_center(self) -> (f32, f32) {
+    /// Returns the center of the band for annotations next to the body, or of the one beyond it
+    /// when `outer`.
+    fn band_center(self, outer: bool) -> (f32, f32) {
         let Self {
             font, font_size, ..
         } = self;
-        let half_band = font.annotation_extent(font_size) / 2.0;
+        let bands = if outer { 1.5 } else { 0.5 };
+        let distance = font.annotation_extent(font_size) * bands;
         match self.mode {
-            WritingMode::HorizontalTb => (0.0, -font.column_ascent(font_size) - half_band),
-            WritingMode::VerticalRl => (font.column_width(font_size) / 2.0 + half_band, 0.0),
+            WritingMode::HorizontalTb => (0.0, -font.column_ascent(font_size) - distance),
+            WritingMode::VerticalRl => (font.column_width(font_size) / 2.0 + distance, 0.0),
         }
     }
 
-    /// Returns the offset of ruby glyphs, which are farther from the body than
-    /// emphasis marks when `outer`.
-    pub(super) fn ruby_offset(self, outer: bool) -> (f32, f32) {
-        let (x, y) = self.inner_band_center();
-        let shift = if outer {
-            self.font.annotation_extent(self.font_size)
-        } else {
-            0.0
-        };
+    /// Returns the offset of ruby glyphs, which are next to the body.
+    pub(super) fn ruby_offset(self) -> (f32, f32) {
+        let (x, y) = self.band_center(false);
         match self.mode {
             WritingMode::HorizontalTb => {
                 let baseline = self.font.column_center(self.annotation().font_size);
-                (x, y - shift + baseline)
+                (x, y + baseline)
             }
-            WritingMode::VerticalRl => (x + shift, y),
+            WritingMode::VerticalRl => (x, y),
         }
     }
 }
 
+/// Returns the bounds of the parts of `text`, the characters of a cluster, that take one emphasis
+/// mark each at most.
+fn emphasis_bounds(kind: ClusterKind, text: &str) -> Vec<usize> {
+    match kind {
+        ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
+        ClusterKind::Dash | ClusterKind::UprightGroup => vec![0, text.len()],
+    }
+}
+
+/// Returns whether a cluster of `kind` with the characters of `text` takes emphasis marks.
+pub(super) fn takes_emphasis(kind: ClusterKind, text: &str) -> bool {
+    let bounds = emphasis_bounds(kind, text);
+    let mut parts = bounds.windows(2);
+    parts.any(|bounds| is_emphasis_target(&text[bounds[0]..bounds[1]]))
+}
+
 /// Adds an emphasis mark to `line` at the center of each character of `cluster`, which
-/// starts at `position` and has the characters of `text`.
+/// starts at `position` and has the characters of `text`. The marks of characters with ruby are
+/// beyond the ruby.
 pub(super) fn place_emphasis(
     style: TextStyle<'_>,
     cluster: &Cluster,
     text: &str,
+    has_ruby: bool,
     position: f32,
     line: &mut TextLine,
 ) {
     let font_size = style.font_size;
-    let boundaries: Vec<usize> = match cluster.kind {
-        ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
-        ClusterKind::Dash | ClusterKind::UprightGroup => vec![0, text.len()],
-    };
-    let (band_x, band_y) = style.inner_band_center();
+    let boundaries = emphasis_bounds(cluster.kind, text);
+    let (band_x, band_y) = style.band_center(has_ruby);
     let step = cluster.extent / (boundaries.len() - 1) as f32;
     for (index, bounds) in boundaries.windows(2).enumerate() {
         if !is_emphasis_target(&text[bounds[0]..bounds[1]]) {
@@ -279,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn emphasis_sits_inside_ruby_when_both_are_present() {
+    fn emphasis_sits_outside_ruby_when_both_are_present() {
         let font = test_font();
         let decoration = Decoration::new()
             .with_ruby("い")
@@ -293,8 +304,8 @@ mod tests {
         };
         assert_eq!(mark.glyph_id, mark_id(&font));
         assert!(
-            mark.y > ruby.y,
-            "horizontal emphasis must be closer to the body than ruby"
+            mark.y < ruby.y,
+            "horizontal ruby must be closer to the body than emphasis"
         );
 
         let vertical = layout_runs(&font, runs, vertical_options(200.0, 300.0));
@@ -304,9 +315,32 @@ mod tests {
         };
         assert_eq!(mark.glyph_id, mark_id(&font));
         assert!(
-            mark.x < ruby.x,
-            "vertical emphasis must be closer to the body than ruby"
+            mark.x > ruby.x,
+            "vertical ruby must be closer to the body than emphasis"
         );
+    }
+
+    /// JLREQ-D 7.6.2 of its rules for ruby.
+    #[test]
+    fn only_characters_with_ruby_have_their_marks_beyond_it() {
+        let font = test_font();
+        let emphasis = Decoration::new().with_emphasis(Emphasis::Standard);
+        let runs = Paragraph::new()
+            .decorated("あ、", emphasis.clone())
+            .decorated("山川", emphasis.clone().with_ruby("か"))
+            .decorated("い", emphasis);
+        let page = &layout_runs(&font, runs.clone(), vertical_options(200.0, 300.0))[0];
+        let marks: Vec<f32> = page.emphasis.upright.iter().map(|mark| mark.x).collect();
+        let [first, second, third, last] = marks[..] else {
+            panic!("{marks:?} must be four marks");
+        };
+        assert_eq!((first, second), (last, third));
+        assert!((second - first - TEST_ANNOTATION_EXTENT).abs() < 0.01);
+
+        let page = &layout_runs(&font, runs, horizontal_options(200.0, 300.0))[0];
+        let marks: Vec<f32> = page.emphasis.upright.iter().map(|mark| mark.y).collect();
+        assert_eq!((marks[0], marks[1]), (marks[3], marks[2]));
+        assert!((marks[0] - marks[1] - TEST_ANNOTATION_EXTENT).abs() < 0.01);
     }
 
     #[test]
@@ -331,10 +365,8 @@ mod tests {
             .collect();
         assert_eq!(glyphs.len(), 3);
         let ascender = TEST_ANNOTATION_ASCENDER;
-        let mut min_top = f32::INFINITY;
         for glyph in glyphs {
             let top = glyph.y - ascender;
-            min_top = min_top.min(top);
             assert!(
                 top >= -0.01,
                 "horizontal annotation top {top} is outside the page"
@@ -351,9 +383,12 @@ mod tests {
                 glyph.x + advance
             );
         }
+        let mark = &page.emphasis.upright[0];
+        let [_, top, _, bottom] = glyph_ink(&font, mark.glyph_id, annotation_font_size);
+        let center = mark.y + (top + bottom) / 2.0;
         assert!(
-            min_top.abs() < 0.01,
-            "outer annotation band must start at the page top, got {min_top}"
+            (center - annotation_extent / 2.0).abs() < 0.01,
+            "outer annotation band must start at the page top, got a mark at {center}"
         );
 
         let vertical = layout_runs(&font, runs, vertical_options(100.0, 300.0));

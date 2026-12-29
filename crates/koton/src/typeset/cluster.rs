@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use icu_segmenter::GraphemeClusterSegmenter;
 
+use super::annotation::takes_emphasis;
 use super::character_class::{
     CharacterClass, classify, is_rotated, is_shared_quotation_mark, is_unit_of_number,
     japanese_dashes,
@@ -98,6 +99,12 @@ impl ClusteredParagraph {
     pub(super) fn character_starts(&self, cluster: &Cluster) -> &[usize] {
         let index_of = |byte| self.character_starts.partition_point(|&start| start < byte);
         &self.character_starts[index_of(cluster.start)..index_of(cluster.end)]
+    }
+
+    /// Returns whether the cluster at `index` is a part of the base of a ruby.
+    pub(super) fn is_ruby_base(&self, index: usize) -> bool {
+        let ruby = self.clusters[index].ruby;
+        ruby.is_some_and(|ruby| self.rubies[ruby].first <= index)
     }
 
     /// Returns whether the cluster at `index` is a space without ruby of its own.
@@ -431,7 +438,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         let run_clusters = &mut builder.clusters[first_cluster..];
         if run.decoration.emphasis.is_some() {
             for cluster in run_clusters.iter_mut() {
-                cluster.emphasis = true;
+                cluster.emphasis = takes_emphasis(cluster.kind, &text[cluster.start..cluster.end]);
             }
         }
         if let Some(ruby) = run.decoration.ruby.as_ref().map(|ruby| ruby.as_str())

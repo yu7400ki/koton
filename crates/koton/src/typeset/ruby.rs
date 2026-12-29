@@ -178,14 +178,13 @@ pub(super) struct PlacedRuby {
 }
 
 impl ClusteredParagraph {
-    /// Returns how far `ruby` may reach over `gap` and the cluster at `index`,
+    /// Returns how far a ruby may reach over `gap` and the cluster at `index`,
     /// which stands before the base when `before`.
     ///
     /// Ruby whose base stands at the other edge of the line reaches farther
     /// over a kana.
     fn ruby_room(
         &self,
-        ruby: &Ruby,
         gap: f32,
         index: usize,
         before: bool,
@@ -199,7 +198,7 @@ impl ClusteredParagraph {
         } else {
             ruby_em
         };
-        let overhang = if cluster.emphasis && !self.clusters[ruby.first].emphasis {
+        let overhang = if cluster.emphasis {
             0.0
         } else if at_edge && cluster.class == CharacterClass::Kana {
             limit
@@ -265,13 +264,13 @@ impl ClusteredParagraph {
                 if first == start {
                     return 0.0;
                 }
-                self.ruby_room(ruby, original_gap, first - 1, true, at_edge, font_size)
+                self.ruby_room(original_gap, first - 1, true, at_edge, font_size)
             };
             let room_after = if at_end {
                 0.0
             } else {
                 let gap = line.gaps[base_end - start].width;
-                self.ruby_room(ruby, gap, base_end, false, first == start, font_size)
+                self.ruby_room(gap, base_end, false, first == start, font_size)
             };
             let nearest_start = previous.as_ref().map(|previous| {
                 let distance = match previous {
@@ -358,19 +357,17 @@ impl ClusteredParagraph {
 }
 
 /// Adds the glyphs of `ruby` to `line` from `position` with `space` at each opening,
-/// compressed to `limit` when they are longer. `outer` places them outside
-/// emphasis marks.
+/// compressed to `limit` when they are longer.
 pub(super) fn place_ruby(
     style: TextStyle<'_>,
     ruby: &Ruby,
-    outer: bool,
     position: f32,
     space: f32,
     limit: f32,
     line: &mut TextLine,
 ) {
     let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
-    let (band_dx, band_dy) = style.ruby_offset(outer);
+    let (band_dx, band_dy) = style.ruby_offset();
     for (glyph, openings) in ruby.spread_glyphs() {
         if glyph.is_hidden {
             continue;
@@ -916,6 +913,21 @@ mod tests {
                 assert_eq!(body.len(), 3);
                 assert!((body[1] - mark[0] - 8.0).abs() < 0.01, "{body:?}");
                 assert!((body[2] - body[1] - mark[0] - 8.0).abs() < 0.01, "{body:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn long_ruby_covers_emphasized_punctuation_which_has_no_mark() {
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                let runs = Paragraph::new()
+                    .emphasis("あ、")
+                    .ruby("掌", "かきくけ")
+                    .emphasis("、い");
+                let [body, _] = starts_along_line(&font, &runs, vertical);
+                let [plain, _] = starts_along_line(&font, &Paragraph::from("あ、掌、い"), vertical);
+                assert_eq!(body, plain);
             }
         }
     }

@@ -42,8 +42,8 @@ Body Upright 16: 20282 0 102.08
 Ruby Upright 8: 1477 0 87.04, 1478 6 87.04, 1534 12 87.04, 1481 18 87.04, 1525 24 87.04, 1489 30 87.04, 1496 36 87.04, 1539 42 87.04, 1512 48 87.04, 1529 54 87.04, 1499 60 87.04, 1489 66 87.04, 1541 72 87.04, 1523 78 87.04, 1548 84 87.04, 1497 90 87.04, 1507 96 87.04, 1540 102 87.04, 1491 108 87.04, 1491 114 87.04, 1530 120 87.04
 line 7:0 page 2 rect 0 112 128 128
 Body Upright 16: 40509 0 126.08, 1470 16 126.08, 24718 32 126.08, 11914 48 126.08, 1512 64 126.08, 10854 80 126.08, 1478 96 126.08, 19299 112 126.08
-Ruby Upright 8: 1506 32 103.04, 1472 40 103.04, 1498 48 103.04, 1470 56 103.04
-Emphasis Upright 8: 9586 3.6399999 111.116005, 9586 19.64 111.116005, 9586 35.64 111.116005, 9586 51.64 111.116005, 9586 67.64 111.116005, 9586 83.64 111.116005, 9586 99.64 111.116005, 9586 115.64 111.116005
+Ruby Upright 8: 1506 32 111.04, 1472 40 111.04, 1498 48 111.04, 1470 56 111.04
+Emphasis Upright 8: 9586 3.6399999 111.116005, 9586 19.64 111.116005, 9586 35.64 103.116, 9586 51.64 103.116, 9586 67.64 111.116005, 9586 83.64 111.116005, 9586 99.64 111.116005, 9586 115.64 111.116005
 line 7:24 page 3 rect 0 16 40 32
 Body Upright 16: 1542 0 30.08, 1541 16 30.08, 1405 32 30.08
 Emphasis Upright 8: 9586 3.6399999 15.116, 9586 19.64 15.116
@@ -182,8 +182,8 @@ Body Upright 16: 20282 28 14.080001
 Ruby Upright 8: 65073 44 7.0400004, 65074 44 13.840001, 65130 44 20.640001, 65077 44 27.440002, 65121 44 34.24, 65085 44 41.04, 65092 44 47.840004, 65135 44 54.640003, 65108 44 61.440002, 65125 44 68.240005, 65095 44 75.04, 65085 44 81.840004, 65137 44 88.64001, 65119 44 95.44, 65144 44 102.240005, 65093 44 109.04, 65103 44 115.84, 65136 44 122.64, 65087 44 129.44, 65087 44 136.23999, 65126 44 143.04
 line 7:0 page 2 rect 4 0 20 144
 Body Upright 16: 40509 4 14.080001, 65066 4 30.080002, 24718 4 46.08, 11914 4 62.08, 65108 4 78.08, 10854 4 94.08, 65074 4 110.08, 19299 4 126.08, 65138 4 142.08
-Ruby Upright 8: 65102 28 39.04, 65068 28 47.04, 65094 28 55.04, 65066 28 63.04
-Emphasis Upright 8: 9586 19.64 11.116, 9586 19.64 27.116001, 9586 19.64 43.116, 9586 19.64 59.116, 9586 19.64 75.116, 9586 19.64 91.116, 9586 19.64 107.116, 9586 19.64 123.116, 9586 19.64 139.116
+Ruby Upright 8: 65102 20 39.04, 65068 20 47.04, 65094 20 55.04, 65066 20 63.04
+Emphasis Upright 8: 9586 19.64 11.116, 9586 19.64 27.116001, 9586 27.64 43.116, 9586 27.64 59.116, 9586 19.64 75.116, 9586 19.64 91.116, 9586 19.64 107.116, 9586 19.64 123.116, 9586 19.64 139.116
 line 7:27 page 3 rect 100 0 116 24
 Body Upright 16: 65137 100 14.080002, 58909 100 30.080002
 Emphasis Upright 8: 9586 115.64 11.116
@@ -313,8 +313,8 @@ Body Upright 16: 20282 0 342.08
 Ruby Upright 8: 1477 0 327.03998, 1478 6 327.03998, 1534 12 327.03998, 1481 18 327.03998, 1525 24 327.03998, 1489 30 327.03998, 1496 36 327.03998, 1539 42 327.03998, 1512 48 327.03998, 1529 54 327.03998, 1499 60 327.03998, 1489 66 327.03998, 1541 72 327.03998, 1523 78 327.03998, 1548 84 327.03998, 1497 90 327.03998, 1507 96 327.03998, 1540 102 327.03998, 1491 108 327.03998, 1491 114 327.03998, 1530 120 327.03998
 line 7:0 page 0 rect 0 352 128 368
 Body Upright 16: 40509 0 366.08, 1470 16 366.08, 24718 32 366.08, 11914 48 366.08, 1512 64 366.08, 10854 80 366.08, 1478 96 366.08, 19299 112 366.08
-Ruby Upright 8: 1506 32 343.03998, 1472 40 343.03998, 1498 48 343.03998, 1470 56 343.03998
-Emphasis Upright 8: 9586 3.6399999 351.116, 9586 19.64 351.116, 9586 35.64 351.116, 9586 51.64 351.116, 9586 67.64 351.116, 9586 83.64 351.116, 9586 99.64 351.116, 9586 115.64 351.116
+Ruby Upright 8: 1506 32 351.03998, 1472 40 351.03998, 1498 48 351.03998, 1470 56 351.03998
+Emphasis Upright 8: 9586 3.6399999 351.116, 9586 19.64 351.116, 9586 35.64 343.116, 9586 51.64 343.116, 9586 67.64 351.116, 9586 83.64 351.116, 9586 99.64 351.116, 9586 115.64 351.116
 line 7:24 page 0 rect 0 376 40 392
 Body Upright 16: 1542 0 390.08, 1541 16 390.08, 1405 32 390.08
 Emphasis Upright 8: 9586 3.6399999 375.116, 9586 19.64 375.116
@@ -461,8 +461,8 @@ Body Upright 16: 20308 0 102.08
 Ruby Upright 8: 1470 0 87.04, 1471 6 87.04, 1527 12 87.04, 1474 18 87.04, 1518 24 87.04, 1482 30 87.04, 1489 36 87.04, 1532 42 87.04, 1505 48 87.04, 1522 54 87.04, 1492 60 87.04, 1482 66 87.04, 1534 72 87.04, 1516 78 87.04, 1541 84 87.04, 1490 90 87.04, 1500 96 87.04, 1533 102 87.04, 1484 108 87.04, 1484 114 87.04, 1523 120 87.04
 line 7:0 page 2 rect 0 112 128 128
 Body Upright 16: 40476 0 126.08, 1463 16 126.08, 24841 32 126.08, 11919 48 126.08, 1505 64 126.08, 10846 80 126.08, 1471 96 126.08, 19312 112 126.08
-Ruby Upright 8: 1499 32 103.04, 1465 40 103.04, 1491 48 103.04, 1463 56 103.04
-Emphasis Upright 8: 9556 4.0599995 111.308, 9556 20.06 111.308, 9556 36.06 111.308, 9556 52.06 111.308, 9556 68.06 111.308, 9556 84.06 111.308, 9556 100.06 111.308, 9556 116.06 111.308
+Ruby Upright 8: 1499 32 111.04, 1465 40 111.04, 1491 48 111.04, 1463 56 111.04
+Emphasis Upright 8: 9556 4.0599995 111.308, 9556 20.06 111.308, 9556 36.06 103.308, 9556 52.06 103.308, 9556 68.06 111.308, 9556 84.06 111.308, 9556 100.06 111.308, 9556 116.06 111.308
 line 7:24 page 3 rect 0 16 40 32
 Body Upright 16: 1535 0 30.08, 1534 16 30.08, 1398 32 30.08
 Emphasis Upright 8: 9556 4.0599995 15.308001, 9556 20.06 15.308001
@@ -601,8 +601,8 @@ Body Upright 16: 20308 28 14.080001
 Ruby Upright 8: 65167 44 7.0400004, 65168 44 13.840001, 65224 44 20.640001, 65171 44 27.440002, 65215 44 34.24, 65179 44 41.04, 65186 44 47.840004, 65229 44 54.640003, 65202 44 61.440002, 65219 44 68.240005, 65189 44 75.04, 65179 44 81.840004, 65231 44 88.64001, 65213 44 95.44, 65238 44 102.240005, 65187 44 109.04, 65197 44 115.84, 65230 44 122.64, 65181 44 129.44, 65181 44 136.23999, 65220 44 143.04
 line 7:0 page 2 rect 4 0 20 144
 Body Upright 16: 40476 4 14.080001, 65160 4 30.080002, 24841 4 46.08, 11919 4 62.08, 65202 4 78.08, 10846 4 94.08, 65168 4 110.08, 19312 4 126.08, 65232 4 142.08
-Ruby Upright 8: 65196 28 39.04, 65162 28 47.04, 65188 28 55.04, 65160 28 63.04
-Emphasis Upright 8: 9556 20.06 11.308001, 9556 20.06 27.308, 9556 20.06 43.308, 9556 20.06 59.308, 9556 20.06 75.308, 9556 20.06 91.308, 9556 20.06 107.308, 9556 20.06 123.308, 9556 20.06 139.308
+Ruby Upright 8: 65196 20 39.04, 65162 20 47.04, 65188 20 55.04, 65160 20 63.04
+Emphasis Upright 8: 9556 20.06 11.308001, 9556 20.06 27.308, 9556 28.06 43.308, 9556 28.06 59.308, 9556 20.06 75.308, 9556 20.06 91.308, 9556 20.06 107.308, 9556 20.06 123.308, 9556 20.06 139.308
 line 7:27 page 3 rect 100 0 116 24
 Body Upright 16: 65231 100 14.080002, 58981 100 30.080002
 Emphasis Upright 8: 9556 116.06 11.308001
@@ -732,8 +732,8 @@ Body Upright 16: 20308 0 342.08
 Ruby Upright 8: 1470 0 327.03998, 1471 6 327.03998, 1527 12 327.03998, 1474 18 327.03998, 1518 24 327.03998, 1482 30 327.03998, 1489 36 327.03998, 1532 42 327.03998, 1505 48 327.03998, 1522 54 327.03998, 1492 60 327.03998, 1482 66 327.03998, 1534 72 327.03998, 1516 78 327.03998, 1541 84 327.03998, 1490 90 327.03998, 1500 96 327.03998, 1533 102 327.03998, 1484 108 327.03998, 1484 114 327.03998, 1523 120 327.03998
 line 7:0 page 0 rect 0 352 128 368
 Body Upright 16: 40476 0 366.08, 1463 16 366.08, 24841 32 366.08, 11919 48 366.08, 1505 64 366.08, 10846 80 366.08, 1471 96 366.08, 19312 112 366.08
-Ruby Upright 8: 1499 32 343.03998, 1465 40 343.03998, 1491 48 343.03998, 1463 56 343.03998
-Emphasis Upright 8: 9556 4.0599995 351.30798, 9556 20.06 351.30798, 9556 36.06 351.30798, 9556 52.06 351.30798, 9556 68.06 351.30798, 9556 84.06 351.30798, 9556 100.06 351.30798, 9556 116.06 351.30798
+Ruby Upright 8: 1499 32 351.03998, 1465 40 351.03998, 1491 48 351.03998, 1463 56 351.03998
+Emphasis Upright 8: 9556 4.0599995 351.30798, 9556 20.06 351.30798, 9556 36.06 343.30798, 9556 52.06 343.30798, 9556 68.06 351.30798, 9556 84.06 351.30798, 9556 100.06 351.30798, 9556 116.06 351.30798
 line 7:24 page 0 rect 0 376 40 392
 Body Upright 16: 1535 0 390.08, 1534 16 390.08, 1398 32 390.08
 Emphasis Upright 8: 9556 4.0599995 375.30798, 9556 20.06 375.30798
@@ -936,9 +936,9 @@ pages 8 201.78723
 line 0:0 page 0 rect -24 0 -8 192
 Body Upright 16: 65060 -24 14.080001, 65151 -24 33.109337, 58940 -24 56.138668, 65064 -24 72.13867, 58928 -24 96.62401, 58922 -24 114.08001, 65066 -24 130.08002, 58907 -24 154.08, 15348 -24 190.08
 Body Sideways 16: 1403 -22.08 156
-Ruby Upright 8: 65079 -8 45.098667, 65075 -8 53.098667, 65144 -8 61.098667, 65085 -8 69.09866, 65133 -8 77.09866, 65075 -8 85.09866, 65079 0 107.04001, 65079 0 115.04001, 65077 0 123.04001, 65075 0 131.04001, 65077 0 139.04001, 65144 0 147.04001
+Ruby Upright 8: 65079 -8 45.098667, 65075 -8 53.098667, 65144 -8 61.098667, 65085 -8 69.09866, 65133 -8 77.09866, 65075 -8 85.09866, 65079 -8 107.04001, 65079 -8 115.04001, 65077 -8 123.04001, 65075 -8 131.04001, 65077 -8 139.04001, 65144 -8 147.04001
 Ruby Sideways 8: 9 -7.04 93.088005
-Emphasis Upright 8: 9586 -8.360001 127.116005
+Emphasis Upright 8: 9586 -0.3600006 127.116005
 line 0:30 page 1 rect -24 0 -8 192
 Body Upright 16: 50 -22.128 62.08, 1410 -24 78.08, 58932 -24 90.08, 65111 -24 106.08
 Body Sideways 16: 63050 -22.08 0, 1079 -22.08 30.384003, 0 -22.08 112, 0 -22.08 128, 0 -22.08 144, 0 -22.08 160, 0 -22.08 176
@@ -1349,8 +1349,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1369,8 +1369,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1386,8 +1386,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 6.133333: sesame.dot 4.9333334 62.33067, sesame.dot 20.933334 62.33067
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 6.133333: sesame.dot 4.9333334 54.33067, sesame.dot 20.933334 54.33067
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 6.133333: sesame.dot 20.933334 86.330666, sesame.dot 37.413334 86.330666, sesame.dot 53.893333 86.330666
@@ -1406,8 +1406,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 6.133333: sesame.dot 88.933334 10.330667, sesame.dot 88.933334 26.330666
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 6.133333: sesame.dot 96.933334 10.330667, sesame.dot 96.933334 26.330666
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 6.133333: sesame.dot 64.933334 26.330666, sesame.dot 64.933334 42.330666, sesame.dot 64.933334 58.330666
@@ -1423,9 +1423,9 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Ellipse 6.4 58.4 9.6 61.600002
-Emphasis Ellipse 22.4 58.4 25.6 61.600002
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Ellipse 6.4 50.4 9.6 53.600002
+Emphasis Ellipse 22.4 50.4 25.6 53.600002
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Ellipse 22.4 82.4 25.6 85.600006
@@ -1446,9 +1446,9 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Ellipse 90.4 6.4 93.6 9.6
-Emphasis Ellipse 90.4 22.4 93.6 25.6
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Ellipse 98.4 6.4 101.6 9.6
+Emphasis Ellipse 98.4 22.4 101.6 25.6
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Ellipse 66.4 22.4 69.6 25.6
@@ -1466,8 +1466,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: boxhorizontal 0 54.08, boxhorizontal 15.52 54.08, boxhorizontal 31.04 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1486,8 +1486,8 @@ Body Sideways 16: boxhorizontal 97.92 0, boxhorizontal 97.92 15.52, boxhorizonta
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1505,8 +1505,8 @@ Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 7
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, .notdef 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1525,8 +1525,8 @@ Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, .notdef 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1544,8 +1544,8 @@ Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 7
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1564,8 +1564,8 @@ Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1581,8 +1581,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar 0 54.08, horizontalbar 15.52 54.08, horizontalbar 31.04 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1601,8 +1601,8 @@ Body Sideways 16: horizontalbar 97.92 0, horizontalbar 97.92 15.52, horizontalba
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1619,8 +1619,8 @@ Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 7
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1639,8 +1639,8 @@ Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1657,8 +1657,8 @@ Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 7
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1677,8 +1677,8 @@ Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1695,8 +1695,8 @@ Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 7
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1715,8 +1715,8 @@ Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1734,8 +1734,8 @@ Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 7
 Body Rectangle 0 48.480003 48 49.280003
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, .notdef 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1754,8 +1754,8 @@ Body Rectangle 102.72 0 103.52 48
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, .notdef 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1771,8 +1771,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1791,8 +1791,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.hira 96.8 18.24, comma.full 100.8 23.946665
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.hira 88.8 18.24, comma.full 92.8 23.946665
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.hira 49.6 28.48, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1810,8 +1810,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1830,8 +1830,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.hira 96.8 18.24, comma.full 100.8 23.946665
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.hira 88.8 18.24, comma.full 92.8 23.946665
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.hira 49.6 28.48, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1849,8 +1849,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1869,8 +1869,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1886,8 +1886,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 52.81768, boxhorizontal 31.52 52.81768, bracketright.full 48 52.81768, middledot.full 56 52.81768, yama.kan 76 52.81768, prolonged 96 52.81768, period.full 112 52.81768
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 76.81768, kawa.kan 16 76.81768, digit1 36 76.81768, digit2 44.96 76.81768, ka.hira 57.92 76.81768, exclam 73.92 76.81768, question 78.72 76.81768, A 85.92 76.81768, horizontalbar 95.52 76.81768
-Ruby Upright 8: ka.hira 1.333333 54.40884, tu.small.hira 12 54.40884, comma.full 22.666666 54.40884
-Emphasis Upright 8: sesame 3.7999997 63.239998, sesame 19.8 63.239998
+Ruby Upright 8: ka.hira 1.333333 62.40884, tu.small.hira 12 62.40884, comma.full 22.666666 62.40884
+Emphasis Upright 8: sesame 3.7999997 55.239998, sesame 19.8 55.239998
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 100.81768, a.small.hira 16 100.81768, digit1 36 100.81768, ki.hira 48.96 100.81768
 Emphasis Upright 8: sesame 19.8 87.24, sesame 36.28 87.24, sesame 52.76 87.24
@@ -1906,8 +1906,8 @@ Body Sideways 16: horizontalbar_horizontalbar 99.18232 0, boxhorizontal 99.18232
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 44.81768, digit2.half 80 44.81768, ka.hira 72 62.08
 Body Sideways 16: exclam 75.18232 64, question 75.18232 68.8, A 75.18232 76, horizontalbar 75.18232 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1923,8 +1923,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1943,8 +1943,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1960,8 +1960,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.4, boxhorizontal 31.52 54.4, bracketright.full 48 54.4, middledot.full 56 54.4, yama.kan 76 54.4, prolonged 96 54.4, period.full 112 54.4
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.4, kawa.kan 16 78.4, digit1 36 78.4, digit2 44.96 78.4, ka.hira 57.92 78.4, exclam 73.92 78.4, question 78.72 78.4, A 85.92 78.4, horizontalbar 95.52 78.4
-Ruby Upright 8: ka.hira 1.333333 55.200005, tu.small.hira 12 55.200005, comma.full 22.666666 55.200005
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.2, tu.small.hira 12 63.2, comma.full 22.666666 63.2
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.4, a.small.hira 16 102.4, digit1 36 102.4, ki.hira 48.96 102.4
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -1980,8 +1980,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.6 0, boxhorizontal 97.6 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.4, digit2.half 80 46.4, ka.hira 72 62.08
 Body Sideways 16: exclam 73.6 64, question 73.6 68.8, A 73.6 76, horizontalbar 73.6 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -1997,8 +1997,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -2018,8 +2018,8 @@ line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, ka.hira 72 62.08
 Body Upright 13.333333: digit1 72.53333 45.066666, digit2 80 45.066666
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -2035,8 +2035,8 @@ line 0:24 page 0 rect 0 40 104 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 64 54.08, prolonged 80 54.08, period.full 96 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 2 55.04, tu.small.hira 14 55.04, comma.full 26 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 2 63.04, tu.small.hira 14 63.04, comma.full 26 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -2055,8 +2055,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -2072,8 +2072,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 127.999985 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 37.333332 78.08, digit2 46.29333 78.08, ka.hira 60.586662 78.08, exclam 76.58666 78.08, question 81.38666 78.08, A 88.586655 78.08, horizontalbar 79.32443 78.08, ka.hira 95.66221 78.08, a.small.hira 111.999985 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24, sesame 115.79999 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24, sesame 115.79999 63.24
 line 0:71 page 0 rect 0 88 28.96 104
 Body Upright 16: digit1 0 102.08, ki.hira 12.959999 102.08
 Emphasis Upright 8: sesame 0.27999926 87.240005, sesame 16.759998 87.240005
@@ -2092,8 +2092,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 128
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 48.800003, digit2.half 80 48.800003, ka.hira 72 67.520004, ka.hira 72 107.36001, a.small.vert 72 126.08001
 Body Sideways 16: exclam 73.92 69.44, question 73.92 74.240005, A 73.92 81.44, horizontalbar 73.92 74.560005
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24, sesame 87.8 123.240005
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24, sesame 87.8 123.240005
 line 0:71 page 0 rect 48 0 64 32
 Body Upright 16: digit1 51.52 14.080002, ki.hira 48 30.080002
 Emphasis Upright 8: sesame 63.8 11.24, sesame 63.8 27.24
@@ -2109,8 +2109,8 @@ line 0:24 page 0 rect 0 40 120 56
 Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 76 54.08, prolonged 96 54.08, period.full 112 54.08
 line 0:48 page 0 rect 0 64 111.52 80
 Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
-Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
-Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
+Ruby Upright 8: ka.hira 1.333333 63.04, tu.small.hira 12 63.04, comma.full 22.666666 63.04
+Emphasis Upright 8: sesame 3.7999997 55.24, sesame 19.8 55.24
 line 0:65 page 0 rect 0 88 64.96 104
 Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
@@ -2129,8 +2129,8 @@ Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
 Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
 Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
-Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
-Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
+Ruby Upright 8: ka.hira 88 8.373333, tu.small.vert 88 19.04, comma.vert 88 29.706667
+Emphasis Upright 8: sesame 95.8 11.24, sesame 95.8 27.24
 line 0:65 page 0 rect 48 0 64 64
 Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
@@ -2273,8 +2273,8 @@ Body Upright 16: 20282 0 54.08
 Ruby Upright 8: 1477 0 39.04, 1478 6.8 39.04, 1534 13.6 39.04, 1481 20.400002 39.04, 1525 27.2 39.04, 1489 34 39.04, 1496 40.800003 39.04, 1539 47.600002 39.04, 1512 54.4 39.04, 1529 61.2 39.04, 1499 68 39.04, 1489 74.8 39.04, 1541 81.600006 39.04, 1523 88.4 39.04, 1548 95.200005 39.04, 1497 102 39.04, 1507 108.8 39.04, 1540 115.600006 39.04, 1491 122.4 39.04, 1491 129.2 39.04, 1530 136 39.04
 line 7:0 page 1 rect 0 64 144 80
 Body Upright 16: 40509 0 78.08, 1470 16 78.08, 24718 32 78.08, 11914 48 78.08, 1512 64 78.08, 10854 80 78.08, 1478 96 78.08, 19299 112 78.08, 1542 128 78.08
-Ruby Upright 8: 1506 32 55.04, 1472 40 55.04, 1498 48 55.04, 1470 56 55.04
-Emphasis Upright 8: 9586 3.6399999 63.116, 9586 19.64 63.116, 9586 35.64 63.116, 9586 51.64 63.116, 9586 67.64 63.116, 9586 83.64 63.116, 9586 99.64 63.116, 9586 115.64 63.116, 9586 131.64 63.116
+Ruby Upright 8: 1506 32 63.04, 1472 40 63.04, 1498 48 63.04, 1470 56 63.04
+Emphasis Upright 8: 9586 3.6399999 63.116, 9586 19.64 63.116, 9586 35.64 55.116, 9586 51.64 55.116, 9586 67.64 63.116, 9586 83.64 63.116, 9586 99.64 63.116, 9586 115.64 63.116, 9586 131.64 63.116
 line 7:27 page 1 rect 0 88 24 104
 Body Upright 16: 1541 0 102.08, 1405 16 102.08
 Emphasis Upright 8: 9586 3.6399999 87.116005
@@ -2399,8 +2399,8 @@ Body Upright 16: 20282 240 14.080001
 Ruby Upright 8: 65073 256 7.0400004, 65074 256 13.840001, 65130 256 20.640001, 65077 256 27.440002, 65121 256 34.24, 65085 256 41.04, 65092 256 47.840004, 65135 256 54.640003, 65108 256 61.440002, 65125 256 68.240005, 65095 256 75.04, 65085 256 81.840004, 65137 256 88.64001, 65119 256 95.44, 65144 256 102.240005, 65093 256 109.04, 65103 256 115.84, 65136 256 122.64, 65087 256 129.44, 65087 256 136.23999, 65126 256 143.04
 line 7:0 page 1 rect 216 0 232 144
 Body Upright 16: 40509 216 14.080001, 65066 216 30.080002, 24718 216 46.08, 11914 216 62.08, 65108 216 78.08, 10854 216 94.08, 65074 216 110.08, 19299 216 126.08, 65138 216 142.08
-Ruby Upright 8: 65102 240 39.04, 65068 240 47.04, 65094 240 55.04, 65066 240 63.04
-Emphasis Upright 8: 9586 231.64 11.116, 9586 231.64 27.116001, 9586 231.64 43.116, 9586 231.64 59.116, 9586 231.64 75.116, 9586 231.64 91.116, 9586 231.64 107.116, 9586 231.64 123.116, 9586 231.64 139.116
+Ruby Upright 8: 65102 232 39.04, 65068 232 47.04, 65094 232 55.04, 65066 232 63.04
+Emphasis Upright 8: 9586 231.64 11.116, 9586 231.64 27.116001, 9586 239.64 43.116, 9586 239.64 59.116, 9586 231.64 75.116, 9586 231.64 91.116, 9586 231.64 107.116, 9586 231.64 123.116, 9586 231.64 139.116
 line 7:27 page 1 rect 192 0 208 24
 Body Upright 16: 65137 192 14.080002, 58909 192 30.080002
 Emphasis Upright 8: 9586 207.64 11.116
@@ -2530,8 +2530,8 @@ Body Upright 16: 20282 0 54.08
 Ruby Upright 8: 1477 0 39.04, 1478 6.8 39.04, 1534 13.6 39.04, 1481 20.400002 39.04, 1525 27.2 39.04, 1489 34 39.04, 1496 40.800003 39.04, 1539 47.600002 39.04, 1512 54.4 39.04, 1529 61.2 39.04, 1499 68 39.04, 1489 74.8 39.04, 1541 81.600006 39.04, 1523 88.4 39.04, 1548 95.200005 39.04, 1497 102 39.04, 1507 108.8 39.04, 1540 115.600006 39.04, 1491 122.4 39.04, 1491 129.2 39.04, 1530 136 39.04
 line 7:0 page 1 rect 0 64 144 80
 Body Upright 16: 40509 0 78.08, 1470 16 78.08, 24718 32 78.08, 11914 48 78.08, 1512 64 78.08, 10854 80 78.08, 1478 96 78.08, 19299 112 78.08, 1542 128 78.08
-Ruby Upright 8: 1506 32 55.04, 1472 40 55.04, 1498 48 55.04, 1470 56 55.04
-Emphasis Upright 8: 9586 3.6399999 63.116, 9586 19.64 63.116, 9586 35.64 63.116, 9586 51.64 63.116, 9586 67.64 63.116, 9586 83.64 63.116, 9586 99.64 63.116, 9586 115.64 63.116, 9586 131.64 63.116
+Ruby Upright 8: 1506 32 63.04, 1472 40 63.04, 1498 48 63.04, 1470 56 63.04
+Emphasis Upright 8: 9586 3.6399999 63.116, 9586 19.64 63.116, 9586 35.64 55.116, 9586 51.64 55.116, 9586 67.64 63.116, 9586 83.64 63.116, 9586 99.64 63.116, 9586 115.64 63.116, 9586 131.64 63.116
 line 7:27 page 1 rect 0 88 24 104
 Body Upright 16: 1541 0 102.08, 1405 16 102.08
 Emphasis Upright 8: 9586 3.6399999 87.116005
@@ -2660,8 +2660,8 @@ Body Upright 16: 20282 240 14.080001
 Ruby Upright 8: 65073 256 7.0400004, 65074 256 13.840001, 65130 256 20.640001, 65077 256 27.440002, 65121 256 34.24, 65085 256 41.04, 65092 256 47.840004, 65135 256 54.640003, 65108 256 61.440002, 65125 256 68.240005, 65095 256 75.04, 65085 256 81.840004, 65137 256 88.64001, 65119 256 95.44, 65144 256 102.240005, 65093 256 109.04, 65103 256 115.84, 65136 256 122.64, 65087 256 129.44, 65087 256 136.23999, 65126 256 143.04
 line 7:0 page 1 rect 216 0 232 144
 Body Upright 16: 40509 216 14.080001, 65066 216 30.080002, 24718 216 46.08, 11914 216 62.08, 65108 216 78.08, 10854 216 94.08, 65074 216 110.08, 19299 216 126.08, 65138 216 142.08
-Ruby Upright 8: 65102 240 39.04, 65068 240 47.04, 65094 240 55.04, 65066 240 63.04
-Emphasis Upright 8: 9586 231.64 11.116, 9586 231.64 27.116001, 9586 231.64 43.116, 9586 231.64 59.116, 9586 231.64 75.116, 9586 231.64 91.116, 9586 231.64 107.116, 9586 231.64 123.116, 9586 231.64 139.116
+Ruby Upright 8: 65102 232 39.04, 65068 232 47.04, 65094 232 55.04, 65066 232 63.04
+Emphasis Upright 8: 9586 231.64 11.116, 9586 231.64 27.116001, 9586 239.64 43.116, 9586 239.64 59.116, 9586 231.64 75.116, 9586 231.64 91.116, 9586 231.64 107.116, 9586 231.64 123.116, 9586 231.64 139.116
 line 7:27 page 1 rect 192 0 208 24
 Body Upright 16: 65137 192 14.080002, 58909 192 30.080002
 Emphasis Upright 8: 9586 207.64 11.116
@@ -2795,8 +2795,8 @@ Body Upright 16: 20282 0 54.08
 Ruby Upright 8: 1477 0 39.04, 1478 6.8 39.04, 1534 13.6 39.04, 1481 20.400002 39.04, 1525 27.2 39.04, 1489 34 39.04, 1496 40.800003 39.04, 1539 47.600002 39.04, 1512 54.4 39.04, 1529 61.2 39.04, 1499 68 39.04, 1489 74.8 39.04, 1541 81.600006 39.04, 1523 88.4 39.04, 1548 95.200005 39.04, 1497 102 39.04, 1507 108.8 39.04, 1540 115.600006 39.04, 1491 122.4 39.04, 1491 129.2 39.04, 1530 136 39.04
 line 7:0 page 1 rect 0 64 144 80
 Body Upright 16: 40509 0 78.08, 1470 16 78.08, 24718 32 78.08, 11914 48 78.08, 1512 64 78.08, 10854 80 78.08, 1478 96 78.08, 19299 112 78.08, 1542 128 78.08
-Ruby Upright 8: 1506 32 55.04, 1472 40 55.04, 1498 48 55.04, 1470 56 55.04
-Emphasis Upright 8: 9586 3.6399999 63.116, 9586 19.64 63.116, 9586 35.64 63.116, 9586 51.64 63.116, 9586 67.64 63.116, 9586 83.64 63.116, 9586 99.64 63.116, 9586 115.64 63.116, 9586 131.64 63.116
+Ruby Upright 8: 1506 32 63.04, 1472 40 63.04, 1498 48 63.04, 1470 56 63.04
+Emphasis Upright 8: 9586 3.6399999 63.116, 9586 19.64 63.116, 9586 35.64 55.116, 9586 51.64 55.116, 9586 67.64 63.116, 9586 83.64 63.116, 9586 99.64 63.116, 9586 115.64 63.116, 9586 131.64 63.116
 line 7:27 page 1 rect 0 88 24 104
 Body Upright 16: 1541 0 102.08, 1405 16 102.08
 Emphasis Upright 8: 9586 3.6399999 87.116005
@@ -2925,8 +2925,8 @@ Body Upright 16: 20282 240 14.080001
 Ruby Upright 8: 65073 256 7.0400004, 65074 256 13.840001, 65130 256 20.640001, 65077 256 27.440002, 65121 256 34.24, 65085 256 41.04, 65092 256 47.840004, 65135 256 54.640003, 65108 256 61.440002, 65125 256 68.240005, 65095 256 75.04, 65085 256 81.840004, 65137 256 88.64001, 65119 256 95.44, 65144 256 102.240005, 65093 256 109.04, 65103 256 115.84, 65136 256 122.64, 65087 256 129.44, 65087 256 136.23999, 65126 256 143.04
 line 7:0 page 1 rect 216 0 232 144
 Body Upright 16: 40509 216 14.080001, 65066 216 30.080002, 24718 216 46.08, 11914 216 62.08, 65108 216 78.08, 10854 216 94.08, 65074 216 110.08, 19299 216 126.08, 65138 216 142.08
-Ruby Upright 8: 65102 240 39.04, 65068 240 47.04, 65094 240 55.04, 65066 240 63.04
-Emphasis Upright 8: 9586 231.64 11.116, 9586 231.64 27.116001, 9586 231.64 43.116, 9586 231.64 59.116, 9586 231.64 75.116, 9586 231.64 91.116, 9586 231.64 107.116, 9586 231.64 123.116, 9586 231.64 139.116
+Ruby Upright 8: 65102 232 39.04, 65068 232 47.04, 65094 232 55.04, 65066 232 63.04
+Emphasis Upright 8: 9586 231.64 11.116, 9586 231.64 27.116001, 9586 239.64 43.116, 9586 239.64 59.116, 9586 231.64 75.116, 9586 231.64 91.116, 9586 231.64 107.116, 9586 231.64 123.116, 9586 231.64 139.116
 line 7:27 page 1 rect 192 0 208 24
 Body Upright 16: 65137 192 14.080002, 58909 192 30.080002
 Emphasis Upright 8: 9586 207.64 11.116

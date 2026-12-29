@@ -485,7 +485,8 @@ impl ComposedLine {
             );
             if cluster.emphasis {
                 let cluster_text = &text[cluster.start..cluster.end];
-                place_emphasis(style, cluster, cluster_text, position, &mut line);
+                let has_ruby = paragraph.is_ruby_base(index);
+                place_emphasis(style, cluster, cluster_text, has_ruby, position, &mut line);
             }
             if let Some(placed) =
                 rubies.next_if(|placed| paragraph.rubies[placed.ruby].first == index)
@@ -493,7 +494,6 @@ impl ComposedLine {
                 place_ruby(
                     style,
                     &paragraph.rubies[placed.ruby],
-                    cluster.emphasis,
                     position + placed.offset,
                     placed.space,
                     measure.length,
