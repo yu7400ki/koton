@@ -14,8 +14,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -58,14 +60,13 @@ private val flingVelocity = 400.dp
  * the default, leaves the middle to [page].
  * @param beyondViewportPageCount how many pages before and after the shown one are composed. The default of 0 composes
  * a neighbor only while it is visible.
- * @param pageHasControls whether a page has parts that take taps, which then stand above the zones for screen readers.
- * There, touch exploration finds a zone only beside the parts with semantics, such as an image with a description. The
- * default is false for every page. The content of [end] always stands above the zones.
  * @param overlay drawn over the page of the given index, and hidden while [end] is shown. It does not move with the
  * page. The default is empty.
- * @param end the content after the last page, which is not shown while there are no pages. Null, the default, ends the
- * pager at the last page.
- * @param page the page of the given index, in an area as large as the pager.
+ * @param end the content after the last page, which is not shown while there are no pages. The buttons for screen
+ * readers lie below its parts. When it scrolls, call [ReaderPageScope.ScreenReaderButtons] in the part that scrolls.
+ * Null, the default, ends the pager at the last page.
+ * @param page the page of the given index, in an area as large as the pager. The buttons for screen readers lie over
+ * it. When it has parts that take taps, or a description to read, call [ReaderPageScope.ScreenReaderButtons] in it.
  * @throws IllegalStateException when another [ReaderPager] uses [state] at the same time.
  */
 @Composable
@@ -79,10 +80,9 @@ public fun ReaderPager(
     labels: ReaderPagerLabels = ReaderPagerLabels.Default,
     onCenterTap: (() -> Unit)? = null,
     beyondViewportPageCount: Int = 0,
-    pageHasControls: (page: Int) -> Boolean = { false },
     overlay: @Composable BoxScope.(page: Int) -> Unit = {},
-    end: (@Composable () -> Unit)? = null,
-    page: @Composable (page: Int) -> Unit
+    end: (@Composable ReaderPageScope.() -> Unit)? = null,
+    page: @Composable ReaderPageScope.(page: Int) -> Unit
 ) {
     // Nothing of the pages of one state is reused for another one.
     key(state) {
@@ -108,8 +108,11 @@ public fun ReaderPager(
             }
         }
         val visibleIndex = pagerState.currentPage
-        // A screen reader selects the topmost part under a finger, so the zones are below the controls of a page.
-        val zonesInPage = pageCount > 0 && (visibleIndex >= pageCount || pageHasControls(visibleIndex))
+        val currentZoneButtons = rememberUpdatedState(zoneButtons)
+        val placed = remember { mutableStateListOf<PageScope>() }
+        val pagePlacesButtons = placed.any { it.isCurrent() }
+        // A screen reader selects the topmost part under a finger, so the zones are below the controls of the end.
+        val showsEnd = pageCount in 1..visibleIndex
         Box(
             modifier =
                 modifier
@@ -142,12 +145,13 @@ public fun ReaderPager(
                 modifier = Modifier.fillMaxSize()
             ) { index ->
                 val isCurrent = remember(index) { { index == pagerState.currentPage } }
-                Box(modifier = Modifier.fillMaxSize().staysApartAsNeighbor(isCurrent)) {
-                    if (zonesInPage && index == pagerState.currentPage) zoneButtons()
-                    if (index < pageCount) page(index) else end?.invoke()
+                val scope = remember(isCurrent) { PageScope(isCurrent, currentZoneButtons, placed) }
+                Box(modifier = Modifier.fillMaxSize().then(scope.area).staysApartAsNeighbor(isCurrent)) {
+                    if (showsEnd && !pagePlacesButtons && isCurrent()) zoneButtons()
+                    if (index < pageCount) scope.page(index) else end?.invoke(scope)
                 }
             }
-            if (!zonesInPage) zoneButtons()
+            if (!showsEnd && !pagePlacesButtons) zoneButtons()
             if (visibleIndex < pageCount) overlay(visibleIndex)
         }
     }

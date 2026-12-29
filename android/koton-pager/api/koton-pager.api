@@ -25,6 +25,10 @@ public final class me/yu7400ki/koton/pager/PagerStop {
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class me/yu7400ki/koton/pager/ReaderPageScope {
+	public abstract fun ScreenReaderButtons (Landroidx/compose/runtime/Composer;I)V
+}
+
 public final class me/yu7400ki/koton/pager/ReaderPagerDefaults {
 	public static final field $stable I
 	public static final field INSTANCE Lme/yu7400ki/koton/pager/ReaderPagerDefaults;
@@ -32,7 +36,7 @@ public final class me/yu7400ki/koton/pager/ReaderPagerDefaults {
 }
 
 public final class me/yu7400ki/koton/pager/ReaderPagerKt {
-	public static final fun ReaderPager (Lme/yu7400ki/koton/pager/ReaderPagerState;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/pager/PageDirection;ZLme/yu7400ki/koton/pager/TapZones;Landroidx/compose/foundation/layout/WindowInsets;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
+	public static final fun ReaderPager (Lme/yu7400ki/koton/pager/ReaderPagerState;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/pager/PageDirection;ZLme/yu7400ki/koton/pager/TapZones;Landroidx/compose/foundation/layout/WindowInsets;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;III)V
 }
 
 public final class me/yu7400ki/koton/pager/ReaderPagerLabels {

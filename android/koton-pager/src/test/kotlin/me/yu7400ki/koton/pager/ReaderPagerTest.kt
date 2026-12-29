@@ -55,7 +55,7 @@ abstract class ReaderPagerTest {
         tapZones: TapZones = TapZones.Default,
         onCenterTap: (() -> Unit)? = { centerTaps += 1 },
         overlay: @Composable BoxScope.(Int) -> Unit = {},
-        page: @Composable (Int) -> Unit = { TestPage("page $it") }
+        page: @Composable ReaderPageScope.(Int) -> Unit = { TestPage("page $it") }
     ) {
         LaunchedEffect(state) { snapshotFlow { state.settled }.collect { stop -> stop?.let { stops += it } } }
         ReaderPager(
