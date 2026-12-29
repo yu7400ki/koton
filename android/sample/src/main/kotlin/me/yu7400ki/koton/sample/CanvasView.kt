@@ -24,7 +24,7 @@ fun layOutPages(context: Context, text: String): DocumentLayout {
     )
 }
 
-/** Draws a page inside the padding. The padding has room for the commas and full stops beyond the ends of the lines. */
+/** Draws a page inside the padding. */
 class PageView(context: Context, private val layout: DocumentLayout) : View(context) {
     private val painter = DocumentPainter(ink = Color.BLACK)
     var page: Int = 0
@@ -32,11 +32,6 @@ class PageView(context: Context, private val layout: DocumentLayout) : View(cont
             field = value
             invalidate()
         }
-
-    init {
-        val padding = (layout.options.fontSize / 2).toInt()
-        setPadding(padding, padding, padding, padding)
-    }
 
     override fun onDraw(canvas: Canvas) {
         canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())

@@ -228,7 +228,7 @@ class PlacesTest {
         return when (frame.getString(0)) {
             "vertical" -> LayoutFrame.grid(WritingMode.VerticalRl, characters, frame.getInt(2))
             "horizontal" -> LayoutFrame.grid(WritingMode.HorizontalTb, characters, frame.getInt(2))
-            else -> LayoutFrame.continuous(characters * options.fontSize)
+            else -> LayoutFrame.continuous((characters + 0.5f) * options.fontSize)
         }
     }
 

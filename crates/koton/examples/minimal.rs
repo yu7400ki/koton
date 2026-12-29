@@ -127,14 +127,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(page) = layout.page(0) {
         page.draw(&mut svg);
     }
-    // A comma or a full stop may hang outside the page.
-    let margin = layout.metrics().font_size;
     let size = layout.page_size();
     println!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-{margin} -{margin} {} {}\">\n{}</svg>",
-        size.width + 2.0 * margin,
-        size.height + 2.0 * margin,
-        svg.0
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\">\n{}</svg>",
+        size.width, size.height, svg.0
     );
     Ok(())
 }

@@ -26,14 +26,14 @@ class DocumentLayout internal constructor(
     val metrics: LayoutMetrics
 
     /**
-     * The width of a page, or of the whole surface of a continuous frame. A comma or a full stop beyond the end of a
-     * horizontal line can lie outside, by at most half of an em.
+     * The width of a page, or of the whole surface of a continuous frame. The commas and full stops beyond the ends of
+     * the lines are inside.
      */
     val pageWidth: Float
 
     /**
-     * The height of a page, or of the whole surface of a continuous frame. A comma or a full stop beyond the end of a
-     * vertical line can lie outside, by at most half of an em.
+     * The height of a page, or of the whole surface of a continuous frame. The commas and full stops beyond the ends of
+     * the lines are inside.
      */
     val pageHeight: Float
 

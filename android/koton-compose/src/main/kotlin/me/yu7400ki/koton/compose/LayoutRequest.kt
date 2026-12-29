@@ -7,6 +7,7 @@ import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.FontSource
 import me.yu7400ki.koton.LayoutFrame
 import me.yu7400ki.koton.LayoutOptions
+import me.yu7400ki.koton.TextAlignment
 import me.yu7400ki.koton.WritingMode
 
 /** What a layout depends on. Equal conditions have the same layout. */
@@ -71,8 +72,8 @@ internal class ReaderInput(
         return with(policy) {
             if (style.mode == ReaderMode.HorizontalScroll) {
                 val frame = density.scrollFrame(space)
-                val lineLength = frame.characters * options.fontSize
-                request(LayoutFrame.continuous(lineLength), left = (space.width - lineLength) / 2, top = frame.top)
+                val line = scrolledLine(frame.characters, options, space.width)
+                request(LayoutFrame.continuous(line.length), line.left, frame.top)
             } else {
                 val frame = density.pageFrame(space)
                 val grid = LayoutFrame.grid(style.mode.writingMode, frame.characters, frame.lines)
@@ -81,6 +82,28 @@ internal class ReaderInput(
         }
     }
 }
+
+/** The place of the lines of scrolled text. [length] includes the room for punctuation beyond the end of a line. */
+internal data class ScrolledLine(val left: Float, val length: Float)
+
+/**
+ * Places lines of [characters] full-width characters in the middle of [width]. When the margin has no room for the
+ * punctuation beyond the end of a line, the lines are one character shorter. A line of one character stays, and nothing
+ * hangs from it.
+ */
+internal fun scrolledLine(characters: Int, options: LayoutOptions, width: Float): ScrolledLine {
+    val hangs = options.alignment == TextAlignment.Justify && options.hangingPunctuation
+    val room = if (hangs) options.fontSize / 2 else 0f
+
+    fun marginOf(count: Int) = (width - count * options.fontSize) / 2
+    val lacksRoom = marginOf(characters) < room - ROUNDING * options.fontSize
+    val count = if (lacksRoom && characters > 1) characters - 1 else characters
+    val left = marginOf(count)
+    return ScrolledLine(left, length = count * options.fontSize + if (count > 1) room else left.coerceIn(0f, room))
+}
+
+/** The error of a calculated length in relation to the font size. */
+private const val ROUNDING = 0.01f
 
 /**
  * The conditions of a layout, and where the layout stands on the reader.

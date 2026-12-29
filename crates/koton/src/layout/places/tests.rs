@@ -12,9 +12,13 @@ fn metrics(line_height: f32) -> Metrics {
 /// The length of the lines.
 const LENGTH: f32 = 160.0;
 
+fn places(frame: Frame, metrics: Metrics) -> Places {
+    Places::new(frame, metrics, LENGTH)
+}
+
 /// Returns the places of pages with five lines of [`TEST_LINE_HEIGHT`].
 fn five_places(mode: WritingMode) -> Places {
-    Places::new(Frame::grid(mode, 10, 5), metrics(TEST_LINE_HEIGHT))
+    places(Frame::grid(mode, 10, 5), metrics(TEST_LINE_HEIGHT))
 }
 
 /// Takes places for an image with these extents. Returns the first place, the number of places,
@@ -51,7 +55,7 @@ fn take_size(places: &mut Places, size: Option<Size>, is_last: bool) -> (usize, 
     let across = match mode {
         WritingMode::HorizontalTb => across,
         WritingMode::VerticalRl => {
-            let width = places.frame.page_size(&places.metrics, 0).width;
+            let width = places.frame.extent_across(&places.metrics, 0);
             (width - across.1, width - across.0)
         }
     };
@@ -127,7 +131,7 @@ fn rounding_does_not_add_a_place() {
             let line_height = 17.0 + step as f32 * 0.137;
             for starts_with_line in [false, true] {
                 for count in 1..8 {
-                    let mut places = Places::new(Frame::grid(mode, 10, 9), metrics(line_height));
+                    let mut places = places(Frame::grid(mode, 10, 9), metrics(line_height));
                     if starts_with_line {
                         places.take_line();
                     }
@@ -186,14 +190,14 @@ fn an_image_without_a_known_size_fills_a_page_or_a_square() {
             assert_eq!(places.take_line(), 0);
             assert_eq!(take_size(&mut places, size, false), (0, 5, (0.0, 128.0)));
         }
-        let mut places = Places::new(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
+        let mut places = places(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
         assert_eq!(take_size(&mut places, size, false), (0, 7, (4.0, 164.0)));
     }
 }
 
 #[test]
 fn a_continuous_surface_ends_with_the_characters_of_its_last_place() {
-    let continuous = || Places::new(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
+    let continuous = || places(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
     // Up to three times the length of the lines.
     assert_eq!(
         take(&mut continuous(), (320.0, 1200.0), false).2,
@@ -215,7 +219,7 @@ fn a_continuous_surface_ends_with_the_characters_of_its_last_place() {
 #[test]
 fn an_image_does_not_cover_the_line_before_it_in_narrow_spacing() {
     for mode in MODES {
-        let mut places = Places::new(Frame::grid(mode, 10, 8), metrics(10.0));
+        let mut places = places(Frame::grid(mode, 10, 8), metrics(10.0));
         places.take_line();
         // The line ends at 32, and the fifth place starts at 40.
         assert_eq!(take(&mut places, (10.0, 6.0), false), (1, 3, (33.0, 39.0)));
@@ -225,7 +229,8 @@ fn an_image_does_not_cover_the_line_before_it_in_narrow_spacing() {
 #[test]
 fn an_image_stays_on_a_page_that_is_smaller_than_a_line() {
     for mode in MODES {
-        let mut places = Places::new(Frame::page(mode, 20.0, 20.0), metrics(TEST_LINE_HEIGHT));
+        let frame = Frame::page(mode, 20.0, 20.0);
+        let mut places = Places::new(frame, metrics(TEST_LINE_HEIGHT), 20.0);
         let size = Size {
             width: 100.0,
             height: 100.0,

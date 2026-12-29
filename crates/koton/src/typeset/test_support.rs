@@ -131,7 +131,8 @@ pub(crate) fn horizontal_advances(font: &Font, text: &str, font_size: f32) -> Ve
         .collect()
 }
 
-/// The conditions of a layout into pages.
+/// The conditions of a layout into pages. The pages have the place of the hanging marks in
+/// addition to their size.
 #[derive(Debug, Clone)]
 pub(crate) struct PageOptions {
     pub(crate) page_width: f32,
@@ -147,7 +148,12 @@ impl PageOptions {
     }
 
     pub(crate) fn frame(&self) -> Frame {
-        Frame::page(self.mode, self.page_width, self.page_height)
+        let hanging = self.font_size / 2.0;
+        let (width, height) = match self.mode {
+            WritingMode::HorizontalTb => (self.page_width + hanging, self.page_height),
+            WritingMode::VerticalRl => (self.page_width, self.page_height + hanging),
+        };
+        Frame::page(self.mode, width, height)
     }
 }
 

@@ -1,7 +1,7 @@
 use crate::font::Font;
 use crate::geometry::Size;
 use crate::layout::LayoutError;
-use crate::typeset::{Justification, Measure};
+use crate::typeset::{Justification, Measure, whole_ems};
 
 /// The direction of the lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -89,14 +89,23 @@ impl LayoutOptions {
         self.hanging_punctuation
     }
 
-    /// Returns how the lines reach the same end, or `None` when they do not.
-    pub(crate) fn justification(&self) -> Option<Justification> {
+    /// Returns how lines with `room` reach the same end, or `None` when they do not.
+    pub(crate) fn justification(&self, room: LineRoom) -> Option<Justification> {
         match self.alignment {
             TextAlignment::Justify => Some(Justification {
                 adjustment: self.line_adjustment,
-                hangs: self.hanging_punctuation,
+                hangs: room.hanging > 0.0,
             }),
             TextAlignment::Start => None,
+        }
+    }
+
+    /// Returns the length that a comma or a full stop needs beyond the end of a line.
+    fn hanging_extent(&self) -> f32 {
+        if self.alignment == TextAlignment::Justify && self.hanging_punctuation {
+            self.font_size / 2.0
+        } else {
+            0.0
         }
     }
 }
@@ -194,9 +203,14 @@ impl Frame {
         }
     }
 
-    /// Returns the length of a page or the surface along the lines.
-    pub(crate) fn line_length(&self, metrics: &Metrics) -> f32 {
-        match self.0 {
+    /// Returns the room for a line of a layout with `options`.
+    ///
+    /// A page or a surface that would have no room for a character beside a hanging mark has no
+    /// hanging marks.
+    pub(crate) fn line_room(&self, options: &LayoutOptions) -> LineRoom {
+        let font_size = options.font_size();
+        let hanging = options.hanging_extent();
+        let extent = match self.0 {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
                 width,
@@ -207,19 +221,35 @@ impl Frame {
                 height,
                 ..
             } => height,
-            FrameKind::Grid { characters, .. } => characters as f32 * metrics.font_size,
+            FrameKind::Grid { characters, .. } => {
+                return LineRoom {
+                    length: characters as f32 * font_size,
+                    hanging,
+                };
+            }
             FrameKind::Continuous { line_length } => line_length,
+        };
+        if whole_ems(extent - hanging, font_size) < 1.0 {
+            LineRoom {
+                length: extent,
+                hanging: 0.0,
+            }
+        } else {
+            LineRoom {
+                length: extent - hanging,
+                hanging,
+            }
         }
     }
 
-    /// Returns the length that the lines have to fit in.
-    pub(crate) fn measure(&self, metrics: &Metrics) -> Measure {
+    /// Returns the length that the characters of lines with `room` have to fit in.
+    pub(crate) fn measure(&self, room: LineRoom, metrics: &Metrics) -> Measure {
         match self.0 {
             FrameKind::Grid { characters, .. } => {
                 Measure::of_characters(characters, metrics.font_size)
             }
             FrameKind::Page { .. } | FrameKind::Continuous { .. } => {
-                Measure::new(self.line_length(metrics), metrics.font_size)
+                Measure::new(room.length, metrics.font_size)
             }
         }
     }
@@ -263,22 +293,40 @@ impl Frame {
                 metrics.annotation_band + distance + metrics.column_ascent,
             ),
             WritingMode::VerticalRl => {
-                // A frame of vertical lines has pages of one size.
-                let width = self.page_size(metrics, 0).width;
+                let width = self.extent_across(metrics, 0);
                 let band = metrics.annotation_band;
                 (width - band - metrics.column_width / 2.0 - distance, 0.0)
             }
         }
     }
 
-    /// Returns the size of a page of a layout whose last page has `place_count` places with a
-    /// line or an image.
-    pub(crate) fn page_size(&self, metrics: &Metrics, place_count: usize) -> Size {
+    /// Returns the extent across the lines of a page of a layout whose last page has `place_count`
+    /// places with a line or an image. The count matters only to a continuous surface.
+    pub(crate) fn extent_across(&self, metrics: &Metrics, place_count: usize) -> f32 {
+        match self.0 {
+            FrameKind::Page {
+                mode: WritingMode::HorizontalTb,
+                height,
+                ..
+            } => height,
+            FrameKind::Page {
+                mode: WritingMode::VerticalRl,
+                width,
+                ..
+            } => width,
+            FrameKind::Grid { lines, .. } => metrics.extent_of_places(lines as usize),
+            FrameKind::Continuous { .. } => metrics.extent_of_places(place_count),
+        }
+    }
+
+    /// Returns the size of a page of a layout whose lines have `room`, and whose last page has
+    /// `place_count` places with a line or an image.
+    pub(crate) fn page_size(&self, room: LineRoom, metrics: &Metrics, place_count: usize) -> Size {
+        let across = self.extent_across(metrics, place_count);
         match self.0 {
             FrameKind::Page { width, height, .. } => Size { width, height },
-            FrameKind::Grid { mode, lines, .. } => {
-                let along = self.line_length(metrics);
-                let across = metrics.extent_of_places(lines as usize);
+            FrameKind::Grid { mode, .. } => {
+                let along = room.length + room.hanging;
                 let (width, height) = match mode {
                     WritingMode::HorizontalTb => (along, across),
                     WritingMode::VerticalRl => (across, along),
@@ -287,10 +335,19 @@ impl Frame {
             }
             FrameKind::Continuous { line_length } => Size {
                 width: line_length,
-                height: metrics.extent_of_places(place_count),
+                height: across,
             },
         }
     }
+}
+
+/// The room for a line along it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LineRoom {
+    /// The length for characters and images.
+    pub(crate) length: f32,
+    /// The length after `length` for a comma or a full stop, or 0 when none hangs.
+    pub(crate) hanging: f32,
 }
 
 /// The measures of the lines, in layout units.
@@ -408,9 +465,57 @@ mod tests {
             let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
             for characters in (1..100).chain(335_800..335_900) {
                 let frame = Frame::grid(WritingMode::VerticalRl, characters, 1);
+                let room = frame.line_room(&options);
                 let length = characters as f32 * font_size;
-                assert!(frame.measure(&metrics).holds(length));
-                assert_eq!(frame.page_size(&metrics, 1).height, length);
+                assert!(frame.measure(room, &metrics).holds(length));
+                let height = frame.page_size(room, &metrics, 1).height;
+                assert_eq!(height, length + font_size / 2.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_has_the_place_of_a_hanging_mark_beside_its_characters() {
+        let options = LayoutOptions::new(16.0);
+        let without_marks = [
+            options.clone().with_hanging_punctuation(false),
+            options.clone().with_alignment(TextAlignment::Start),
+        ];
+        let frames = |length| {
+            [
+                Frame::page(WritingMode::HorizontalTb, length, 50.0),
+                Frame::page(WritingMode::VerticalRl, 50.0, length),
+                Frame::continuous(length),
+            ]
+        };
+        for (extent, length, hanging) in [
+            (168.0, 160.0, 8.0),
+            (160.0, 152.0, 8.0),
+            (24.0, 16.0, 8.0),
+            // No character fits beside the place.
+            (23.0, 23.0, 0.0),
+            (16.0, 16.0, 0.0),
+            (3.0, 3.0, 0.0),
+        ] {
+            for frame in frames(extent) {
+                let room = frame.line_room(&options);
+                assert_eq!(room, LineRoom { length, hanging }, "{frame:?}");
+                let justification = options.justification(room).expect("a common end");
+                assert_eq!(justification.hangs, hanging > 0.0, "{frame:?}");
+                for options in &without_marks {
+                    let (length, hanging) = (extent, 0.0);
+                    let room = frame.line_room(options);
+                    assert_eq!(room, LineRoom { length, hanging }, "{frame:?}");
+                }
+            }
+        }
+        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            let grid = Frame::grid(mode, 1, 4);
+            let (length, hanging) = (16.0, 8.0);
+            assert_eq!(grid.line_room(&options), LineRoom { length, hanging });
+            for options in &without_marks {
+                let hanging = 0.0;
+                assert_eq!(grid.line_room(options), LineRoom { length, hanging });
             }
         }
     }

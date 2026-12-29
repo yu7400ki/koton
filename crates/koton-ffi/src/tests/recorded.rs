@@ -45,7 +45,7 @@ fn frame((kind, characters, lines): (&str, u32, u32)) -> Frame {
     match kind {
         "vertical" => Frame::grid(WritingMode::VerticalRl, characters, lines),
         "horizontal" => Frame::grid(WritingMode::HorizontalTb, characters, lines),
-        _ => Frame::continuous(characters as f32 * FONT_SIZE),
+        _ => Frame::continuous((characters as f32 + 0.5) * FONT_SIZE),
     }
 }
 

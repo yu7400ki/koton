@@ -125,8 +125,9 @@ impl Layout {
         }
         check_count(byte_count, count_limit)?;
 
-        let measure = frame.measure(&metrics);
-        let justification = options.justification();
+        let room = frame.line_room(options);
+        let measure = frame.measure(room, &metrics);
+        let justification = options.justification(room);
         let style = TextStyle {
             font,
             font_size: metrics.font_size,
@@ -137,7 +138,7 @@ impl Layout {
         let last_content = blocks
             .iter()
             .rposition(|block| !matches!(block, Block::PageBreak));
-        let mut builder = LayoutBuilder::new(frame, metrics);
+        let mut builder = LayoutBuilder::new(frame, metrics, room);
         for (index, block) in blocks.iter().enumerate() {
             match block {
                 Block::Paragraph(paragraph) => {
@@ -180,8 +181,8 @@ impl Layout {
         &self.0.fonts
     }
 
-    /// Returns the size of a page, or of the whole surface of a continuous frame. A comma or a full
-    /// stop beyond the end of a line can lie outside, by at most half of an em.
+    /// Returns the size of a page, or of the whole surface of a continuous frame. The commas and
+    /// full stops beyond the ends of the lines are inside.
     pub fn page_size(&self) -> Size {
         self.0.page_size
     }
