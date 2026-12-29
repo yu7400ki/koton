@@ -193,6 +193,31 @@ fn samples() -> Result<Vec<(&'static str, Document)>, String> {
     ])
 }
 
+/// Returns the documents of `fixtures/random-documents.json` with the index of their font.
+fn recorded_cases() -> Result<Vec<(usize, Document, Conditions)>, String> {
+    let json = include_str!("../../../fixtures/random-documents.json");
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(json).map_err(|error| error.to_string())?;
+    let read = |case: &serde_json::Value| {
+        let length = |name: &str| Some(case["layout"][name].as_f64()? as f32);
+        let mut sides = [length("pageWidth")?, length("pageHeight")?];
+        if case["mode"] == "vertical" {
+            sides.reverse();
+        }
+        let conditions = Conditions {
+            mode: Mode::HorizontalPages,
+            font_size: length("fontSize")?,
+            line_height: length("lineHeight")?,
+            line_length: sides[0],
+            depth: sides[1],
+        };
+        let font = (case["font"] == "sans").into();
+        Some((font, Document::from_json(&case["document"])?, conditions))
+    };
+    let cases: Option<Vec<_>> = cases.iter().map(read).collect();
+    cases.ok_or_else(|| "random-documents.json: not a list of cases".into())
+}
+
 fn run(arguments: &Arguments) -> Result<Report, String> {
     let fonts: Vec<Fonts> = arguments
         .fonts
@@ -200,6 +225,12 @@ fn run(arguments: &Arguments) -> Result<Report, String> {
         .map(|path| Fonts::load(path))
         .collect::<Result<_, _>>()?;
     let mut report = Report::default();
+    for (index, (font, document, conditions)) in recorded_cases()?.into_iter().enumerate() {
+        let name = format!("random-documents.json {index}");
+        let self_test = arguments.self_test;
+        let fonts = &fonts[font.min(fonts.len() - 1)];
+        compare(fonts, &name, &document, conditions, self_test, &mut report)?;
+    }
     for (name, document) in samples()? {
         for fonts in &fonts {
             for conditions in sample_conditions() {

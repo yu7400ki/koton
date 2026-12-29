@@ -1,83 +1,81 @@
 //! Compares the layouts of the documents in `fixtures` with `fixtures/layouts.txt`.
 //!
-//! The implementation that koton replaces has written that file, through the
-//! `--record` option of `cargo xtask compare`.
+//! With the environment variable `KOTON_RECORD`, the test writes that file instead.
 
 use std::fmt::Write;
 
-use crate::fixtures::{fonts, glyph_probe, sample_document};
-use koton::{Frame, Item, Layout, LayoutOptions, TextPosition, WritingMode};
+use koton::{Item, Layout, Rect, TextPosition};
+use read_fonts::ps::cff::CffFontRef;
+use read_fonts::types::{GlyphId, Tag};
+use read_fonts::{FontRef, TableProvider};
 
-fn describe(record: &mut String, heading: &str, layout: &Layout, continuous: bool) {
-    let position = |TextPosition { block, offset }| format!("{block}:{offset}");
-    let mut write = |line: String| writeln!(record, "{line}").expect("a string takes any text");
-    write(format!("layout {heading}"));
-    if continuous {
-        write(format!("surface height {}", layout.page_size().height));
+use crate::fixtures::{Case, cases};
+
+const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/layouts.txt");
+
+/// Returns the function that names the glyphs of the font of `layout`.
+///
+/// The names are the CIDs, which stay the same when the subsets of the fonts get more
+/// characters, unlike the glyph numbers.
+fn glyph_names(layout: &Layout) -> impl Fn(u32) -> u16 {
+    let font = &layout.fonts()[0];
+    let font = FontRef::from_index(font.data(), font.index()).expect("a font");
+    let table = font.data_for_tag(Tag::new(b"CFF ")).expect("a CFF table");
+    let table = CffFontRef::new_cff(table.as_bytes(), 0, None).expect("a CFF font");
+    let charset = table.charset().expect("a charset");
+    move |id| {
+        let cid = charset.string_id(GlyphId::new(id)).expect("a CID");
+        cid.to_u16()
     }
-    let lines = layout.lines().map(|line| position(line.range().start()));
-    write(format!("lines {}", lines.collect::<Vec<_>>().join(" ")));
-    for page in layout.pages() {
-        write(format!("page {}", position(page.range().start())));
-        for item in page.items() {
+}
+
+fn describe(case: &Case) -> String {
+    let layout = case.layout();
+    let glyph_name = glyph_names(&layout);
+    let mut record = format!("layout {}\n", case.name);
+    let mut write = |line: String| writeln!(record, "{line}").expect("a string takes any text");
+    let size = layout.page_size();
+    write(format!("pages {} {}", size.width, size.height));
+    for line in layout.lines() {
+        let TextPosition { block, offset } = line.range().start();
+        let Rect {
+            left,
+            top,
+            right,
+            bottom,
+        } = line.rect();
+        let page = line.page();
+        write(format!(
+            "line {block}:{offset} page {page} rect {left} {top} {right} {bottom}"
+        ));
+        for item in line.items() {
             let Item::Glyphs(run) = item else {
                 panic!("{item:?} is not a run of glyphs");
             };
+            let glyphs = run.glyphs().map(|glyph| {
+                let origin = glyph.origin();
+                format!("{} {} {}", glyph_name(glyph.id()), origin.x, origin.y)
+            });
             write(format!(
-                "{:?} {:?} {}",
+                "{:?} {:?} {}: {}",
                 run.role(),
                 run.orientation(),
-                run.size()
+                run.size(),
+                glyphs.collect::<Vec<_>>().join(", ")
             ));
-            for glyph in run.glyphs() {
-                let origin = glyph.origin();
-                write(format!("{} {} {}", glyph.id(), origin.x, origin.y));
-            }
         }
     }
+    record
 }
 
 #[test]
 fn glyph_probe_layout_matches_fixture() {
-    let (probe, probe_lengths) = glyph_probe();
-    let sample = sample_document();
-    let sample_lengths = [16.0, 24.0, 132.0, 150.0];
-    let mut actual = String::new();
-    for (font_name, font) in fonts() {
-        for (name, document, mode, lengths) in [
-            ("glyph-probe.json", &probe, "vertical", probe_lengths),
-            (
-                "sample-document.json",
-                &sample,
-                "horizontal",
-                sample_lengths,
-            ),
-            ("sample-document.json", &sample, "vertical", sample_lengths),
-            (
-                "sample-document.json",
-                &sample,
-                "continuous",
-                sample_lengths,
-            ),
-        ] {
-            let [font_size, line_height, width, height] = lengths;
-            let frame = match mode {
-                "vertical" => Frame::page(WritingMode::VerticalRl, width, height),
-                "horizontal" => Frame::page(WritingMode::HorizontalTb, width, height),
-                _ => Frame::continuous(width),
-            };
-            let options = LayoutOptions::new(font_size).with_line_height(line_height);
-            let layout =
-                Layout::new(document, &font, &options, frame).expect("the layout succeeds");
-            let heading = format!(
-                "{font_name} {name} {mode} font_size={font_size} line_height={line_height} \
-                 width={width} height={height}"
-            );
-            describe(&mut actual, &heading, &layout, mode == "continuous");
-        }
+    let actual: String = cases().iter().map(describe).collect();
+    if std::env::var_os("KOTON_RECORD").is_some() {
+        std::fs::write(PATH, actual).expect("the record is writable");
+        return;
     }
-
-    let expected = include_str!("../../../../fixtures/layouts.txt");
+    let expected = std::fs::read_to_string(PATH).expect("the record is readable");
     let mut heading = "";
     for (index, (expected, actual)) in expected.lines().zip(actual.lines()).enumerate() {
         if expected.starts_with("layout ") {

@@ -51,7 +51,6 @@ SOURCES = {
 TEXTS = [
     "crates/**/*.rs",
     "fixtures/**/*.json",
-    "tools/compare/src/**/*.rs",
 ]
 
 # The characters that the subsets have besides those of the files.

@@ -1,6 +1,9 @@
 //! The fonts and the documents of `fixtures`.
 
-use koton::{Block, Decoration, Document, Emphasis, Font, Paragraph};
+use koton::{
+    Block, Decoration, Document, Emphasis, Font, Frame, Layout, LayoutOptions, Paragraph,
+    WritingMode,
+};
 use serde_json::Value;
 
 /// Returns the name of each font and the font.
@@ -71,12 +74,91 @@ pub fn sample_document() -> Document {
     read_document(&serde_json::from_str(json).expect("the sample is JSON"))
 }
 
-/// Returns the document of the probe, and the font size, the line height, the
-/// width, and the height to lay it out with.
-pub fn glyph_probe() -> (Document, [f32; 4]) {
-    let json = include_str!("../../../../fixtures/glyph-probe.json");
-    let probe: Value = serde_json::from_str(json).expect("the probe is JSON");
-    let lengths = ["fontSize", "lineHeight", "pageWidth", "pageHeight"]
-        .map(|name| probe["layout"][name].as_f64().expect("a length") as f32);
-    (read_document(&probe["document"]), lengths)
+/// A document and the conditions to lay it out in.
+pub struct Case {
+    pub name: String,
+    document: Document,
+    font: Font,
+    options: LayoutOptions,
+    frame: Frame,
+}
+
+impl Case {
+    /// `mode` is `horizontal`, `vertical`, or `continuous`. `lengths` are the font size, the
+    /// line height, the width, and the height.
+    fn new(file: &str, font_name: &str, mode: &str, lengths: [f32; 4], document: Document) -> Self {
+        let [font_size, line_height, width, height] = lengths;
+        Self {
+            name: format!(
+                "{file} {font_name} {mode} font_size={font_size} line_height={line_height} \
+                 width={width} height={height}"
+            ),
+            document,
+            font: match font_name {
+                "serif" => serif(),
+                "sans" => sans(),
+                _ => panic!("{font_name} is not a font"),
+            },
+            options: LayoutOptions::new(font_size).with_line_height(line_height),
+            frame: match mode {
+                "horizontal" => Frame::page(WritingMode::HorizontalTb, width, height),
+                "vertical" => Frame::page(WritingMode::VerticalRl, width, height),
+                "continuous" => Frame::continuous(width),
+                _ => panic!("{mode} is not a mode"),
+            },
+        }
+    }
+
+    pub fn layout(&self) -> Layout {
+        Layout::new(&self.document, &self.font, &self.options, self.frame).expect("a layout")
+    }
+}
+
+fn read_lengths(value: &Value) -> [f32; 4] {
+    ["fontSize", "lineHeight", "pageWidth", "pageHeight"]
+        .map(|name| value[name].as_f64().expect("a length") as f32)
+}
+
+/// Returns the documents of `fixtures` with their conditions.
+pub fn cases() -> Vec<Case> {
+    let mut cases = Vec::new();
+    let probe: Value = serde_json::from_str(include_str!("../../../../fixtures/glyph-probe.json"))
+        .expect("the probe is JSON");
+    for font in ["serif", "sans"] {
+        let (document, lengths) = (
+            read_document(&probe["document"]),
+            read_lengths(&probe["layout"]),
+        );
+        cases.push(Case::new(
+            "glyph-probe",
+            font,
+            "vertical",
+            lengths,
+            document,
+        ));
+        for mode in ["horizontal", "vertical", "continuous"] {
+            let lengths = [16.0, 24.0, 132.0, 150.0];
+            cases.push(Case::new(
+                "sample-document",
+                font,
+                mode,
+                lengths,
+                sample_document(),
+            ));
+        }
+    }
+    let random: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../fixtures/random-documents.json"))
+            .expect("the random documents are JSON");
+    for (index, case) in random.iter().enumerate() {
+        let text = |name: &str| case[name].as_str().expect("a name");
+        cases.push(Case::new(
+            &format!("random-documents {index}"),
+            text("font"),
+            text("mode"),
+            read_lengths(&case["layout"]),
+            read_document(&case["document"]),
+        ));
+    }
+    cases
 }
