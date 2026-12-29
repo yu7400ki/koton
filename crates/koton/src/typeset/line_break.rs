@@ -268,6 +268,7 @@ fn break_ranks(
                 && run_break.is_none()
                 && !in_ruby_base
                 && !in_full_width_word
+                && !cluster.is_unit_of_number
             {
                 BreakRank::Rule
             } else {
@@ -1021,6 +1022,23 @@ mod tests {
         assert_eq!(divided(&["1969年"], HorizontalTb), "1969|年");
         let with_ruby = Paragraph::new().ruby("1969", "あ");
         assert_eq!(divided_clusters(&with_ruby, VerticalRl), "1969");
+    }
+
+    /// JLREQ 3.1.10.
+    #[test]
+    fn a_number_is_not_divided_from_its_unit() {
+        use WritingMode::{HorizontalTb, VerticalRl};
+        for (text, horizontal, vertical) in [
+            ("約5㎏の", "約|5㎏|の", "約|5㎏|の"),
+            ("約312㎏の", "約|312㎏|の", "約|3|1|2㎏|の"),
+            ("約５㎏の", "約|５㎏|の", "約|５㎏|の"),
+            ("約１０％の", "約|１０％|の", "約|１|０％|の"),
+            ("約五㎏の", "約|五|㎏|の", "約|五|㎏|の"),
+        ] {
+            assert_eq!(divided(&[text, ""], HorizontalTb), horizontal);
+            assert_eq!(divided(&[text, ""], VerticalRl), vertical);
+        }
+        assert_eq!(divided(&["5", "㎏の"], VerticalRl), "5㎏|の");
     }
 
     #[test]

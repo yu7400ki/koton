@@ -177,6 +177,8 @@ pub(super) struct Spacing {
     pub(super) class: CharacterClass,
     /// Whether the cluster is a punctuation mark whose space is a part of its extent.
     pub(super) has_own_space: bool,
+    /// Whether the cluster is the symbol of a unit and follows its number.
+    pub(super) is_unit_of_number: bool,
 }
 
 impl Spacing {
@@ -218,6 +220,7 @@ fn remaining_gap(before: Spacing, after: Spacing) -> f32 {
 pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
     use CharacterClass::*;
     let natural = remaining_gap(before, after);
+    let in_quantity = after.is_unit_of_number;
     let (before, after) = (before.class, after.class);
     let mut gap = Gap {
         natural,
@@ -236,7 +239,8 @@ pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
         _ => {}
     }
 
-    let fixed = before == Opening
+    let fixed = in_quantity
+        || before == Opening
         || after.clings_to_previous()
         || (before.is_western() && after.is_western())
         || before == WesternOpening
@@ -269,11 +273,27 @@ mod tests {
         Spacing {
             class,
             has_own_space,
+            is_unit_of_number: false,
         }
     }
 
     fn full_width_gap(before: CharacterClass, after: CharacterClass) -> Gap {
         gap_between(spacing(before, false), spacing(after, false))
+    }
+
+    /// JLREQ 3.1.11.
+    #[test]
+    fn a_unit_is_not_spaced_from_its_number() {
+        for number in [UprightWestern, Ideograph, FullWidthWestern, Western] {
+            for unit in [WesternMark, Ideograph, Symbol] {
+                let unit = Spacing {
+                    is_unit_of_number: true,
+                    ..spacing(unit, false)
+                };
+                let gap = gap_between(spacing(number, false), unit);
+                assert_eq!(gap.stretch, [0.0; 4], "{number:?} {unit:?}");
+            }
+        }
     }
 
     #[test]

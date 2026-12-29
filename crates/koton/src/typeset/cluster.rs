@@ -4,7 +4,9 @@ use std::ops::Range;
 
 use icu_segmenter::GraphemeClusterSegmenter;
 
-use super::character_class::{CharacterClass, classify, is_shared_quotation_mark, japanese_dashes};
+use super::character_class::{
+    CharacterClass, classify, is_shared_quotation_mark, is_unit_of_number, japanese_dashes,
+};
 use super::dash::DashGlyphs;
 use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_run};
@@ -30,6 +32,8 @@ pub(super) struct Cluster {
     pub(super) extent: f32,
     /// Whether the cluster is a punctuation mark whose space is a part of its extent.
     pub(super) has_own_space: bool,
+    /// Whether the cluster is the symbol of a unit and follows its number.
+    pub(super) is_unit_of_number: bool,
     pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
     pub(super) emphasis: bool,
@@ -80,6 +84,7 @@ impl Cluster {
         Spacing {
             class: self.class,
             has_own_space: self.has_own_space,
+            is_unit_of_number: self.is_unit_of_number,
         }
     }
 }
@@ -235,6 +240,7 @@ impl ClusterBuilder<'_> {
             class: piece_class(piece, self.style.mode),
             extent,
             has_own_space,
+            is_unit_of_number: is_unit_of_number(piece.before, piece.first),
             glyphs: first_glyph..self.glyphs.len(),
             kind,
             emphasis: false,

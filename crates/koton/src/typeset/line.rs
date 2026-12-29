@@ -1321,6 +1321,29 @@ mod tests {
     }
 
     #[test]
+    fn numbers_stay_together_at_every_line_length() {
+        let text = "あの1969年と312!と312㎏の１２３４を5㎏";
+        for font in test_fonts() {
+            for mode in [HorizontalTb, VerticalRl] {
+                for ems in 3..=20_u8 {
+                    let lines = compose(&font, text, f32::from(ems), mode);
+                    let joined: String = lines.iter().map(|line| line.text.as_str()).collect();
+                    assert_eq!(joined, text);
+                    for line in &lines {
+                        assert!(!line.text.starts_with(['㎏', '!']), "{ems}: {}", line.text);
+                    }
+                    if mode == HorizontalTb {
+                        for word in ["1969", "312!", "312㎏", "１２３４"] {
+                            let is_whole = lines.iter().any(|line| line.text.contains(word));
+                            assert!(is_whole || ems == 3, "{ems}: {word}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_unit_is_not_spaced_from_its_number() {
         for font in test_fonts() {
             for unit in ["℃", "％"] {
