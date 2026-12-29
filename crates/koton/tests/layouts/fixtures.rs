@@ -200,6 +200,23 @@ fn document_of_words() -> Document {
     Document::from_iter([paragraph.into(), with_ruby.into()])
 }
 
+/// Returns a document with rubies that are shorter and longer than their bases.
+fn document_of_rubies() -> Document {
+    let paragraph = Paragraph::new()
+        .ruby("山川", "かきかきかか")
+        .text("山か")
+        .ruby("川", "かきかき")
+        .text("か")
+        .ruby("山川山川", "かき")
+        .ruby("か", "かきか")
+        .ruby("山か山", "かきかきかきか")
+        .text("。山")
+        .ruby("山、川", "かきかきかきか")
+        .text("山か")
+        .ruby("山川", "かきかきか");
+    Document::from_iter([paragraph.into()])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -207,6 +224,7 @@ fn written_cases() -> Vec<Case> {
         document: match document {
             "blocks" => document_of_all_blocks(),
             "words" => document_of_words(),
+            "rubies" => document_of_rubies(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -220,10 +238,15 @@ fn written_cases() -> Vec<Case> {
     let words = grids.into_iter().flat_map(|frame| {
         [("serif", serif()), ("sans", sans())].map(|font| case("words", font, frame))
     });
+    let rubies = grids.map(|frame| case("rubies", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
-    blocks.chain(substitutes).chain(words).collect()
+    blocks
+        .chain(substitutes)
+        .chain(words)
+        .chain(rubies)
+        .collect()
 }
 
 /// Returns the sample document with the options that differ from the default ones.

@@ -178,6 +178,9 @@ impl BasePlace {
     }
 }
 
+/// The greatest space in ems between the characters of a base whose ruby is longer.
+const BASE_SPACE_LIMIT: f32 = 0.25;
+
 /// The start of ruby relative to its first base cluster on the line.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct PlacedRuby {
@@ -200,6 +203,16 @@ impl ClusteredParagraph {
             cluster.class.ruby_overhang(before) * font_size
         };
         (gap + overhang.min(cluster.extent)).min(Font::annotation_font_size(font_size))
+    }
+
+    /// Returns the space of up to `share` that a longer `ruby` puts between the clusters of its base.
+    fn base_space(&self, ruby: &Ruby, share: f32, measure: Measure) -> f32 {
+        let mut base = self.clusters[ruby.first..ruby.end].iter();
+        if base.all(|cluster| cluster.class.can_stand_apart()) {
+            share.min(BASE_SPACE_LIMIT * measure.font_size)
+        } else {
+            0.0
+        }
     }
 
     /// Places the ruby of `line` and widens the gaps beside bases whose ruby
@@ -236,7 +249,7 @@ impl ClusteredParagraph {
             for index in next..first {
                 pen += line.gaps[index - start].width + self.clusters[index].extent;
             }
-            let base: f32 = (first..base_end)
+            let mut base: f32 = (first..base_end)
                 .map(|index| {
                     let gap = if index == first {
                         0.0
@@ -248,8 +261,16 @@ impl ClusteredParagraph {
                 .sum();
             let space = ruby.space_over(base, ruby_em);
             let extent = ruby.extent.min(measure.length) + ruby.spread(space);
-            let excess = extent - base;
+            let mut excess = extent - base;
             let is_long = excess > 0.0;
+            if is_long {
+                let step = self.base_space(ruby, excess / (base_end - first) as f32, measure);
+                for gap in &mut line.gaps[first + 1 - start..base_end - start] {
+                    gap.width += step;
+                    base += step;
+                    excess -= step;
+                }
+            }
 
             let original_gap = line.gaps[first - start].natural;
             let at_end = base_end == bases_end;
@@ -573,6 +594,97 @@ mod tests {
             &[0.0, 20.0, 40.0],
             &[16.0, 24.0, 32.0],
         );
+    }
+
+    /// JLREQ 3.3.6.
+    #[test]
+    fn long_ruby_spaces_its_base_in_the_ratio_of_its_ends() {
+        let step = 8.0 / 3.0;
+        assert_starts(
+            Paragraph::new()
+                .text("山")
+                .ruby("三文字", "かきくけこさし")
+                .text("山"),
+            &[
+                0.0,
+                16.0 + step / 2.0,
+                32.0 + step * 1.5,
+                48.0 + step * 2.5,
+                72.0,
+            ],
+            &[16.0, 24.0, 32.0, 40.0, 48.0, 56.0, 64.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_spaces_its_base_by_a_quarter_of_an_em_at_most() {
+        let ruby = "かきくけこさ";
+        let starts = [16.0, 24.0, 32.0, 40.0, 48.0, 56.0];
+        assert_starts(
+            Paragraph::new().text("山").ruby("漢字", ruby).text("山"),
+            &[0.0, 22.0, 42.0, 64.0],
+            &starts,
+        );
+        // The rest covers the kana.
+        assert_starts(
+            Paragraph::new().text("あ").ruby("漢字", ruby).text("い"),
+            &[0.0, 16.0, 36.0, 52.0],
+            &starts.map(|start| start - 6.0),
+        );
+        assert_starts(
+            Paragraph::new().ruby("漢字", ruby).text("山"),
+            &[0.0, 20.0, 48.0],
+            &starts.map(|start| start - 16.0),
+        );
+        // At the end of a paragraph, the ruby is centered if the line has room for it.
+        assert_starts(
+            Paragraph::new().text("山").ruby("漢字", ruby),
+            &[0.0, 22.0, 42.0],
+            &starts,
+        );
+        assert_starts(
+            Paragraph::new().text("山川山川山川山").ruby("漢字", ruby),
+            &[0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0, 118.0, 138.0],
+            &starts.map(|start| start + 96.0),
+        );
+    }
+
+    #[test]
+    fn rubies_after_a_spaced_base_keep_their_distance() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢字", "かきくけこさ")
+                .ruby("山", "やまか")
+                .text("川"),
+            &[0.0, 20.0, 56.0, 76.0],
+            &[0.0, 8.0, 16.0, 24.0, 32.0, 40.0, 52.0, 60.0, 68.0],
+        );
+        // The spaces of the first base are a part of the line before the second one.
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢字", "かきくけこ")
+                .text("山川")
+                .ruby("山", "や"),
+            &[0.0, 20.0, 40.0, 56.0, 72.0],
+            &[0.0, 8.0, 16.0, 24.0, 32.0, 76.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_puts_no_space_beside_punctuation_and_words_of_its_base() {
+        for font in test_fonts() {
+            for (base, vertical) in [("山、川", true), ("山、川", false), ("山AB", false)] {
+                let long = Paragraph::new().ruby(base, "かきくけこさしすせそ");
+                let [long, plain] = [long, Paragraph::from(base)]
+                    .map(|runs| starts_along_line(&font, &runs, vertical));
+                let steps = |starts: &[f32]| -> Vec<f32> {
+                    starts.windows(2).map(|pair| pair[1] - pair[0]).collect()
+                };
+                for (long, plain) in steps(&long[0]).into_iter().zip(steps(&plain[0])) {
+                    assert!((long - plain).abs() < 0.01, "{base}: {long} != {plain}");
+                }
+            }
+        }
     }
 
     #[test]

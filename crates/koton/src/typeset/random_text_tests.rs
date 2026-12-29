@@ -8,6 +8,7 @@ use super::cluster::{ClusteredParagraph, cluster_paragraph};
 use super::line::{Justification, Measure};
 use super::line_break::{TextLine, break_paragraph, line_segmenter};
 use super::orientation::GlyphPlacement;
+use super::ruby::Ruby;
 use super::spacing::Gap;
 use super::test_support::*;
 use crate::document::{Decoration, Emphasis, Paragraph};
@@ -90,10 +91,10 @@ fn random_runs(random: &mut Random) -> Vec<TestRun> {
                     _ => random.pick(WESTERN),
                 })
                 .collect();
-            let ruby_length = if has_ruby { 1 + random.below(5) } else { 0 };
+            let ruby_length = if has_ruby { 1 + random.below(6) } else { 0 };
             TestRun {
                 text,
-                ruby: "かきくけこ".chars().take(ruby_length).collect(),
+                ruby: "かきくけこさ".chars().take(ruby_length).collect(),
                 emphasis: random.below(6) == 0,
             }
         })
@@ -210,6 +211,38 @@ fn check_rubies(
     );
 }
 
+/// Checks that the clusters of the base of `ruby` stand apart by the same length, which is a
+/// quarter of an em at most.
+fn check_base(
+    clustered: &ClusteredParagraph,
+    ruby: &Ruby,
+    start: impl Fn(usize) -> f32,
+    context: &str,
+) {
+    let clusters = &clustered.clusters[ruby.first..ruby.end];
+    let spaces: Vec<f32> = (ruby.first + 1..ruby.end)
+        .map(|index| {
+            let end = start(index - 1) + clustered.clusters[index - 1].extent;
+            start(index) - end - clustered.gaps[index].natural
+        })
+        .collect();
+    let limit = if clusters
+        .iter()
+        .all(|cluster| cluster.class.can_stand_apart())
+    {
+        EM / 4.0
+    } else {
+        0.0
+    };
+    for space in &spaces {
+        assert!(
+            (space - spaces[0]).abs() < TOLERANCE
+                && (-TOLERANCE..=limit + TOLERANCE).contains(space),
+            "{context}: the characters of a base are {spaces:?} apart"
+        );
+    }
+}
+
 /// Checks that ruby that fits its base leaves the same space at both ends, which is half of the
 /// one between its characters or one ruby character at most.
 ///
@@ -250,6 +283,23 @@ fn check_ruby_ends(
         let (first_line, base_start) = cluster_start(ruby.first);
         let (last_line, last_start) = cluster_start(ruby.end - 1);
         let base_end = last_start + last.extent;
+        if first_line == last_line {
+            check_base(clustered, ruby, |index| cluster_start(index).1, context);
+            if ruby.first > 0 {
+                let (line, start) = cluster_start(ruby.first - 1);
+                let neighbor = &clustered.clusters[ruby.first - 1];
+                let covered = start + neighbor.extent - starts[0];
+                let limit = if neighbor.emphasis || clustered.is_ruby_base(ruby.first - 1) {
+                    0.0
+                } else {
+                    neighbor.class.ruby_overhang(true) * EM
+                };
+                assert!(
+                    line != first_line || covered <= limit + TOLERANCE,
+                    "{context}: ruby covers {covered} of the character before its base"
+                );
+            }
+        }
         if first_line != last_line
             || last.class.is_space()
             || matches!(last.class, CharacterClass::Comma | CharacterClass::FullStop)

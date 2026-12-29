@@ -106,6 +106,11 @@ impl CharacterClass {
         }
     }
 
+    /// Returns whether a longer ruby can put spaces between clusters of this class.
+    pub(super) fn can_stand_apart(self) -> bool {
+        self.is_japanese_letter() || matches!(self, Self::FullWidthWestern | Self::Symbol)
+    }
+
     fn is_japanese_letter(self) -> bool {
         matches!(self, Self::Kana | Self::Ideograph | Self::UprightWestern)
     }
@@ -379,6 +384,26 @@ mod tests {
                 expected,
                 "{before:?} {after:?}"
             );
+        }
+    }
+
+    #[test]
+    fn ruby_spaces_letters_and_symbols_and_not_marks_or_words() {
+        for class in [Kana, Ideograph, FullWidthWestern, UprightWestern, Symbol] {
+            assert!(class.can_stand_apart(), "{class:?}");
+        }
+        for class in [
+            Opening,
+            Closing,
+            Comma,
+            FullStop,
+            MiddleDot,
+            Inseparable,
+            IdeographicSpace,
+            Western,
+            WesternSpace,
+        ] {
+            assert!(!class.can_stand_apart(), "{class:?}");
         }
     }
 
