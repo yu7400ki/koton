@@ -19,20 +19,22 @@ pub(super) enum ShapingScript {
 impl ShapingScript {
     /// Returns the script of `character`, which has `class`.
     ///
-    /// Western digits and marks are Latin beside any other character, so that they look the same
-    /// everywhere in a text. Digits that stand upright in a vertical line are Japanese.
+    /// Western letters, digits, and marks are Latin beside any other character, so that they look the
+    /// same everywhere in a text. Those that stand upright in a vertical line are Japanese.
     pub(super) fn of(character: char, class: CharacterClass) -> Self {
         match CodePointMapData::<Script>::new().get(character) {
             Script::Han | Script::Hiragana | Script::Katakana | Script::Bopomofo => Self::Japanese,
-            Script::Common | Script::Inherited | Script::Unknown => Self::without_letter(class),
+            Script::Latin | Script::Common | Script::Inherited | Script::Unknown => {
+                Self::from_class(class)
+            }
             // A mark without a letter of its own.
-            _ if is_mark(character) => Self::without_letter(class),
+            _ if is_mark(character) => Self::from_class(class),
             script => Self::Other(script),
         }
     }
 
-    /// Returns the script of a character of `class` that does not belong to one script.
-    fn without_letter(class: CharacterClass) -> Self {
+    /// Returns the script of a character of `class` that Japanese and Latin text share.
+    fn from_class(class: CharacterClass) -> Self {
         if class.is_western() || class == CharacterClass::WesternSpace {
             Self::Other(Script::Latin)
         } else {
@@ -61,7 +63,7 @@ fn is_mark(character: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::character_class::classify;
+    use super::super::character_class::{classify, classify_upright};
     use super::*;
     use crate::options::WritingMode;
 
@@ -97,12 +99,27 @@ mod tests {
             ("か 12 か", "JLLLLJ"),
             ("Aα5ж-한", "LGLCLH"),
             ("5°５°", "LLJJ"),
+            ("ＡA", "JL"),
             ("A→①♪", "LJJJ"),
             ("don’t", "LLLLL"),
             ("か\u{301}か", "JJJ"),
         ] {
             assert_eq!(scripts(text), expected, "{text}");
         }
+    }
+
+    #[test]
+    fn upright_letters_and_digits_are_japanese() {
+        for character in "Aé5".chars() {
+            let class = classify_upright(character, None, None);
+            let script = ShapingScript::of(character, class);
+            assert_eq!(script, ShapingScript::Japanese, "{character}");
+        }
+        let class = classify_upright('α', None, None);
+        assert_eq!(
+            ShapingScript::of('α', class),
+            ShapingScript::Other(Script::Greek)
+        );
     }
 
     #[test]
