@@ -5,7 +5,7 @@ use icu_segmenter::GraphemeClusterSegmenter;
 use super::annotation::LineGlyph;
 use super::character_class::CharacterClass;
 use super::cluster::{ClusteredParagraph, cluster_paragraph};
-use super::line::Measure;
+use super::line::{Justification, Measure};
 use super::line_break::{TextLine, break_paragraph, line_segmenter};
 use super::orientation::GlyphPlacement;
 use super::spacing::Gap;
@@ -281,6 +281,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
         text_style(font, EM, mode),
         &paragraph,
         Measure::new(limit, EM),
+        Justification::default(),
         line_segmenter(),
     )
     .lines;
@@ -454,7 +455,14 @@ fn spaces_change_within_their_limits_to_reach_the_line_end() {
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             let style = text_style(font, EM, mode);
             let clustered = cluster_paragraph(style, &paragraph);
-            let lines = break_paragraph(style, &paragraph, measure, line_segmenter()).lines;
+            let lines = break_paragraph(
+                style,
+                &paragraph,
+                measure,
+                Justification::default(),
+                line_segmenter(),
+            )
+            .lines;
             let context = format!("{:?} at {characters} {mode:?}", paragraph.as_str());
             check_spaces(&clustered, &lines, measure, &context);
         }

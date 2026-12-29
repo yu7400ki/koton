@@ -1,8 +1,8 @@
 //! The fonts and the documents of `fixtures`.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions, Paragraph,
-    Size, WritingMode,
+    Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
+    LineAdjustment, Paragraph, Size, WritingMode,
 };
 use serde_json::Value;
 
@@ -191,6 +191,26 @@ fn written_cases() -> Vec<Case> {
     blocks.chain(substitutes).collect()
 }
 
+/// Returns the sample document with the options that differ from the default ones.
+fn option_cases() -> Vec<Case> {
+    let options = LayoutOptions::new(16.0).with_line_height(24.0);
+    let settings = [(
+        "shrink-first",
+        options.with_line_adjustment(LineAdjustment::ShrinkFirst),
+    )];
+    let modes = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
+    let cases = settings.into_iter().flat_map(|(name, options)| {
+        modes.map(|mode| Case {
+            name: format!("sample-document serif {mode:?} {name}"),
+            document: sample_document(),
+            font: serif(),
+            options: options.clone(),
+            frame: Frame::grid(mode, 9, 12),
+        })
+    });
+    cases.collect()
+}
+
 /// Returns the documents of `fixtures` and of this file with their conditions.
 pub fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
@@ -233,5 +253,6 @@ pub fn cases() -> Vec<Case> {
         ));
     }
     cases.extend(written_cases());
+    cases.extend(option_cases());
     cases
 }

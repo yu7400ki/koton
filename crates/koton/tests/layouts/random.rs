@@ -1,8 +1,8 @@
 //! Documents and conditions from a fixed random sequence.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, Paragraph, Size,
-    WritingMode,
+    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment, Paragraph,
+    Size, WritingMode,
 };
 
 /// A sequence of numbers that depends only on its seed.
@@ -266,7 +266,10 @@ impl Random {
             0 => 0.5 + 2.5 * self.fraction(),
             _ => *self.pick(&[1.5, 1.6, 1.7, 1.75, 2.0]),
         };
-        LayoutOptions::new(font_size).with_line_height(font_size * line_height)
+        let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
+        LayoutOptions::new(font_size)
+            .with_line_height(font_size * line_height)
+            .with_line_adjustment(*self.pick(&adjustments))
     }
 
     /// Returns a frame of each kind for characters of `font_size`.

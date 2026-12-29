@@ -5,8 +5,9 @@
 use std::sync::LazyLock;
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, Painter, Paragraph,
-    PlacedImage, Point, PositionRange, Shape, Size, TextPosition,
+    Block, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, LayoutOptions,
+    LineAdjustment, Painter, Paragraph, PlacedImage, Point, PositionRange, Shape, Size,
+    TextPosition,
 };
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 
@@ -123,6 +124,12 @@ pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
         document.push(block);
     }
     Ok(document)
+}
+
+/// Returns `options` with any settings for the ends of the lines.
+pub fn with_settings(options: LayoutOptions, u: &mut Unstructured<'_>) -> Result<LayoutOptions> {
+    let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
+    Ok(options.with_line_adjustment(*u.choose(&adjustments)?))
 }
 
 /// Reads everything that it is given.

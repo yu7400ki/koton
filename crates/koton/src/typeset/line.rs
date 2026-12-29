@@ -10,6 +10,7 @@ use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
 use super::style::TextStyle;
 use crate::drawing::{Role, ShapeKind};
 use crate::geometry::Rect;
+use crate::options::LineAdjustment;
 
 /// The part of an em that inexact sums of widths can differ by.
 const TOLERANCE: f32 = 0.01;
@@ -49,29 +50,35 @@ impl Measure {
     }
 }
 
-/// How a composed line meets the end of the measure.
+/// How the lines of a paragraph reach the end of the measure.
 #[derive(Debug, Clone, Copy, Default)]
-struct Fit {
-    /// The length by which the spaces have to grow, or to shrink when it is negative.
-    growth: f32,
-    /// Whether the last comma or full stop stands outside the measure.
-    hangs: bool,
+pub(crate) struct Justification {
+    pub(crate) adjustment: LineAdjustment,
 }
 
-/// The change of the spaces of a line that makes it meet the end of the measure.
-#[derive(Debug, Default)]
-struct Adjustment {
-    fit: Fit,
-    /// The change of the space before each visible cluster. It is empty when the spaces stay as
-    /// they are, as in a line without enough spaces to fill.
-    changes: Vec<f32>,
+/// The way in which a line fits the measure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Method {
+    /// The line fits with its natural spaces, which can grow.
+    Natural,
+    /// The spaces shrink so that the whole line fits.
+    Squeezed,
+    /// The last comma or full stop stands outside the measure. The spaces shrink or grow so that
+    /// the rest of the line reaches the end.
+    Hanging,
 }
 
-/// A line that does not exceed the measure once it is adjusted.
+/// A line that does not exceed the measure once its spaces change.
 #[derive(Debug)]
 pub(super) struct FittedLine {
     line: ComposedLine,
-    adjustment: Adjustment,
+    method: Method,
+    /// The change of the space before each visible cluster. It is empty when the spaces stay as
+    /// they are.
+    changes: Vec<f32>,
+    /// The length by which the line ends before the end of the measure because its spaces cannot
+    /// grow enough.
+    unfilled: f32,
 }
 
 impl FittedLine {
@@ -80,16 +87,21 @@ impl FittedLine {
         self.line.end
     }
 
-    /// Returns whether the line fits without shrinking and without a mark outside the measure.
-    pub(super) fn is_natural(&self) -> bool {
-        let Fit { growth, hangs } = self.adjustment.fit;
-        !hangs && growth >= 0.0
+    pub(super) fn method(&self) -> Method {
+        self.method
     }
 
-    /// Returns whether the spaces of the line have to grow although no mark hangs.
-    pub(super) fn is_loose(&self, measure: Measure) -> bool {
-        let Fit { growth, hangs } = self.adjustment.fit;
-        !hangs && growth > measure.tolerance()
+    /// Returns whether the line reaches the end of the measure with its natural spaces, or is the
+    /// last one of a paragraph.
+    pub(super) fn is_full(&self) -> bool {
+        self.method == Method::Natural && self.greatest_change() == 0.0
+    }
+
+    /// Returns the greatest change of a space of the line, or the length that the line lacks when
+    /// its spaces cannot grow enough.
+    pub(super) fn greatest_change(&self) -> f32 {
+        let changes = self.changes.iter().map(|change| change.abs());
+        changes.fold(self.unfilled, f32::max)
     }
 }
 
@@ -106,7 +118,7 @@ pub(super) enum TextEnd {
 ///
 /// `gaps[index]` is the space before the cluster at `start + index`. The
 /// clusters from `visible_end` are spaces, which take no part in the length.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct ComposedLine {
     pub(super) start: usize,
     pub(super) end: usize,
@@ -166,45 +178,48 @@ impl ClusteredParagraph {
         self.clusters.len()
     }
 
-    /// Returns the line of the clusters from `start` to `end` with its adjustment to `measure`,
-    /// or `None` when it is too long.
-    pub(super) fn fitted_line(
+    /// Returns the ways to fit a line of the clusters from `start` to `end` into `measure`. The one
+    /// with a hanging mark is the last.
+    pub(super) fn fitted_lines(
         &self,
         start: usize,
         end: usize,
         measure: Measure,
-    ) -> Option<FittedLine> {
-        let (line, mut fit) = self.fit(start, end, measure)?;
-        if end == self.clusters.len() && !fit.hangs {
-            fit.growth = fit.growth.min(0.0);
-        }
-        let changes = line.changes(fit.growth, measure);
-        Some(FittedLine {
-            line,
-            adjustment: Adjustment { fit, changes },
-        })
-    }
-
-    /// Returns the line of the clusters from `start` to `end`, which can be too long, without an
-    /// adjustment.
-    pub(super) fn unadjusted_line(&self, start: usize, end: usize, measure: Measure) -> FittedLine {
-        FittedLine {
-            line: self.compose(start, end, measure),
-            adjustment: Adjustment::default(),
-        }
-    }
-
-    fn fit(&self, start: usize, end: usize, measure: Measure) -> Option<(ComposedLine, Fit)> {
+    ) -> impl Iterator<Item = FittedLine> + use<> {
         let line = self.compose(start, end, measure);
-        let fit = line.fit(measure)?;
-        if !fit.hangs || !line.ruby_covers_hanging_mark(measure) {
-            return Some((line, fit));
-        }
-        let hung = self.compose_until(start, end, TextEnd::HangingMark, measure);
-        if let Some(fit) = hung.fit(measure) {
-            return Some((hung, fit));
-        }
-        line.squeezed(measure).map(|fit| (line, fit))
+        let lines = if measure.holds(line.length) {
+            let growth = if end == self.clusters.len() {
+                0.0
+            } else {
+                line.rest(measure)
+            };
+            [Some(line.changed(Method::Natural, growth, measure)), None]
+        } else {
+            let hung = self.hung_line(&line, measure);
+            [line.squeezed(measure), hung]
+        };
+        lines.into_iter().flatten()
+    }
+
+    /// Returns `line` with its last comma or full stop outside `measure`, or `None` when it has no
+    /// such mark or is still too long.
+    fn hung_line(&self, line: &ComposedLine, measure: Measure) -> Option<FittedLine> {
+        let extent = line.hanging_extent?;
+        let line = if line.ruby_end > line.length - extent + measure.tolerance() {
+            self.compose_until(line.start, line.end, TextEnd::HangingMark, measure)
+        } else {
+            line.clone()
+        };
+        let growth = measure.length - (line.length - extent);
+        line.can_change(growth, measure)
+            .then(|| line.changed(Method::Hanging, growth, measure))
+    }
+
+    /// Returns the line of the clusters from `start` to `end`, which can be too long, with its
+    /// natural spaces.
+    pub(super) fn unadjusted_line(&self, start: usize, end: usize, measure: Measure) -> FittedLine {
+        let line = self.compose(start, end, measure);
+        line.changed(Method::Natural, 0.0, measure)
     }
 
     /// Composes the line of the clusters from `start` to `end`.
@@ -301,28 +316,15 @@ impl ComposedLine {
         &self.gaps[..self.visible_end - self.start]
     }
 
-    /// Returns how the line fits `measure`, or `None` when it is too long.
-    fn fit(&self, measure: Measure) -> Option<Fit> {
-        if measure.holds(self.length) {
-            let rest = (measure.length - self.length).max(0.0);
-            let end_space = if self.end_space <= rest + measure.tolerance() {
-                self.end_space
-            } else {
-                0.0
-            };
-            return Some(Fit {
-                growth: (rest - end_space).max(0.0),
-                hangs: false,
-            });
-        }
-        self.hanging_extent
-            .map(|extent| measure.length - (self.length - extent))
-            .filter(|&growth| -growth <= self.capacity() + measure.tolerance())
-            .map(|growth| Fit {
-                growth,
-                hangs: true,
-            })
-            .or_else(|| self.squeezed(measure))
+    /// Returns the length that a line that fits `measure` lacks after the space of its last mark.
+    fn rest(&self, measure: Measure) -> f32 {
+        let rest = (measure.length - self.length).max(0.0);
+        let end_space = if self.end_space <= rest + measure.tolerance() {
+            self.end_space
+        } else {
+            0.0
+        };
+        (rest - end_space).max(0.0)
     }
 
     /// Returns the length by which the spaces of the line can shrink.
@@ -333,38 +335,38 @@ impl ComposedLine {
             .sum()
     }
 
-    /// Returns the fit of a line that is too long and whose spaces can shrink
-    /// enough.
-    fn squeezed(&self, measure: Measure) -> Option<Fit> {
-        let amount = self.length - measure.length;
-        (amount <= self.capacity() + measure.tolerance()).then_some(Fit {
-            growth: -amount,
-            hangs: false,
-        })
+    /// Returns whether the line does not get too long when its spaces change by `growth`.
+    fn can_change(&self, growth: f32, measure: Measure) -> bool {
+        -growth <= self.capacity() + measure.tolerance()
     }
 
-    fn ruby_covers_hanging_mark(&self, measure: Measure) -> bool {
-        self.hanging_extent
-            .is_some_and(|extent| self.ruby_end > self.length - extent + measure.tolerance())
-    }
-
-    /// Returns the changes of the spaces that make the line longer by `growth`, or nothing when
+    /// Returns the line, which is too long, with spaces that shrink until it fits, or `None` when
     /// they cannot.
-    fn changes(&self, growth: f32, measure: Measure) -> Vec<f32> {
-        if growth.abs() <= measure.tolerance() {
-            return Vec::new();
-        }
+    fn squeezed(self, measure: Measure) -> Option<FittedLine> {
+        let growth = measure.length - self.length;
+        self.can_change(growth, measure)
+            .then(|| self.changed(Method::Squeezed, growth, measure))
+    }
+
+    /// Returns the line with spaces that make it longer by `growth`, or with its natural ones when
+    /// they cannot grow enough.
+    fn changed(self, method: Method, growth: f32, measure: Measure) -> FittedLine {
         let gaps = self.visible_gaps();
-        let changes = if growth > 0.0 {
+        let changes = if growth.abs() <= measure.tolerance() {
+            Some(Vec::new())
+        } else if growth > 0.0 {
             distribute::<STRETCH_STAGES>(gaps, growth, |gap| gap.stretch)
         } else {
             distribute::<SHRINK_STAGES>(gaps, (-growth).min(self.capacity()), |gap| gap.shrink)
+                .map(|changes| changes.into_iter().map(|change| -change).collect())
         };
-        let mut changes = changes.unwrap_or_default();
-        for change in &mut changes {
-            *change *= growth.signum();
+        let unfilled = if changes.is_some() { 0.0 } else { growth };
+        FittedLine {
+            line: self,
+            method,
+            changes: changes.unwrap_or_default(),
+            unfilled,
         }
-        changes
     }
 }
 
@@ -378,10 +380,9 @@ impl FittedLine {
         measure: Measure,
     ) -> TextLine {
         let Self {
-            mut line,
-            adjustment,
+            mut line, changes, ..
         } = self;
-        for (gap, change) in line.gaps.iter_mut().zip(adjustment.changes) {
+        for (gap, change) in line.gaps.iter_mut().zip(changes) {
             gap.width += change;
         }
         line.place(style, paragraph, text, measure)
@@ -512,9 +513,10 @@ mod tests {
     use super::super::orientation::GlyphPlacement;
     use super::super::spacing::Gap;
     use super::super::test_support::*;
-    use super::{Measure, distribute};
+    use super::{Justification, Measure, distribute};
     use crate::document::Paragraph;
     use crate::font::Font;
+    use crate::options::LineAdjustment;
     use crate::options::WritingMode::{self, HorizontalTb, VerticalRl};
 
     const EM: f32 = 20.0;
@@ -543,11 +545,22 @@ mod tests {
     }
 
     fn compose(font: &Font, text: &str, ems: f32, mode: WritingMode) -> Vec<Line> {
+        compose_with(font, text, ems, mode, Justification::default())
+    }
+
+    fn compose_with(
+        font: &Font,
+        text: &str,
+        ems: f32,
+        mode: WritingMode,
+        justification: Justification,
+    ) -> Vec<Line> {
         let paragraph = Paragraph::from(text);
         let lines = break_paragraph(
             text_style(font, EM, mode),
             &paragraph,
             Measure::new(ems * EM, EM),
+            justification,
             line_segmenter(),
         )
         .lines;
@@ -611,9 +624,18 @@ mod tests {
 
     /// Checks the lines of `text` in both fonts and directions.
     fn assert_lines(text: &str, ems: f32, expected: &[(&str, &[f32])]) {
+        assert_lines_with(Justification::default(), text, ems, expected);
+    }
+
+    fn assert_lines_with(
+        justification: Justification,
+        text: &str,
+        ems: f32,
+        expected: &[(&str, &[f32])],
+    ) {
         for font in test_fonts() {
             for mode in [HorizontalTb, VerticalRl] {
-                let lines = compose(&font, text, ems, mode);
+                let lines = compose_with(&font, text, ems, mode, justification);
                 let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
                 let expected_texts: Vec<&str> = expected.iter().map(|&(text, _)| text).collect();
                 assert_eq!(texts, expected_texts);
@@ -744,10 +766,105 @@ mod tests {
         for font in test_fonts() {
             for mode in [HorizontalTb, VerticalRl] {
                 let text = "が」と、がと、空は波、「と」と、船と波、は海海灯";
-                let line = compose(&font, text, 17.0, mode).remove(0);
-                assert_eq!(line.text, "が」と、がと、空は波、「と」と、船と");
+                for justification in [Justification::default(), SHRINK_FIRST] {
+                    let lines = compose_with(&font, text, 17.0, mode, justification);
+                    assert_eq!(lines[0].text, "が」と、がと、空は波、「と」と、船と");
+                }
             }
         }
+    }
+
+    const SHRINK_FIRST: Justification = Justification {
+        adjustment: LineAdjustment::ShrinkFirst,
+    };
+
+    #[test]
+    fn a_line_ends_where_no_space_changes_more_than_necessary() {
+        // The bracket fits when the space after the comma shrinks by a quarter of an em. Without
+        // the last letter and the bracket, seven spaces grow by less.
+        assert_lines(
+            "・あ、いうえおかきくけこ」さし",
+            12.0,
+            &[
+                (
+                    "・あ、いうえおかきくけ",
+                    &[
+                        -0.25, 0.75, 1.75, 2.75, 3.929, 5.107, 6.286, 7.464, 8.643, 9.821, 11.0,
+                    ],
+                ),
+                ("こ」さし", &[0.0, 1.0, 2.0, 3.0]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_mark_that_changes_the_spaces_as_much_inside_does_not_hang() {
+        // Either two spaces after commas shrink by an eighth, or two between letters grow by one.
+        assert_lines(
+            "・あ、い、うえお、かきくけ",
+            8.0,
+            &[
+                (
+                    "・あ、い、うえお、",
+                    &[-0.25, 0.75, 1.75, 2.625, 3.625, 4.5, 5.5, 6.5, 7.5],
+                ),
+                ("かきくけ", &[0.0, 1.0, 2.0, 3.0]),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_line_that_is_full_keeps_its_spaces() {
+        // The next letter, which is half as wide, would fit if the spaces shrank.
+        for justification in [Justification::default(), SHRINK_FIRST] {
+            assert_lines_with(
+                justification,
+                "あ、い、うｶえ",
+                5.0,
+                &[
+                    ("あ、い、う", &[0.0, 1.0, 2.0, 3.0, 4.0]),
+                    ("ｶえ", &[0.0, 0.5]),
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn spaces_can_shrink_before_others_grow_or_a_mark_hangs() {
+        // JLREQ 3.8.2.
+        assert_lines_with(
+            SHRINK_FIRST,
+            "・あ、いうえおかきくけこ」さし",
+            12.0,
+            &[
+                (
+                    "・あ、いうえおかきくけこ」",
+                    &[
+                        -0.25, 0.75, 1.75, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5,
+                    ],
+                ),
+                ("さし", &[0.0, 1.0]),
+            ],
+        );
+        assert_lines_with(
+            SHRINK_FIRST,
+            "「あ、い、う、え、お、か",
+            9.0,
+            &[
+                (
+                    "「あ、い、う、え、お、",
+                    &[-0.5, 0.5, 1.5, 2.25, 3.25, 4.0, 5.0, 5.75, 6.75, 7.5, 8.5],
+                ),
+                ("か", &[0.0]),
+            ],
+        );
+        // The mark hangs only when it does not fit inside.
+        assert_lines_with(
+            SHRINK_FIRST,
+            "あいう。えお",
+            3.0,
+            &[("あいう。", &[0.0, 1.0, 2.0, 3.0]), ("えお", &[0.0, 1.0])],
+        );
     }
 
     #[test]

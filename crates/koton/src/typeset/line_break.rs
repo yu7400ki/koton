@@ -10,10 +10,11 @@ use super::character_class::{
     CharacterClass, is_dash_character, is_ellipsis, is_japanese_width, is_western,
 };
 use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
-use super::line::{FittedLine, Measure};
+use super::line::{FittedLine, Justification, Measure, Method};
 use super::style::TextStyle;
 use crate::document::Paragraph;
 use crate::drawing::Role;
+use crate::options::LineAdjustment;
 
 /// A paragraph that is divided into lines.
 #[derive(Debug, Default)]
@@ -266,9 +267,9 @@ fn break_ranks(text: &str, clusters: &[Cluster], rule_breaks: &[usize]) -> Vec<B
     ranks
 }
 
-/// Returns the lines from `start` that end at a break of `rank` and fit the measure, from the
-/// longest one to the first that does not have to shrink.
-fn fitted_lines(
+/// Returns the lines from `start` that end at a break of `rank` and fit the measure only by hanging
+/// or shrinking, and the longest one that fits without them. The longer ones are first.
+fn candidates(
     paragraph: &ClusteredParagraph,
     ranks: &[BreakRank],
     rank: BreakRank,
@@ -276,31 +277,34 @@ fn fitted_lines(
     farthest: usize,
     measure: Measure,
 ) -> Vec<FittedLine> {
-    let mut lines = Vec::new();
+    let mut candidates = Vec::new();
     for end in (start + 1..=farthest).rev() {
         if ranks[end] != rank {
             continue;
         }
-        let Some(line) = paragraph.fitted_line(start, end, measure) else {
-            continue;
-        };
-        let is_natural = line.is_natural();
-        lines.push(line);
-        if is_natural {
+        candidates.extend(paragraph.fitted_lines(start, end, measure));
+        let last = candidates.last();
+        if last.is_some_and(|line| line.method() == Method::Natural) {
             break;
         }
     }
-    lines
+    candidates
 }
 
-/// Returns the shortest of `lines` that fills the measure without growing, or the last one when
-/// none does.
-fn choose_line(mut lines: Vec<FittedLine>, measure: Measure) -> Option<FittedLine> {
-    let shortest = lines.pop()?;
-    if shortest.is_loose(measure) {
-        lines.pop().or(Some(shortest))
-    } else {
-        Some(shortest)
+/// Returns the one of `candidates` that `adjustment` prefers.
+fn choose_line(mut candidates: Vec<FittedLine>, adjustment: LineAdjustment) -> Option<FittedLine> {
+    match adjustment {
+        LineAdjustment::LeastChange => candidates
+            .into_iter()
+            .min_by(|left, right| left.greatest_change().total_cmp(&right.greatest_change())),
+        LineAdjustment::ShrinkFirst => {
+            let natural = candidates.pop_if(|line| line.method() == Method::Natural);
+            if natural.as_ref().is_some_and(FittedLine::is_full) {
+                return natural;
+            }
+            let shortest = candidates.into_iter().min_by_key(FittedLine::end);
+            shortest.or(natural)
+        }
     }
 }
 
@@ -309,6 +313,7 @@ pub(super) fn break_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
     measure: Measure,
+    justification: Justification,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let text = paragraph.as_str();
@@ -337,8 +342,8 @@ pub(super) fn break_paragraph(
         ]
         .into_iter()
         .find_map(|rank| {
-            let lines = fitted_lines(&clustered, &ranks, rank, start, farthest, measure);
-            choose_line(lines, measure)
+            let lines = candidates(&clustered, &ranks, rank, start, farthest, measure);
+            choose_line(lines, justification.adjustment)
         })
         .unwrap_or_else(|| {
             let end = (start + 1..ranks.len())
@@ -360,9 +365,201 @@ pub(super) fn break_paragraph(
 mod tests {
     use super::super::character_class::classify;
     use super::super::orientation::GlyphPlacement;
+    use super::super::spacing::Gap;
     use super::super::test_support::*;
     use super::*;
     use crate::options::WritingMode;
+
+    fn lines_of(
+        paragraph: &Paragraph,
+        measure: Measure,
+        justification: Justification,
+    ) -> Vec<TextLine> {
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
+        break_paragraph(style, paragraph, measure, justification, line_segmenter()).lines
+    }
+
+    /// Returns the greatest change of `gaps` that adds up to `growth`, or `None` when they cannot
+    /// take it.
+    ///
+    /// The change of each gap is a function of one number, whose whole part is the number of the
+    /// stages that are used up. The function searches for that number.
+    fn greatest_change(gaps: &[Gap], growth: f64) -> Option<f64> {
+        let stages = |gap: &Gap| {
+            let values = if growth > 0.0 {
+                gap.stretch.to_vec()
+            } else {
+                gap.shrink.to_vec()
+            };
+            values.into_iter().map(f64::from).collect::<Vec<f64>>()
+        };
+        let gaps: Vec<Vec<f64>> = gaps.iter().map(stages).collect();
+        let change = |gap: &[f64], reach: f64| -> f64 {
+            let parts = gap.iter().zip(0..);
+            parts
+                .map(|(value, stage)| value * (reach - f64::from(stage)).clamp(0.0, 1.0))
+                .sum()
+        };
+        let total = |reach: f64| -> f64 { gaps.iter().map(|gap| change(gap, reach)).sum() };
+        let (mut low, mut high) = (0.0, 4.0);
+        if total(high) < growth.abs() - 0.01 * f64::from(TEST_FONT_SIZE) {
+            return None;
+        }
+        for _ in 0..60 {
+            let middle = (low + high) / 2.0;
+            if total(middle) < growth.abs() {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        Some(gaps.iter().map(|gap| change(gap, high)).fold(0.0, f64::max))
+    }
+
+    /// Returns the least change with which a line from `start` to `end` fits `length`, or `None`
+    /// when it does not. The clusters have no ruby.
+    fn least_change_at(
+        paragraph: &ClusteredParagraph,
+        start: usize,
+        end: usize,
+        length: f64,
+    ) -> Option<(f64, bool)> {
+        let em = f64::from(TEST_FONT_SIZE);
+        let clusters = &paragraph.clusters[start..end];
+        let is_blank = |cluster: &&Cluster| cluster.class.is_space();
+        let blank_end = clusters.iter().rev().take_while(is_blank).count();
+        let visible = &clusters[..clusters.len() - blank_end];
+        let visible = if visible.is_empty() {
+            clusters
+        } else {
+            visible
+        };
+        let indent = clusters.iter().take_while(is_blank).count();
+        let mut gaps = paragraph.gaps[start..start + visible.len()].to_vec();
+        gaps[0] = Gap::default();
+        for gap in gaps.iter_mut().take(indent + 1) {
+            *gap = gap.rigid();
+        }
+        let sum = |extents: &[Cluster]| -> f64 {
+            extents
+                .iter()
+                .map(|cluster| f64::from(cluster.extent))
+                .sum()
+        };
+        let spaces: f64 = gaps.iter().map(|gap| f64::from(gap.width)).sum();
+        let natural = sum(visible) + spaces;
+        let tolerance = 0.01 * em;
+        // A line that lacks a length has it as its value when its spaces cannot grow enough.
+        let value = |growth: f64| {
+            if growth.abs() <= tolerance {
+                return Some(0.0);
+            }
+            greatest_change(&gaps, growth).or((growth > 0.0).then_some(growth))
+        };
+        let last = visible.last().expect("a line has a cluster");
+        if natural <= length + tolerance {
+            if end == paragraph.clusters.len() {
+                return Some((0.0, true));
+            }
+            let rest = length - natural;
+            let end_space = f64::from(last.spacing().line_end_space()) * em;
+            let end_space = if end_space <= rest + tolerance {
+                end_space
+            } else {
+                0.0
+            };
+            return value(rest - end_space).map(|value| (value, true));
+        }
+        let hangs = visible.len() > 1
+            && matches!(last.class, CharacterClass::Comma | CharacterClass::FullStop);
+        let hung = hangs.then(|| value(length - (natural - f64::from(last.extent))));
+        let values = [value(length - natural), hung.flatten()];
+        let least = values.into_iter().flatten().reduce(f64::min)?;
+        Some((least, false))
+    }
+
+    /// Checks each line of `paragraph` against all lines that could start at the same place.
+    fn check_least_changes(paragraph: &Paragraph, characters: u32) {
+        let font = test_font();
+        let text = paragraph.as_str();
+        let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
+        let clustered = cluster_paragraph(style, paragraph);
+        let mut rule_breaks: Vec<usize> = line_segmenter().segment_str(text).collect();
+        rule_breaks.extend(japanese_breaks(text));
+        rule_breaks.sort_unstable();
+        let ranks = break_ranks(text, &clustered.clusters, &rule_breaks);
+        let measure = Measure::of_characters(characters, TEST_FONT_SIZE);
+        let length = f64::from(measure.length);
+        let lines = lines_of(paragraph, measure, Justification::default());
+        let clusters = &clustered.clusters;
+        let index_of = |byte: usize| clusters.partition_point(|cluster| cluster.start < byte);
+        for (index, line) in lines.iter().enumerate() {
+            let start = index_of(line.start_byte);
+            let end = lines.get(index + 1);
+            let end = end.map_or(clusters.len(), |next| index_of(next.start_byte));
+            let candidates_of = |rank: BreakRank| {
+                let ends = (start + 1..=clusters.len()).filter(|&end| ranks[end] == rank);
+                let lines = ends.filter_map(|end| {
+                    let (value, is_natural) = least_change_at(&clustered, start, end, length)?;
+                    Some((end, value, is_natural))
+                });
+                let mut lines: Vec<(usize, f64, bool)> = lines.collect();
+                let natural = lines.iter().filter(|line| line.2).map(|line| line.0);
+                let longest = natural.max();
+                lines.retain(|line| !line.2 || Some(line.0) == longest);
+                lines
+            };
+            let ranks = [
+                BreakRank::Rule,
+                BreakRank::Permissible,
+                BreakRank::Forbidden,
+            ];
+            let candidates = ranks.map(candidates_of).into_iter();
+            let Some(candidates) = candidates.into_iter().find(|lines| !lines.is_empty()) else {
+                continue;
+            };
+            let chosen = candidates.iter().find(|line| line.0 == end);
+            let context = format!("{text:?} at {characters}, line {index}: {candidates:?}");
+            let (_, value, _) = chosen.unwrap_or_else(|| panic!("{context}: {end}"));
+            let least = candidates
+                .iter()
+                .map(|line| line.1)
+                .fold(f64::MAX, f64::min);
+            assert!(*value < least + 1e-3, "{context}: {end}");
+        }
+    }
+
+    #[test]
+    fn no_other_line_changes_its_spaces_less() {
+        let mut state = 7_u64;
+        let mut below = |limit: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) as usize % limit
+        };
+        let pieces = [
+            "あ", "い", "か", "山", "川", "っ", "、", "、", "。", "「", "」", "（", "）", "・",
+            "！", "……", "――", "\u{3000}", " ", "ab", "Wi-Fi", "12", "a",
+        ];
+        for _ in 0..500 {
+            let count = 10 + below(60);
+            let text: String = (0..count).map(|_| pieces[below(pieces.len())]).collect();
+            check_least_changes(&Paragraph::from(&*text), 2 + below(24) as u32);
+        }
+    }
+
+    #[test]
+    fn the_longest_of_equal_lines_is_chosen() {
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
+        let paragraph = cluster_paragraph(style, &Paragraph::from("あいう"));
+        let measure = Measure::of_characters(3, TEST_FONT_SIZE);
+        let lines = [3, 2, 1].map(|end| paragraph.unadjusted_line(0, end, measure));
+        let line = choose_line(lines.into(), LineAdjustment::LeastChange);
+        assert_eq!(line.map(|line| line.end()), Some(3));
+    }
 
     #[test]
     fn lines_fit_within_page_width() {
@@ -374,6 +571,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
             Measure::new(page_width, TEST_FONT_SIZE),
+            Justification::default(),
             line_segmenter(),
         )
         .lines;
@@ -400,6 +598,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &Paragraph::new().ruby(text, "か"),
             Measure::new(TEST_FONT_SIZE * 3.0, TEST_FONT_SIZE),
+            Justification::default(),
             line_segmenter(),
         )
         .lines;
@@ -439,6 +638,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
             Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE),
+            Justification::default(),
             line_segmenter(),
         )
         .lines;
@@ -500,6 +700,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
             Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE),
+            Justification::default(),
             line_segmenter(),
         )
         .lines;
@@ -547,6 +748,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &empty,
             Measure::new(100.0, TEST_FONT_SIZE),
+            Justification::default(),
             line_segmenter(),
         )
         .lines;
@@ -581,6 +783,7 @@ mod tests {
                 text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
                 &paragraph,
                 Measure::new(page_width, TEST_FONT_SIZE),
+                Justification::default(),
                 line_segmenter(),
             )
             .lines;
@@ -638,6 +841,7 @@ mod tests {
                 text_style(&font, TEST_FONT_SIZE, mode),
                 &paragraph,
                 Measure::new(TEST_FONT_SIZE, TEST_FONT_SIZE),
+                Justification::default(),
                 line_segmenter(),
             )
             .lines;

@@ -1,7 +1,7 @@
 use crate::font::Font;
 use crate::geometry::Size;
 use crate::layout::LayoutError;
-use crate::typeset::Measure;
+use crate::typeset::{Justification, Measure};
 
 /// The direction of the lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -12,11 +12,12 @@ pub enum WritingMode {
     VerticalRl,
 }
 
-/// The size and the distance of the lines.
+/// The size and the distance of the lines, and how they fill their length.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutOptions {
     font_size: f32,
     line_height: Option<f32>,
+    line_adjustment: LineAdjustment,
 }
 
 /// The default line height as a multiple of the font size.
@@ -28,12 +29,19 @@ impl LayoutOptions {
         Self {
             font_size,
             line_height: None,
+            line_adjustment: LineAdjustment::default(),
         }
     }
 
     /// Sets the distance between the starts of two lines.
     pub fn with_line_height(mut self, line_height: f32) -> Self {
         self.line_height = Some(line_height);
+        self
+    }
+
+    /// Sets how the lines reach their end.
+    pub fn with_line_adjustment(mut self, adjustment: LineAdjustment) -> Self {
+        self.line_adjustment = adjustment;
         self
     }
 
@@ -47,6 +55,30 @@ impl LayoutOptions {
         self.line_height
             .unwrap_or(self.font_size * LINE_HEIGHT_RATIO)
     }
+
+    /// Returns how the lines reach their end.
+    pub fn line_adjustment(&self) -> LineAdjustment {
+        self.line_adjustment
+    }
+
+    pub(crate) fn justification(&self) -> Justification {
+        Justification {
+            adjustment: self.line_adjustment,
+        }
+    }
+}
+
+/// How a line changes the spaces between its characters to reach its end.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LineAdjustment {
+    /// The spaces shrink or grow, whichever changes them less. The spaces of punctuation stay more
+    /// even.
+    #[default]
+    LeastChange,
+    /// The spaces shrink when that is enough, and grow only when it is not. More characters keep
+    /// their natural distance.
+    ShrinkFirst,
 }
 
 /// The area to set text in.
