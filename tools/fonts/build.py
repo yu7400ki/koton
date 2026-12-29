@@ -1,0 +1,345 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["fonttools==4.60.1"]
+# ///
+"""Builds the fonts of `fixtures/fonts`.
+
+`minimal` builds small fonts of boxes. `complete.ttf` has all that the layout
+uses, and each of the others lacks one part of it.
+
+`subset` cuts the Noto fonts down to the characters of the tests. It takes
+`SubsetOTF/JP/NotoSerifJP-Regular.otf` and `SubsetOTF/JP/NotoSansJP-Regular.otf`
+of https://github.com/notofonts/noto-cjk. The
+glyphs get new numbers.
+"""
+
+import argparse
+import hashlib
+from pathlib import Path
+
+from fontTools import subset
+from fontTools.designspaceLib import DesignSpaceDocument
+from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTCollection, TTFont
+from fontTools.varLib import build as build_variable
+
+ROOT = Path(__file__).resolve().parents[2]
+FONTS = ROOT / "fixtures" / "fonts"
+
+# The seconds from 1904 to 2026-01-01, so that a font does not depend on the time of the build.
+TIMESTAMP = 3850070400
+
+# region: subsets
+
+# The name and the digest of each source, and the family name of its subset.
+SOURCES = {
+    "serif": (
+        "NotoSerifJP-Regular.otf",
+        "2c9a12dbd4f2408c4610c7ee84a108b62d7236c3775baed618c64d9cb44b2f04",
+        "Koton Test Serif",
+    ),
+    "sans": (
+        "NotoSansJP-Regular.otf",
+        "dff723ba59d57d136764a04b9b2d03205544f7cd785a711442d6d2d085ac5073",
+        "Koton Test Sans",
+    ),
+}
+
+# The files whose characters the subsets have.
+TEXTS = [
+    "crates/**/*.rs",
+    "fixtures/**/*.json",
+    "tools/compare/src/**/*.rs",
+]
+
+# The characters that the subsets have besides those of the files.
+RANGES = [
+    (0x0020, 0x007E),  # ASCII
+    (0x00A0, 0x00FF),  # Latin-1
+    (0x0300, 0x0304),  # combining marks
+    (0x2010, 0x2049),  # punctuation
+    (0x2500, 0x25FF),  # box drawings, blocks, and geometric shapes
+    (0x3000, 0x30FF),  # Japanese punctuation and kana
+    (0x3371, 0x33FF),  # squared units
+    (0xFE45, 0xFE46),  # sesame dots
+    (0xFF00, 0xFF9F),  # full-width and half-width forms
+    (0xE0100, 0xE0101),  # variation selectors
+]
+
+FEATURES = ["ccmp", "hwid", "kern", "liga", "locl", "mark", "mkmk", "vert", "vrt2"]
+
+
+def characters() -> set[int]:
+    texts = (path.read_text("utf-8") for pattern in TEXTS for path in ROOT.glob(pattern))
+    found = {ord(character) for text in texts for character in text}
+    for first, last in RANGES:
+        found.update(range(first, last + 1))
+    return found
+
+
+def rename(font: TTFont, family: str) -> None:
+    postscript = family.replace(" ", "") + "-Regular"
+    names = {1: family, 3: postscript, 4: family, 6: postscript}
+    table = font["name"]
+    # The legal records stay as they are.
+    table.names = [record for record in table.names if record.nameID in {0, 2, 7, 13, 14}]
+    for name_id, value in names.items():
+        table.setName(value, name_id, 3, 1, 0x409)
+    cff = font["CFF "].cff
+    cff.fontNames = [postscript]
+    cff.topDictIndex[0].FullName = family
+    cff.topDictIndex[0].FamilyName = family
+
+
+def build_subset(source: Path, name: str) -> None:
+    file_name, digest, family = SOURCES[name]
+    actual = hashlib.sha256(source.read_bytes()).hexdigest()
+    if actual != digest:
+        raise SystemExit(f"{source} is not the expected {file_name}: {actual}")
+    options = subset.Options()
+    options.layout_features = FEATURES
+    options.name_IDs = ["*"]
+    options.name_languages = ["*"]
+    options.notdef_outline = True
+    options.hinting = False
+    options.drop_tables += ["DSIG"]
+    options.recalc_timestamp = False
+    font = subset.load_font(str(source), options)
+    subsetter = subset.Subsetter(options)
+    subsetter.populate(unicodes=characters())
+    subsetter.subset(font)
+    rename(font, family)
+    subset.save_font(font, str(FONTS / f"{family.replace(' ', '')}-Regular.otf"), options)
+
+
+# endregion
+
+# region: minimal fonts
+
+EM = 1000
+ASCENT = 880
+DESCENT = -120
+
+Box = tuple[int, int, int, int]
+Glyph = tuple[int, Box | None]
+
+FULL = (50, -70, 950, 830)
+
+# The advance and the ink of each glyph.
+GLYPHS: dict[str, Glyph] = {
+    ".notdef": (EM, (100, -20, 900, 780)),
+    "space": (250, None),
+    "ideographicspace": (EM, None),
+    "exclam": (300, (100, 0, 200, 700)),
+    "question": (450, (50, 0, 400, 700)),
+    "A": (600, (20, 0, 580, 700)),
+    "a": (500, (50, 0, 450, 500)),
+    "exclam.full": (EM, (450, 0, 550, 800)),
+    "comma.full": (EM, (100, -80, 300, 120)),
+    "period.full": (EM, (100, -80, 350, 170)),
+    "bracketleft.full": (EM, (650, -50, 950, 830)),
+    "bracketright.full": (EM, (50, -80, 350, 800)),
+    "middledot.full": (EM, (400, 280, 600, 480)),
+    "ellipsis": (EM, (100, 340, 900, 420)),
+    "sesame": (EM, (350, 230, 700, 580)),
+    "sesame.white": (EM, (200, 100, 800, 700)),
+    "a.hira": (EM, FULL),
+    "ka.hira": (EM, FULL),
+    "ki.hira": (EM, FULL),
+    "tu.small.hira": (EM, (200, -50, 800, 450)),
+    "a.small.hira": (EM, (200, -50, 800, 550)),
+    "prolonged": (EM, (100, 340, 900, 420)),
+    "ichi.kan": (EM, (50, 340, 950, 420)),
+    "yama.kan": (EM, FULL),
+    "kawa.kan": (EM, FULL),
+    "emdash": (EM, (0, 360, 1000, 400)),
+    "horizontalbar": (EM, (0, 360, 1000, 400)),
+    "horizontalbar_horizontalbar": (2 * EM, (0, 360, 2000, 400)),
+    "boxhorizontal": (EM, (0, 360, 1000, 400)),
+    "comma.vert": (EM, (700, 580, 900, 780)),
+    "period.vert": (EM, (650, 530, 900, 780)),
+    "bracketleft.vert": (EM, (50, -100, 930, 200)),
+    "bracketright.vert": (EM, (70, 560, 950, 860)),
+    "tu.small.vert": (EM, (300, 50, 900, 550)),
+    "a.small.vert": (EM, (300, 50, 900, 650)),
+    "prolonged.vert": (EM, (460, -20, 540, 780)),
+    **{f"digit{digit}": (560, (60, 0, 500, 700)) for digit in range(10)},
+    **{f"digit{digit}.half": (500, (50, 0, 450, 700)) for digit in range(10)},
+}
+
+CHARACTERS: dict[int, str] = {
+    0x0020: "space",
+    0x0021: "exclam",
+    0x003F: "question",
+    0x0041: "A",
+    0x0061: "a",
+    0x2014: "emdash",
+    0x2015: "horizontalbar",
+    0x2026: "ellipsis",
+    0x2500: "boxhorizontal",
+    0x3000: "ideographicspace",
+    0x3001: "comma.full",
+    0x3002: "period.full",
+    0x300C: "bracketleft.full",
+    0x300D: "bracketright.full",
+    0x3041: "a.small.hira",
+    0x3042: "a.hira",
+    0x304B: "ka.hira",
+    0x304D: "ki.hira",
+    0x3063: "tu.small.hira",
+    0x30FB: "middledot.full",
+    0x30FC: "prolonged",
+    0x4E00: "ichi.kan",
+    0x4E36: "sesame",
+    0x5C71: "yama.kan",
+    0x5DDD: "kawa.kan",
+    0xFE45: "sesame.white",
+    0xFF01: "exclam.full",
+    **{0x30 + digit: f"digit{digit}" for digit in range(10)},
+}
+
+DASH_LIGATURE = "feature liga { sub horizontalbar horizontalbar by horizontalbar_horizontalbar; } liga;"
+HALF_WIDTH_DIGITS = (
+    "feature hwid {"
+    + "".join(f"sub digit{digit} by digit{digit}.half;" for digit in range(10))
+    + "} hwid;"
+)
+VERTICAL_FORMS = """
+feature vert {
+    sub comma.full by comma.vert;
+    sub period.full by period.vert;
+    sub bracketleft.full by bracketleft.vert;
+    sub bracketright.full by bracketright.vert;
+    sub tu.small.hira by tu.small.vert;
+    sub a.small.hira by a.small.vert;
+    sub prolonged by prolonged.vert;
+} vert;
+"""
+
+
+def build_minimal(
+    name: str,
+    *,
+    without: tuple[int, ...] = (),
+    changed: dict[str, Glyph] | None = None,
+    features: tuple[str, ...] = (DASH_LIGATURE, HALF_WIDTH_DIGITS, VERTICAL_FORMS),
+    vertical_metrics: bool = True,
+    line: tuple[int, int] = (ASCENT, DESCENT),
+) -> TTFont:
+    glyphs = GLYPHS | (changed or {})
+    builder = FontBuilder(EM, isTTF=True)
+    builder.setupHead(unitsPerEm=EM, created=TIMESTAMP, modified=TIMESTAMP)
+    builder.setupGlyphOrder(list(glyphs))
+    builder.setupCharacterMap(
+        {code: glyph for code, glyph in CHARACTERS.items() if code not in without}
+    )
+    outlines = {}
+    for glyph, (_, ink) in glyphs.items():
+        pen = TTGlyphPen(None)
+        if ink is not None:
+            left, bottom, right, top = ink
+            pen.moveTo((left, bottom))
+            pen.lineTo((left, top))
+            pen.lineTo((right, top))
+            pen.lineTo((right, bottom))
+            pen.closePath()
+        outlines[glyph] = pen.glyph()
+    builder.setupGlyf(outlines)
+    builder.setupHorizontalMetrics(
+        {glyph: (advance, ink[0] if ink else 0) for glyph, (advance, ink) in glyphs.items()}
+    )
+    builder.setupHorizontalHeader(ascent=line[0], descent=line[1])
+    if vertical_metrics:
+        builder.setupVerticalMetrics(
+            {glyph: (EM, ASCENT - ink[3] if ink else 0) for glyph, (_, ink) in glyphs.items()}
+        )
+        builder.setupVerticalHeader(ascent=EM // 2, descent=-EM // 2)
+    builder.setupOS2(sTypoAscender=line[0], sTypoDescender=line[1], sTypoLineGap=0)
+    builder.setupPost(keepGlyphNames=False)
+    builder.setupNameTable({"familyName": f"Koton Minimal {name}", "styleName": "Regular"})
+    if features:
+        addOpenTypeFeaturesFromString(builder.font, "\n".join(features))
+    builder.font.recalcTimestamp = False
+    return builder.font
+
+
+def build_weights() -> TTFont:
+    """Builds a font with a `wght` axis on which `A` and `a` grow wider."""
+    light = build_minimal("variable")
+    bold = build_minimal(
+        "variable",
+        changed={"A": (800, (20, 0, 780, 700)), "a": (700, (50, 0, 650, 500))},
+    )
+    space = DesignSpaceDocument()
+    space.addAxisDescriptor(tag="wght", name="Weight", minimum=400, default=400, maximum=900)
+    space.addSourceDescriptor(font=light, location={"Weight": 400})
+    space.addSourceDescriptor(font=bold, location={"Weight": 900})
+    font, _, _ = build_variable(space, exclude=["STAT"])
+    font.recalcTimestamp = False
+    return font
+
+
+def build_all_minimal() -> None:
+    directory = FONTS / "minimal"
+    directory.mkdir(parents=True, exist_ok=True)
+    short_bar = (EM, (50, 360, 950, 400))
+    fonts = {
+        "complete": build_minimal("complete"),
+        "no-sesame-mark": build_minimal("no-sesame-mark", without=(0x4E36,)),
+        "no-sesame-marks": build_minimal("no-sesame-marks", without=(0x4E36, 0xFE45)),
+        "no-dash": build_minimal(
+            "no-dash",
+            changed={"horizontalbar": short_bar, "emdash": short_bar},
+            features=(HALF_WIDTH_DIGITS, VERTICAL_FORMS),
+        ),
+        "no-long-dash": build_minimal("no-long-dash", without=(0x2500,)),
+        "no-vertical-forms": build_minimal(
+            "no-vertical-forms", features=(DASH_LIGATURE, HALF_WIDTH_DIGITS)
+        ),
+        "no-vertical-metrics": build_minimal("no-vertical-metrics", vertical_metrics=False),
+        "tall-line": build_minimal("tall-line", line=(1160, -288)),
+        "wide-digits": build_minimal("wide-digits", features=(DASH_LIGATURE, VERTICAL_FORMS)),
+        "narrow-punctuation": build_minimal(
+            "narrow-punctuation",
+            changed={
+                "comma.full": (500, (100, -80, 300, 120)),
+                "period.full": (500, (100, -80, 350, 170)),
+                "bracketleft.full": (500, (150, -50, 450, 830)),
+                "bracketright.full": (500, (50, -80, 350, 800)),
+                "middledot.full": (500, (150, 280, 350, 480)),
+            },
+        ),
+        "variable": build_weights(),
+    }
+    for name, font in fonts.items():
+        font.save(directory / f"{name}.ttf")
+    collection = TTCollection()
+    collection.fonts = [
+        TTFont(directory / f"{name}.ttf", recalcTimestamp=False)
+        for name in ("complete", "no-sesame-mark")
+    ]
+    collection.save(directory / "collection.ttc")
+
+
+# endregion
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("minimal")
+    subsets = commands.add_parser("subset")
+    for name, (file_name, _, _) in SOURCES.items():
+        subsets.add_argument(f"--{name}", type=Path, required=True, help=f"the path of {file_name}")
+    arguments = parser.parse_args()
+    if arguments.command == "minimal":
+        build_all_minimal()
+    else:
+        for name in SOURCES:
+            build_subset(getattr(arguments, name), name)
+
+
+if __name__ == "__main__":
+    main()
