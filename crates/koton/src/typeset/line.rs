@@ -353,10 +353,11 @@ impl ClusteredParagraph {
 /// Distributes `amount` over the gaps in the order of the stages, in
 /// proportion to what each gap can take in a stage.
 ///
-/// Returns `None` when the stages cannot take the whole amount.
+/// Returns `None` when more than `tolerance` of the amount is left after the stages.
 fn distribute<const STAGES: usize>(
     gaps: &[Gap],
     amount: f32,
+    tolerance: f32,
     capacity: impl Fn(&Gap) -> [f32; STAGES],
 ) -> Option<Vec<f32>> {
     let mut changes = vec![0.0_f32; gaps.len()];
@@ -375,7 +376,7 @@ fn distribute<const STAGES: usize>(
         }
         rest -= total * ratio;
     }
-    (rest <= amount * 1e-3).then_some(changes)
+    (rest <= tolerance).then_some(changes)
 }
 
 impl ComposedLine {
@@ -424,12 +425,14 @@ impl ComposedLine {
     /// they cannot grow enough.
     fn changed(self, method: Method, growth: f32, measure: Measure) -> FittedLine {
         let gaps = self.visible_gaps();
-        let changes = if growth.abs() <= measure.tolerance() {
+        let tolerance = measure.tolerance();
+        let changes = if growth.abs() <= tolerance {
             Some(Vec::new())
         } else if growth > 0.0 {
-            distribute::<STRETCH_STAGES>(gaps, growth, |gap| gap.stretch)
+            distribute::<STRETCH_STAGES>(gaps, growth, tolerance, |gap| gap.stretch)
         } else {
-            distribute::<SHRINK_STAGES>(gaps, (-growth).min(self.capacity()), |gap| gap.shrink)
+            let amount = (-growth).min(self.capacity());
+            distribute::<SHRINK_STAGES>(gaps, amount, tolerance, |gap| gap.shrink)
                 .map(|changes| changes.into_iter().map(|change| -change).collect())
         };
         let unfilled = if changes.is_some() { 0.0 } else { growth };
@@ -744,15 +747,15 @@ mod tests {
     }
 
     #[test]
-    fn spaces_take_a_change_within_a_thousandth_of_it() {
+    fn spaces_take_a_change_within_the_tolerance() {
         let gap = Gap {
             stretch: [0.0, 1.0, 1.0, 0.0],
             ..Gap::default()
         };
-        let changes = |amount| distribute::<4>(&[gap; 5], amount, |gap| gap.stretch);
+        let changes = |amount| distribute::<4>(&[gap; 5], amount, 0.25, |gap| gap.stretch);
         assert_eq!(changes(5.0), Some(vec![1.0; 5]));
-        assert_eq!(changes(10.009), Some(vec![2.0; 5]));
-        assert_eq!(changes(10.011), None);
+        assert_eq!(changes(10.25), Some(vec![2.0; 5]));
+        assert_eq!(changes(10.375), None);
     }
 
     /// JLREQ 3.1.5.
@@ -1149,6 +1152,17 @@ mod tests {
             let lines = compose(&font, "あいabcdefghijklmnopq", 9.0, HorizontalTb);
             assert_eq!(lines[0].text, "あい");
             assert_close(&lines[0].starts(), &[0.0, 1.0], "short line");
+        }
+    }
+
+    #[test]
+    fn a_line_whose_spaces_almost_reach_its_end_is_not_short() {
+        // The greatest space between the number and the ideograph is 0.002 em too small in one font.
+        for font in test_fonts() {
+            let lines = compose(&font, "2,000山の国の川", 4.0, HorizontalTb);
+            assert_eq!(lines[0].text, "2,000山");
+            let last = lines[0].starts()[5];
+            assert!((last - 3.0).abs() < 0.01, "{last}");
         }
     }
 
