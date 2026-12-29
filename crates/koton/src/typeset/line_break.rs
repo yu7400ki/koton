@@ -251,11 +251,16 @@ fn break_ranks(
             let in_ruby_base = cluster.ruby.is_some() && cluster.ruby == previous.ruby;
             let in_full_width_word = previous.class == CharacterClass::FullWidthWestern
                 && cluster.class == CharacterClass::FullWidthWestern;
+            let is_upright_digit = |cluster: &Cluster| {
+                cluster.class == CharacterClass::UprightWestern
+                    && text[cluster.start..].starts_with(|first: char| first.is_ascii_digit())
+            };
+            let in_upright_number = is_upright_digit(previous) && is_upright_digit(cluster);
             let in_dash = previous.kind == ClusterKind::Dash && cluster.kind == ClusterKind::Dash;
             let run_break = run_breaks.get(&offset).copied();
             if grapheme_breaks.binary_search(&offset).is_err() {
                 BreakRank::Never
-            } else if run_break == Some(true) && !in_ruby_base {
+            } else if (run_break == Some(true) || in_upright_number) && !in_ruby_base {
                 BreakRank::Rule
             } else if in_dash || is_forbidden_break(text, offset) {
                 BreakRank::Forbidden
@@ -969,6 +974,53 @@ mod tests {
         ] {
             assert!(allowed_run_breaks(word).is_empty(), "{word}");
         }
+    }
+
+    fn divided(runs: &[&str], mode: WritingMode) -> String {
+        let paragraph = runs
+            .iter()
+            .fold(Paragraph::new(), |paragraph, run| paragraph.text(run));
+        divided_clusters(&paragraph, mode)
+    }
+
+    /// Returns the clusters of `paragraph` with a `|` between those that a line may end between.
+    fn divided_clusters(paragraph: &Paragraph, mode: WritingMode) -> String {
+        let text = paragraph.as_str();
+        let font = test_font();
+        let clustered = cluster_paragraph(text_style(&font, TEST_FONT_SIZE, mode), paragraph);
+        let ranks = break_ranks(text, &clustered.clusters, line_segmenter());
+        let clusters = clustered.clusters.iter().zip(&ranks).enumerate();
+        clusters
+            .map(|(index, (cluster, &rank))| {
+                let characters = &text[cluster.start..cluster.end];
+                if index > 0 && rank == BreakRank::Rule {
+                    format!("|{characters}")
+                } else {
+                    characters.to_owned()
+                }
+            })
+            .collect()
+    }
+
+    /// The note at JLREQ 3.1.10 c.
+    #[test]
+    fn upright_numbers_are_divided_between_their_digits() {
+        use WritingMode::{HorizontalTb, VerticalRl};
+        for (runs, expected) in [
+            (["1969年", ""], "1|9|6|9|年"),
+            (["19", "69年"], "1|9|6|9|年"),
+            (["312!", ""], "3|1|2!"),
+            (["1234!?", ""], "1|2|3|4!?"),
+            (["12月", ""], "12|月"),
+            (["1", "2月"], "12|月"),
+            (["12345", "円"], "12345|円"),
+            (["OECD", "が"], "OECD|が"),
+        ] {
+            assert_eq!(divided(&runs, VerticalRl), expected);
+        }
+        assert_eq!(divided(&["1969年"], HorizontalTb), "1969|年");
+        let with_ruby = Paragraph::new().ruby("1969", "あ");
+        assert_eq!(divided_clusters(&with_ruby, VerticalRl), "1969");
     }
 
     #[test]
