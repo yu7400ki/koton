@@ -11,6 +11,7 @@ pub struct Document {
 }
 
 impl Document {
+    /// Makes a document without blocks.
     pub fn new() -> Self {
         Self::default()
     }
@@ -34,6 +35,7 @@ impl Document {
         self.blocks.len() - 1
     }
 
+    /// Returns the blocks in their order.
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
@@ -104,10 +106,13 @@ impl FromIterator<Block> for Document {
     }
 }
 
+/// A part of a document.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Block {
+    /// Text that starts on a line of its own.
     Paragraph(Paragraph),
+    /// An image in place of lines.
     Image(Image),
     /// Ends the page that has a line or an image. The next block starts a page.
     PageBreak,
@@ -134,10 +139,12 @@ pub struct Paragraph {
 }
 
 impl Paragraph {
+    /// Makes a paragraph without text.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Appends `text` without a decoration.
     pub fn text(self, text: &str) -> Self {
         self.decorated(text, Decoration::new())
     }
@@ -152,6 +159,7 @@ impl Paragraph {
         self.decorated(base, Decoration::new().with_emphasis(Emphasis::Sesame))
     }
 
+    /// Appends `base` with `decoration`.
     pub fn decorated(mut self, base: &str, mut decoration: Decoration) -> Self {
         decoration.ruby = decoration.ruby.filter(|ruby| !ruby.is_empty());
         let start = self.text.len();
@@ -180,6 +188,7 @@ impl Paragraph {
         &self.text
     }
 
+    /// Returns the parts of the text with their decorations, in the order of the text.
     pub fn runs(&self) -> &[Run] {
         &self.runs
     }
@@ -197,6 +206,7 @@ impl From<&str> for Paragraph {
 pub struct Run {
     /// The bytes of [`Paragraph::as_str`].
     pub bytes: Range<usize>,
+    /// What stands beside the characters.
     pub decoration: Decoration,
 }
 
@@ -204,26 +214,32 @@ pub struct Run {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Decoration {
+    /// The text beside all characters of the run together.
     pub ruby: Option<Arc<str>>,
+    /// The mark beside each character of the run.
     pub emphasis: Option<Emphasis>,
 }
 
 impl Decoration {
+    /// Makes a decoration with nothing beside the characters.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Sets the ruby. An empty `ruby` is no ruby.
     pub fn with_ruby(mut self, ruby: &str) -> Self {
         self.ruby = (!ruby.is_empty()).then(|| ruby.into());
         self
     }
 
+    /// Sets the emphasis mark.
     pub fn with_emphasis(mut self, emphasis: Emphasis) -> Self {
         self.emphasis = Some(emphasis);
         self
     }
 }
 
+/// A mark that emphasizes a character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Emphasis {
@@ -244,6 +260,7 @@ pub struct Image {
 }
 
 impl Image {
+    /// Makes an image without a description.
     pub fn new(key: &str, size: Option<Size>) -> Self {
         Self {
             key: key.into(),
@@ -252,6 +269,7 @@ impl Image {
         }
     }
 
+    /// Sets what the image shows.
     pub fn with_description(mut self, description: &str) -> Self {
         self.description = Some(description.into());
         self

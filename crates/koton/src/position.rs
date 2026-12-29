@@ -4,6 +4,7 @@ use crate::document::{Block, Document};
 /// nearest position in it, and one inside a character for the start of the character.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TextPosition {
+    /// The index of the block in the document.
     pub block: usize,
     /// The number of UTF-8 bytes before the position in the block. It is 0 in an image and a page break.
     pub offset: usize,
@@ -17,6 +18,7 @@ pub struct PositionRange {
 }
 
 impl PositionRange {
+    /// Makes the range between two positions.
     pub fn new(a: TextPosition, b: TextPosition) -> Self {
         Self {
             start: a.min(b),
@@ -24,14 +26,17 @@ impl PositionRange {
         }
     }
 
+    /// Returns the lesser position.
     pub fn start(&self) -> TextPosition {
         self.start
     }
 
+    /// Returns the greater position.
     pub fn end(&self) -> TextPosition {
         self.end
     }
 
+    /// Returns whether the two positions are the same.
     pub fn is_empty(&self) -> bool {
         self.start == self.end
     }

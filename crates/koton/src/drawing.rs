@@ -9,17 +9,23 @@ use crate::layout::Layout;
 pub trait Painter {
     /// Fills the glyphs of `run`, each at [`Glyph::transform`].
     fn glyphs(&mut self, run: GlyphRun<'_>);
+    /// Fills the rectangle of `shape`.
     fn rectangle(&mut self, shape: Shape);
     /// Fills the ellipse that touches the four sides of the rectangle of `shape`.
     fn ellipse(&mut self, shape: Shape);
+    /// Draws the image into its rectangle.
     fn image(&mut self, image: PlacedImage<'_>);
 }
 
+/// Something to draw.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Item<'a> {
+    /// Glyphs of the font.
     Glyphs(GlyphRun<'a>),
+    /// A figure that stands in for glyphs.
     Shape(Shape),
+    /// An image of the document.
     Image(PlacedImage<'a>),
 }
 
@@ -65,30 +71,37 @@ impl<'a> GlyphRun<'a> {
         }
     }
 
+    /// Returns the font of the glyphs.
     pub fn font(&self) -> &'a Font {
         &self.layout.fonts()[self.strand.font_index]
     }
 
+    /// Returns the index of the font in [`Layout::fonts`].
     pub fn font_index(&self) -> usize {
         self.strand.font_index
     }
 
+    /// Returns the font size of the glyphs.
     pub fn size(&self) -> f32 {
         self.strand.size
     }
 
+    /// Returns what the glyphs are in the text.
     pub fn role(&self) -> Role {
         self.strand.role
     }
 
+    /// Returns whether the glyphs are turned.
     pub fn orientation(&self) -> Orientation {
         self.strand.orientation
     }
 
+    /// Returns the lines that the run is taken from.
     pub fn lines(&self) -> Range<usize> {
         self.lines.clone()
     }
 
+    /// Returns the glyphs of the run.
     pub fn glyphs(&self) -> impl ExactSizeIterator<Item = Glyph<'a>> + use<'a> {
         let Self { layout, strand, .. } = *self;
         self.glyph_range().map(move |index| Glyph {
@@ -115,6 +128,7 @@ impl<'a> GlyphRun<'a> {
     }
 }
 
+/// A glyph and its place on the page.
 #[derive(Debug, Clone, Copy)]
 pub struct Glyph<'a> {
     layout: &'a Layout,
@@ -127,6 +141,8 @@ impl<'a> Glyph<'a> {
         self.strand.glyphs[self.index]
     }
 
+    /// Returns the number of the glyph in the font. A damaged font can have numbers beyond those
+    /// of its glyphs.
     pub fn id(&self) -> u32 {
         self.placed().glyph_id
     }
@@ -166,16 +182,22 @@ impl<'a> Glyph<'a> {
     }
 }
 
+/// What a glyph or a shape is in the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Role {
+    /// A character of a paragraph.
     Body,
+    /// A character of a ruby.
     Ruby,
+    /// A mark that emphasizes a character.
     Emphasis,
 }
 
+/// The direction of a glyph on the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Orientation {
+    /// As in the font.
     Upright,
     /// Turned clockwise by 90 degrees.
     Sideways,
@@ -185,24 +207,36 @@ pub enum Orientation {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Shape {
+    /// The figure to fill.
     pub kind: ShapeKind,
+    /// What the shape is in the text.
     pub role: Role,
+    /// The index of the line that has the shape.
     pub line: usize,
+    /// The sides of the shape on the page.
     pub rect: Rect,
 }
 
+/// The figure of a [`Shape`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShapeKind {
+    /// The rectangle of the shape, which stands in for a dash.
     Rectangle,
+    /// The ellipse that touches the four sides of the rectangle. It stands in for an emphasis mark.
     Ellipse,
 }
 
+/// An image and its place on the page.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct PlacedImage<'a> {
+    /// The image of the document.
     pub image: &'a Image,
+    /// The index of the block that is the image.
     pub block: usize,
+    /// The index of the line that is the image.
     pub line: usize,
+    /// The rectangle to draw the image into.
     pub rect: Rect,
 }

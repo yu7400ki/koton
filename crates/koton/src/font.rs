@@ -146,14 +146,17 @@ impl Font {
         &self.0.measures
     }
 
+    /// Returns the bytes that the font was read from.
     pub fn data(&self) -> &[u8] {
         self.0.data.as_bytes()
     }
 
+    /// Returns the index of the font in its collection.
     pub fn index(&self) -> u32 {
         self.0.index
     }
 
+    /// Returns the axes of a variable font. Another font has none.
     pub fn axes(&self) -> Vec<Axis> {
         let axes = self.0.face.axes();
         axes.iter()
@@ -166,6 +169,8 @@ impl Font {
             .collect()
     }
 
+    /// Returns the values that were given to [`Font::with_variations`], within the ranges of their
+    /// axes.
     pub fn variations(&self) -> &[Variation] {
         &self.0.variations
     }
@@ -175,6 +180,7 @@ impl Font {
         &self.0.normalized_coords
     }
 
+    /// Returns whether the font has a glyph for `character`.
     pub fn has_glyph(&self, character: char) -> bool {
         self.0.face.charmap().map_unicode(character).is_some()
     }
@@ -204,49 +210,77 @@ fn check_tables(face: &harfrust::Font) -> Result<(), FontError> {
     Ok(())
 }
 
+/// A value of an axis of a variable font.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Variation {
+    /// The tag of the axis, such as `*b"wght"`.
     pub tag: [u8; 4],
+    /// The value on the scale of the axis.
     pub value: f32,
 }
 
+/// An axis of a variable font and the range of its values.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Axis {
+    /// The tag of the axis, such as `*b"wght"`.
     pub tag: [u8; 4],
+    /// The least value.
     pub min: f32,
+    /// The value of a font without a variation of the axis.
     pub default: f32,
+    /// The greatest value.
     pub max: f32,
 }
 
+/// What the layout does in place of a glyph or a value that a font lacks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Substitution {
+    /// The emphasis marks are the glyphs of `﹅` or ellipses, because the font has no `丶`.
     SesameMark,
+    /// A dash of two or more characters consists of `─` or is a rectangle, because two `―` leave a
+    /// gap.
     Dash,
+    /// A dash of three or more characters is a rectangle, because no `─` continues two `―`.
     LongDash,
+    /// Vertical lines have turned brackets and `ー`, and moved commas, full stops, and small kana,
+    /// because the font has no `vert` feature.
     VerticalForms,
+    /// Each upright character of a vertical line has one em, because the font has no vertical
+    /// metrics.
     VerticalMetrics,
+    /// The ascender and the descender are scaled to be one em apart, or are 0.88 and 0.12 when the
+    /// font has none.
     LineMetrics,
+    /// A group of digits or marks that is wider than one em of a vertical line is reduced to fit.
     UprightGroups,
+    /// Punctuation that is not one em wide gets no space beside it and does not hang.
     PunctuationWidth,
 }
 
+/// Why there is no [`Font`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum FontError {
     /// The data is not a font, or has no font at the index.
     Unreadable {
+        /// The index that was given.
         index: u32,
     },
+    /// The font lacks a table that the layout needs, or has one that cannot be read.
     MissingTable {
+        /// The tag of the table, such as `*b"cmap"`.
         tag: [u8; 4],
     },
+    /// The font has no such axis.
     UnknownAxis {
+        /// The tag that was given.
         tag: [u8; 4],
     },
     /// The value of the axis is not finite.
     InvalidAxisValue {
+        /// The tag of the axis.
         tag: [u8; 4],
     },
 }

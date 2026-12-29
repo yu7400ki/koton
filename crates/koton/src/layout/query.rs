@@ -5,20 +5,28 @@ use crate::geometry::{Point, Rect};
 use crate::options::WritingMode;
 use crate::position::{PositionRange, TextPosition};
 
+/// The position in the text that is nearest to a point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Hit {
+    /// The boundary between two characters that is nearest to the point along the line.
     pub position: TextPosition,
+    /// The index of the line that is nearest to the point.
     pub line: usize,
     /// Whether the point is on a character of the line or on its annotations.
     pub inside: bool,
 }
 
+/// A rectangle of a caret or of characters on one line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct LineRect {
+    /// The index of the page that has the line.
     pub page: usize,
+    /// The index of the line.
     pub line: usize,
+    /// The rectangle on the page. Across the line, it has the sides of
+    /// [`Line::rect`](crate::Line::rect).
     pub rect: Rect,
 }
 
@@ -31,12 +39,14 @@ enum LinePart {
 }
 
 impl Layout {
-    /// Returns the last page that starts at `position` or before it, or `None` without pages.
+    /// Returns the last page that starts at `position` or before it, or the first page for a position
+    /// before all pages. Returns `None` without pages.
     pub fn page_of(&self, position: TextPosition) -> Option<usize> {
         self.line_of(position).map(|line| self.0.lines[line].page)
     }
 
-    /// Returns the last line that starts at `position` or before it, or `None` without lines.
+    /// Returns the last line that starts at `position` or before it, or the first line for a position
+    /// before all lines. Returns `None` without lines.
     pub fn line_of(&self, position: TextPosition) -> Option<usize> {
         let position = self.document().resolve(position);
         let lines = &self.0.lines;

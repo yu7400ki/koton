@@ -71,7 +71,9 @@ struct PlacedCharacter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MissingCharacter {
+    /// The character that the font has no glyph for.
     pub character: char,
+    /// The start of the character, or of the base of its ruby.
     pub position: TextPosition,
 }
 
@@ -87,6 +89,10 @@ impl fmt::Debug for Layout {
 }
 
 impl Layout {
+    /// Lays `document` out in `frame`.
+    ///
+    /// Returns an error when a length of `options` or `frame` is not a finite positive number, when a
+    /// count of `frame` is 0, or when the text or the result is [too large](LayoutError::TooLarge).
     pub fn new(
         document: &Document,
         font: &Font,
@@ -146,18 +152,22 @@ impl Layout {
         Ok(Self(Arc::new(builder.finish(document, font, options))))
     }
 
+    /// Returns the document that is laid out.
     pub fn document(&self) -> &Document {
         &self.0.document
     }
 
+    /// Returns the options of the layout.
     pub fn options(&self) -> &LayoutOptions {
         &self.0.options
     }
 
+    /// Returns the frame of the layout.
     pub fn frame(&self) -> Frame {
         self.0.frame
     }
 
+    /// Returns the measures of the lines.
     pub fn metrics(&self) -> Metrics {
         self.0.metrics
     }
@@ -182,6 +192,7 @@ impl Layout {
         self.0.page_starts.len() - 1
     }
 
+    /// Returns the page at `index`, or `None` without such a page.
     pub fn page(&self, index: usize) -> Option<Page<'_>> {
         (index < self.page_count()).then_some(Page {
             layout: self,
@@ -189,6 +200,7 @@ impl Layout {
         })
     }
 
+    /// Returns the pages in their order.
     pub fn pages(&self) -> impl ExactSizeIterator<Item = Page<'_>> + '_ {
         (0..self.page_count()).map(|index| Page {
             layout: self,
@@ -196,10 +208,12 @@ impl Layout {
         })
     }
 
+    /// Returns the number of lines on all pages. An image is one line.
     pub fn line_count(&self) -> usize {
         self.0.lines.len()
     }
 
+    /// Returns the line at `index`, counted from the first page, or `None` without such a line.
     pub fn line(&self, index: usize) -> Option<Line<'_>> {
         (index < self.line_count()).then_some(Line {
             layout: self,
@@ -207,6 +221,7 @@ impl Layout {
         })
     }
 
+    /// Returns the lines of all pages in their order.
     pub fn lines(&self) -> impl ExactSizeIterator<Item = Line<'_>> + '_ {
         (0..self.line_count()).map(|index| Line {
             layout: self,
@@ -233,6 +248,7 @@ impl Layout {
         shapes.iter().copied()
     }
 
+    /// Returns the images in the order of the lines.
     pub fn images(&self) -> impl ExactSizeIterator<Item = PlacedImage<'_>> + '_ {
         self.images_of_lines(0..self.line_count())
     }
@@ -255,6 +271,7 @@ impl Layout {
     }
 
     /// Returns the visible characters without a glyph in the font, in the order of the text.
+    /// Control characters, format characters, and line and paragraph separators count as invisible.
     pub fn missing_characters(&self) -> &[MissingCharacter] {
         &self.0.missing_characters
     }
@@ -299,6 +316,7 @@ impl Layout {
     }
 }
 
+/// A page of a [`Layout`], or the whole surface of a continuous frame.
 #[derive(Debug, Clone, Copy)]
 pub struct Page<'a> {
     layout: &'a Layout,
@@ -306,15 +324,19 @@ pub struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
+    /// Returns the number of pages before this one.
     pub fn index(&self) -> usize {
         self.index
     }
 
+    /// Returns the indexes of the lines of the page.
     pub fn lines(&self) -> Range<usize> {
         let starts = &self.layout.0.page_starts;
         starts[self.index]..starts[self.index + 1]
     }
 
+    /// Returns the text from the start of the page to that of the next one, or to the end of the
+    /// document.
     pub fn range(&self) -> PositionRange {
         self.layout.range_of_lines(self.lines())
     }
@@ -339,6 +361,7 @@ impl<'a> Page<'a> {
     }
 }
 
+/// A line of characters or an image of a [`Layout`].
 #[derive(Debug, Clone, Copy)]
 pub struct Line<'a> {
     layout: &'a Layout,
@@ -350,18 +373,23 @@ impl<'a> Line<'a> {
         &self.layout.0.lines[self.index]
     }
 
+    /// Returns the number of lines before this one on all pages.
     pub fn index(&self) -> usize {
         self.index
     }
 
+    /// Returns the index of the page that has the line.
     pub fn page(&self) -> usize {
         self.placed().page
     }
 
+    /// Returns the index of the block that the line is a part of.
     pub fn block(&self) -> usize {
         self.placed().start.block
     }
 
+    /// Returns the text from the start of the line to that of the next one, or to the end of the
+    /// document.
     pub fn range(&self) -> PositionRange {
         self.layout.range_of_lines(self.index..self.index + 1)
     }
@@ -371,18 +399,28 @@ impl<'a> Line<'a> {
         self.placed().rect
     }
 
+    /// Returns the glyphs, shapes, and images of the line.
     pub fn items(&self) -> impl Iterator<Item = Item<'a>> + use<'a> {
         self.layout.items_of_lines(self.index..self.index + 1)
     }
 }
 
+/// Why a document is not laid out.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LayoutError {
     /// The length is not a finite positive number.
-    InvalidLength { name: &'static str, value: f32 },
+    InvalidLength {
+        /// The name of the argument, such as `font_size`.
+        name: &'static str,
+        /// The length that was given.
+        value: f32,
+    },
     /// The count is 0.
-    InvalidCount { name: &'static str },
+    InvalidCount {
+        /// The name of the argument, such as `characters`.
+        name: &'static str,
+    },
     /// The text or the result has more than `i32::MAX` bytes, lines, or glyphs.
     TooLarge,
 }
