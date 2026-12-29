@@ -379,10 +379,14 @@ impl ClusterBuilder<'_> {
             } else {
                 (0.0, advance)
             };
-            // A combining mark without a glyph of its own can add to the advance of the cluster.
-            let is_full_width = glyphs
-                .get(next_glyph)
-                .is_none_or(|glyph| is_full_advance(glyph.advance, font_size));
+            // A combining mark stands before or after the glyph of its character. The box that a
+            // font without the mark has for it can add to the advance of the cluster.
+            let widest = glyphs[next_glyph..end_glyph]
+                .iter()
+                .filter(|glyph| glyph.glyph_id != 0)
+                .map(|glyph| glyph.advance)
+                .reduce(f32::max);
+            let is_full_width = widest.is_none_or(|advance| is_full_advance(advance, font_size));
             let has_own_space =
                 class.is_half_body() && !is_full_width && !is_shared_quotation_mark(piece.first);
             let (dx, dy) = self.style.mode.advance(-(start_pen + offset));

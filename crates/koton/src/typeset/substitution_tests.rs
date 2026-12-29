@@ -644,6 +644,16 @@ fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
             let start = start.expect("a line").rect.along(mode).0;
             assert!((start - 1.5 * EM).abs() < 0.01, "{start}");
         }
+        // After Hebrew letters, the box of U+10D6B has no width and stands before the full stop.
+        let text = "\u{5E9}。\u{10D6B}い";
+        let layout = lay_out(&font, text.into(), HorizontalTb, 20);
+        let start = |character| {
+            let offset = text.find(character).expect("a part of the text");
+            let caret = layout.caret(TextPosition { block: 0, offset });
+            caret.expect("a line").rect.left
+        };
+        let extent = start('い') - start('。');
+        assert!((extent - EM).abs() < 0.01, "{extent}");
     }
 }
 
