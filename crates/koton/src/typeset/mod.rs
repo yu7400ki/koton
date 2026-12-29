@@ -11,6 +11,7 @@ mod line;
 mod line_break;
 mod measures;
 mod orientation;
+mod outline;
 #[cfg(test)]
 mod random_text_tests;
 mod ruby;

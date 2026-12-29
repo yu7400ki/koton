@@ -2,14 +2,16 @@
 
 use std::collections::HashSet;
 
-use harfrust::{Direction, ShaperFont};
+use harfrust::Direction;
 use icu_properties::CodePointMapData;
 use icu_properties::props::VerticalOrientation;
 use read_fonts::TableProvider;
+use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions};
 use read_fonts::types::{GlyphId, Tag};
 
 use super::character_class::{is_comma_or_full_stop, is_small_kana};
 use super::dash::{DashForm, DashMeasures};
+use super::outline::Bounds;
 use super::shape::{ShapingFont, shape_group, shape_with_direction};
 use crate::font::{Font, Substitution};
 use crate::options::WritingMode;
@@ -156,13 +158,16 @@ pub(super) struct Ink {
 impl ShapingFont {
     /// Returns the ink of a glyph, or `None` when it has none.
     pub(super) fn ink(&self, glyph_id: u32) -> Option<Ink> {
-        let extents = ShaperFont::new(self).glyph_extents(GlyphId::new(glyph_id))?;
-        let (width, height) = (extents.width as f32, extents.height as f32);
-        let (left, top) = (extents.x_bearing as f32, extents.y_bearing as f32);
-        (width > 0.0 && height < 0.0).then_some(Ink {
+        let mut bounds = Bounds::default();
+        let outline = self.outline_glyphs().get(GlyphId::new(glyph_id))?;
+        outline
+            .draw(&DrawOptions::new(), DrawMemory::default(), &mut bounds)
+            .ok()?;
+        let ([left, bottom], [right, top]) = bounds.sides()?;
+        (left < right && bottom < top).then_some(Ink {
             left,
-            right: left + width,
-            bottom: top + height,
+            right,
+            bottom,
             top,
         })
     }
