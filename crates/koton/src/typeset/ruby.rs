@@ -133,6 +133,36 @@ fn ruby_openings(text: &str, glyphs: &[ShapedGlyph]) -> Vec<usize> {
         .collect()
 }
 
+/// The place of a base on its line, on which the part of a longer ruby before it depends.
+#[derive(Debug, Clone, Copy)]
+enum BasePlace {
+    LineStart,
+    /// Between other clusters. The ruby can take `before` and `after` without moving them.
+    Inside {
+        before: f32,
+        after: f32,
+    },
+    LineEnd,
+    /// At the end of a line that has room for the ruby beyond the base.
+    BeforeRoom,
+}
+
+impl BasePlace {
+    /// Returns the part before the base of the length `excess` by which the ruby is longer.
+    ///
+    /// Inside a line, the spaces that the ruby adds on both sides of the base are equal.
+    fn excess_before(self, excess: f32) -> f32 {
+        match self {
+            Self::LineStart => 0.0,
+            Self::Inside { before, after } => {
+                between_zero_and(excess, (excess + before - after) / 2.0)
+            }
+            Self::LineEnd => excess,
+            Self::BeforeRoom => excess / 2.0,
+        }
+    }
+}
+
 /// The number of ruby characters by which ruby at an edge of the line may
 /// cover the kana next to its base.
 const EDGE_RUBY_OVERHANG: f32 = 1.5;
@@ -260,26 +290,28 @@ impl ClusteredParagraph {
             };
 
             let half = excess / 2.0;
-            let room = room_before(false);
-            let (before, room) = if !is_long {
-                (half, room)
-            } else if first == start {
-                (0.0, 0.0)
-            } else if !at_end {
-                // The space that is free without moving the base.
-                let free = nearest_start.map_or(room, |nearest| {
-                    between_zero_and(room, pen + current_gap - nearest)
-                });
-                (
-                    between_zero_and(excess, (excess + free - room_after) / 2.0),
-                    room,
-                )
-            } else if text_end == TextEnd::Paragraph
-                && measure.holds(pen + gap_with(half, room) + base + half)
-            {
-                (half, room)
+            let mut room = room_before(false);
+            let before = if is_long {
+                let place = if first == start {
+                    BasePlace::LineStart
+                } else if !at_end {
+                    BasePlace::Inside {
+                        before: nearest_start.map_or(room, |nearest| {
+                            between_zero_and(room, pen + current_gap - nearest)
+                        }),
+                        after: room_after,
+                    }
+                } else if text_end == TextEnd::Paragraph
+                    && measure.holds(pen + gap_with(half, room) + base + half)
+                {
+                    BasePlace::BeforeRoom
+                } else {
+                    room = room_before(true);
+                    BasePlace::LineEnd
+                };
+                place.excess_before(excess)
             } else {
-                (excess, room_before(true))
+                half
             };
             let after = excess - before;
             line.rubies.push(PlacedRuby {
@@ -379,7 +411,7 @@ fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) ->
 mod tests {
     use super::super::shape::shape_with_direction;
     use super::super::test_support::*;
-    use super::between_zero_and;
+    use super::{BasePlace, between_zero_and};
     use crate::document::Paragraph;
     use crate::font::Font;
     use harfrust::Direction;
@@ -404,6 +436,24 @@ mod tests {
                 assert_eq!(actual.to_bits(), expected.to_bits(), "{value} up to {max}");
             }
         }
+    }
+
+    #[test]
+    fn ruby_beyond_its_base_adds_equal_spaces_inside_a_line() {
+        for (before, after, expected) in [
+            (0.0, 0.0, 1.5),
+            (1.0, 1.0, 1.5),
+            (1.0, 0.0, 2.0),
+            (0.0, 0.5, 1.25),
+            (4.0, 0.0, 3.0),
+            (0.0, 4.0, 0.0),
+        ] {
+            let place = BasePlace::Inside { before, after };
+            assert_eq!(place.excess_before(3.0), expected, "{before} {after}");
+        }
+        assert_eq!(BasePlace::LineStart.excess_before(3.0), 0.0);
+        assert_eq!(BasePlace::LineEnd.excess_before(3.0), 3.0);
+        assert_eq!(BasePlace::BeforeRoom.excess_before(3.0), 1.5);
     }
 
     #[test]
