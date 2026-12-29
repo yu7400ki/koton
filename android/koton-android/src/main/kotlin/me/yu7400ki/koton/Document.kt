@@ -13,7 +13,10 @@ class Document(blocks: List<Block>) {
     val end: TextPosition
         get() = if (blocks.isEmpty()) TextPosition.Start else TextPosition(blocks.lastIndex, blocks.last().text.length)
 
-    /** A name of the content. Documents that differ only in the sizes of images have the same one. */
+    /**
+     * A name of the content. In one version of koton, equal contents have the same one, and it can change in another
+     * version. Documents that differ only in the sizes of images have the same one.
+     */
     val contentKey: String by lazy { ContentDigest().apply { blocks.forEach(::add) }.toHex() }
 
     /** Returns the block that [position] is in, or null in a document without blocks. */
@@ -70,14 +73,11 @@ class Document(blocks: List<Block>) {
 private val Block.text: String get() = (this as? Block.Paragraph)?.text.orEmpty()
 
 /** Returns whether [offset] is in a surrogate pair or between a carriage return and its line feed. */
-private fun String.hasCharacterAcross(offset: Int): Boolean {
-    if (offset !in 1 until length) {
-        return false
-    }
-    val before = this[offset - 1]
-    val after = this[offset]
-    return (before.isHighSurrogate() && after.isLowSurrogate()) || (before == '\r' && after == '\n')
-}
+private fun String.hasCharacterAcross(offset: Int): Boolean =
+    hasSurrogatePairAcross(offset) || (offset in 1 until length && this[offset - 1] == '\r' && this[offset] == '\n')
+
+private fun String.hasSurrogatePairAcross(offset: Int): Boolean =
+    offset in 1 until length && this[offset - 1].isHighSurrogate() && this[offset].isLowSurrogate()
 
 /** The hash of blocks. The length before each text and list keeps the hashes of different blocks apart. */
 private class ContentDigest {
@@ -148,7 +148,10 @@ class DocumentBuilder internal constructor() {
     internal fun build() = Document(blocks)
 }
 
-/** A `\r\n`, `\n`, or `\r` in the text ends the line there. */
+/**
+ * A `\r\n`, `\n`, or `\r` in the text ends the line there. A surrogate pair in two calls is one character with the
+ * decoration of the first call.
+ */
 class ParagraphBuilder internal constructor() {
     private val text = StringBuilder()
 
@@ -194,7 +197,12 @@ class ParagraphBuilder internal constructor() {
         }
     }
 
-    internal fun build() = Block.Paragraph(text.toString(), runs.toList())
+    internal fun build(): Block.Paragraph {
+        val text = text.toString()
+        val boundary = { offset: Int -> if (text.hasSurrogatePairAcross(offset)) offset + 1 else offset }
+        val runs = runs.map { TextRun(boundary(it.start), boundary(it.end), it.ruby, it.emphasis) }
+        return Block.Paragraph(text, runs.filter { it.isDecorated || it.start < it.end })
+    }
 }
 
 abstract class Block internal constructor() {

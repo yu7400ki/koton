@@ -275,27 +275,6 @@ fn the_tables_have_the_values_of_the_layout() {
 }
 
 #[test]
-fn the_lines_of_a_paragraph_have_all_of_its_text() {
-    for (layout, expected) in layouts(SERIF) {
-        let lines = layout.tables().lines;
-        for (block, content) in expected.document().blocks().iter().enumerate() {
-            let length = match content {
-                Block::Paragraph(paragraph) => paragraph.as_str().encode_utf16().count(),
-                Block::PageBreak => continue,
-                _ => 0,
-            };
-            let mut end = 0;
-            for line in lines.iter().filter(|line| line.block as usize == block) {
-                assert_eq!(line.start, end);
-                assert!(line.start <= line.end);
-                end = line.end;
-            }
-            assert_eq!(end as usize, length, "block {block}");
-        }
-    }
-}
-
-#[test]
 fn the_glyphs_are_those_of_the_layout() {
     let mut turned = 0;
     for (layout, expected) in layouts(SERIF) {
@@ -411,6 +390,32 @@ fn a_position_outside_the_document_stands_for_the_nearest_one() {
     for (block, offset) in [(5, u32::MAX), (6, 0), (u32::MAX, u32::MAX)] {
         let caret = layout.caret(FfiPosition { block, offset });
         assert_eq!(caret, end.map(FfiLineRect::from));
+    }
+}
+
+#[test]
+fn a_surrogate_pair_beside_a_decoration_is_one_character() {
+    let font = font(COMPLETE);
+    for frame in FRAMES {
+        let runs = vec![
+            run("川𠮷", Some("かわ"), None),
+            run("𠮷", None, Some(FfiEmphasis::Standard)),
+            run("山", None, None),
+        ];
+        let blocks = vec![FfiBlock::Paragraph { runs }];
+        let layout = FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, frame);
+        let layout = layout.expect("a layout");
+        let at = |offset| FfiPosition { block: 0, offset };
+        for (inside, start) in [(2, 1), (4, 3)] {
+            assert_eq!(layout.caret(at(inside)), layout.caret(at(start)));
+        }
+        for step in 0..100 {
+            let distance = step as f32;
+            let hit = layout.hit_test(0, distance, distance).expect("a hit");
+            for position in [hit.position, hit.character_start, hit.character_end] {
+                assert!([0, 1, 3, 5, 6].contains(&position.offset), "{position:?}");
+            }
+        }
     }
 }
 

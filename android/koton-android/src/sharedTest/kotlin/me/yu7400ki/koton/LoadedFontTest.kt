@@ -165,9 +165,8 @@ class LoadedFontTest {
         val layout = loadTestFont().layOut(document, options, frame)
 
         assertEquals(TextPosition(0, 7), layout.hitTest(0, 1000f, layout.lines[0].rect.centerY())?.position)
-        // The surrogates around offset 5 are a pair in the document, but two characters of different runs in the layout.
-        assertEquals(layout.caret(TextPosition(0, 4))?.rect, layout.caret(TextPosition(0, 5))?.rect)
-        assertEquals(setOf(0xFFFD), layout.missingCharacters.map { it.codePoint }.toSet())
+        // The pair in two calls is one character, which the font lacks.
+        assertEquals(setOf(0xFFFD, 0x20BB7), layout.missingCharacters.map { it.codePoint }.toSet())
     }
 
     private fun load(source: FontSource) = LoadedFont.load(source)

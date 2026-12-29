@@ -25,6 +25,25 @@ class PlacesTest {
     }
 
     @Test
+    fun surrogatePairsInTwoRunsMakeTheRecordedDocument() {
+        val paragraph = recorded.first().first.document.blocks.first() as Block.Paragraph
+        val runs = paragraph.runs
+        val ends = runs.map { if (paragraph.text[it.end - 1].isLowSurrogate()) it.end - 1 else it.end }
+        val divided =
+            buildDocument {
+                paragraph {
+                    for ((index, run) in runs.withIndex()) {
+                        val base = paragraph.text.substring(if (index == 0) 0 else ends[index - 1], ends[index])
+                        decorated(run.emphasis) { ruby(base, run.ruby?.text.orEmpty()) }
+                    }
+                }
+            }
+
+        assertTrue(ends != runs.map { it.end })
+        assertEquals(paragraph, divided.blocks.single())
+    }
+
+    @Test
     fun linesAreThoseOfRust() {
         for ((layout, places) in recorded) {
             val lines = layout.lines.map { listOf<Number>(it.page, it.block) + it.range.numbers() + it.rect.numbers() }

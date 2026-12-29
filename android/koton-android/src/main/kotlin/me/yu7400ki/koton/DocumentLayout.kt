@@ -93,7 +93,10 @@ class DocumentLayout internal constructor(
         return if (first <= last) PositionRange(this.lines[first].range.start, this.lines[last].range.end) else null
     }
 
-    /** Returns the lines of a continuous frame of which a part is between [top] and [bottom]. */
+    /**
+     * Returns the lines of a continuous frame of which a part is between [top] and [bottom], or an empty range for
+     * pages. The annotation band is a part of its line. A line that only touches [top] or [bottom] is outside.
+     */
     fun linesBetween(top: Float, bottom: Float): IntRange {
         if (!frame.isContinuous || !(top < bottom)) {
             return IntRange.EMPTY

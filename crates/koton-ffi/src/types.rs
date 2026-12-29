@@ -107,12 +107,11 @@ pub struct FfiTables {
     pub missing: Vec<FfiMissingCharacter>,
 }
 
-/// A line with the characters of `block` from `start` to `end`, in UTF-16 units.
+/// A line that starts after `start` UTF-16 units of `block`.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiLine {
     pub block: u32,
     pub start: u32,
-    pub end: u32,
     pub rect: FfiRect,
 }
 

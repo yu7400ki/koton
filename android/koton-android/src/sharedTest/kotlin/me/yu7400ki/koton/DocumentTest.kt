@@ -117,6 +117,39 @@ class DocumentTest {
     }
 
     @Test
+    fun aSurrogatePairInTwoCallsHasTheDecorationOfTheFirst() {
+        val (high, low) = "𠮷".map { it.toString() }
+        val mark = EmphasisMark.Standard
+
+        val divided =
+            runsOf {
+                text("一$high")
+                emphasis("${low}二$high")
+                ruby("", "に")
+                ruby(low, "は")
+                text("三")
+            }
+        assertEquals(
+            listOf(
+                TextRun(0, 3, null, null),
+                TextRun(3, 6, null, mark),
+                TextRun(6, 6, Ruby("に"), null),
+                TextRun(6, 6, Ruby("は"), null),
+                TextRun(6, 7, null, null),
+            ),
+            divided,
+        )
+
+        val onlyHalf =
+            runsOf {
+                ruby(high, "に")
+                text(low)
+                emphasis("一")
+            }
+        assertEquals(listOf(TextRun(0, 2, Ruby("に"), null), TextRun(2, 3, null, mark)), onlyHalf)
+    }
+
+    @Test
     fun aDecorationEndsWithAnExceptionOfItsBlock() {
         val runs =
             runsOf {

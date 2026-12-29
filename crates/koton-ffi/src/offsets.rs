@@ -72,15 +72,6 @@ impl<'a> Utf16Cursor<'a> {
         to_u32(self.units)
     }
 
-    /// Returns the UTF-16 units of the block of the last position.
-    pub(crate) fn end_offset(&mut self) -> u32 {
-        let block = self.position.block;
-        self.offset(TextPosition {
-            block,
-            offset: text_of(self.document, block).len(),
-        })
-    }
-
     pub(crate) fn position(&mut self, position: TextPosition) -> FfiPosition {
         FfiPosition {
             block: to_u32(position.block),

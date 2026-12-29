@@ -203,18 +203,9 @@ impl FfiLayout {
 }
 
 fn ffi_line(line: Line<'_>, cursor: &mut Utf16Cursor<'_>) -> FfiLine {
-    let (start, end) = (line.range().start(), line.range().end());
-    let start_offset = cursor.offset(start);
-    // The range of the last line of a block ends at the start of the next one.
-    let end_offset = if end.block == start.block {
-        cursor.offset(end)
-    } else {
-        cursor.end_offset()
-    };
     FfiLine {
         block: to_u32(line.block()),
-        start: start_offset,
-        end: end_offset,
+        start: cursor.offset(line.range().start()),
         rect: line.rect().into(),
     }
 }
