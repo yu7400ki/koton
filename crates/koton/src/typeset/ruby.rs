@@ -165,10 +165,14 @@ enum BasePlace {
 impl BasePlace {
     /// Returns the part before the base of the length `excess` by which the ruby is longer.
     ///
-    /// Inside a line, the spaces that the ruby adds on both sides of the base are equal.
-    fn excess_before(self, excess: f32) -> f32 {
+    /// Inside a line, the ruby is in the center of the base when it adds at most `tolerance` to a
+    /// space beside the base. Otherwise, the spaces that it adds on both sides are equal.
+    fn excess_before(self, excess: f32, tolerance: f32) -> f32 {
         match self {
             Self::LineStart => 0.0,
+            Self::Inside { before, after } if excess / 2.0 <= before.min(after) + tolerance => {
+                excess / 2.0
+            }
             Self::Inside { before, after } => {
                 between_zero_and(excess, (excess + before - after) / 2.0)
             }
@@ -324,7 +328,7 @@ impl ClusteredParagraph {
                         after: room_after,
                     }
                 };
-                place.excess_before(excess)
+                place.excess_before(excess, measure.tolerance())
             } else {
                 half
             };
@@ -464,15 +468,23 @@ mod tests {
             (1.0, 1.0, 1.5),
             (1.0, 0.0, 2.0),
             (0.0, 0.5, 1.25),
+            (1.75, 4.0, 1.5),
+            (4.0, 1.5, 1.5),
+            (1.375, 4.0, 1.5),
+            (1.25, 4.0, 0.125),
             (4.0, 0.0, 3.0),
             (0.0, 4.0, 0.0),
         ] {
             let place = BasePlace::Inside { before, after };
-            assert_eq!(place.excess_before(3.0), expected, "{before} {after}");
+            assert_eq!(
+                place.excess_before(3.0, 0.125),
+                expected,
+                "{before} {after}"
+            );
         }
-        assert_eq!(BasePlace::LineStart.excess_before(3.0), 0.0);
-        assert_eq!(BasePlace::LineEnd.excess_before(3.0), 3.0);
-        assert_eq!(BasePlace::BesideRoom.excess_before(3.0), 1.5);
+        assert_eq!(BasePlace::LineStart.excess_before(3.0, 0.0), 0.0);
+        assert_eq!(BasePlace::LineEnd.excess_before(3.0, 0.0), 3.0);
+        assert_eq!(BasePlace::BesideRoom.excess_before(3.0, 0.0), 1.5);
     }
 
     #[test]
@@ -1173,6 +1185,33 @@ mod tests {
             &[0.0, 20.0, 40.0],
             &[16.0, 24.0, 32.0, 40.0],
         );
+    }
+
+    #[test]
+    fn long_ruby_that_adds_no_space_is_centered_over_its_base() {
+        // The space beside the word has less room for the ruby than the kana.
+        for (before, after) in [("iPhone", "の"), ("の", "iPhone")] {
+            let ruby = Paragraph::new()
+                .text(before)
+                .ruby("形", "かたち")
+                .text(after);
+            let plain = Paragraph::new().text(before).text("形").text(after);
+            for font in test_fonts() {
+                for vertical in [false, true] {
+                    let [body, annotation] = starts_along_line(&font, &ruby, vertical);
+                    let [expected, _] = starts_along_line(&font, &plain, vertical);
+                    let context = format!("{before} vertical {vertical}");
+                    for (start, expected) in body.iter().zip(&expected) {
+                        assert!((start - expected).abs() < 0.01, "{context}: {body:?}");
+                    }
+                    let base = if after == "の" { body.len() - 2 } else { 1 };
+                    for (start, distance) in annotation.iter().zip([-4.0, 4.0, 12.0]) {
+                        let distance = distance - (start - body[base]);
+                        assert!(distance.abs() < 0.01, "{context}: {annotation:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
