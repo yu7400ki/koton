@@ -1,8 +1,9 @@
 //! What holds for the lines and the images of every frame.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions, Paragraph,
-    Point, PositionRange, Rect, TextPosition, WritingMode,
+    Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions,
+    LineAdjustment, Paragraph, Point, PositionRange, Rect, TextAlignment, TextOrientation,
+    TextPosition, WritingMode,
 };
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
@@ -67,6 +68,132 @@ fn check_ranges(document: &Document, layout: &Layout, context: &str) {
         assert_eq!(starts.first().copied(), first, "{context}: block {block}");
         if matches!(content, Block::Image(_)) {
             assert_eq!(starts.len(), 1, "{context}: block {block}");
+        }
+    }
+}
+
+#[test]
+fn lines_without_a_common_end_ignore_how_others_reach_it() {
+    let mut random = Random::new(12);
+    let font = serif();
+    for index in 0..100 {
+        let options = random.options().with_alignment(TextAlignment::Start);
+        let document = random.document(options.font_size());
+        for frame in random.frames(options.font_size()) {
+            let expected = lines(&lay_out(&document, &font, &options, frame));
+            for adjustment in [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst] {
+                for hangs in [false, true] {
+                    let options = options
+                        .clone()
+                        .with_line_adjustment(adjustment)
+                        .with_hanging_punctuation(hangs);
+                    let layout = lay_out(&document, &font, &options, frame);
+                    assert!(lines(&layout) == expected, "document {index} {frame:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn orientations_change_vertical_lines_only() {
+    let mut random = Random::new(13);
+    let font = serif();
+    let mut changed = 0;
+    for _ in 0..200 {
+        let options = random.options();
+        let document = random.document(options.font_size());
+        let blocks = document.blocks().iter().cloned();
+        let turned: Document = blocks
+            .map(|block| match block {
+                Block::Paragraph(paragraph) => {
+                    let text = paragraph.as_str();
+                    let runs = paragraph.runs().iter().cloned();
+                    runs.fold(Paragraph::new(), |paragraph, mut run| {
+                        let orientation = &mut run.decoration.orientation;
+                        *orientation = orientation.map(|_| TextOrientation::Sideways);
+                        paragraph.decorated(&text[run.bytes], run.decoration)
+                    })
+                    .into()
+                }
+                block => block,
+            })
+            .collect();
+        for frame in random.frames(options.font_size()) {
+            let layouts =
+                [&document, &turned].map(|document| lay_out(document, &font, &options, frame));
+            let is_equal = lines(&layouts[0]) == lines(&layouts[1]);
+            if frame.writing_mode() == WritingMode::HorizontalTb {
+                assert!(is_equal, "{frame:?}");
+            } else {
+                changed += usize::from(!is_equal);
+            }
+        }
+    }
+    assert!(changed > 0);
+}
+
+#[test]
+fn japanese_lines_end_at_the_same_characters_in_both_writing_modes() {
+    let mut random = Random::new(5);
+    let fonts = fonts();
+    for index in 0..1500 {
+        let font = &fonts[index % 2].1;
+        let options = random.options();
+        let document = Document::from_iter([random.japanese_paragraph().into()]);
+        let characters = 1 + random.below(30) as u32;
+        let [horizontal, vertical] = MODES.map(|mode| {
+            let layout = lay_out(&document, font, &options, Frame::grid(mode, characters, 10));
+            let ranges: Vec<PositionRange> = layout.lines().map(|line| line.range()).collect();
+            ranges
+        });
+        assert_eq!(
+            horizontal, vertical,
+            "{document:?} at {characters} with {options:?}"
+        );
+    }
+}
+
+#[test]
+fn twice_the_lengths_give_the_same_lines_twice_as_large() {
+    let mut random = Random::new(6);
+    let fonts = fonts();
+    for index in 0..400 {
+        let font = &fonts[index % 2].1;
+        let blocks = random.paragraphs().into_iter().map(Block::from);
+        let document: Document = blocks.collect();
+        let options = random.options();
+        let font_size = options.font_size();
+        let larger = LayoutOptions::new(2.0 * font_size)
+            .with_line_height(2.0 * options.line_height())
+            .with_alignment(options.alignment())
+            .with_line_adjustment(options.line_adjustment())
+            .with_hanging_punctuation(options.hanging_punctuation());
+        let mut length = || font_size * (1.0 + 30.0 * random.fraction());
+        let (width, height) = (length(), length());
+        for mode in MODES {
+            let [layout, double] = [(&options, 1.0), (&larger, 2.0)].map(|(options, scale)| {
+                let frame = Frame::page(mode, scale * width, scale * height);
+                lay_out(&document, font, options, frame)
+            });
+            let context = format!("{document:?} at {width} by {height}, {mode:?}, {options:?}");
+            let ranges = |layout: &Layout| -> Vec<(usize, PositionRange)> {
+                let lines = layout.lines();
+                lines.map(|line| (line.page(), line.range())).collect()
+            };
+            assert_eq!(ranges(&layout), ranges(&double), "{context}");
+            for (line, double) in lines(&layout).iter().zip(&lines(&double)) {
+                assert_eq!(line.1.len(), double.1.len(), "{context}");
+                for ((id, origin), (double_id, double)) in line.1.iter().zip(&double.1) {
+                    let tolerance = 1e-3 * font_size.max(1.0);
+                    let is_twice = (2.0 * origin.x - double.x).abs() < tolerance
+                        && (2.0 * origin.y - double.y).abs() < tolerance;
+                    assert!(
+                        id == double_id && is_twice,
+                        "{context}: {origin:?} {double:?}"
+                    );
+                }
+            }
         }
     }
 }

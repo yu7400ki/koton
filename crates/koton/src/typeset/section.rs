@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use icu_segmenter::LineSegmenterBorrowed;
 
-use super::line::Measure;
+use super::line::{Justification, Measure};
 use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph};
 use super::style::TextStyle;
 use crate::document::{Paragraph, find_line_end};
@@ -74,11 +74,12 @@ pub(crate) fn compose_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
     measure: Measure,
+    justification: Option<Justification>,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let mut composed = ComposedParagraph::default();
     for section in sections(paragraph) {
-        let lines = break_paragraph(style, &section.paragraph, measure, segmenter);
+        let lines = break_paragraph(style, &section.paragraph, measure, justification, segmenter);
         composed.append(lines, section.start);
         if let (Some(line_end), Some(line)) = (section.line_end, composed.lines.last_mut()) {
             line.characters.push(LineCharacter {
@@ -178,7 +179,13 @@ mod tests {
             let segmenter = super::super::line_break::line_segmenter();
             format!(
                 "{:?}",
-                compose_paragraph(style, &paragraph, measure, segmenter)
+                compose_paragraph(
+                    style,
+                    &paragraph,
+                    measure,
+                    Some(Justification::default()),
+                    segmenter,
+                )
             )
         };
         assert_eq!(compose("や\r\nま\n"), compose("やま"));

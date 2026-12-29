@@ -1,8 +1,8 @@
 //! The fonts and the documents of `fixtures`.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions, Paragraph,
-    Size, WritingMode,
+    Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
+    LineAdjustment, Paragraph, Size, TextAlignment, TextOrientation, WritingMode,
 };
 use serde_json::Value;
 
@@ -15,7 +15,7 @@ pub fn fonts() -> [(&'static str, Font); 2] {
 }
 
 /// Returns the fonts of boxes, most of which lack one part each.
-pub fn minimal_fonts() -> [(&'static str, Font); 21] {
+pub fn minimal_fonts() -> [(&'static str, Font); 22] {
     macro_rules! minimal {
         ($($name:literal)*) => {
             [$((
@@ -27,7 +27,8 @@ pub fn minimal_fonts() -> [(&'static str, Font); 21] {
     let fonts = minimal![
         "complete.ttf"
         "no-sesame-mark.ttf"
-        "no-sesame-marks.ttf"
+        "no-bullet.ttf"
+        "no-emphasis-marks.ttf"
         "no-dash.ttf"
         "no-dash-characters.ttf"
         "no-bar.ttf"
@@ -169,12 +170,61 @@ fn document_of_substitutes() -> Document {
     ])
 }
 
+/// Returns a document with words of every orientation in vertical lines.
+fn document_of_words() -> Document {
+    let upright = Decoration::new().with_orientation(TextOrientation::Upright);
+    let sideways = Decoration::new().with_orientation(TextOrientation::Sideways);
+    let paragraph = Paragraph::from("1か12か312か2026か12345か-5か1.5か50%か12℃か312!か!!!か")
+        .text("か A かVAVAかAVかinfoか12 1かＡＷ２か１２％か")
+        .decorated("AV-12", upright.clone())
+        .text("か-")
+        .decorated("12", upright)
+        .text("%かVA")
+        .decorated("AV2", sideways)
+        .text("か");
+    let ruby = [
+        "12",
+        "か12!か",
+        "2026",
+        "VA",
+        "V×A",
+        "5%",
+        "info",
+        "かinfo",
+        "12345",
+        "A",
+    ];
+    let with_ruby = ruby.into_iter().fold(Paragraph::new(), |paragraph, ruby| {
+        paragraph.ruby("山川山", ruby).text("か")
+    });
+    Document::from_iter([paragraph.into(), with_ruby.into()])
+}
+
+/// Returns a document with rubies that are shorter and longer than their bases.
+fn document_of_rubies() -> Document {
+    let paragraph = Paragraph::new()
+        .ruby("山川", "かきかきかか")
+        .text("山か")
+        .ruby("川", "かきかき")
+        .text("か")
+        .ruby("山川山川", "かき")
+        .ruby("か", "かきか")
+        .ruby("山か山", "かきかきかきか")
+        .text("。山")
+        .ruby("山、川", "かきかきかきか")
+        .text("山か")
+        .ruby("山川", "かきかきか");
+    Document::from_iter([paragraph.into()])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
         name: format!("{document} {} {frame:?}", font.0),
         document: match document {
             "blocks" => document_of_all_blocks(),
+            "words" => document_of_words(),
+            "rubies" => document_of_rubies(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -185,10 +235,47 @@ fn written_cases() -> Vec<Case> {
         [WritingMode::HorizontalTb, WritingMode::VerticalRl].map(|mode| Frame::grid(mode, 8, 6));
     let frames = grids.into_iter().chain([Frame::continuous(130.0)]);
     let blocks = frames.map(|frame| case("blocks", ("serif", serif()), frame));
+    let words = grids.into_iter().flat_map(|frame| {
+        [("serif", serif()), ("sans", sans())].map(|font| case("words", font, frame))
+    });
+    let rubies = grids.map(|frame| case("rubies", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
-    blocks.chain(substitutes).collect()
+    blocks
+        .chain(substitutes)
+        .chain(words)
+        .chain(rubies)
+        .collect()
+}
+
+/// Returns the sample document with the options that differ from the default ones.
+fn option_cases() -> Vec<Case> {
+    let options = LayoutOptions::new(16.0).with_line_height(24.0);
+    let settings = [
+        (
+            "shrink-first",
+            options
+                .clone()
+                .with_line_adjustment(LineAdjustment::ShrinkFirst),
+        ),
+        (
+            "no-hanging",
+            options.clone().with_hanging_punctuation(false),
+        ),
+        ("start", options.with_alignment(TextAlignment::Start)),
+    ];
+    let modes = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
+    let cases = settings.into_iter().flat_map(|(name, options)| {
+        modes.map(|mode| Case {
+            name: format!("sample-document serif {mode:?} {name}"),
+            document: sample_document(),
+            font: serif(),
+            options: options.clone(),
+            frame: Frame::grid(mode, 9, 12),
+        })
+    });
+    cases.collect()
 }
 
 /// Returns the documents of `fixtures` and of this file with their conditions.
@@ -233,5 +320,6 @@ pub fn cases() -> Vec<Case> {
         ));
     }
     cases.extend(written_cases());
+    cases.extend(option_cases());
     cases
 }

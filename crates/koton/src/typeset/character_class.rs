@@ -25,10 +25,10 @@ pub(super) enum CharacterClass {
     IdeographicSpace,
     Kana,
     Ideograph,
-    /// Full-width digits and Latin letters.
+    /// Full-width letters and digits in a horizontal line.
     FullWidthWestern,
-    /// Digits standing upright in a vertical line.
-    UprightDigits,
+    /// Half-width letters and digits that stand upright in a vertical line.
+    UprightWestern,
     Symbol,
     /// Letters and digits of Western text.
     Western,
@@ -109,8 +109,12 @@ pub(super) fn is_western(character: char) -> bool {
         || (!character.is_ascii()
             && CodePointSetData::new::<Alphabetic>().contains(character)
             && !is_japanese_width(character)
-            && CodePointMapData::<VerticalOrientation>::new().get(character)
-                == VerticalOrientation::Rotated)
+            && is_rotated(character))
+}
+
+/// Returns whether `character` lies on its side in a vertical line by its Unicode property.
+pub(super) fn is_rotated(character: char) -> bool {
+    CodePointMapData::<VerticalOrientation>::new().get(character) == VerticalOrientation::Rotated
 }
 
 fn is_kana(character: char) -> bool {
@@ -131,6 +135,12 @@ pub(super) fn is_unit(character: char) -> bool {
     matches!(character,
         '℃' | '℉' | '％' | '‰' | '‱' | '°' | '′' | '″' | 'ℓ'
             | '\u{3371}'..='\u{337A}' | '\u{3380}'..='\u{33DF}' | '\u{33FF}')
+}
+
+/// Returns whether `character` is the symbol of a unit after a digit of half or full width.
+pub(super) fn is_unit_of_number(before: Option<char>, character: char) -> bool {
+    let is_digit = |before: char| before.is_ascii_digit() || matches!(before, '０'..='９');
+    is_unit(character) && before.is_some_and(is_digit)
 }
 
 fn is_full_width_western(character: char) -> bool {
@@ -170,7 +180,10 @@ pub(super) fn classify(
         _ if HYPHENS.contains(character) => Hyphen,
         _ if is_ellipsis(character) || is_box_drawing(character) => Inseparable,
         _ if is_kana(character) => Kana,
-        _ if is_full_width_western(character) => FullWidthWestern,
+        // Upright, they stand like ideographs.
+        _ if is_full_width_western(character) && mode == WritingMode::HorizontalTb => {
+            FullWidthWestern
+        }
         _ if is_japanese_width(character) => Ideograph,
         _ if character.is_whitespace() => WesternSpace,
         _ if WESTERN_OPENING.contains(character) => WesternOpening,
@@ -178,6 +191,20 @@ pub(super) fn classify(
         _ if character.is_ascii_punctuation() => WesternMark,
         _ if is_western(character) => Western,
         _ => Symbol,
+    }
+}
+
+/// Returns the class of the cluster that starts with `character` and stands upright in a vertical
+/// line, between the characters `before` and `after` it.
+pub(super) fn classify_upright(
+    character: char,
+    before: Option<char>,
+    after: Option<char>,
+) -> CharacterClass {
+    match classify(character, before, after, WritingMode::VerticalRl) {
+        _ if matches!(character, '!' | '?') => CharacterClass::Dividing,
+        CharacterClass::Western => CharacterClass::UprightWestern,
+        class => class,
     }
 }
 
@@ -217,6 +244,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn characters_have_the_classes_of_their_shapes_and_scripts() {
+        use CharacterClass::*;
+        let class = |character, mode| classify(character, None, None, mode);
+        for (expected, characters) in [
+            (Opening, "「『（［｛〔【〈《〝〘〖｟"),
+            (Closing, "」』）］｝〕】〉》〟〙〗｠"),
+            (Comma, "、，"),
+            (FullStop, "。．"),
+            (MiddleDot, "・："),
+            (Dividing, "！？‼⁇⁈⁉"),
+            (Hyphen, "〜～゠｢｣､｡･"),
+            (Inseparable, "…‥⋯\u{2500}\u{2501}\u{2588}\u{259F}"),
+            (IdeographicSpace, "\u{3000}"),
+            (Kana, "あっんアヶーｱﾞ\u{31F0}"),
+            (Ideograph, "漢々〆㍿〒￥／\u{20BB7}"),
+            (Western, "aZ09éΩж"),
+            (WesternOpening, "([{"),
+            (WesternClosing, ")]},.:;!?"),
+            (WesternMark, "\"'#$%&*+-/<=>@\\^_`|~“”‘’"),
+            (WesternSpace, " \u{A0}\u{2003}\u{2009}"),
+            (Symbol, "①→★♪−"),
+        ] {
+            for character in characters.chars() {
+                for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                    assert_eq!(class(character, mode), expected, "{character:?} {mode:?}");
+                }
+            }
+        }
+        assert_eq!(class('；', WritingMode::HorizontalTb), MiddleDot);
+        assert_eq!(class('；', WritingMode::VerticalRl), Hyphen);
+        for character in "０９ＡＺａｚ".chars() {
+            assert_eq!(
+                class(character, WritingMode::HorizontalTb),
+                FullWidthWestern
+            );
+            assert_eq!(class(character, WritingMode::VerticalRl), Ideograph);
+        }
+    }
+
+    #[test]
+    fn symbols_of_units_belong_to_half_width_numbers() {
+        let units = "℃℉％‰‱°′″ℓ\u{3371}\u{337A}\u{3380}\u{33DF}\u{33FF}";
+        for unit in units.chars() {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let after = |before| classify(unit, Some(before), None, mode);
+                assert_eq!(after('5'), CharacterClass::WesternMark, "{unit}");
+                assert_ne!(after('あ'), CharacterClass::WesternMark, "{unit}");
+                assert_ne!(after('５'), CharacterClass::WesternMark, "{unit}");
+            }
+            assert!(is_unit_of_number(Some('５'), unit), "{unit}");
+            assert!(!is_unit_of_number(Some('a'), unit), "{unit}");
+        }
+        assert!(!is_unit_of_number(Some('5'), '年'));
+        assert!(!is_unit_of_number(Some('5'), '\u{337B}'));
+    }
+
+    #[test]
     fn dashes_between_western_letters_are_not_japanese() {
         let dashes = |text: &str| japanese_dashes(&text.chars().collect::<Vec<_>>());
         assert_eq!(dashes("あ——い"), [false, true, true, false]);
@@ -248,6 +332,7 @@ mod tests {
             let spacing = |character| Spacing {
                 class: classify(character, None, None, WritingMode::HorizontalTb),
                 has_own_space: false,
+                is_unit_of_number: false,
             };
             gap_between(spacing(before), spacing(after)).natural
         };

@@ -222,6 +222,9 @@ pub struct Decoration {
     pub ruby: Option<Ruby>,
     /// The mark beside each character.
     pub emphasis: Option<Emphasis>,
+    /// How letters, digits, and signs of half the width stand in vertical lines. With `None`, it
+    /// depends on the word that they are in.
+    pub orientation: Option<TextOrientation>,
 }
 
 impl Decoration {
@@ -239,6 +242,12 @@ impl Decoration {
     /// Sets the emphasis mark.
     pub fn with_emphasis(mut self, emphasis: Emphasis) -> Self {
         self.emphasis = Some(emphasis);
+        self
+    }
+
+    /// Sets how letters, digits, and signs of half the width stand in vertical lines.
+    pub fn with_orientation(mut self, orientation: TextOrientation) -> Self {
+        self.orientation = Some(orientation);
         self
     }
 }
@@ -263,6 +272,16 @@ impl Ruby {
 pub enum Emphasis {
     /// The usual mark of the writing mode: `﹅` in vertical lines, and `•` in horizontal ones.
     Standard,
+}
+
+/// How letters, digits, and signs of half the width stand in a vertical line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TextOrientation {
+    /// Upright, one below another.
+    Upright,
+    /// Turned clockwise by 90 degrees.
+    Sideways,
 }
 
 /// An image between two paragraphs.

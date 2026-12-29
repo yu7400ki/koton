@@ -3,8 +3,9 @@
 use std::fmt;
 
 use koton::{
-    Decoration, Document, Emphasis, Frame, Image, LayoutError, LayoutOptions, Metrics, Orientation,
-    Paragraph, Rect, Role, Size, Substitution, WritingMode,
+    Decoration, Document, Emphasis, Frame, Image, LayoutError, LayoutOptions, LineAdjustment,
+    Metrics, Orientation, Paragraph, Rect, Role, Size, Substitution, TextAlignment,
+    TextOrientation, WritingMode,
 };
 
 use crate::offsets::to_u32;
@@ -19,6 +20,21 @@ pub struct FfiVariation {
 pub struct FfiOptions {
     pub font_size: f32,
     pub line_height: f32,
+    pub alignment: FfiAlignment,
+    pub adjustment: FfiAdjustment,
+    pub hanging_punctuation: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiAlignment {
+    Justify,
+    Start,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiAdjustment {
+    LeastChange,
+    ShrinkFirst,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -61,11 +77,19 @@ pub struct FfiRun {
     pub text: String,
     pub ruby: Option<String>,
     pub emphasis: Option<FfiEmphasis>,
+    /// `None` leaves the orientation to the rules for words.
+    pub orientation: Option<FfiTextOrientation>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum FfiEmphasis {
     Standard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiTextOrientation {
+    Upright,
+    Sideways,
 }
 
 /// `offset` counts UTF-16 units.
@@ -178,7 +202,7 @@ pub struct FfiLineRect {
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum FfiSubstitution {
-    SesameMark,
+    EmphasisMark,
     Dash,
     LongDash,
     VerticalForms,
@@ -237,7 +261,46 @@ impl From<LayoutError> for FfiError {
 
 impl From<FfiOptions> for LayoutOptions {
     fn from(options: FfiOptions) -> Self {
-        Self::new(options.font_size).with_line_height(options.line_height)
+        Self::new(options.font_size)
+            .with_line_height(options.line_height)
+            .with_alignment(options.alignment.into())
+            .with_line_adjustment(options.adjustment.into())
+            .with_hanging_punctuation(options.hanging_punctuation)
+    }
+}
+
+impl From<FfiAlignment> for TextAlignment {
+    fn from(alignment: FfiAlignment) -> Self {
+        match alignment {
+            FfiAlignment::Justify => Self::Justify,
+            FfiAlignment::Start => Self::Start,
+        }
+    }
+}
+
+impl From<FfiAdjustment> for LineAdjustment {
+    fn from(adjustment: FfiAdjustment) -> Self {
+        match adjustment {
+            FfiAdjustment::LeastChange => Self::LeastChange,
+            FfiAdjustment::ShrinkFirst => Self::ShrinkFirst,
+        }
+    }
+}
+
+impl From<FfiEmphasis> for Emphasis {
+    fn from(emphasis: FfiEmphasis) -> Self {
+        match emphasis {
+            FfiEmphasis::Standard => Self::Standard,
+        }
+    }
+}
+
+impl From<FfiTextOrientation> for TextOrientation {
+    fn from(orientation: FfiTextOrientation) -> Self {
+        match orientation {
+            FfiTextOrientation::Upright => Self::Upright,
+            FfiTextOrientation::Sideways => Self::Sideways,
+        }
     }
 }
 
@@ -296,8 +359,11 @@ fn with_run(paragraph: Paragraph, run: FfiRun) -> Paragraph {
     if let Some(ruby) = run.ruby {
         decoration = decoration.with_ruby(&ruby);
     }
-    if let Some(FfiEmphasis::Standard) = run.emphasis {
-        decoration = decoration.with_emphasis(Emphasis::Standard);
+    if let Some(emphasis) = run.emphasis {
+        decoration = decoration.with_emphasis(emphasis.into());
+    }
+    if let Some(orientation) = run.orientation {
+        decoration = decoration.with_orientation(orientation.into());
     }
     paragraph.decorated(&run.text, decoration)
 }
@@ -357,7 +423,7 @@ impl From<Orientation> for FfiOrientation {
 impl FfiSubstitution {
     pub(crate) fn of(substitution: Substitution) -> Option<Self> {
         Some(match substitution {
-            Substitution::SesameMark => Self::SesameMark,
+            Substitution::EmphasisMark => Self::EmphasisMark,
             Substitution::Dash => Self::Dash,
             Substitution::LongDash => Self::LongDash,
             Substitution::VerticalForms => Self::VerticalForms,

@@ -1,6 +1,8 @@
 package me.yu7400ki.koton
 
 import android.graphics.RectF
+import me.yu7400ki.koton.ffi.FfiAdjustment
+import me.yu7400ki.koton.ffi.FfiAlignment
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiEmphasis
 import me.yu7400ki.koton.ffi.FfiLineRect
@@ -9,6 +11,7 @@ import me.yu7400ki.koton.ffi.FfiOptions
 import me.yu7400ki.koton.ffi.FfiPosition
 import me.yu7400ki.koton.ffi.FfiRect
 import me.yu7400ki.koton.ffi.FfiRun
+import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiWritingMode
 
 internal fun Document.toFfi(): List<FfiBlock> = blocks.map { it.toFfi() }
@@ -27,11 +30,20 @@ private fun Block.toFfi(): FfiBlock = when (this) {
     }
 }
 
-private fun TextRun.toFfi(text: String): FfiRun =
-    FfiRun(text.replaceLoneSurrogates(), ruby?.text?.replaceLoneSurrogates(), emphasis?.toFfi())
+private fun TextRun.toFfi(text: String): FfiRun = FfiRun(
+    text.replaceLoneSurrogates(),
+    ruby?.text?.replaceLoneSurrogates(),
+    emphasis?.toFfi(),
+    orientation?.toFfi()
+)
 
 internal fun EmphasisMark.toFfi(): FfiEmphasis = when (this) {
     EmphasisMark.Standard -> FfiEmphasis.STANDARD
+}
+
+internal fun TextOrientation.toFfi(): FfiTextOrientation = when (this) {
+    TextOrientation.Upright -> FfiTextOrientation.UPRIGHT
+    TextOrientation.Sideways -> FfiTextOrientation.SIDEWAYS
 }
 
 /** Replaces each surrogate without its counterpart by U+FFFD, which has the same length. */
@@ -50,7 +62,18 @@ internal fun String.replaceLoneSurrogates(): String {
     return String(CharArray(length) { if (isLone(it)) '\uFFFD' else this[it] })
 }
 
-internal fun LayoutOptions.toFfi(): FfiOptions = FfiOptions(fontSize, lineHeight)
+internal fun LayoutOptions.toFfi(): FfiOptions =
+    FfiOptions(fontSize, lineHeight, alignment.toFfi(), lineAdjustment.toFfi(), hangingPunctuation)
+
+internal fun TextAlignment.toFfi(): FfiAlignment = when (this) {
+    TextAlignment.Justify -> FfiAlignment.JUSTIFY
+    TextAlignment.Start -> FfiAlignment.START
+}
+
+internal fun LineAdjustment.toFfi(): FfiAdjustment = when (this) {
+    LineAdjustment.LeastChange -> FfiAdjustment.LEAST_CHANGE
+    LineAdjustment.ShrinkFirst -> FfiAdjustment.SHRINK_FIRST
+}
 
 internal fun WritingMode.toFfi(): FfiWritingMode = when (this) {
     WritingMode.HorizontalTb -> FfiWritingMode.HORIZONTAL_TB

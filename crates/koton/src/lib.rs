@@ -76,14 +76,16 @@ mod options;
 mod position;
 mod typeset;
 
-pub use document::{Block, Decoration, Document, Emphasis, Image, Paragraph, Ruby, Run};
+pub use document::{
+    Block, Decoration, Document, Emphasis, Image, Paragraph, Ruby, Run, TextOrientation,
+};
 pub use drawing::{
     Glyph, GlyphRun, Item, Orientation, Painter, PlacedImage, Role, Shape, ShapeKind,
 };
 pub use font::{Axis, Font, FontData, FontError, Substitution, Variation};
 pub use geometry::{Point, Rect, Size};
 pub use layout::{Hit, Layout, LayoutError, Line, LineRect, MissingCharacter, Page};
-pub use options::{Frame, LayoutOptions, Metrics, WritingMode};
+pub use options::{Frame, LayoutOptions, LineAdjustment, Metrics, TextAlignment, WritingMode};
 pub use position::{PositionRange, TextPosition};
 
 #[cfg(test)]

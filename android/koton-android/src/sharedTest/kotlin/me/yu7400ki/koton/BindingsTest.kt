@@ -3,6 +3,8 @@ package me.yu7400ki.koton
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import me.yu7400ki.koton.ffi.FfiAdjustment
+import me.yu7400ki.koton.ffi.FfiAlignment
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiEmphasis
 import me.yu7400ki.koton.ffi.FfiFont
@@ -11,6 +13,7 @@ import me.yu7400ki.koton.ffi.FfiLayout
 import me.yu7400ki.koton.ffi.FfiOptions
 import me.yu7400ki.koton.ffi.FfiRun
 import me.yu7400ki.koton.ffi.FfiSubstitution
+import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiWritingMode
 import me.yu7400ki.koton.ffi.InternalException
 import org.junit.Assert.assertEquals
@@ -22,9 +25,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BindingsTest {
     private val layout by lazy {
-        val block = FfiBlock.Paragraph(listOf(FfiRun("一一一", null, null)))
+        val block = FfiBlock.Paragraph(listOf(FfiRun("一一一", null, null, null)))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
-        FfiLayout(FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList()), listOf(block), FfiOptions(20f, 34f), frame)
+        val options = FfiOptions(20f, 34f, FfiAlignment.JUSTIFY, FfiAdjustment.LEAST_CHANGE, true)
+        FfiLayout(FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList()), listOf(block), options, frame)
     }
 
     @Test
@@ -55,6 +59,9 @@ class BindingsTest {
     @Test
     fun theValuesHaveTheNamesOfThoseOfRust() {
         assertSameNames(FfiWritingMode.entries, WritingMode.entries, WritingMode::toFfi)
+        assertSameNames(FfiAlignment.entries, TextAlignment.entries, TextAlignment::toFfi)
+        assertSameNames(FfiAdjustment.entries, LineAdjustment.entries, LineAdjustment::toFfi)
+        assertSameNames(FfiTextOrientation.entries, TextOrientation.entries, TextOrientation::toFfi)
         assertSameNames(FfiEmphasis.entries, EmphasisMark.entries, EmphasisMark::toFfi)
         assertSameNames(FontSubstitution.entries, FfiSubstitution.entries, FfiSubstitution::toPublic)
     }

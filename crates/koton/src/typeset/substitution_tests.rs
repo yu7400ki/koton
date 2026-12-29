@@ -149,8 +149,9 @@ fn assert_full_width_boxes(font: &Font, text: &str) {
 fn a_font_lists_what_it_lacks() {
     for (font, expected) in [
         (minimal!("complete"), &[][..]),
-        (minimal!("no-sesame-mark"), &[SesameMark]),
-        (minimal!("no-sesame-marks"), &[SesameMark]),
+        (minimal!("no-sesame-mark"), &[EmphasisMark]),
+        (minimal!("no-bullet"), &[EmphasisMark]),
+        (minimal!("no-emphasis-marks"), &[EmphasisMark]),
         (minimal!("no-dash"), &[Dash]),
         (minimal!("no-dash-characters"), &[Dash]),
         (minimal!("no-bar"), &[Dash]),
@@ -186,24 +187,21 @@ fn an_emphasis_mark_has_a_glyph_or_is_an_ellipse() {
     for mode in [HorizontalTb, VerticalRl] {
         // The band next to the line is half an em wide, and the marks are in its center.
         let center = -0.25 * EM;
-        for (font, what, (width, height)) in [
-            // The sides of the ink are 35 of 100 at half the size.
-            (
-                minimal!("complete"),
-                What::Glyph(' ', EM / 2.0),
-                (0.175, 0.175),
-            ),
-            // The ink is 60 wide and 50 high at the full size.
-            (
-                minimal!("no-sesame-mark"),
-                What::Glyph(' ', EM * 0.23 / 0.6),
-                (0.23, 0.23 * 5.0 / 6.0),
-            ),
-            (
-                minimal!("no-sesame-marks"),
-                What::Shape(ShapeKind::Ellipse),
-                (0.2, 0.2),
-            ),
+        // The ink of `•` is a square, and that of `﹅` is 60 wide and 50 high.
+        let (glyph, ink) = match mode {
+            HorizontalTb => (What::Glyph(' ', EM * 0.22 / 0.35), (0.22, 0.22)),
+            VerticalRl => (What::Glyph(' ', EM * 0.25 / 0.6), (0.25, 0.25 * 5.0 / 6.0)),
+        };
+        let ellipse = (What::Shape(ShapeKind::Ellipse), (0.22, 0.22));
+        let (without_sesame, without_bullet) = match mode {
+            HorizontalTb => ((glyph, ink), ellipse),
+            VerticalRl => (ellipse, (glyph, ink)),
+        };
+        for (font, (what, (width, height))) in [
+            (minimal!("complete"), (glyph, ink)),
+            (minimal!("no-sesame-mark"), without_sesame),
+            (minimal!("no-bullet"), without_bullet),
+            (minimal!("no-emphasis-marks"), ellipse),
         ] {
             let (length, thickness) = match mode {
                 HorizontalTb => (width, height),
@@ -230,7 +228,7 @@ fn an_emphasis_mark_has_a_glyph_or_is_an_ellipse() {
             }
         }
     }
-    assert!(!lay_out(&minimal!("no-sesame-marks"), text(), VerticalRl, 5).is_blank());
+    assert!(!lay_out(&minimal!("no-emphasis-marks"), text(), VerticalRl, 5).is_blank());
 }
 
 /// The line of the dashes of the fonts of boxes across the line.
@@ -484,14 +482,16 @@ fn vertical_origins_follow_the_top_side_bearings_of_a_variable_font() {
 
 #[test]
 fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
-    let font = with_glyph(&minimal!("complete"), '丶', 0);
-    assert_eq!(font.substitutions(), [SesameMark]);
-    assert!(!font.has_glyph('丶'));
+    for mark in ['•', '﹅'] {
+        let font = with_glyph(&minimal!("complete"), mark, 0);
+        assert_eq!(font.substitutions(), [EmphasisMark]);
+        assert!(!font.has_glyph(mark));
+    }
 }
 
 #[test]
 fn a_glyph_beyond_those_of_the_font_has_a_place() {
-    for character in ['丶', '山', '─', '…'] {
+    for character in ['•', '﹅', '山', '─', '…'] {
         for glyph in [70, 5000, u16::MAX] {
             let font = with_glyph(&minimal!("complete"), character, glyph);
             assert!(font.has_glyph(character), "{character} {glyph}");

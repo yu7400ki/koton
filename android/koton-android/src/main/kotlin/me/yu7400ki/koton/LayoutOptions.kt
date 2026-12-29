@@ -14,12 +14,43 @@ enum class WritingMode {
  * Lengths in pixels. Two options with equal values are equal.
  *
  * @param lineHeight the distance between the starts of two lines. The default is 1.7 times [fontSize].
+ * @param alignment where the lines end.
+ * @param lineAdjustment how the lines of [TextAlignment.Justify] reach their end.
+ * @param hangingPunctuation whether a comma or a full stop may stand beyond the end of a line of [TextAlignment.Justify].
  */
-class LayoutOptions(val fontSize: Float, val lineHeight: Float = fontSize * 1.7f) {
-    override fun equals(other: Any?): Boolean =
-        other is LayoutOptions && other.fontSize == fontSize && other.lineHeight == lineHeight
+class LayoutOptions(
+    val fontSize: Float,
+    val lineHeight: Float = fontSize * 1.7f,
+    val alignment: TextAlignment = TextAlignment.Justify,
+    val lineAdjustment: LineAdjustment = LineAdjustment.LeastChange,
+    val hangingPunctuation: Boolean = true
+) {
+    private val values get() = listOf(fontSize, lineHeight, alignment, lineAdjustment, hangingPunctuation)
 
-    override fun hashCode(): Int = 31 * fontSize.hashCode() + lineHeight.hashCode()
+    override fun equals(other: Any?): Boolean = other is LayoutOptions && other.values == values
+
+    override fun hashCode(): Int = values.hashCode()
+}
+
+/** Where the lines of a paragraph end. */
+enum class TextAlignment {
+    /** At the same place, except the last line of each paragraph. */
+    Justify,
+
+    /** Wherever the characters end that have their natural spaces. */
+    Start
+}
+
+/** How a line changes the spaces between its characters to reach its end. */
+enum class LineAdjustment {
+    /** The spaces shrink or grow, whichever changes them less. The spaces of punctuation stay more even. */
+    LeastChange,
+
+    /**
+     * The spaces shrink when that is enough, and grow only when it is not. More characters keep their natural
+     * distance.
+     */
+    ShrinkFirst
 }
 
 /** The area to set text in. Two frames with equal values are equal. */

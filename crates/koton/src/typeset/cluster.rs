@@ -4,16 +4,19 @@ use std::ops::Range;
 
 use icu_segmenter::GraphemeClusterSegmenter;
 
-use super::character_class::{CharacterClass, classify, is_shared_quotation_mark, japanese_dashes};
+use super::annotation::takes_emphasis;
+use super::character_class::{
+    CharacterClass, classify, classify_upright, is_rotated, is_shared_quotation_mark,
+    is_unit_of_number, japanese_dashes,
+};
 use super::dash::DashGlyphs;
 use super::measures::is_full_advance;
-use super::orientation::{GlyphPlacement, place_run};
+use super::orientation::{GlyphPlacement, place_group, place_run};
 use super::ruby::Ruby;
-use super::shape::shape_group;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
-use crate::document::Paragraph;
+use crate::document::{Paragraph, TextOrientation};
 use crate::font::Font;
 use crate::options::WritingMode;
 
@@ -30,6 +33,8 @@ pub(super) struct Cluster {
     pub(super) extent: f32,
     /// Whether the cluster is a punctuation mark whose space is a part of its extent.
     pub(super) has_own_space: bool,
+    /// Whether the cluster is the symbol of a unit and follows its number.
+    pub(super) is_unit_of_number: bool,
     pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
     pub(super) emphasis: bool,
@@ -80,18 +85,22 @@ impl Cluster {
         Spacing {
             class: self.class,
             has_own_space: self.has_own_space,
+            is_unit_of_number: self.is_unit_of_number,
         }
     }
 }
-
-/// The part of a length by which rounding can change it.
-const ROUNDING: f32 = 1e-4;
 
 impl ClusteredParagraph {
     /// Returns the start of each part of `cluster` that has a box of its own.
     pub(super) fn character_starts(&self, cluster: &Cluster) -> &[usize] {
         let index_of = |byte| self.character_starts.partition_point(|&start| start < byte);
         &self.character_starts[index_of(cluster.start)..index_of(cluster.end)]
+    }
+
+    /// Returns whether the cluster at `index` is a part of the base of a ruby.
+    pub(super) fn is_ruby_base(&self, index: usize) -> bool {
+        let ruby = self.clusters[index].ruby;
+        ruby.is_some_and(|ruby| self.rubies[ruby].first <= index)
     }
 
     /// Returns whether the cluster at `index` is a space without ruby of its own.
@@ -142,11 +151,12 @@ fn in_text_order(missing: impl Iterator<Item = (usize, char)>) -> Vec<(usize, ch
 
 /// Splits `text` into the pieces that are set in one way each.
 ///
-/// `run_ends` holds the byte offsets at which the runs of the paragraph end.
-/// No piece crosses them.
-fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) -> Vec<Piece> {
+/// No piece crosses the end of a run.
+fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Piece> {
+    let (text, runs) = (paragraph.as_str(), paragraph.runs());
+    let run_ends: Vec<usize> = runs.iter().map(|run| run.bytes.end).collect();
     let mut boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
-    boundaries.extend(run_ends);
+    boundaries.extend(&run_ends);
     boundaries.sort_unstable();
     boundaries.dedup();
     let firsts: Vec<char> = boundaries[..boundaries.len() - 1]
@@ -182,7 +192,17 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) 
             .iter()
             .any(|start| run_ends.binary_search(start).is_ok())
     };
-    oriented_parts(&firsts, &is_sideways, is_divided)
+    let setting = |(&first, &start): (&char, &usize)| {
+        let run = &runs[run_ends.partition_point(|&end| end <= start)];
+        // A space has the same width in each orientation.
+        let is_set = is_rotated(first) && !first.is_whitespace();
+        match run.decoration.orientation.filter(|_| is_set)? {
+            TextOrientation::Upright => Some(Orientation::Upright),
+            TextOrientation::Sideways => Some(Orientation::Sideways),
+        }
+    };
+    let settings: Vec<_> = firsts.iter().zip(&boundaries).map(setting).collect();
+    oriented_parts(&firsts, &is_sideways, &settings, is_divided)
         .into_iter()
         .map(|part| {
             let setting = match part.orientation {
@@ -197,15 +217,16 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) 
 
 /// Returns the class that determines the space around `piece`.
 fn piece_class(piece: &Piece, mode: WritingMode) -> CharacterClass {
+    let &Piece {
+        first,
+        before,
+        after,
+        ..
+    } = piece;
     match piece.setting {
         Setting::Dash => CharacterClass::Inseparable,
-        Setting::Group | Setting::Upright if matches!(piece.first, '!' | '?') => {
-            CharacterClass::Dividing
-        }
-        Setting::Group | Setting::Upright if piece.first.is_ascii_digit() => {
-            CharacterClass::UprightDigits
-        }
-        _ => classify(piece.first, piece.before, piece.after, mode),
+        Setting::Group | Setting::Upright => classify_upright(first, before, after),
+        Setting::Horizontal | Setting::Sideways => classify(first, before, after, mode),
     }
 }
 
@@ -236,6 +257,7 @@ impl ClusterBuilder<'_> {
             class: piece_class(piece, self.style.mode),
             extent,
             has_own_space,
+            is_unit_of_number: is_unit_of_number(piece.before, piece.first),
             glyphs: first_glyph..self.glyphs.len(),
             kind,
             emphasis: false,
@@ -255,32 +277,21 @@ impl ClusterBuilder<'_> {
     /// Adds a cluster for `piece`, whose characters share one em of a vertical line.
     fn push_group(&mut self, piece: &Piece) {
         let text = &self.text[piece.start..piece.end];
-        let TextStyle {
-            font, font_size, ..
-        } = self.style;
-        let mut size = font_size;
-        let (mut width, mut shaped) = shape_group(font.face(), text, size);
-        if width > font_size * (1.0 + ROUNDING) {
-            size = font.group_font_size(font_size);
-            (width, shaped) = shape_group(font.face(), text, size);
-        }
-        self.note_missing(piece.start, shaped.iter().filter_map(|glyph| glyph.missing));
-        let baseline = font.column_center(size) + font.column_width(font_size) / 2.0;
+        let font_size = self.style.font_size;
+        let glyphs = place_group(self.style, text);
+        self.note_missing(piece.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         self.push(
             piece,
             ClusterKind::UprightGroup,
             font_size,
             false,
-            shaped
+            glyphs
                 .iter()
                 .filter(|glyph| !glyph.is_hidden)
                 .map(|glyph| ClusterGlyph {
                     glyph_id: glyph.glyph_id,
-                    size,
-                    placement: GlyphPlacement::Upright {
-                        x: glyph.x - width / 2.0,
-                        y: glyph.y + baseline,
-                    },
+                    size: glyph.size,
+                    placement: glyph.placement,
                     text: piece.start + glyph.text.start..piece.start + glyph.text.end,
                 }),
         );
@@ -369,8 +380,7 @@ impl ClusterBuilder<'_> {
 pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> ClusteredParagraph {
     let font_size = style.font_size;
     let text = paragraph.as_str();
-    let run_ends: Vec<usize> = paragraph.runs().iter().map(|run| run.bytes.end).collect();
-    let pieces = split_pieces(style.font, text, &run_ends, style.mode);
+    let pieces = split_pieces(style.font, paragraph, style.mode);
     let mut builder = ClusterBuilder {
         style,
         text,
@@ -382,10 +392,10 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
     let mut ruby_text = String::new();
     let mut rubies = Vec::new();
     let mut remaining = pieces.as_slice();
-    for (run, &run_end) in paragraph.runs().iter().zip(&run_ends) {
+    for run in paragraph.runs() {
         let first_cluster = builder.clusters.len();
         let (mut pieces, rest) =
-            remaining.split_at(remaining.partition_point(|piece| piece.start < run_end));
+            remaining.split_at(remaining.partition_point(|piece| piece.start < run.bytes.end));
         remaining = rest;
         while let Some(first) = pieces.first() {
             let length = match first.setting {
@@ -415,7 +425,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         let run_clusters = &mut builder.clusters[first_cluster..];
         if run.decoration.emphasis.is_some() {
             for cluster in run_clusters.iter_mut() {
-                cluster.emphasis = true;
+                cluster.emphasis = takes_emphasis(cluster.kind, &text[cluster.start..cluster.end]);
             }
         }
         if let Some(ruby) = run.decoration.ruby.as_ref().map(|ruby| ruby.as_str())
@@ -474,5 +484,94 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         ruby_text,
         missing_characters,
         dash,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::orientation::GlyphPlacement;
+    use super::super::shape::shape_with_direction;
+    use super::super::test_support::*;
+    use super::*;
+    use crate::document::Decoration;
+    use harfrust::Direction;
+
+    /// Returns the text and the class of each cluster of `text`.
+    fn classes(text: &str, mode: WritingMode) -> Vec<(&str, CharacterClass)> {
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, mode);
+        let clustered = cluster_paragraph(style, &Paragraph::from(text));
+        let clusters = clustered.clusters.iter();
+        clusters
+            .map(|cluster| (&text[cluster.start..cluster.end], cluster.class))
+            .collect()
+    }
+
+    #[test]
+    fn a_setting_has_the_rules_of_the_orientation_that_it_sets() {
+        use CharacterClass::*;
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, WritingMode::VerticalRl);
+        let upright = Decoration::new().with_orientation(TextOrientation::Upright);
+        let sideways = Decoration::new().with_orientation(TextOrientation::Sideways);
+        let paragraph = Paragraph::new()
+            .decorated("a1-! ――山", upright)
+            .decorated("OK12川", sideways);
+        let clustered = cluster_paragraph(style, &paragraph);
+        let classes: Vec<_> = clustered.clusters.iter().map(|c| c.class).collect();
+        let expected = [
+            UprightWestern,
+            UprightWestern,
+            WesternMark,
+            Dividing,
+            WesternSpace,
+            Inseparable,
+            Inseparable,
+            Ideograph,
+            Western,
+            Western,
+            Western,
+            Western,
+            Ideograph,
+        ];
+        assert_eq!(classes, expected);
+        for (cluster, is_sideways) in [(0, false), (7, false), (8, true), (12, false)] {
+            let glyph = &clustered.glyphs[clustered.clusters[cluster].glyphs.start];
+            let placement = glyph.placement;
+            assert_eq!(
+                matches!(placement, GlyphPlacement::Sideways { .. }),
+                is_sideways
+            );
+        }
+        let space = &clustered.clusters[4];
+        let width = shape_with_direction(font.face(), " ", TEST_FONT_SIZE, Direction::LeftToRight);
+        assert_eq!(space.extent, width[0].advance);
+    }
+
+    #[test]
+    fn half_width_characters_have_the_class_of_their_orientation() {
+        use CharacterClass::*;
+        assert_eq!(
+            classes("Ａ１山A12!?", WritingMode::HorizontalTb),
+            [
+                ("Ａ", FullWidthWestern),
+                ("１", FullWidthWestern),
+                ("山", Ideograph),
+                ("A", Western),
+                ("1", Western),
+                ("2", Western),
+                ("!", WesternClosing),
+                ("?", WesternClosing),
+            ]
+        );
+        for (text, expected) in [
+            ("12!?", vec![("12", UprightWestern), ("!?", Dividing)]),
+            ("5!", vec![("5", UprightWestern), ("!", Dividing)]),
+            ("OK", vec![("O", UprightWestern), ("K", UprightWestern)]),
+            ("Ａ１", vec![("Ａ", Ideograph), ("１", Ideograph)]),
+            ("-5", vec![("-", WesternMark), ("5", Western)]),
+        ] {
+            assert_eq!(classes(text, WritingMode::VerticalRl), expected);
+        }
     }
 }

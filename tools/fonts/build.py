@@ -145,8 +145,8 @@ GLYPHS: dict[str, Glyph] = {
     "bracketright.full": (EM, (50, -80, 350, 800)),
     "middledot.full": (EM, (400, 280, 600, 480)),
     "ellipsis": (EM, (100, 340, 900, 420)),
-    "sesame": (EM, (350, 230, 700, 580)),
-    "sesame.dot": (EM, (200, 130, 800, 630)),
+    "bullet": (EM, (350, 230, 700, 580)),
+    "sesame": (EM, (200, 130, 800, 630)),
     "a.hira": (EM, FULL),
     "ka.hira": (EM, FULL),
     "ki.hira": (EM, FULL),
@@ -179,6 +179,7 @@ CHARACTERS: dict[int, str] = {
     0x0061: "a",
     0x2014: "emdash",
     0x2015: "horizontalbar",
+    0x2022: "bullet",
     0x2026: "ellipsis",
     0x2500: "boxhorizontal",
     0x3000: "ideographicspace",
@@ -194,10 +195,9 @@ CHARACTERS: dict[int, str] = {
     0x30FB: "middledot.full",
     0x30FC: "prolonged",
     0x4E00: "ichi.kan",
-    0x4E36: "sesame",
     0x5C71: "yama.kan",
     0x5DDD: "kawa.kan",
-    0xFE45: "sesame.dot",
+    0xFE45: "sesame",
     0xFF01: "exclam.full",
     **{0x30 + digit: f"digit{digit}" for digit in range(10)},
 }
@@ -356,8 +356,9 @@ def build_all_minimal() -> None:
     short_bar = (EM, (50, 360, 950, 400))
     fonts = {
         "complete": build_minimal("complete"),
-        "no-sesame-mark": build_minimal("no-sesame-mark", without=(0x4E36,)),
-        "no-sesame-marks": build_minimal("no-sesame-marks", without=(0x4E36, 0xFE45)),
+        "no-sesame-mark": build_minimal("no-sesame-mark", without=(0xFE45,)),
+        "no-bullet": build_minimal("no-bullet", without=(0x2022,)),
+        "no-emphasis-marks": build_minimal("no-emphasis-marks", without=(0x2022, 0xFE45)),
         "no-dash": build_minimal(
             "no-dash",
             changed={"horizontalbar": short_bar, "emdash": short_bar},

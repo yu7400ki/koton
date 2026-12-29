@@ -38,7 +38,7 @@ pub(crate) struct LineShape {
 }
 
 /// The diameter in ems of an emphasis mark in a font without a glyph for one.
-const DOT_DIAMETER: f32 = 0.2;
+const DOT_DIAMETER: f32 = 0.22;
 
 fn is_punctuation(character: char) -> bool {
     let category = CodePointMapData::<GeneralCategory>::new().get(character);
@@ -73,72 +73,83 @@ impl WritingMode {
 }
 
 impl TextStyle<'_> {
-    /// Returns the center of the band for annotations next to the body.
-    fn inner_band_center(self) -> (f32, f32) {
+    /// Returns the center of the band for annotations next to the body, or of the one beyond it
+    /// when `outer`.
+    fn band_center(self, outer: bool) -> (f32, f32) {
         let Self {
             font, font_size, ..
         } = self;
-        let half_band = font.annotation_extent(font_size) / 2.0;
+        let bands = if outer { 1.5 } else { 0.5 };
+        let distance = font.annotation_extent(font_size) * bands;
         match self.mode {
-            WritingMode::HorizontalTb => (0.0, -font.column_ascent(font_size) - half_band),
-            WritingMode::VerticalRl => (font.column_width(font_size) / 2.0 + half_band, 0.0),
+            WritingMode::HorizontalTb => (0.0, -font.column_ascent(font_size) - distance),
+            WritingMode::VerticalRl => (font.column_width(font_size) / 2.0 + distance, 0.0),
         }
     }
 
-    /// Returns the offset of ruby glyphs, which are farther from the body than
-    /// emphasis marks when `outer`.
-    pub(super) fn ruby_offset(self, outer: bool) -> (f32, f32) {
-        let (x, y) = self.inner_band_center();
-        let shift = if outer {
-            self.font.annotation_extent(self.font_size)
-        } else {
-            0.0
-        };
+    /// Returns the offset of ruby glyphs, which are next to the body.
+    pub(super) fn ruby_offset(self) -> (f32, f32) {
+        let (x, y) = self.band_center(false);
         match self.mode {
             WritingMode::HorizontalTb => {
                 let baseline = self.font.column_center(self.annotation().font_size);
-                (x, y - shift + baseline)
+                (x, y + baseline)
             }
-            WritingMode::VerticalRl => (x + shift, y),
+            WritingMode::VerticalRl => (x, y),
         }
     }
 }
 
+/// Returns the bounds of the parts of `text`, the characters of a cluster, that take one emphasis
+/// mark each at most.
+fn emphasis_bounds(kind: ClusterKind, text: &str) -> Vec<usize> {
+    match kind {
+        ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
+        ClusterKind::Dash | ClusterKind::UprightGroup => vec![0, text.len()],
+    }
+}
+
+/// Returns whether a cluster of `kind` with the characters of `text` takes emphasis marks.
+pub(super) fn takes_emphasis(kind: ClusterKind, text: &str) -> bool {
+    let bounds = emphasis_bounds(kind, text);
+    let mut parts = bounds.windows(2);
+    parts.any(|bounds| is_emphasis_target(&text[bounds[0]..bounds[1]]))
+}
+
 /// Adds an emphasis mark to `line` at the center of each character of `cluster`, which
-/// starts at `position` and has the characters of `text`.
+/// starts at `position` and has the characters of `text`. The marks of characters with ruby are
+/// beyond the ruby.
 pub(super) fn place_emphasis(
     style: TextStyle<'_>,
     cluster: &Cluster,
     text: &str,
+    has_ruby: bool,
     position: f32,
     line: &mut TextLine,
 ) {
     let font_size = style.font_size;
-    let boundaries: Vec<usize> = match cluster.kind {
-        ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
-        ClusterKind::Dash | ClusterKind::UprightGroup => vec![0, text.len()],
-    };
-    let (band_x, band_y) = style.inner_band_center();
+    let boundaries = emphasis_bounds(cluster.kind, text);
+    let (band_x, band_y) = style.band_center(has_ruby);
     let step = cluster.extent / (boundaries.len() - 1) as f32;
     for (index, bounds) in boundaries.windows(2).enumerate() {
         if !is_emphasis_target(&text[bounds[0]..bounds[1]]) {
             continue;
         }
         let (dx, dy) = style.mode.advance(position + step * (index as f32 + 0.5));
-        match *style.font.emphasis_mark() {
+        match style.font.emphasis_mark(style.mode) {
             EmphasisMark::Glyph {
                 glyph_id,
                 center: (center_x, center_y),
-                ..
+                scale,
             } => {
-                let size = style.font.emphasis_font_size(font_size);
-                let scale = style.font.font_scale(size);
+                let size = scale * font_size;
+                let units = style.font.font_scale(size);
                 line.glyphs.push(LineGlyph {
                     glyph_id,
                     size,
                     placement: GlyphPlacement::Upright {
-                        x: band_x + -center_x * scale + dx,
-                        y: band_y + center_y * scale + dy,
+                        x: band_x + -center_x * units + dx,
+                        y: band_y + center_y * units + dy,
                     },
                     role: Role::Emphasis,
                     text: 0..0,
@@ -167,9 +178,22 @@ mod tests {
     use super::super::test_support::*;
     use crate::document::{Decoration, Emphasis, Paragraph};
     use crate::font::Font;
+    use crate::options::WritingMode;
 
-    fn mark_id(font: &Font) -> u32 {
-        font.face().ink_of('丶').expect("a mark").0
+    const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
+
+    fn mark_id(font: &Font, mode: WritingMode) -> u32 {
+        let character = match mode {
+            WritingMode::HorizontalTb => '•',
+            WritingMode::VerticalRl => '﹅',
+        };
+        font.face().ink_of(character).expect("a mark").0
+    }
+
+    /// Returns the ink of an emphasis mark of `page` whose origin is at 0.
+    fn mark_ink(font: &Font, page: &PageGlyphs) -> [f32; 4] {
+        let marks = &page.emphasis;
+        glyph_ink(font, marks.upright[0].glyph_id, marks.font_size)
     }
 
     #[test]
@@ -188,8 +212,8 @@ mod tests {
                     layout_runs(&font, Paragraph::new().emphasis("か\u{3099}　い"), options);
                 let marks = &pages[0].emphasis.upright;
                 assert_eq!(marks.len(), 2, "expected one mark per character");
+                let [left, top, right, bottom] = mark_ink(&font, &pages[0]);
                 for (mark, [x, y]) in marks.iter().zip(expected) {
-                    let [left, top, right, bottom] = glyph_ink(&font, mark.glyph_id, 8.0);
                     let center = [mark.x + (left + right) / 2.0, mark.y + (top + bottom) / 2.0];
                     assert!(
                         (center[0] - x).abs() < 0.01 && (center[1] - y).abs() < 0.01,
@@ -204,7 +228,6 @@ mod tests {
     #[test]
     fn emphasis_marks_on_half_width_characters_are_apart() {
         for font in test_fonts() {
-            let [left, _, right, _] = glyph_ink(&font, mark_id(&font), 8.0);
             for text in ["2026", "11", "illicit", "jij", "AVATAR"] {
                 let page = &layout_runs(
                     &font,
@@ -212,6 +235,7 @@ mod tests {
                     horizontal_options(200.0, 200.0),
                 )[0];
                 let (body, marks) = (&page.body.upright, &page.emphasis.upright);
+                let [left, _, right, _] = mark_ink(&font, page);
                 assert_eq!(marks.len(), text.len());
                 for pair in marks.windows(2) {
                     let space = pair[1].x + left - (pair[0].x + right);
@@ -227,12 +251,20 @@ mod tests {
         }
     }
 
+    /// JLREQ-D 7.6.1 of its rules for ruby.
     #[test]
-    fn emphasis_marks_are_smaller_than_ruby() {
+    fn emphasis_marks_have_the_same_size_in_every_font() {
         for font in test_fonts() {
-            let [left, top, right, bottom] = glyph_ink(&font, mark_id(&font), 8.0);
-            for size in [right - left, bottom - top] {
-                assert!((2.0..5.0).contains(&size), "ink size {size}");
+            for (mode, extent) in MODES.into_iter().zip([0.22, 0.25]) {
+                let options = PageOptions {
+                    mode,
+                    ..horizontal_options(200.0, 200.0)
+                };
+                let page = &layout_runs(&font, Paragraph::new().emphasis("あ"), options)[0];
+                assert_eq!(page.emphasis.upright[0].glyph_id, mark_id(&font, mode));
+                let [left, top, right, bottom] = mark_ink(&font, page);
+                let actual = (right - left).max(bottom - top) / TEST_FONT_SIZE;
+                assert!((actual - extent).abs() < 1e-4, "{mode:?}: {actual}");
             }
         }
     }
@@ -259,15 +291,16 @@ mod tests {
         assert_eq!(glyphs(Paragraph::new().text("月1").emphasis("2日")), (2, 2));
     }
 
+    /// JLREQ 3.3.9.
     #[test]
     fn emphasis_skips_punctuation_graphemes() {
         let font = test_font();
         let text = "あ、い。う「え」お“か”き―く・け";
-        let mark = mark_id(&font);
         for options in [
             horizontal_options(400.0, 300.0),
             vertical_options(200.0, 400.0),
         ] {
+            let mark = mark_id(&font, options.mode);
             let result = layout_runs(&font, Paragraph::new().emphasis(text), options);
             let dot_ids = result
                 .iter()
@@ -279,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn emphasis_sits_inside_ruby_when_both_are_present() {
+    fn emphasis_sits_outside_ruby_when_both_are_present() {
         let font = test_font();
         let decoration = Decoration::new()
             .with_ruby("い")
@@ -291,10 +324,10 @@ mod tests {
         let ([ruby], [mark]) = (&page.ruby.upright[..], &page.emphasis.upright[..]) else {
             panic!("{page:?} must have one ruby character and one mark");
         };
-        assert_eq!(mark.glyph_id, mark_id(&font));
+        assert_eq!(mark.glyph_id, mark_id(&font, WritingMode::HorizontalTb));
         assert!(
-            mark.y > ruby.y,
-            "horizontal emphasis must be closer to the body than ruby"
+            mark.y < ruby.y,
+            "horizontal ruby must be closer to the body than emphasis"
         );
 
         let vertical = layout_runs(&font, runs, vertical_options(200.0, 300.0));
@@ -302,11 +335,34 @@ mod tests {
         let ([ruby], [mark]) = (&page.ruby.upright[..], &page.emphasis.upright[..]) else {
             panic!("{page:?} must have one ruby character and one mark");
         };
-        assert_eq!(mark.glyph_id, mark_id(&font));
+        assert_eq!(mark.glyph_id, mark_id(&font, WritingMode::VerticalRl));
         assert!(
-            mark.x < ruby.x,
-            "vertical emphasis must be closer to the body than ruby"
+            mark.x > ruby.x,
+            "vertical ruby must be closer to the body than emphasis"
         );
+    }
+
+    /// JLREQ-D 7.6.2 of its rules for ruby.
+    #[test]
+    fn only_characters_with_ruby_have_their_marks_beyond_it() {
+        let font = test_font();
+        let emphasis = Decoration::new().with_emphasis(Emphasis::Standard);
+        let runs = Paragraph::new()
+            .decorated("あ、", emphasis.clone())
+            .decorated("山川", emphasis.clone().with_ruby("か"))
+            .decorated("い", emphasis);
+        let page = &layout_runs(&font, runs.clone(), vertical_options(200.0, 300.0))[0];
+        let marks: Vec<f32> = page.emphasis.upright.iter().map(|mark| mark.x).collect();
+        let [first, second, third, last] = marks[..] else {
+            panic!("{marks:?} must be four marks");
+        };
+        assert_eq!((first, second), (last, third));
+        assert!((second - first - TEST_ANNOTATION_EXTENT).abs() < 0.01);
+
+        let page = &layout_runs(&font, runs, horizontal_options(200.0, 300.0))[0];
+        let marks: Vec<f32> = page.emphasis.upright.iter().map(|mark| mark.y).collect();
+        assert_eq!((marks[0], marks[1]), (marks[3], marks[2]));
+        assert!((marks[0] - marks[1] - TEST_ANNOTATION_EXTENT).abs() < 0.01);
     }
 
     #[test]
@@ -323,61 +379,41 @@ mod tests {
 
         let horizontal = layout_runs(&font, runs.clone(), horizontal_options(200.0, 300.0));
         let page = &horizontal[0];
-        let glyphs: Vec<_> = page
-            .ruby
-            .upright
-            .iter()
-            .chain(&page.emphasis.upright)
-            .collect();
-        assert_eq!(glyphs.len(), 3);
-        let ascender = TEST_ANNOTATION_ASCENDER;
-        let mut min_top = f32::INFINITY;
-        for glyph in glyphs {
-            let top = glyph.y - ascender;
-            min_top = min_top.min(top);
-            assert!(
-                top >= -0.01,
-                "horizontal annotation top {top} is outside the page"
-            );
+        assert_eq!(page.ruby.upright.len(), 2);
+        for glyph in &page.ruby.upright {
+            let top = glyph.y - TEST_ANNOTATION_ASCENDER;
+            assert!((top - annotation_extent).abs() < 0.01, "ruby at {top}");
             let advance = glyph_h_advance(&font, glyph.glyph_id, annotation_font_size);
-            assert!(
-                glyph.x >= -0.01,
-                "annotation x {} is left of the page",
-                glyph.x
-            );
-            assert!(
-                glyph.x + advance <= 200.0 + 0.01,
-                "annotation right edge {} exceeds page width",
-                glyph.x + advance
-            );
+            let (left, right) = (glyph.x, glyph.x + advance);
+            assert!(left >= -0.01 && right <= 200.01, "ruby at {left}");
         }
+        let [_, top, _, bottom] = mark_ink(&font, page);
+        let center = page.emphasis.upright[0].y + (top + bottom) / 2.0;
         assert!(
-            min_top.abs() < 0.01,
-            "outer annotation band must start at the page top, got {min_top}"
+            (center - annotation_extent / 2.0).abs() < 0.01,
+            "outer annotation band must start at the page top, got a mark at {center}"
         );
 
         let vertical = layout_runs(&font, runs, vertical_options(100.0, 300.0));
         let page = &vertical[0];
-        let glyphs: Vec<_> = page
-            .ruby
-            .upright
-            .iter()
-            .chain(&page.emphasis.upright)
-            .collect();
-        assert_eq!(glyphs.len(), 3);
-        for glyph in glyphs {
-            let x = glyph.x;
-            assert!(x >= -0.01, "vertical annotation x {x} is left of the page");
+        assert_eq!(page.ruby.upright.len(), 2);
+        for glyph in &page.ruby.upright {
+            let right = glyph.x + annotation_extent;
             assert!(
-                x + annotation_extent <= 100.0 + 0.01,
-                "vertical annotation right edge {} exceeds page width",
-                x + annotation_extent
+                (right - (100.0 - annotation_extent)).abs() < 0.01,
+                "ruby at {right}"
             );
         }
+        let [left, _, right, _] = mark_ink(&font, page);
+        let center = page.emphasis.upright[0].x + (left + right) / 2.0;
+        assert!(
+            (center - (100.0 - annotation_extent / 2.0)).abs() < 0.01,
+            "outer annotation band must end at the page edge, got a mark at {center}"
+        );
 
         let sideways = layout_runs(
             &font,
-            Paragraph::new().ruby("あ", "AB"),
+            Paragraph::new().ruby("あ", "ab"),
             vertical_options(100.0, 300.0),
         );
         let page = &sideways[0];

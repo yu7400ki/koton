@@ -109,10 +109,10 @@ public final class me/yu7400ki/koton/FontSource$Companion {
 
 public final class me/yu7400ki/koton/FontSubstitution : java/lang/Enum {
 	public static final field Dash Lme/yu7400ki/koton/FontSubstitution;
+	public static final field EmphasisMark Lme/yu7400ki/koton/FontSubstitution;
 	public static final field LineMetrics Lme/yu7400ki/koton/FontSubstitution;
 	public static final field LongDash Lme/yu7400ki/koton/FontSubstitution;
 	public static final field PunctuationWidth Lme/yu7400ki/koton/FontSubstitution;
-	public static final field SesameMark Lme/yu7400ki/koton/FontSubstitution;
 	public static final field UprightGroups Lme/yu7400ki/koton/FontSubstitution;
 	public static final field VerticalForms Lme/yu7400ki/koton/FontSubstitution;
 	public static final field VerticalMetrics Lme/yu7400ki/koton/FontSubstitution;
@@ -175,12 +175,23 @@ public final class me/yu7400ki/koton/LayoutMetrics {
 }
 
 public final class me/yu7400ki/koton/LayoutOptions {
-	public fun <init> (FF)V
-	public synthetic fun <init> (FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (FFLme/yu7400ki/koton/TextAlignment;Lme/yu7400ki/koton/LineAdjustment;Z)V
+	public synthetic fun <init> (FFLme/yu7400ki/koton/TextAlignment;Lme/yu7400ki/koton/LineAdjustment;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlignment ()Lme/yu7400ki/koton/TextAlignment;
 	public final fun getFontSize ()F
+	public final fun getHangingPunctuation ()Z
+	public final fun getLineAdjustment ()Lme/yu7400ki/koton/LineAdjustment;
 	public final fun getLineHeight ()F
 	public fun hashCode ()I
+}
+
+public final class me/yu7400ki/koton/LineAdjustment : java/lang/Enum {
+	public static final field LeastChange Lme/yu7400ki/koton/LineAdjustment;
+	public static final field ShrinkFirst Lme/yu7400ki/koton/LineAdjustment;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/LineAdjustment;
+	public static fun values ()[Lme/yu7400ki/koton/LineAdjustment;
 }
 
 public final class me/yu7400ki/koton/LineRect {
@@ -208,8 +219,8 @@ public final class me/yu7400ki/koton/MissingCharacter {
 }
 
 public final class me/yu7400ki/koton/ParagraphBuilder {
-	public final fun decorated (Lme/yu7400ki/koton/EmphasisMark;Lkotlin/jvm/functions/Function1;)V
-	public static synthetic fun decorated$default (Lme/yu7400ki/koton/ParagraphBuilder;Lme/yu7400ki/koton/EmphasisMark;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun decorated (Lme/yu7400ki/koton/EmphasisMark;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun decorated$default (Lme/yu7400ki/koton/ParagraphBuilder;Lme/yu7400ki/koton/EmphasisMark;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun emphasis (Ljava/lang/String;Lme/yu7400ki/koton/EmphasisMark;)V
 	public static synthetic fun emphasis$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/String;Lme/yu7400ki/koton/EmphasisMark;ILjava/lang/Object;)V
 	public final fun ruby (Ljava/lang/String;Ljava/lang/String;)V
@@ -239,11 +250,27 @@ public final class me/yu7400ki/koton/Ruby {
 	public fun hashCode ()I
 }
 
+public final class me/yu7400ki/koton/TextAlignment : java/lang/Enum {
+	public static final field Justify Lme/yu7400ki/koton/TextAlignment;
+	public static final field Start Lme/yu7400ki/koton/TextAlignment;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/TextAlignment;
+	public static fun values ()[Lme/yu7400ki/koton/TextAlignment;
+}
+
 public final class me/yu7400ki/koton/TextHit {
 	public final fun getCharacter ()Lme/yu7400ki/koton/PositionRange;
 	public final fun getLine ()I
 	public final fun getPosition ()Lme/yu7400ki/koton/TextPosition;
 	public final fun isInside ()Z
+}
+
+public final class me/yu7400ki/koton/TextOrientation : java/lang/Enum {
+	public static final field Sideways Lme/yu7400ki/koton/TextOrientation;
+	public static final field Upright Lme/yu7400ki/koton/TextOrientation;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/TextOrientation;
+	public static fun values ()[Lme/yu7400ki/koton/TextOrientation;
 }
 
 public final class me/yu7400ki/koton/TextParts : java/lang/Enum {
@@ -275,6 +302,7 @@ public final class me/yu7400ki/koton/TextRun {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEmphasis ()Lme/yu7400ki/koton/EmphasisMark;
 	public final fun getEnd ()I
+	public final fun getOrientation ()Lme/yu7400ki/koton/TextOrientation;
 	public final fun getRuby ()Lme/yu7400ki/koton/Ruby;
 	public final fun getStart ()I
 	public fun hashCode ()I

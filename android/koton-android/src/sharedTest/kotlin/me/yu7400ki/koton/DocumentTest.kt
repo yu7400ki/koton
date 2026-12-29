@@ -56,7 +56,7 @@ class DocumentTest {
                 text("五")
             }
 
-        assertEquals(listOf(TextRun(0, 5, null, null)), runs)
+        assertEquals(listOf(run(0, 5)), runs)
         assertEquals(emptyList<TextRun>(), runsOf { text("") })
     }
 
@@ -77,14 +77,14 @@ class DocumentTest {
 
         val expected =
             listOf(
-                TextRun(0, 1, null, null),
-                TextRun(1, 2, Ruby("に"), null),
-                TextRun(2, 3, Ruby("に"), null),
-                TextRun(3, 3, null, mark),
-                TextRun(3, 4, null, mark),
-                TextRun(4, 5, null, mark),
-                TextRun(5, 5, Ruby("ろく"), null),
-                TextRun(5, 6, null, null),
+                run(0, 1),
+                run(1, 2, Ruby("に")),
+                run(2, 3, Ruby("に")),
+                run(3, 3, emphasis = mark),
+                run(3, 4, emphasis = mark),
+                run(4, 5, emphasis = mark),
+                run(5, 5, Ruby("ろく")),
+                run(5, 6),
             )
         assertEquals(expected, runs)
     }
@@ -106,12 +106,45 @@ class DocumentTest {
 
         val expected =
             listOf(
-                TextRun(0, 1, null, mark),
-                TextRun(1, 2, Ruby("に"), mark),
-                TextRun(2, 3, null, mark),
-                TextRun(3, 4, null, mark),
-                TextRun(4, 5, null, mark),
-                TextRun(5, 6, null, null),
+                run(0, 1, emphasis = mark),
+                run(1, 2, Ruby("に"), mark),
+                run(2, 3, emphasis = mark),
+                run(3, 4, emphasis = mark),
+                run(4, 5, emphasis = mark),
+                run(5, 6),
+            )
+        assertEquals(expected, runs)
+    }
+
+    @Test
+    fun theDecorationInsideComesFirstAndTheOthersStay() {
+        val mark = EmphasisMark.Standard
+        val runs =
+            runsOf {
+                decorated(orientation = TextOrientation.Upright) {
+                    text("一")
+                    decorated(emphasis = mark) {
+                        ruby("二", "に")
+                        decorated(orientation = TextOrientation.Sideways) { text("三") }
+                        decorated { text("四") }
+                    }
+                    emphasis("五")
+                    decorated(emphasis = mark, orientation = TextOrientation.Sideways) { text("六") }
+                    text("七")
+                }
+                text("八")
+            }
+
+        val expected =
+            listOf(
+                run(0, 1, orientation = TextOrientation.Upright),
+                run(1, 2, Ruby("に"), mark, TextOrientation.Upright),
+                run(2, 3, emphasis = mark, orientation = TextOrientation.Sideways),
+                run(3, 4, emphasis = mark, orientation = TextOrientation.Upright),
+                run(4, 5, emphasis = mark, orientation = TextOrientation.Upright),
+                run(5, 6, emphasis = mark, orientation = TextOrientation.Sideways),
+                run(6, 7, orientation = TextOrientation.Upright),
+                run(7, 8),
             )
         assertEquals(expected, runs)
     }
@@ -131,11 +164,11 @@ class DocumentTest {
             }
         assertEquals(
             listOf(
-                TextRun(0, 3, null, null),
-                TextRun(3, 6, null, mark),
-                TextRun(6, 6, Ruby("に"), null),
-                TextRun(6, 6, Ruby("は"), null),
-                TextRun(6, 7, null, null),
+                run(0, 3),
+                run(3, 6, emphasis = mark),
+                run(6, 6, Ruby("に")),
+                run(6, 6, Ruby("は")),
+                run(6, 7),
             ),
             divided,
         )
@@ -146,7 +179,7 @@ class DocumentTest {
                 text(low)
                 emphasis("一")
             }
-        assertEquals(listOf(TextRun(0, 2, Ruby("に"), null), TextRun(2, 3, null, mark)), onlyHalf)
+        assertEquals(listOf(run(0, 2, Ruby("に")), run(2, 3, emphasis = mark)), onlyHalf)
     }
 
     @Test
@@ -159,7 +192,7 @@ class DocumentTest {
                 text("一")
             }
 
-        assertEquals(listOf(TextRun(0, 1, null, null)), runs)
+        assertEquals(listOf(run(0, 1)), runs)
     }
 
     @Test
@@ -260,6 +293,8 @@ class DocumentTest {
                 buildDocument { paragraph { ruby("一二", "は") } },
                 buildDocument { paragraph { emphasis("一二") } },
                 buildDocument { paragraph { decorated(EmphasisMark.Standard) { ruby("一二", "に") } } },
+                buildDocument { paragraph { decorated(orientation = TextOrientation.Upright) { text("一二") } } },
+                buildDocument { paragraph { decorated(orientation = TextOrientation.Sideways) { text("一二") } } },
                 buildDocument {
                     paragraph {
                         emphasis("一")
@@ -281,6 +316,14 @@ class DocumentTest {
             assertEquals(document.contentKey, Document(document.blocks).contentKey)
         }
     }
+
+    private fun run(
+        start: Int,
+        end: Int,
+        ruby: Ruby? = null,
+        emphasis: EmphasisMark? = null,
+        orientation: TextOrientation? = null,
+    ) = TextRun(start, end, ruby, emphasis, orientation)
 
     private fun runsOf(build: ParagraphBuilder.() -> Unit): List<TextRun> =
         (buildDocument { paragraph(build) }.blocks.single() as Block.Paragraph).runs

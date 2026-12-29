@@ -9,7 +9,7 @@ use super::*;
 const SERIF: &[u8] = include_bytes!("../../../fixtures/fonts/KotonTestSerif-Regular.otf");
 const COMPLETE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/complete.ttf");
 const NO_DASH: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-dash.ttf");
-const NO_MARKS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-sesame-marks.ttf");
+const NO_MARKS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-emphasis-marks.ttf");
 const NO_ORIGINS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-origins.otf");
 const TALL_LINE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/tall-line.ttf");
 const VARIABLE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/variable.ttf");
@@ -19,6 +19,9 @@ const FONT_SIZE: f32 = 20.0;
 const OPTIONS: FfiOptions = FfiOptions {
     font_size: FONT_SIZE,
     line_height: 34.0,
+    alignment: FfiAlignment::Justify,
+    adjustment: FfiAdjustment::LeastChange,
+    hanging_punctuation: true,
 };
 
 const FRAMES: [FfiFrame; 5] = [
@@ -54,6 +57,7 @@ fn run(text: &str, ruby: Option<&str>, emphasis: Option<FfiEmphasis>) -> FfiRun 
         text: text.to_owned(),
         ruby: ruby.map(str::to_owned),
         emphasis,
+        orientation: None,
     }
 }
 
@@ -532,6 +536,7 @@ fn the_errors_of_the_layout_have_their_kinds() {
         let options = || FfiOptions {
             font_size,
             line_height,
+            ..OPTIONS
         };
         let error = font.metrics(options()).expect_err("an invalid length");
         assert!(matches!(error, FfiError::InvalidOptions { .. }));
@@ -573,13 +578,13 @@ fn the_metrics_and_substitutions_are_those_of_the_font() {
     assert_eq!(serif.substitutions(), []);
     assert_eq!(
         font(NO_MARKS).substitutions(),
-        [FfiSubstitution::SesameMark]
+        [FfiSubstitution::EmphasisMark]
     );
 }
 
 #[test]
 fn the_values_have_the_names_of_those_of_koton() {
-    use koton::Substitution;
+    use koton::{LineAdjustment, Substitution, TextAlignment, TextOrientation};
 
     fn assert_same_name(of_koton: impl std::fmt::Debug, of_ffi: impl std::fmt::Debug) {
         assert_eq!(format!("{of_koton:?}"), format!("{of_ffi:?}"));
@@ -588,6 +593,16 @@ fn the_values_have_the_names_of_those_of_koton() {
     for mode in [FfiWritingMode::HorizontalTb, FfiWritingMode::VerticalRl] {
         assert_same_name(WritingMode::from(mode), mode);
     }
+    for alignment in [FfiAlignment::Justify, FfiAlignment::Start] {
+        assert_same_name(TextAlignment::from(alignment), alignment);
+    }
+    for adjustment in [FfiAdjustment::LeastChange, FfiAdjustment::ShrinkFirst] {
+        assert_same_name(LineAdjustment::from(adjustment), adjustment);
+    }
+    for orientation in [FfiTextOrientation::Upright, FfiTextOrientation::Sideways] {
+        assert_same_name(TextOrientation::from(orientation), orientation);
+    }
+    assert_same_name(Emphasis::from(FfiEmphasis::Standard), FfiEmphasis::Standard);
     for role in [Role::Body, Role::Ruby, Role::Emphasis] {
         assert_same_name(role, FfiRole::from(role));
     }
@@ -595,7 +610,7 @@ fn the_values_have_the_names_of_those_of_koton() {
         assert_same_name(orientation, FfiOrientation::from(orientation));
     }
     for substitution in [
-        Substitution::SesameMark,
+        Substitution::EmphasisMark,
         Substitution::Dash,
         Substitution::LongDash,
         Substitution::VerticalForms,

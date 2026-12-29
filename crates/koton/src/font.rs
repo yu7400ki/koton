@@ -237,8 +237,9 @@ pub struct Axis {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Substitution {
-    /// The emphasis marks are the glyphs of `﹅` or ellipses, because the font has no `丶`.
-    SesameMark,
+    /// The emphasis marks of vertical lines, of horizontal lines, or of both are ellipses, because
+    /// the font has no `﹅` or no `•`.
+    EmphasisMark,
     /// A dash of two or more characters consists of `─` or is a rectangle, because two `―` leave a
     /// gap.
     Dash,
@@ -355,8 +356,8 @@ mod tests {
         let first = Font::from_data(COLLECTION, 0).expect("the first font");
         let second = Font::from_data(COLLECTION, 1).expect("the second font");
         assert_eq!((first.index(), second.index()), (0, 1));
-        assert!(first.has_glyph('丶'));
-        assert!(!second.has_glyph('丶'));
+        assert!(first.has_glyph('﹅'));
+        assert!(!second.has_glyph('﹅'));
         for (data, index) in [(COLLECTION, 2), (COMPLETE, 1)] {
             let error = Font::from_data(data, index).expect_err("there is no such font");
             assert_eq!(error, FontError::Unreadable { index });

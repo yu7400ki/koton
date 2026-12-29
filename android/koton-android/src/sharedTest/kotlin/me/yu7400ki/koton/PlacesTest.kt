@@ -100,6 +100,41 @@ class PlacesTest {
     }
 
     @Test
+    fun eachSettingChangesTheLayoutLikeInRust() {
+        val settings = JSONObject(testTable("places.json")).getJSONObject("settings")
+        val text = settings.getString("text")
+        val cases = settings.getJSONArray("cases").objects()
+
+        assertEquals(6, cases.size)
+        for (case in cases) {
+            val values = case.getJSONArray("settings")
+            val options =
+                LayoutOptions(
+                    fontSize = 20f,
+                    lineHeight = 34f,
+                    alignment = TextAlignment.valueOf(values.getString(0)),
+                    lineAdjustment = LineAdjustment.valueOf(values.getString(1)),
+                    hangingPunctuation = values.getBoolean(2),
+                )
+            val orientation = if (values.isNull(3)) null else TextOrientation.valueOf(values.getString(3))
+            val document = buildDocument { paragraph { decorated(orientation = orientation) { text(text) } } }
+
+            val layout = font.layOut(document, options, LayoutFrame.grid(WritingMode.VerticalRl, 7, 20))
+
+            assertEquals("$values", case.getJSONArray("lines").numbers(), layout.lines.map { it.range.start.offset.toFloat() })
+            assertSameNumbers(case.rows("glyphs"), layout.drawing.runs.flatMap { it.origins() })
+        }
+    }
+
+    /** Returns the id, whether it is sideways, and the place on the page of each glyph. */
+    private fun GlyphRun.origins(): List<List<Number>> =
+        ids.indices.map {
+            val x = positions[it * 2]
+            val y = positions[it * 2 + 1]
+            if (isSideways) listOf(ids[it], 1, 0f - y, x) else listOf(ids[it], 0, x, y)
+        }
+
+    @Test
     fun positionsBeforeAndAfterTheDocumentHaveCarets() {
         for ((layout, _) in recorded) {
             val negative = checkNotNull(layout.caret(TextPosition(4, -3)))

@@ -1,4 +1,4 @@
-//! Compares the places in a document with `fixtures/places.json`, which the tests of
+//! Compares the places in a document, and those of glyphs with each setting, with `fixtures/places.json`, which the tests of
 //! `koton-android` read too. With the environment variable `KOTON_RECORD`, writes the file.
 
 use std::fmt::Write;
@@ -196,6 +196,78 @@ fn block_text(block: &Block) -> String {
     }
 }
 
+/// The text of the settings, of which each one changes the lines or the glyphs.
+const SETTINGS_TEXT: &str = "山」」か」A2、川川。1かb2、";
+
+/// Returns the first characters of the lines and the origins of the glyphs with each setting as JSON.
+fn settings_text(font: &Font) -> String {
+    use koton::{Decoration, LineAdjustment, TextAlignment, TextOrientation};
+
+    let base = || LayoutOptions::new(FONT_SIZE).with_line_height(34.0);
+    let cases = [
+        (base(), None),
+        (base().with_alignment(TextAlignment::Start), None),
+        (
+            base().with_line_adjustment(LineAdjustment::ShrinkFirst),
+            None,
+        ),
+        (base().with_hanging_punctuation(false), None),
+        (base(), Some(TextOrientation::Upright)),
+        (base(), Some(TextOrientation::Sideways)),
+    ];
+    let mut results: Vec<String> = Vec::new();
+    let cases = cases.map(|(options, orientation)| {
+        let mut decoration = Decoration::new();
+        if let Some(orientation) = orientation {
+            decoration = decoration.with_orientation(orientation);
+        }
+        let paragraph = Paragraph::new().decorated(SETTINGS_TEXT, decoration);
+        let document = Document::from_iter([paragraph.into()]);
+        let frame = Frame::grid(WritingMode::VerticalRl, 7, 20);
+        let layout = Layout::new(&document, font, &options, frame).expect("a layout");
+        let starts = layout.lines().map(|line| {
+            let start = in_utf16(&document, line.range().start());
+            start.offset.to_string()
+        });
+        let starts: Vec<String> = starts.collect();
+        let glyphs = layout.glyph_runs().flat_map(|run| {
+            let is_sideways = u8::from(run.orientation() == Orientation::Sideways);
+            let glyphs: Vec<String> = run
+                .glyphs()
+                .map(|glyph| {
+                    let Point { x, y } = glyph.origin();
+                    format!("[{}, {is_sideways}, {x:?}, {y:?}]", glyph.id())
+                })
+                .collect();
+            glyphs
+        });
+        let glyphs: Vec<String> = glyphs.collect();
+        let result = format!(
+            "\"lines\": [{}],\n\"glyphs\": [\n{}\n]",
+            starts.join(", "),
+            glyphs.join(",\n")
+        );
+        assert!(
+            !results.contains(&result),
+            "{options:?} and {orientation:?} change nothing"
+        );
+        results.push(result.clone());
+        let orientation = orientation.map(|orientation| format!("{orientation:?}"));
+        let settings = serde_json::json!([
+            format!("{:?}", options.alignment()),
+            format!("{:?}", options.line_adjustment()),
+            options.hanging_punctuation(),
+            orientation,
+        ]);
+        format!("{{\n\"settings\": {settings},\n{result}\n}}")
+    });
+    let text = serde_json::json!(SETTINGS_TEXT);
+    format!(
+        "{{\n\"text\": {text},\n\"cases\": [\n{}\n]\n}}",
+        cases.join(",\n")
+    )
+}
+
 #[test]
 fn the_places_are_the_recorded_ones() {
     let font = Font::from_data(COMPLETE, 0).expect("the font loads");
@@ -208,9 +280,10 @@ fn the_places_are_the_recorded_ones() {
         format!("{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n{layout}\n}}")
     });
     let text = format!(
-        "{{\n\"blocks\": [\n{}\n],\n\"layouts\": [\n{}\n]\n}}\n",
+        "{{\n\"blocks\": [\n{}\n],\n\"layouts\": [\n{}\n],\n\"settings\": {}\n}}\n",
         blocks.join(",\n"),
-        layouts.join(",\n")
+        layouts.join(",\n"),
+        settings_text(&font)
     );
     if std::env::var_os("KOTON_RECORD").is_some() {
         std::fs::write(PATH, text).expect("the file is writable");
