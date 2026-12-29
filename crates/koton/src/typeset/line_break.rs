@@ -230,7 +230,14 @@ enum BreakRank {
 }
 
 /// Returns the rank of the break before each cluster and of the one after the last.
-fn break_ranks(text: &str, clusters: &[Cluster], rule_breaks: &[usize]) -> Vec<BreakRank> {
+fn break_ranks(
+    text: &str,
+    clusters: &[Cluster],
+    segmenter: LineSegmenterBorrowed<'static>,
+) -> Vec<BreakRank> {
+    let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
+    rule_breaks.extend(japanese_breaks(text));
+    rule_breaks.sort_unstable();
     let grapheme_breaks: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     let run_breaks = run_breaks(text);
     let mut ranks: Vec<BreakRank> = clusters
@@ -332,11 +339,7 @@ pub(super) fn break_paragraph(
         };
     }
     let clustered = cluster_paragraph(style, paragraph);
-    let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
-    rule_breaks.extend(japanese_breaks(text));
-    rule_breaks.sort_unstable();
-    rule_breaks.dedup();
-    let ranks = break_ranks(text, &clustered.clusters, &rule_breaks);
+    let ranks = break_ranks(text, &clustered.clusters, segmenter);
 
     let mut lines = Vec::new();
     let mut start = 0usize;
@@ -500,10 +503,7 @@ mod tests {
         let text = paragraph.as_str();
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
         let clustered = cluster_paragraph(style, paragraph);
-        let mut rule_breaks: Vec<usize> = line_segmenter().segment_str(text).collect();
-        rule_breaks.extend(japanese_breaks(text));
-        rule_breaks.sort_unstable();
-        let ranks = break_ranks(text, &clustered.clusters, &rule_breaks);
+        let ranks = break_ranks(text, &clustered.clusters, line_segmenter());
         let measure = Measure::of_characters(characters, TEST_FONT_SIZE);
         let length = f64::from(measure.length);
         let lines = lines_of(paragraph, measure, Some(Justification::default()));
