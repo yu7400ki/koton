@@ -31,11 +31,77 @@ impl FontFuncs for VerticalCells {
     }
 }
 
+/// Vertical origins at the distance of the top side bearing from the ink of each glyph.
+struct BearingOrigins {
+    /// The font at the default of its axes, when it is at another place of them.
+    default_instance: Option<Font>,
+    /// The origin of a glyph without ink.
+    ascender: i32,
+}
+
+impl BearingOrigins {
+    /// Returns the origins for `font`, which has vertical metrics, when it has no origins of its
+    /// own.
+    fn of(font: &Font, ascender: i32) -> Option<Self> {
+        let tables = font.tables();
+        let has_origins = tables.vorg().is_ok() || tables.glyf().is_ok();
+        (!has_origins).then(|| Self {
+            default_instance: (!font.normalized_coords().is_empty())
+                .then(|| font.instance_builder().build()),
+            ascender,
+        })
+    }
+
+    fn origin(&self, font: &ShaperFont, glyph: GlyphId) -> Option<i32> {
+        let tables = font.tables();
+        let bearing = i32::from(tables.vmtx().ok()?.side_bearing(glyph)?);
+        let stated_change = || {
+            let coords = font.normalized_coords();
+            Some(tables.vvar().ok()?.tsb_delta(glyph, coords)?.to_i32())
+        };
+        let (extents, change) = match &self.default_instance {
+            None => (font.default_glyph_extents(glyph)?, 0),
+            Some(default_instance) => match stated_change() {
+                Some(change) => (font.default_glyph_extents(glyph)?, change),
+                // The origins of a font that does not tell how the bearings change stay in place.
+                None => {
+                    let default_font = ShaperFont::new(default_instance);
+                    (default_font.default_glyph_extents(glyph)?, 0)
+                }
+            },
+        };
+        let has_ink = extents.width != 0 || extents.height != 0;
+        has_ink.then_some(extents.y_bearing + bearing + change)
+    }
+}
+
+impl FontFuncs for BearingOrigins {
+    fn glyph_v_origin(&self, font: &ShaperFont, glyph: GlyphId) -> (i32, i32) {
+        let y = self.origin(font, glyph).unwrap_or(self.ascender);
+        (font.glyph_h_advance(glyph) / 2, y)
+    }
+}
+
+/// The vertical metrics that take the place of those of a font.
+enum VerticalMetrics {
+    Cells(VerticalCells),
+    BearingOrigins(BearingOrigins),
+}
+
+impl VerticalMetrics {
+    fn font_funcs(&self) -> &dyn FontFuncs {
+        match self {
+            Self::Cells(cells) => cells,
+            Self::BearingOrigins(origins) => origins,
+        }
+    }
+}
+
 /// A font that reuses the plans of texts with the same properties.
 pub(crate) struct ShapingFont {
     font: Font,
-    /// The metrics of a font that has no vertical ones.
-    vertical_cells: Option<VerticalCells>,
+    /// The metrics for a font that lacks vertical ones or a part of them.
+    vertical_metrics: Option<VerticalMetrics>,
     plans: Mutex<Vec<Arc<ShapePlan>>>,
 }
 
@@ -46,19 +112,24 @@ impl ShapingFont {
             .tables()
             .vmtx()
             .is_ok_and(|table| !table.v_metrics().is_empty());
-        let vertical_cells = (!has_vertical_metrics).then(|| VerticalCells {
-            em: i32::from(font.units_per_em()),
-            ascender: ascender.round() as i32,
-        });
+        let ascender = ascender.round() as i32;
+        let vertical_metrics = if has_vertical_metrics {
+            BearingOrigins::of(&font, ascender).map(VerticalMetrics::BearingOrigins)
+        } else {
+            Some(VerticalMetrics::Cells(VerticalCells {
+                em: i32::from(font.units_per_em()),
+                ascender,
+            }))
+        };
         Self {
             font,
-            vertical_cells,
+            vertical_metrics,
             plans: Mutex::default(),
         }
     }
 
     pub(super) fn has_vertical_metrics(&self) -> bool {
-        self.vertical_cells.is_none()
+        !matches!(self.vertical_metrics, Some(VerticalMetrics::Cells(_)))
     }
 
     /// Returns whether the font has a glyph for `character`.
@@ -164,9 +235,9 @@ fn shape_with_features(
     direction: Direction,
     features: &[Feature],
 ) -> Vec<RunGlyph> {
-    let vertical_cells = font.vertical_cells.as_ref();
+    let vertical_metrics = font.vertical_metrics.as_ref();
     let shaper =
-        ShaperFont::new(font).with_font_funcs(vertical_cells.map(|cells| cells as &dyn FontFuncs));
+        ShaperFont::new(font).with_font_funcs(vertical_metrics.map(VerticalMetrics::font_funcs));
     let shape_at = |cluster_level| {
         let mut buffer = Buffer::new();
         buffer.set_cluster_level(cluster_level);
@@ -278,6 +349,16 @@ mod tests {
         assert!((small[1].x - 32.0).abs() < 0.01, "x was {}", small[1].x);
         let ratio = large[1].x / small[1].x;
         assert!((ratio - 2.0).abs() < 0.01, "ratio was {ratio}");
+    }
+
+    #[test]
+    fn a_character_without_ink_hangs_from_the_ascender_in_a_font_without_origins() {
+        let data = include_bytes!("../../../../fixtures/fonts/minimal/no-origins.otf");
+        let font = crate::font::Font::from_data(data, 0).expect("the font loads");
+        for text in [" ", "\u{3000}"] {
+            let glyphs = shape_with_direction(font.face(), text, 1.0, Direction::TopToBottom);
+            assert!((glyphs[0].y - 0.88).abs() < 1e-6, "{glyphs:?}");
+        }
     }
 
     #[test]

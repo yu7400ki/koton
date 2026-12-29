@@ -14,11 +14,15 @@ use WritingMode::{HorizontalTb, VerticalRl};
 
 macro_rules! minimal {
     ($name:literal) => {
+        minimal!($name, "ttf")
+    };
+    ($name:literal, $extension:literal) => {
         Font::from_data(
             include_bytes!(concat!(
                 "../../../../fixtures/fonts/minimal/",
                 $name,
-                ".ttf"
+                ".",
+                $extension
             )),
             0,
         )
@@ -438,17 +442,43 @@ fn with_glyph(font: &Font, character: char, glyph: u16) -> Font {
 
 #[test]
 fn the_format_of_the_outlines_does_not_matter() {
-    let data = include_bytes!("../../../../fixtures/fonts/minimal/cff.otf");
-    let font = Font::from_data(data, 0).expect("the font loads");
-    assert_eq!(font.substitutions(), []);
-    let paragraph = Paragraph::new()
-        .text("あ、「か」12か―――!?")
-        .emphasis("きっ");
-    for mode in [HorizontalTb, VerticalRl] {
-        assert_eq!(
-            draw(&font, paragraph.clone(), mode),
-            draw(&minimal!("complete"), paragraph.clone(), mode)
-        );
+    // The second font has top side bearings but no `VORG` table.
+    for font in [minimal!("cff", "otf"), minimal!("no-origins", "otf")] {
+        assert_eq!(font.substitutions(), []);
+        let paragraph = Paragraph::new()
+            .text("あ、「か」12か―――!?一")
+            .emphasis("きっ");
+        for mode in [HorizontalTb, VerticalRl] {
+            assert_eq!(
+                draw(&font, paragraph.clone(), mode),
+                draw(&minimal!("complete"), paragraph.clone(), mode)
+            );
+        }
+    }
+}
+
+#[test]
+fn vertical_origins_follow_the_top_side_bearings_of_a_variable_font() {
+    // The character is 180 high at the end of the axis, and 80 at the start.
+    for (font, weight, top, bottom) in [
+        (minimal!("no-origins-variable", "otf"), 400.0, 0.46, 0.54),
+        (minimal!("no-origins-variable", "otf"), 900.0, 0.36, 0.54),
+        (minimal!("no-origins-moving", "otf"), 400.0, 0.46, 0.54),
+        (minimal!("no-origins-moving", "otf"), 650.0, 0.395, 0.525),
+        (minimal!("no-origins-moving", "otf"), 900.0, 0.33, 0.51),
+    ] {
+        let tag = *b"wght";
+        let variation = crate::font::Variation { tag, value: weight };
+        let font = font
+            .with_variations(&[variation])
+            .expect("the axis is known");
+        let drawn = draw(&font, "一", VerticalRl);
+        let [character] = drawn[..] else {
+            panic!("{drawn:?} is not one character");
+        };
+        let (start, end) = character.ink.along(VerticalRl);
+        assert!((start / EM - top).abs() < 0.002, "{weight} {start}");
+        assert!((end / EM - bottom).abs() < 0.002, "{weight} {end}");
     }
 }
 
