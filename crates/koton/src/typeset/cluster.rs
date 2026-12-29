@@ -1,12 +1,15 @@
+//! The division of a paragraph into clusters.
+
 use harfrust::{Direction, Feature};
 use icu_segmenter::GraphemeClusterSegmenter;
 use read_fonts::types::Tag;
 
 use super::character_class::{
-    CharacterClass, classify, is_dash_character, is_unit, japanese_dashes,
-    upright_half_width_ranges,
+    CharacterClass, classify, is_unit, japanese_dashes, upright_half_width_ranges,
 };
-use super::orientation::{GlyphPlacement, ShapedGlyph, place_run, shape_text};
+use super::dash::DashGlyphs;
+use super::orientation::{GlyphPlacement, place_run};
+use super::ruby::Ruby;
 use super::shape::shape_with_features;
 use super::spacing::{Gap, gap_between};
 use crate::document::Paragraph;
@@ -39,90 +42,6 @@ pub(super) enum ClusterKind {
     UprightGroup,
 }
 
-/// Ruby text over the clusters from `first` to `end`, which leave out the
-/// spaces that the base starts with unless it has only spaces.
-#[derive(Debug)]
-pub(super) struct Ruby {
-    pub(super) first: usize,
-    pub(super) end: usize,
-    pub(super) extent: f32,
-    pub(super) glyphs: Vec<ShapedGlyph>,
-    /// The indexes of the glyphs before which spaces spread the ruby.
-    openings: Vec<usize>,
-}
-
-/// The number of ruby characters by which the characters of ruby may stand
-/// apart.
-const MAX_RUBY_SPACE: f32 = 2.0;
-
-impl Ruby {
-    /// Returns the space at each opening that spreads the ruby over a base of
-    /// the length `base`, with at least half of it left at both ends.
-    pub(super) fn space_over(&self, base: f32, ruby_em: f32) -> f32 {
-        let space = (base - self.extent) / (self.openings.len() + 1) as f32;
-        space.clamp(0.0, MAX_RUBY_SPACE * ruby_em)
-    }
-
-    /// Returns the length that `space` at each opening adds to the ruby.
-    pub(super) fn spread(&self, space: f32) -> f32 {
-        space * self.openings.len() as f32
-    }
-
-    /// Returns the glyphs with the number of openings up to each of them.
-    pub(super) fn spread_glyphs(&self) -> impl Iterator<Item = (&ShapedGlyph, usize)> {
-        self.glyphs.iter().enumerate().map(|(index, glyph)| {
-            let openings = self.openings.partition_point(|&opening| opening <= index);
-            (glyph, openings)
-        })
-    }
-}
-
-/// Returns the class of the character at `start` of the ruby `text`.
-fn ruby_class(text: &str, start: usize) -> CharacterClass {
-    let mut following = text[start..].chars();
-    let character = following.next().unwrap_or_default();
-    if is_dash_character(character) {
-        return CharacterClass::Inseparable;
-    }
-    let before = text[..start].chars().next_back();
-    classify(
-        character,
-        before,
-        following.next(),
-        WritingMode::HorizontalTb,
-    )
-}
-
-/// Returns whether ruby characters of these classes are read or drawn as one,
-/// as in Western words, numbers with their symbols, ellipses and dashes.
-fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
-    use CharacterClass::*;
-    let is_letter = |class| {
-        matches!(
-            class,
-            Western | WesternMark | WesternOpening | WesternClosing
-        )
-    };
-    let is_western = |class| is_letter(class) || class == WesternSpace;
-    match (previous, next) {
-        (Inseparable, Inseparable) => true,
-        (Symbol | Inseparable, other) | (other, Symbol | Inseparable) => is_letter(other),
-        _ => is_western(previous) && is_western(next),
-    }
-}
-
-/// Returns the indexes of `glyphs` that start a character of the ruby `text`,
-/// except between two characters that stay together.
-fn ruby_openings(text: &str, glyphs: &[ShapedGlyph]) -> Vec<usize> {
-    let class = |glyph: &ShapedGlyph| ruby_class(text, glyph.cluster);
-    (1..glyphs.len())
-        .filter(|&index| {
-            let (previous, glyph) = (&glyphs[index - 1], &glyphs[index]);
-            previous.cluster != glyph.cluster && !stay_together(class(previous), class(glyph))
-        })
-        .collect()
-}
-
 /// A paragraph as clusters with the space between them.
 ///
 /// `gaps[index]` is the space before the cluster at `index`, and the first one
@@ -145,67 +64,6 @@ impl ClusteredParagraph {
                 .is_some_and(|ruby| self.clusters[self.rubies[ruby].first].class.is_space())
         };
         cluster.class.is_space() && !ruby_over_spaces()
-    }
-}
-
-/// The glyphs that draw a Japanese dash of any length as one line.
-pub(super) struct DashGlyphs {
-    single: Vec<ShapedGlyph>,
-    double: Vec<ShapedGlyph>,
-    /// A bar without margins that lengthens a dash of two ems, relative to the
-    /// start of the third em.
-    extension: Vec<ShapedGlyph>,
-}
-
-/// The character whose glyphs draw every Japanese dash.
-///
-/// The Noto CJK fonts give it the width of one em and join two of them into one
-/// glyph, unlike U+2014.
-const DASH: &str = "\u{2015}";
-
-/// The bar whose ink fills its em box from side to side.
-const BAR: &str = "\u{2500}";
-
-/// The part of an em by which the bars of a dash overlap. Bars that only touch
-/// leave a pale pixel between them.
-const BAR_OVERLAP: f32 = 0.03;
-
-impl DashGlyphs {
-    fn shape(font: &Font, font_size: f32, mode: WritingMode) -> Self {
-        let shape = |text: &str| place_run(font, text, font_size, mode, true).1;
-        let double = shape(&DASH.repeat(2));
-        let mut extension = shape(BAR);
-        let ink = |glyphs: &[ShapedGlyph]| {
-            glyphs
-                .last()
-                .and_then(|glyph| font.horizontal_ink(glyph.glyph_id, font_size))
-                .unwrap_or((0.0, 0.0))
-        };
-        let double_pen = double.last().map_or(0.0, |glyph| glyph.pen);
-        let shift = double_pen + ink(&double).1 - 2.0 * font_size - ink(&extension).0;
-        let (dx, dy) = mode.advance(shift);
-        for glyph in &mut extension {
-            glyph.placement = glyph.placement.shifted(dx, dy);
-        }
-        Self {
-            single: shape(DASH),
-            double,
-            extension,
-        }
-    }
-
-    /// Returns the glyphs to draw at the start of the em at `index` in a dash
-    /// that is `length` ems long, and the distance to move them by.
-    pub(super) fn at(&self, index: usize, length: usize, font_size: f32) -> (&[ShapedGlyph], f32) {
-        match index {
-            0 if length == 1 => (&self.single, 0.0),
-            0 => (&self.double, 0.0),
-            1 => (&[], 0.0),
-            _ => (
-                &self.extension,
-                -BAR_OVERLAP * font_size * (index - 1) as f32,
-            ),
-        }
     }
 }
 
@@ -514,15 +372,8 @@ pub(super) fn cluster_paragraph(
             for cluster in run_clusters {
                 cluster.ruby = Some(rubies.len());
             }
-            let ruby_size = Font::annotation_font_size(font_size);
-            let (extent, glyphs) = shape_text(font, ruby_text, ruby_size, mode);
-            rubies.push(Ruby {
-                first: first_cluster + indent,
-                end: end_cluster,
-                extent,
-                openings: ruby_openings(ruby_text, &glyphs),
-                glyphs,
-            });
+            let clusters = first_cluster + indent..end_cluster;
+            rubies.push(Ruby::shape(font, ruby_text, clusters, font_size, mode));
         }
     }
     let clusters = builder.clusters;

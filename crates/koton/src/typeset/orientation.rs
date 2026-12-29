@@ -1,3 +1,5 @@
+//! The orientation of the glyphs in a line.
+
 use harfrust::Direction;
 use icu_segmenter::GraphemeClusterSegmenter;
 

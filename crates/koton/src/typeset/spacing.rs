@@ -1,3 +1,5 @@
+//! The space between clusters.
+
 use super::character_class::CharacterClass;
 
 /// The number of steps in which spaces shrink to fit a line.

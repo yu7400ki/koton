@@ -6,19 +6,21 @@
 mod annotation;
 mod character_class;
 mod cluster;
-mod font;
+mod dash;
 mod line;
 mod line_break;
+mod measures;
 mod orientation;
 #[cfg(test)]
 mod random_text_tests;
+mod ruby;
 mod shape;
 mod spacing;
 #[cfg(test)]
 pub(crate) mod test_support;
 
 pub(crate) use annotation::LineGlyph;
-pub(crate) use font::Measures;
 pub(crate) use line_break::{break_paragraph, line_segmenter};
+pub(crate) use measures::Measures;
 pub(crate) use orientation::GlyphPlacement;
 pub(crate) use shape::ShapingFont;

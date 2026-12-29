@@ -1,3 +1,5 @@
+//! The classes of characters and the characters that are set together.
+
 use icu_properties::CodePointMapData;
 use icu_properties::CodePointSetData;
 use icu_properties::props::{Alphabetic, EastAsianWidth, VerticalOrientation};

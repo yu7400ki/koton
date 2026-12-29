@@ -1,3 +1,5 @@
+//! Shaping.
+
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, PoisonError};
 

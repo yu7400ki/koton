@@ -1,0 +1,1110 @@
+//! Ruby and the space that it takes on a line.
+
+use std::ops::Range;
+
+use super::annotation::LineGlyph;
+use super::character_class::{CharacterClass, classify, is_dash_character};
+use super::cluster::ClusteredParagraph;
+use super::line::{ComposedLine, Measure, TextEnd};
+use super::orientation::{ShapedGlyph, shape_text};
+use crate::drawing::Role;
+use crate::font::Font;
+use crate::options::WritingMode;
+
+/// Ruby text over the clusters from `first` to `end`, which leave out the
+/// spaces that the base starts with unless it has only spaces.
+#[derive(Debug)]
+pub(super) struct Ruby {
+    pub(super) first: usize,
+    pub(super) end: usize,
+    pub(super) extent: f32,
+    pub(super) glyphs: Vec<ShapedGlyph>,
+    /// The indexes of the glyphs before which spaces spread the ruby.
+    openings: Vec<usize>,
+}
+
+/// The number of ruby characters by which the characters of ruby may stand
+/// apart.
+const MAX_RUBY_SPACE: f32 = 2.0;
+
+impl Ruby {
+    /// Shapes `text` as the ruby of `clusters`, whose characters have the size `font_size`.
+    pub(super) fn shape(
+        font: &Font,
+        text: &str,
+        clusters: Range<usize>,
+        font_size: f32,
+        mode: WritingMode,
+    ) -> Self {
+        let ruby_size = Font::annotation_font_size(font_size);
+        let (extent, glyphs) = shape_text(font, text, ruby_size, mode);
+        Self {
+            first: clusters.start,
+            end: clusters.end,
+            extent,
+            openings: ruby_openings(text, &glyphs),
+            glyphs,
+        }
+    }
+
+    /// Returns the space at each opening that spreads the ruby over a base of
+    /// the length `base`, with at least half of it left at both ends.
+    pub(super) fn space_over(&self, base: f32, ruby_em: f32) -> f32 {
+        let space = (base - self.extent) / (self.openings.len() + 1) as f32;
+        space.clamp(0.0, MAX_RUBY_SPACE * ruby_em)
+    }
+
+    /// Returns the length that `space` at each opening adds to the ruby.
+    pub(super) fn spread(&self, space: f32) -> f32 {
+        space * self.openings.len() as f32
+    }
+
+    /// Returns the glyphs with the number of openings up to each of them.
+    pub(super) fn spread_glyphs(&self) -> impl Iterator<Item = (&ShapedGlyph, usize)> {
+        self.glyphs.iter().enumerate().map(|(index, glyph)| {
+            let openings = self.openings.partition_point(|&opening| opening <= index);
+            (glyph, openings)
+        })
+    }
+}
+
+/// Returns the class of the character at `start` of the ruby `text`.
+fn ruby_class(text: &str, start: usize) -> CharacterClass {
+    let mut following = text[start..].chars();
+    let character = following.next().unwrap_or_default();
+    if is_dash_character(character) {
+        return CharacterClass::Inseparable;
+    }
+    let before = text[..start].chars().next_back();
+    classify(
+        character,
+        before,
+        following.next(),
+        WritingMode::HorizontalTb,
+    )
+}
+
+/// Returns whether ruby characters of these classes are read or drawn as one,
+/// as in Western words, numbers with their symbols, ellipses and dashes.
+fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
+    use CharacterClass::*;
+    let is_letter = |class| {
+        matches!(
+            class,
+            Western | WesternMark | WesternOpening | WesternClosing
+        )
+    };
+    let is_western = |class| is_letter(class) || class == WesternSpace;
+    match (previous, next) {
+        (Inseparable, Inseparable) => true,
+        (Symbol | Inseparable, other) | (other, Symbol | Inseparable) => is_letter(other),
+        _ => is_western(previous) && is_western(next),
+    }
+}
+
+/// Returns the indexes of `glyphs` that start a character of the ruby `text`,
+/// except between two characters that stay together.
+fn ruby_openings(text: &str, glyphs: &[ShapedGlyph]) -> Vec<usize> {
+    let class = |glyph: &ShapedGlyph| ruby_class(text, glyph.cluster);
+    (1..glyphs.len())
+        .filter(|&index| {
+            let (previous, glyph) = (&glyphs[index - 1], &glyphs[index]);
+            previous.cluster != glyph.cluster && !stay_together(class(previous), class(glyph))
+        })
+        .collect()
+}
+
+/// The number of ruby characters by which ruby at an edge of the line may
+/// cover the kana next to its base.
+const EDGE_RUBY_OVERHANG: f32 = 1.5;
+
+/// The start of ruby relative to its first base cluster on the line.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PlacedRuby {
+    /// The index in [`ClusteredParagraph::rubies`].
+    pub(super) ruby: usize,
+    pub(super) offset: f32,
+    /// The space at each opening of the ruby.
+    pub(super) space: f32,
+}
+
+impl ClusteredParagraph {
+    /// Returns how far `ruby` may reach over `gap` and the cluster at `index`,
+    /// which stands before the base when `before`.
+    ///
+    /// Ruby whose base stands at the other edge of the line reaches farther
+    /// over a kana.
+    fn ruby_room(
+        &self,
+        ruby: &Ruby,
+        gap: f32,
+        index: usize,
+        before: bool,
+        at_edge: bool,
+        font_size: f32,
+    ) -> f32 {
+        let cluster = &self.clusters[index];
+        let ruby_em = Font::annotation_font_size(font_size);
+        let limit = if at_edge && cluster.class == CharacterClass::Kana {
+            EDGE_RUBY_OVERHANG * ruby_em
+        } else {
+            ruby_em
+        };
+        let overhang = if cluster.emphasis && !self.clusters[ruby.first].emphasis {
+            0.0
+        } else if at_edge && cluster.class == CharacterClass::Kana {
+            limit
+        } else {
+            cluster.class.ruby_overhang(before) * font_size
+        };
+        (gap + overhang.min(cluster.extent)).min(limit)
+    }
+
+    /// Places the ruby of `line` and widens the gaps beside bases whose ruby
+    /// is longer than they and their neighbors can hold.
+    ///
+    /// Ruby that is longer than its base stays apart from the rubies next to it.
+    pub(super) fn make_room_for_ruby(
+        &self,
+        line: &mut ComposedLine,
+        text_end: TextEnd,
+        measure: Measure,
+    ) {
+        struct Previous {
+            base_end: usize,
+            end: f32,
+            is_long: bool,
+        }
+        let ruby_em = Font::annotation_font_size(measure.font_size);
+        let start = line.start;
+        let bases_end = match text_end {
+            TextEnd::HangingMark => line.visible_end - 1,
+            TextEnd::Line | TextEnd::Paragraph => line.visible_end,
+        };
+        let mut previous: Option<Previous> = None;
+        // The end of the clusters before `next`.
+        let (mut next, mut pen) = (start, 0.0_f32);
+        let first_ruby = self.rubies.partition_point(|ruby| ruby.first < start);
+        for (id, ruby) in self.rubies.iter().enumerate().skip(first_ruby) {
+            let first = ruby.first;
+            if first >= bases_end {
+                break;
+            }
+            let base_end = ruby.end.min(bases_end);
+            for index in next..first {
+                pen += line.gaps[index - start].natural + self.clusters[index].extent;
+            }
+            let base: f32 = (first..base_end)
+                .map(|index| {
+                    let gap = if index == first {
+                        0.0
+                    } else {
+                        line.gaps[index - start].natural
+                    };
+                    gap + self.clusters[index].extent
+                })
+                .sum();
+            let space = ruby.space_over(base, ruby_em);
+            let extent = ruby.extent.min(measure.length) + ruby.spread(space);
+            let excess = extent - base;
+            let is_long = excess > 0.0;
+
+            let original_gap = if first == start {
+                0.0
+            } else {
+                self.gaps[first].natural
+            };
+            let at_end = base_end == bases_end;
+            let font_size = measure.font_size;
+            let room_before = |at_edge: bool| {
+                if first == start {
+                    return 0.0;
+                }
+                self.ruby_room(ruby, original_gap, first - 1, true, at_edge, font_size)
+            };
+            let room_after = if at_end {
+                0.0
+            } else {
+                let gap = line.gaps[base_end - start].natural;
+                self.ruby_room(ruby, gap, base_end, false, first == start, font_size)
+            };
+            let nearest_start = previous.as_ref().map(|previous| {
+                let distance = match previous {
+                    previous if !is_long && !previous.is_long => 0.0,
+                    previous if previous.base_end == first => ruby_em / 2.0,
+                    _ => ruby_em,
+                };
+                previous.end + distance
+            });
+            let current_gap = line.gaps[first - start].natural;
+            let gap_with = |before: f32, room: f32| {
+                let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
+                current_gap
+                    .max(original_gap + (before - room).max(0.0))
+                    .max(apart)
+            };
+
+            let half = excess / 2.0;
+            let room = room_before(false);
+            let (before, room) = if !is_long {
+                (half, room)
+            } else if first == start {
+                (0.0, 0.0)
+            } else if !at_end {
+                // The space that is free without moving the base.
+                let free = nearest_start.map_or(room, |nearest| {
+                    (pen + current_gap - nearest).clamp(0.0, room)
+                });
+                (
+                    ((excess + free - room_after) / 2.0).clamp(0.0, excess),
+                    room,
+                )
+            } else if text_end == TextEnd::Paragraph
+                && measure.holds(pen + gap_with(half, room) + base + half)
+            {
+                (half, room)
+            } else {
+                (excess, room_before(true))
+            };
+            let after = excess - before;
+            line.rubies.push(PlacedRuby {
+                ruby: id,
+                offset: -before,
+                space,
+            });
+
+            if first > start {
+                let gap = &mut line.gaps[first - start];
+                let natural = gap_with(before, room);
+                gap.natural = natural;
+                gap.keep(original_gap.min(before) + (before - room).max(0.0));
+                pen += natural;
+            }
+            if let (Some(previous), Some(nearest)) = (&previous, nearest_start) {
+                let mut slack = (pen - before - nearest).max(0.0);
+                for gap in &mut line.gaps[previous.base_end - start..=first - start] {
+                    gap.keep(gap.natural - slack);
+                    slack -= gap.natural - gap.minimum();
+                }
+            }
+            line.ruby_end = pen - before + extent;
+            previous = Some(Previous {
+                base_end,
+                end: line.ruby_end,
+                is_long,
+            });
+            pen += base;
+            next = base_end;
+
+            if at_end {
+                if first == start {
+                    line.length = extent.max(base);
+                }
+            } else if is_long {
+                let gap = &mut line.gaps[base_end - start];
+                let gap_after = gap.natural;
+                let used = after.min(room_after);
+                gap.keep(gap_after.min(used));
+                gap.natural += after - used;
+            }
+        }
+    }
+}
+
+/// Adds the glyphs of `ruby` from `position` with `space` at each opening,
+/// compressed to `limit` when they are longer. `outer` places them outside
+/// emphasis marks.
+#[expect(clippy::too_many_arguments)]
+pub(super) fn place_ruby(
+    font: &Font,
+    font_size: f32,
+    mode: WritingMode,
+    ruby: &Ruby,
+    outer: bool,
+    position: f32,
+    space: f32,
+    limit: f32,
+    glyphs: &mut Vec<LineGlyph>,
+) {
+    let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
+    let (band_dx, band_dy) = mode.ruby_offset(font, font_size, outer);
+    for (glyph, openings) in ruby.spread_glyphs() {
+        let spread = space * openings as f32;
+        let (dx, dy) = mode.advance(position - glyph.pen + glyph.pen * compression + spread);
+        glyphs.push(LineGlyph {
+            glyph_id: glyph.glyph_id,
+            placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),
+            role: Role::Ruby,
+        });
+    }
+}
+
+/// Returns the ratio of the distances between `ruby_glyphs` at which they fit `span`.
+fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) -> f32 {
+    if ruby_extent <= span {
+        return 1.0;
+    }
+    let max_advance = ruby_glyphs
+        .iter()
+        .map(|glyph| glyph.advance)
+        .fold(0.0_f32, f32::max);
+    let target = (span - max_advance).max(0.0);
+    let original = ruby_extent - max_advance;
+    if original <= 0.0 {
+        0.0
+    } else {
+        (target / original).min(1.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::shape::shape_with_direction;
+    use super::super::test_support::*;
+    use crate::document::Paragraph;
+    use crate::font::Font;
+    use harfrust::Direction;
+
+    #[test]
+    fn ruby_is_centered_over_base_text_in_both_directions() {
+        let font = test_font();
+        let runs = Paragraph::new().ruby("あい", "か");
+        let annotation_font_size = TEST_FONT_SIZE / 2.0;
+
+        let horizontal = layout_runs(&font, runs.clone(), horizontal_options(200.0, 200.0));
+        let page = &horizontal[0];
+        let body = &page.body.upright;
+        let body_start = body
+            .iter()
+            .map(|glyph| glyph.x)
+            .fold(f32::INFINITY, f32::min);
+        let body_end = body
+            .iter()
+            .map(|glyph| glyph.x + glyph_h_advance(&font, glyph.glyph_id, TEST_FONT_SIZE))
+            .fold(f32::NEG_INFINITY, f32::max);
+        let body_center = (body_start + body_end) / 2.0;
+        let ruby = &page.ruby.upright;
+        assert_eq!(ruby.len(), 1);
+        let ruby_center =
+            ruby[0].x + glyph_h_advance(&font, ruby[0].glyph_id, annotation_font_size) / 2.0;
+        assert!(
+            (ruby_center - body_center).abs() < 0.01,
+            "horizontal ruby center {ruby_center} != base center {body_center}"
+        );
+        assert!(ruby[0].y < body[0].y);
+
+        let vertical = layout_runs(&font, runs, vertical_options(200.0, 300.0));
+        let page = &vertical[0];
+        let body = &page.body.upright;
+        let body_top = body
+            .iter()
+            .map(|glyph| glyph.y - TEST_BODY_ASCENDER)
+            .fold(f32::INFINITY, f32::min);
+        let body_bottom = body
+            .iter()
+            .map(|glyph| glyph.y - TEST_BODY_DESCENDER)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let body_center = (body_top + body_bottom) / 2.0;
+        let ruby = &page.ruby.upright;
+        assert_eq!(ruby.len(), 1);
+        let ruby_top = ruby[0].y - TEST_ANNOTATION_ASCENDER;
+        let ruby_bottom = ruby[0].y - TEST_ANNOTATION_DESCENDER;
+        let ruby_center = (ruby_top + ruby_bottom) / 2.0;
+        assert!(
+            (ruby_center - body_center).abs() < 0.01,
+            "vertical ruby center {ruby_center} != base center {body_center}"
+        );
+        let column_width = TEST_COLUMN_WIDTH;
+        assert!(
+            ruby[0].x >= body[0].x + column_width - 0.01,
+            "vertical ruby x {} must be right of the base column",
+            ruby[0].x
+        );
+    }
+
+    /// Returns the positions along the line of the body and the annotation
+    /// glyphs of the first page, measured from the start of their em boxes.
+    fn starts_along_line(font: &Font, runs: &Paragraph, vertical: bool) -> [Vec<f32>; 2] {
+        let options = if vertical {
+            vertical_options(200.0, 160.0)
+        } else {
+            horizontal_options(160.0, 200.0)
+        };
+        let page = &layout_runs(font, runs.clone(), options)[0];
+        [
+            (&page.body.upright, TEST_BODY_ASCENDER),
+            (&page.ruby.upright, TEST_ANNOTATION_ASCENDER),
+        ]
+        .map(|(glyphs, ascender)| {
+            glyphs
+                .iter()
+                .map(|glyph| {
+                    if vertical {
+                        glyph.y - ascender
+                    } else {
+                        glyph.x
+                    }
+                })
+                .collect()
+        })
+    }
+
+    fn assert_starts(runs: Paragraph, body: &[f32], annotation: &[f32]) {
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                let actual = starts_along_line(&font, &runs, vertical);
+                for (actual, expected) in actual.iter().zip([body, annotation]) {
+                    assert_eq!(actual.len(), expected.len(), "{runs:?}");
+                    for (actual, expected) in actual.iter().zip(expected) {
+                        assert!(
+                            (actual - expected).abs() < 0.01,
+                            "{runs:?} vertical {vertical}: {actual} != {expected}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn long_ruby_hangs_over_kana_without_widening_the_line() {
+        assert_starts(
+            Paragraph::new().text("い").ruby("掌", "かきく").text("う"),
+            &[0.0, 16.0, 32.0],
+            &[12.0, 20.0, 28.0],
+        );
+    }
+
+    #[test]
+    fn ruby_hangs_over_kana_by_one_ruby_character_at_most() {
+        assert_starts(
+            Paragraph::new()
+                .text("い")
+                .ruby("掌", "かきくけこさ")
+                .text("う"),
+            &[0.0, 24.0, 48.0],
+            &[8.0, 16.0, 24.0, 32.0, 40.0, 48.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_widens_the_line_beside_kanji() {
+        assert_starts(
+            Paragraph::new().text("山").ruby("掌", "かきく").text("川"),
+            &[0.0, 20.0, 40.0],
+            &[16.0, 24.0, 32.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_covers_the_space_of_punctuation() {
+        assert_starts(
+            Paragraph::new()
+                .text("い、")
+                .ruby("掌", "かきく")
+                .text("「川"),
+            &[0.0, 16.0, 32.0, 48.0, 64.0],
+            &[28.0, 36.0, 44.0],
+        );
+    }
+
+    #[test]
+    fn rubies_on_both_sides_of_a_kana_do_not_meet() {
+        assert_starts(
+            Paragraph::new()
+                .text("山")
+                .ruby("掌", "かきくけ")
+                .text("と")
+                .ruby("理", "かきくけ")
+                .text("は"),
+            &[0.0, 20.0, 40.0, 60.0, 80.0],
+            &[16.0, 24.0, 32.0, 40.0, 56.0, 64.0, 72.0, 80.0],
+        );
+    }
+
+    #[test]
+    fn rubies_of_adjacent_bases_do_not_meet() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢", "かきくけ")
+                .ruby("字", "さしすせ"),
+            &[0.0, 44.0],
+            &[0.0, 8.0, 16.0, 24.0, 36.0, 44.0, 52.0, 60.0],
+        );
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢", "かきくけ")
+                .ruby("あ", "さしすせ"),
+            &[0.0, 44.0],
+            &[0.0, 8.0, 16.0, 24.0, 36.0, 44.0, 52.0, 60.0],
+        );
+        assert_starts(
+            Paragraph::new().ruby("あ", "かきく").ruby("あ", "か"),
+            &[0.0, 24.0],
+            &[0.0, 8.0, 16.0, 28.0],
+        );
+        assert_starts(
+            Paragraph::new()
+                .text("山")
+                .ruby("光", "ひかり")
+                .ruby("魔", "ちから")
+                .text("山"),
+            &[0.0, 20.0, 48.0, 68.0],
+            &[16.0, 24.0, 32.0, 44.0, 52.0, 60.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_does_not_reach_the_ruby_of_a_neighbor() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("あ", "か")
+                .ruby("掌", "かきく")
+                .text("山"),
+            &[0.0, 20.0, 40.0],
+            &[4.0, 16.0, 24.0, 32.0],
+        );
+    }
+
+    #[test]
+    fn rubies_that_fit_their_bases_keep_the_line_solid() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢", "かん")
+                .ruby("方", "ほう")
+                .ruby("薬", "や"),
+            &[0.0, 16.0, 32.0],
+            &[0.0, 8.0, 16.0, 24.0, 36.0],
+        );
+    }
+
+    #[test]
+    fn short_ruby_is_spread_over_its_base() {
+        // The spaces between the characters are twice those at the ends.
+        assert_starts(
+            Paragraph::new().ruby("漢字", "かじ"),
+            &[0.0, 16.0],
+            &[4.0, 20.0],
+        );
+        assert_starts(
+            Paragraph::new().ruby("三文字", "かきくけ"),
+            &[0.0, 16.0, 32.0],
+            &[2.0, 14.0, 26.0, 38.0],
+        );
+        assert_starts(
+            Paragraph::new().ruby("三文字", "かき"),
+            &[0.0, 16.0, 32.0],
+            &[8.0, 32.0],
+        );
+    }
+
+    #[test]
+    fn ruby_of_one_character_or_the_length_of_its_base_is_solid() {
+        assert_starts(
+            Paragraph::new().ruby("三文字", "か"),
+            &[0.0, 16.0, 32.0],
+            &[20.0],
+        );
+        assert_starts(
+            Paragraph::new().ruby("漢字", "かきくけ"),
+            &[0.0, 16.0],
+            &[0.0, 8.0, 16.0, 24.0],
+        );
+    }
+
+    #[test]
+    fn spread_ruby_characters_are_two_ruby_characters_apart_at_most() {
+        assert_starts(
+            Paragraph::new().ruby("漢字漢字漢", "かき"),
+            &[0.0, 16.0, 32.0, 48.0, 64.0],
+            &[24.0, 48.0],
+        );
+        assert_starts(
+            Paragraph::new().ruby("漢字漢字漢字漢", "かきく"),
+            &[0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0],
+            &[28.0, 52.0, 76.0],
+        );
+    }
+
+    #[test]
+    fn short_ruby_is_spread_at_the_edges_of_a_line() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢字", "かじ")
+                .text("あいうえおか")
+                .ruby("山川", "やか")
+                .ruby("山川", "かわ")
+                .text("あ"),
+            &[
+                0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0, 112.0, 128.0, 144.0, 0.0, 16.0, 32.0,
+            ],
+            &[4.0, 20.0, 132.0, 148.0, 4.0, 20.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_stays_apart_from_spread_ruby() {
+        assert_starts(
+            Paragraph::new()
+                .ruby("漢字", "かじ")
+                .ruby("掌", "かきくけ")
+                .ruby("漢字", "かじ"),
+            &[0.0, 16.0, 40.0, 64.0, 80.0],
+            &[4.0, 20.0, 32.0, 40.0, 48.0, 56.0, 68.0, 84.0],
+        );
+    }
+
+    /// Returns the positions along the line of the glyphs of `ruby` over `base`.
+    fn ruby_origins(font: &Font, base: &str, ruby: &str, vertical: bool) -> Vec<f32> {
+        let options = if vertical {
+            vertical_options(200.0, 160.0)
+        } else {
+            horizontal_options(160.0, 200.0)
+        };
+        let runs = Paragraph::new().ruby(base, ruby);
+        let ruby = &layout_runs(font, runs, options)[0].ruby;
+        let mut origins: Vec<f32> = ruby
+            .upright
+            .iter()
+            .map(|glyph| if vertical { glyph.y } else { glyph.x })
+            .chain(ruby.sideways.iter().map(|glyph| glyph.y))
+            .collect();
+        origins.sort_by(f32::total_cmp);
+        origins
+    }
+
+    #[test]
+    fn western_words_and_joined_marks_in_ruby_are_not_spread() {
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                for word in ["Sky", "Red Sky", "Don’t", "1–2", "2026", "……", "――"] {
+                    let origins = ruby_origins(&font, "漢字漢字", word, vertical);
+                    let shaped =
+                        shape_with_direction(font.face(), word, 8.0, Direction::LeftToRight);
+                    let length: f32 = shaped.iter().map(|glyph| glyph.advance).sum();
+                    assert_eq!(origins.len(), shaped.len());
+                    for (origin, glyph) in origins.iter().zip(&shaped) {
+                        let expected = 32.0 - length / 2.0 + glyph.x;
+                        assert!(
+                            (origin - expected).abs() < 0.01,
+                            "{word} vertical {vertical}: {origin} != {expected}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn western_words_beside_kana_are_spread_as_one_character() {
+        let font = test_font();
+        let width: f32 = shape_with_direction(font.face(), "AB", 8.0, Direction::LeftToRight)
+            .iter()
+            .map(|glyph| glyph.advance)
+            .sum();
+        let origins = ruby_origins(&font, "漢字漢字", "ABかき", false);
+        let space = (64.0 - width - 16.0) / 3.0;
+        let first = glyph_h_advance(
+            &font,
+            shape_with_direction(font.face(), "A", 8.0, Direction::LeftToRight)[0].glyph_id,
+            8.0,
+        );
+        assert!((origins[0] - space / 2.0).abs() < 0.01, "{origins:?}");
+        assert!((origins[1] - origins[0] - first).abs() < 0.5, "{origins:?}");
+        assert!((origins[2] - origins[0] - width - space).abs() < 0.01);
+        assert!((origins[3] - origins[2] - 8.0 - space).abs() < 0.01);
+    }
+
+    #[test]
+    fn symbols_beside_western_letters_and_joined_bars_in_ruby_are_not_spread() {
+        let words = [
+            "Wi\u{2010}Fi",
+            "Wi\u{2011}Fi",
+            "a·b",
+            "3×4",
+            "€100",
+            "\u{2212}5",
+            "C♯",
+            "1–2",
+            "Love♡",
+            "━━",
+            "——",
+        ];
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                for word in words {
+                    // A base of one character leaves less space to spread over.
+                    let [wide, narrow] = ["漢字漢字", "漢"].map(|base| {
+                        let origins = ruby_origins(&font, base, word, vertical);
+                        origins
+                            .windows(2)
+                            .map(|pair| pair[1] - pair[0])
+                            .collect::<Vec<f32>>()
+                    });
+                    assert_eq!(wide.len(), narrow.len());
+                    for (wide, narrow) in wide.iter().zip(&narrow) {
+                        assert!(
+                            (wide - narrow).abs() < 0.01,
+                            "{word} vertical {vertical}: {wide} != {narrow}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn symbols_between_kana_in_ruby_are_spread() {
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                let origins = ruby_origins(&font, "漢字漢字", "か×き", vertical);
+                for pair in origins.windows(2) {
+                    let expected = 8.0 + 40.0 / 3.0;
+                    assert!(
+                        (pair[1] - pair[0] - expected).abs() < 0.01,
+                        "vertical {vertical}: {origins:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn symbols_in_ruby_are_spread() {
+        // The base of four characters is as long as eight ruby characters.
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                for (ruby, space) in [
+                    ("●●", 16.0),
+                    ("○○○", 40.0 / 3.0),
+                    ("××", 16.0),
+                    ("・・", 16.0),
+                    ("﹅﹅", 16.0),
+                ] {
+                    let origins = ruby_origins(&font, "漢字漢字", ruby, vertical);
+                    assert_eq!(origins.len(), ruby.chars().count(), "{ruby}");
+                    for pair in origins.windows(2) {
+                        assert!(
+                            (pair[1] - pair[0] - 8.0 - space).abs() < 0.01,
+                            "{ruby} vertical {vertical}: {origins:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn combining_marks_stay_on_their_characters_in_spread_ruby() {
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                for marked in ["か\u{301}", "ｶﾞ"] {
+                    let origins = ruby_origins(&font, "漢字漢字", &format!("{marked}き"), vertical);
+                    assert_eq!(origins.len(), 3, "{marked} has a glyph for its mark");
+                    // The mark starts at most one ruby character of 8 away, and the
+                    // next character is farther.
+                    assert!(
+                        (origins[1] - origins[0]).abs() < 8.01 && origins[2] - origins[0] > 16.0,
+                        "{marked} vertical {vertical}: {origins:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn long_ruby_stays_away_from_emphasis_marks() {
+        let mark = [1.0, 2.0].map(|center| center * TEST_FONT_SIZE);
+        for font in test_fonts() {
+            for vertical in [false, true] {
+                let runs = Paragraph::new()
+                    .emphasis("あ")
+                    .ruby("掌", "かきくけ")
+                    .emphasis("い");
+                let [body, _] = starts_along_line(&font, &runs, vertical);
+                assert_eq!(body.len(), 3);
+                assert!((body[1] - mark[0] - 8.0).abs() < 0.01, "{body:?}");
+                assert!((body[2] - body[1] - mark[0] - 8.0).abs() < 0.01, "{body:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn long_ruby_at_the_paragraph_end_is_centered() {
+        assert_starts(
+            Paragraph::new().text("い").ruby("掌", "かきく"),
+            &[0.0, 16.0],
+            &[12.0, 20.0, 28.0],
+        );
+        assert_starts(
+            Paragraph::new()
+                .text("あいうえおかきくけ")
+                .ruby("掌", "かきく"),
+            &[0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0, 112.0, 128.0, 144.0],
+            &[136.0, 144.0, 152.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_at_a_line_edge_covers_more_of_a_kana() {
+        assert_starts(
+            Paragraph::new().ruby("掌", "てのひら").text("の山"),
+            &[0.0, 20.0, 36.0],
+            &[0.0, 8.0, 16.0, 24.0],
+        );
+        assert_starts(
+            Paragraph::new()
+                .text("あいうえおかき、の")
+                .ruby("掌", "てのひら")
+                .text("山"),
+            &[
+                0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0, 112.0, 124.0, 144.0, 0.0,
+            ],
+            &[128.0, 136.0, 144.0, 152.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_leaves_equal_spaces_on_both_sides() {
+        assert_starts(
+            Paragraph::new()
+                .text("の")
+                .ruby("掌", "てのひら")
+                .text("山"),
+            &[0.0, 20.0, 40.0],
+            &[8.0, 16.0, 24.0, 32.0],
+        );
+        assert_starts(
+            Paragraph::new()
+                .text("山")
+                .ruby("掌", "てのひら")
+                .text("の"),
+            &[0.0, 20.0, 40.0],
+            &[16.0, 24.0, 32.0, 40.0],
+        );
+    }
+
+    #[test]
+    fn rubies_around_a_mark_stay_apart_when_its_space_shrinks() {
+        assert_starts(
+            Paragraph::new()
+                .text("い、う、え")
+                .ruby("掌", "かきくけ")
+                .text("、")
+                .ruby("掌", "かきくけ")
+                .text("おかきく"),
+            &[
+                0.0, 16.0, 28.0, 44.0, 56.0, 72.0, 88.0, 108.0, 128.0, 144.0, 0.0, 16.0,
+            ],
+            &[64.0, 72.0, 80.0, 88.0, 104.0, 112.0, 120.0, 128.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_covers_an_opening_bracket_before_its_base() {
+        assert_starts(
+            Paragraph::new()
+                .text("山「")
+                .ruby("掌", "かきくけ")
+                .text("山"),
+            &[0.0, 16.0, 36.0, 56.0],
+            &[24.0, 32.0, 40.0, 48.0],
+        );
+        assert_starts(
+            Paragraph::new().ruby("掌", "かきくけこさ").text("「山"),
+            &[0.0, 40.0, 56.0],
+            &[0.0, 8.0, 16.0, 24.0, 32.0, 40.0],
+        );
+    }
+
+    #[test]
+    fn spaces_that_hold_ruby_do_not_shrink() {
+        // The line is half an em too long. The ruby fills the space of the
+        // second comma, so that the other three spaces shrink by a sixth.
+        let shrunk = TEST_FONT_SIZE / 6.0;
+        assert_starts(
+            Paragraph::new()
+                .text("「あ、い、")
+                .ruby("掌", "かきくけ")
+                .text("い「お」かきく"),
+            &[
+                -8.0,
+                8.0,
+                24.0,
+                40.0 - shrunk,
+                56.0 - shrunk,
+                72.0 - shrunk,
+                88.0 - shrunk,
+                104.0 - 2.0 * shrunk,
+                120.0 - 2.0 * shrunk,
+                136.0 - 2.0 * shrunk,
+                152.0 - 3.0 * shrunk,
+                0.0,
+                16.0,
+            ],
+            &[64.0, 72.0, 80.0, 88.0].map(|start| start - shrunk),
+        );
+    }
+
+    #[test]
+    fn ruby_beside_a_hanging_mark_ends_with_the_line() {
+        assert_starts(
+            Paragraph::new()
+                .text("あいうえおかきくけ")
+                .ruby("掌", "かきく")
+                .text("。川"),
+            &[
+                0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0, 112.0, 128.0, 144.0, 160.0, 0.0,
+            ],
+            &[136.0, 144.0, 152.0],
+        );
+    }
+
+    #[test]
+    fn ruby_of_a_base_that_starts_with_a_space_is_drawn_over_its_letters() {
+        let font = test_font();
+        let pages = layout_runs(
+            &font,
+            Paragraph::new().ruby("　掌", "て"),
+            horizontal_options(TEST_FONT_SIZE, 400.0),
+        );
+        let ruby = &pages[0].ruby.upright;
+        assert_eq!(ruby.len(), 1);
+        assert!((ruby[0].x - 4.0).abs() < 0.01);
+        assert!(ruby[0].y > TEST_LINE_HEIGHT);
+        assert_starts(
+            Paragraph::new().text("あ").ruby("　", "か"),
+            &[0.0, 16.0],
+            &[20.0],
+        );
+        assert_starts(
+            Paragraph::new().text("あ").ruby("　掌", "かき"),
+            &[0.0, 16.0, 32.0],
+            &[32.0, 40.0],
+        );
+    }
+
+    #[test]
+    fn base_with_long_ruby_is_flush_with_the_line_head() {
+        assert_starts(
+            Paragraph::new().ruby("掌", "かきく").text("い"),
+            &[0.0, 16.0],
+            &[0.0, 8.0, 16.0],
+        );
+        assert_starts(
+            Paragraph::new().ruby("掌", "かきく").text("川"),
+            &[0.0, 24.0],
+            &[0.0, 8.0, 16.0],
+        );
+    }
+
+    #[test]
+    fn base_with_long_ruby_is_flush_with_the_line_end() {
+        assert_starts(
+            Paragraph::new()
+                .text("あいうえおかきくけ")
+                .ruby("掌", "かきく")
+                .text("川川"),
+            &[
+                0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0, 112.0, 128.0, 144.0, 0.0, 16.0,
+            ],
+            &[136.0, 144.0, 152.0],
+        );
+    }
+
+    #[test]
+    fn long_ruby_is_compressed_to_fit_the_line() {
+        let font = test_font();
+        let runs = Paragraph::new()
+            .text("あ")
+            .ruby("字", "かきくけこさしすせそ");
+        let ruby_text = "かきくけこさしすせそ";
+
+        let horizontal = layout_runs(
+            &font,
+            runs.clone(),
+            horizontal_options(40.0, TEST_LINE_HEIGHT),
+        );
+        assert_eq!(page_starts(&horizontal), vec![(0, 0), (0, "あ".len())]);
+        let page = &horizontal[1];
+        let body = &page.body.upright;
+        assert!(body[0].x.abs() < 0.01, "base x {} != 0", body[0].x);
+        let ruby = &page.ruby.upright;
+        assert_eq!(ruby.len(), ruby_text.chars().count());
+        let last = ruby[ruby.len() - 1];
+        let last_advance = glyph_h_advance(&font, last.glyph_id, 8.0);
+        assert!(
+            (last.x - 24.0).abs() < 0.01,
+            "compressed ruby must end its spacing at 24, got {}",
+            last.x
+        );
+        assert!(
+            last.x + last_advance <= 40.0 + 0.01,
+            "compressed ruby right edge {} exceeds page width 40",
+            last.x + last_advance
+        );
+        let spacing = ruby[1].x - ruby[0].x;
+        assert!(
+            spacing < 8.0,
+            "ruby glyph spacing {spacing} must be compressed"
+        );
+
+        let vertical = layout_runs(&font, runs, vertical_options(100.0, 40.0));
+        let page = &vertical[0];
+        let body = &page.body.upright;
+        assert_eq!(body.len(), 2);
+        assert!(
+            (body[1].y - 14.08).abs() < 0.01,
+            "vertical base y {} != 14.08",
+            body[1].y
+        );
+        let ruby = &page.ruby.upright;
+        assert_eq!(ruby.len(), ruby_text.chars().count());
+        let last = ruby[ruby.len() - 1];
+        assert!(
+            (last.y - 31.04).abs() < 0.01,
+            "compressed vertical ruby must end its spacing at 31.04, got {}",
+            last.y
+        );
+        assert!(
+            last.y - TEST_ANNOTATION_DESCENDER <= 40.0 + 0.01,
+            "compressed vertical ruby bottom {} exceeds column height 40",
+            last.y - TEST_ANNOTATION_DESCENDER
+        );
+        let spacing = ruby[1].y - ruby[0].y;
+        assert!(
+            spacing < 8.0,
+            "vertical ruby glyph spacing {spacing} must be compressed"
+        );
+    }
+
+    #[test]
+    fn vertical_ruby_uses_body_cluster_orientation_rules() {
+        let font = test_font();
+        let annotation_font_size = TEST_FONT_SIZE / 2.0;
+        let expected = shape_with_direction(
+            font.face(),
+            "A‘",
+            annotation_font_size,
+            Direction::LeftToRight,
+        )
+        .iter()
+        .map(|glyph| glyph.glyph_id)
+        .collect::<Vec<_>>();
+        let result = layout_runs(
+            &font,
+            Paragraph::new().ruby("あ", "A‘"),
+            vertical_options(200.0, 300.0),
+        );
+        let page = &result[0];
+        assert!(page.ruby.upright.is_empty());
+        assert_eq!(
+            page.ruby
+                .sideways
+                .iter()
+                .map(|glyph| glyph.glyph_id)
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}

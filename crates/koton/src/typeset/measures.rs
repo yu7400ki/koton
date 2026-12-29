@@ -1,3 +1,5 @@
+//! The measures of a font and its emphasis mark.
+
 use std::collections::HashSet;
 
 use harfrust::{Direction, ShaperFont};

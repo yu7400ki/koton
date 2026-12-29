@@ -1,3 +1,5 @@
+//! The division of a paragraph into lines.
+
 use std::collections::HashMap;
 
 use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness};

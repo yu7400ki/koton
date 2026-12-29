@@ -1,6 +1,9 @@
-use super::annotation::{LineGlyph, place_emphasis, place_ruby};
+//! One line of clusters and its adjustment to the measure.
+
+use super::annotation::{LineGlyph, place_emphasis};
 use super::character_class::CharacterClass;
-use super::cluster::{ClusterKind, ClusteredParagraph, Ruby};
+use super::cluster::{ClusterKind, ClusteredParagraph};
+use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
 use crate::drawing::Role;
 use crate::font::Font;
@@ -8,10 +11,6 @@ use crate::options::WritingMode;
 
 /// The part of an em that inexact sums of widths can differ by.
 const TOLERANCE: f32 = 0.01;
-
-/// The number of ruby characters by which ruby at an edge of the line may
-/// cover the kana next to its base.
-const EDGE_RUBY_OVERHANG: f32 = 1.5;
 
 /// The length that lines are composed to.
 #[derive(Debug, Clone, Copy)]
@@ -53,18 +52,9 @@ pub(super) enum Fit {
     Squeezed { amount: f32 },
 }
 
-/// The start of ruby relative to its first base cluster on the line.
-#[derive(Debug, Clone, Copy)]
-struct PlacedRuby {
-    ruby: usize,
-    offset: f32,
-    /// The space at each opening of the ruby.
-    space: f32,
-}
-
 /// What follows the text whose ruby must stay on the line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TextEnd {
+pub(super) enum TextEnd {
     Line,
     Paragraph,
     /// A mark that stands outside the measure.
@@ -77,16 +67,16 @@ enum TextEnd {
 /// clusters from `visible_end` are spaces, which take no part in the length.
 #[derive(Debug)]
 pub(super) struct ComposedLine {
-    start: usize,
+    pub(super) start: usize,
     pub(super) end: usize,
-    visible_end: usize,
-    gaps: Vec<Gap>,
-    rubies: Vec<PlacedRuby>,
-    length: f32,
+    pub(super) visible_end: usize,
+    pub(super) gaps: Vec<Gap>,
+    pub(super) rubies: Vec<PlacedRuby>,
+    pub(super) length: f32,
     end_space: f32,
     hanging_extent: Option<f32>,
     /// The end of the last ruby from the start of the line.
-    ruby_end: f32,
+    pub(super) ruby_end: f32,
 }
 
 fn can_hang(paragraph: &ClusteredParagraph, index: usize, font_size: f32) -> bool {
@@ -212,182 +202,6 @@ impl ClusteredParagraph {
             line.hanging_extent = Some(clusters[last].extent);
         }
         line
-    }
-
-    /// Returns how far `ruby` may reach over `gap` and the cluster at `index`,
-    /// which stands before the base when `before`.
-    ///
-    /// Ruby whose base stands at the other edge of the line reaches farther
-    /// over a kana.
-    fn ruby_room(
-        &self,
-        ruby: &Ruby,
-        gap: f32,
-        index: usize,
-        before: bool,
-        at_edge: bool,
-        font_size: f32,
-    ) -> f32 {
-        let cluster = &self.clusters[index];
-        let ruby_em = Font::annotation_font_size(font_size);
-        let limit = if at_edge && cluster.class == CharacterClass::Kana {
-            EDGE_RUBY_OVERHANG * ruby_em
-        } else {
-            ruby_em
-        };
-        let overhang = if cluster.emphasis && !self.clusters[ruby.first].emphasis {
-            0.0
-        } else if at_edge && cluster.class == CharacterClass::Kana {
-            limit
-        } else {
-            cluster.class.ruby_overhang(before) * font_size
-        };
-        (gap + overhang.min(cluster.extent)).min(limit)
-    }
-
-    /// Places the ruby of `line` and widens the gaps beside bases whose ruby
-    /// is longer than they and their neighbors can hold.
-    ///
-    /// Ruby that is longer than its base stays apart from the rubies next to it.
-    fn make_room_for_ruby(&self, line: &mut ComposedLine, text_end: TextEnd, measure: Measure) {
-        struct Previous {
-            base_end: usize,
-            end: f32,
-            is_long: bool,
-        }
-        let ruby_em = Font::annotation_font_size(measure.font_size);
-        let start = line.start;
-        let bases_end = match text_end {
-            TextEnd::HangingMark => line.visible_end - 1,
-            TextEnd::Line | TextEnd::Paragraph => line.visible_end,
-        };
-        let mut previous: Option<Previous> = None;
-        // The end of the clusters before `next`.
-        let (mut next, mut pen) = (start, 0.0_f32);
-        let first_ruby = self.rubies.partition_point(|ruby| ruby.first < start);
-        for (id, ruby) in self.rubies.iter().enumerate().skip(first_ruby) {
-            let first = ruby.first;
-            if first >= bases_end {
-                break;
-            }
-            let base_end = ruby.end.min(bases_end);
-            for index in next..first {
-                pen += line.gaps[index - start].natural + self.clusters[index].extent;
-            }
-            let base: f32 = (first..base_end)
-                .map(|index| {
-                    let gap = if index == first {
-                        0.0
-                    } else {
-                        line.gaps[index - start].natural
-                    };
-                    gap + self.clusters[index].extent
-                })
-                .sum();
-            let space = ruby.space_over(base, ruby_em);
-            let extent = ruby.extent.min(measure.length) + ruby.spread(space);
-            let excess = extent - base;
-            let is_long = excess > 0.0;
-
-            let original_gap = if first == start {
-                0.0
-            } else {
-                self.gaps[first].natural
-            };
-            let at_end = base_end == bases_end;
-            let font_size = measure.font_size;
-            let room_before = |at_edge: bool| {
-                if first == start {
-                    return 0.0;
-                }
-                self.ruby_room(ruby, original_gap, first - 1, true, at_edge, font_size)
-            };
-            let room_after = if at_end {
-                0.0
-            } else {
-                let gap = line.gaps[base_end - start].natural;
-                self.ruby_room(ruby, gap, base_end, false, first == start, font_size)
-            };
-            let nearest_start = previous.as_ref().map(|previous| {
-                let distance = match previous {
-                    previous if !is_long && !previous.is_long => 0.0,
-                    previous if previous.base_end == first => ruby_em / 2.0,
-                    _ => ruby_em,
-                };
-                previous.end + distance
-            });
-            let current_gap = line.gaps[first - start].natural;
-            let gap_with = |before: f32, room: f32| {
-                let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
-                current_gap
-                    .max(original_gap + (before - room).max(0.0))
-                    .max(apart)
-            };
-
-            let half = excess / 2.0;
-            let room = room_before(false);
-            let (before, room) = if !is_long {
-                (half, room)
-            } else if first == start {
-                (0.0, 0.0)
-            } else if !at_end {
-                // The space that is free without moving the base.
-                let free = nearest_start.map_or(room, |nearest| {
-                    (pen + current_gap - nearest).clamp(0.0, room)
-                });
-                (
-                    ((excess + free - room_after) / 2.0).clamp(0.0, excess),
-                    room,
-                )
-            } else if text_end == TextEnd::Paragraph
-                && measure.holds(pen + gap_with(half, room) + base + half)
-            {
-                (half, room)
-            } else {
-                (excess, room_before(true))
-            };
-            let after = excess - before;
-            line.rubies.push(PlacedRuby {
-                ruby: id,
-                offset: -before,
-                space,
-            });
-
-            if first > start {
-                let gap = &mut line.gaps[first - start];
-                let natural = gap_with(before, room);
-                gap.natural = natural;
-                gap.keep(original_gap.min(before) + (before - room).max(0.0));
-                pen += natural;
-            }
-            if let (Some(previous), Some(nearest)) = (&previous, nearest_start) {
-                let mut slack = (pen - before - nearest).max(0.0);
-                for gap in &mut line.gaps[previous.base_end - start..=first - start] {
-                    gap.keep(gap.natural - slack);
-                    slack -= gap.natural - gap.minimum();
-                }
-            }
-            line.ruby_end = pen - before + extent;
-            previous = Some(Previous {
-                base_end,
-                end: line.ruby_end,
-                is_long,
-            });
-            pen += base;
-            next = base_end;
-
-            if at_end {
-                if first == start {
-                    line.length = extent.max(base);
-                }
-            } else if is_long {
-                let gap = &mut line.gaps[base_end - start];
-                let gap_after = gap.natural;
-                let used = after.min(room_after);
-                gap.keep(gap_after.min(used));
-                gap.natural += after - used;
-            }
-        }
     }
 }
 
