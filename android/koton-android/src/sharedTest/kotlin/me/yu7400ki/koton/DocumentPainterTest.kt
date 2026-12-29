@@ -5,9 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -151,6 +153,28 @@ class DocumentPainterTest {
 
         assertEquals(2, layout.pageCount)
         assertThrows(IllegalArgumentException::class.java) { draw(layout, layout.lines.indices) }
+    }
+
+    @Test
+    fun glyphsBeyondTheCanvasAreLeftOut() {
+        val run =
+            GlyphRun(
+                font = font.androidFont,
+                size = 40f,
+                isAnnotation = false,
+                isSideways = false,
+                startDistance = 0f,
+                ids = intArrayOf(0x1_0001, 1, 0xFFFF, 0x1_0000, -1, 2),
+                positions = FloatArray(12) { it.toFloat() },
+                lineStarts = intArrayOf(0, 1, 4, 5, 6),
+            )
+
+        val drawable = run.withoutGlyphsBeyondCanvas()
+
+        assertArrayEquals(intArrayOf(1, 0xFFFF, 2), drawable.ids)
+        assertArrayEquals(floatArrayOf(2f, 3f, 4f, 5f, 10f, 11f), drawable.positions, 0f)
+        assertArrayEquals(intArrayOf(0, 0, 2, 2, 3), drawable.lineStarts)
+        assertSame(drawable, drawable.withoutGlyphsBeyondCanvas())
     }
 
     @Test
