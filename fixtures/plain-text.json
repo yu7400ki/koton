@@ -1,0 +1,17 @@
+[
+  { "text": "", "paragraphs": [] },
+  { "text": "一行", "paragraphs": ["一行"] },
+  { "text": "一行\n", "paragraphs": ["一行"] },
+  { "text": "一行\r\n", "paragraphs": ["一行"] },
+  { "text": "一行\r", "paragraphs": ["一行"] },
+  { "text": "一\n二\r\n三\r四", "paragraphs": ["一", "二", "三", "四"] },
+  { "text": "一\n\n二", "paragraphs": ["一", "", "二"] },
+  { "text": "一\r\r\n二", "paragraphs": ["一", "", "二"] },
+  { "text": "一\n\r二", "paragraphs": ["一", "", "二"] },
+  { "text": "\n", "paragraphs": [""] },
+  { "text": "\n一", "paragraphs": ["", "一"] },
+  { "text": "一\n\n", "paragraphs": ["一", ""] },
+  { "text": "\u3000一\t二 \n 三", "paragraphs": ["\u3000一\t二 ", " 三"] },
+  { "text": "一\u2028二\u2029三\u0085四\u000b五\u000c六", "paragraphs": ["一\u2028二\u2029三\u0085四\u000b五\u000c六"] },
+  { "text": "𠮷\n👨‍👩‍👧", "paragraphs": ["𠮷", "👨‍👩‍👧"] }
+]

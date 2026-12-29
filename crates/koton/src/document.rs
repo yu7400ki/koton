@@ -1,0 +1,411 @@
+use std::ops::Range;
+use std::sync::Arc;
+
+use crate::geometry::Size;
+use crate::position::{PositionRange, TextPosition};
+
+/// A text as a sequence of blocks. The index of a block is its place in the sequence.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Document {
+    blocks: Vec<Block>,
+}
+
+impl Document {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Makes one paragraph of each line. Lines end at `\r\n`, `\n`, `\r`, or the end of `text`.
+    /// An empty `text` makes no paragraph, and neither does a line end at the end of `text`.
+    pub fn from_plain_text(text: &str) -> Self {
+        let mut document = Self::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (line, after) = match rest.find(['\r', '\n']) {
+                Some(end) => {
+                    let line_end = if rest[end..].starts_with("\r\n") {
+                        2
+                    } else {
+                        1
+                    };
+                    (&rest[..end], &rest[end + line_end..])
+                }
+                None => (rest, ""),
+            };
+            document.push(Paragraph::from(line));
+            rest = after;
+        }
+        document
+    }
+
+    /// Appends `block` and returns its index.
+    pub fn push(&mut self, block: impl Into<Block>) -> usize {
+        self.blocks.push(block.into());
+        self.blocks.len() - 1
+    }
+
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// Returns the text of `range` without ruby. `\n` stands between two paragraphs.
+    /// Images and page breaks have no text.
+    pub fn text(&self, range: PositionRange) -> String {
+        let start = self.resolve(range.start());
+        let end = self.resolve(range.end());
+        let mut text = String::new();
+        let mut is_first = true;
+        let blocks = self.blocks.iter().enumerate();
+        for (index, block) in blocks.skip(start.block).take(end.block - start.block + 1) {
+            let Block::Paragraph(paragraph) = block else {
+                continue;
+            };
+            let paragraph = paragraph.as_str();
+            let from = if index == start.block {
+                start.offset
+            } else {
+                0
+            };
+            let to = if index == end.block {
+                end.offset
+            } else {
+                paragraph.len()
+            };
+            if !is_first {
+                text.push('\n');
+            }
+            is_first = false;
+            text.push_str(&paragraph[from..to]);
+        }
+        text
+    }
+
+    /// Returns the position after the last character of the last block.
+    pub fn end(&self) -> TextPosition {
+        match self.blocks.last() {
+            Some(block) => TextPosition {
+                block: self.blocks.len() - 1,
+                offset: match block {
+                    Block::Paragraph(paragraph) => paragraph.as_str().len(),
+                    Block::Image(_) | Block::PageBreak => 0,
+                },
+            },
+            None => TextPosition::default(),
+        }
+    }
+}
+
+impl FromIterator<Block> for Document {
+    fn from_iter<I: IntoIterator<Item = Block>>(blocks: I) -> Self {
+        Self {
+            blocks: blocks.into_iter().collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Block {
+    Paragraph(Paragraph),
+    Image(Image),
+    /// Ends the page that has a line or an image. The next block starts a page.
+    PageBreak,
+}
+
+impl From<Paragraph> for Block {
+    fn from(paragraph: Paragraph) -> Self {
+        Self::Paragraph(paragraph)
+    }
+}
+
+impl From<Image> for Block {
+    fn from(image: Image) -> Self {
+        Self::Image(image)
+    }
+}
+
+/// A paragraph. A `\r\n`, `\n`, or `\r` in its text ends the line there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Paragraph {
+    text: String,
+    /// The runs cover `text` in order. Two runs without a decoration are never adjacent.
+    runs: Vec<Run>,
+}
+
+impl Paragraph {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn text(self, text: &str) -> Self {
+        self.decorated(text, Decoration::new())
+    }
+
+    /// Appends `base` with `ruby` beside it. An empty `ruby` is no ruby.
+    pub fn ruby(self, base: &str, ruby: &str) -> Self {
+        self.decorated(base, Decoration::new().with_ruby(ruby))
+    }
+
+    /// Appends `base` with an emphasis mark beside each character.
+    pub fn emphasis(self, base: &str) -> Self {
+        self.decorated(base, Decoration::new().with_emphasis(Emphasis::Sesame))
+    }
+
+    pub fn decorated(mut self, base: &str, mut decoration: Decoration) -> Self {
+        decoration.ruby = decoration.ruby.filter(|ruby| !ruby.is_empty());
+        let start = self.text.len();
+        self.text.push_str(base);
+        let end = self.text.len();
+        if decoration == Decoration::default() {
+            if start == end {
+                return self;
+            }
+            if let Some(last) = self.runs.last_mut()
+                && last.decoration == decoration
+            {
+                last.bytes.end = end;
+                return self;
+            }
+        }
+        self.runs.push(Run {
+            bytes: start..end,
+            decoration,
+        });
+        self
+    }
+
+    /// Returns the text without ruby.
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+}
+
+impl From<&str> for Paragraph {
+    fn from(text: &str) -> Self {
+        Self::new().text(text)
+    }
+}
+
+/// A part of the text of a paragraph with one decoration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Run {
+    /// The bytes of [`Paragraph::as_str`].
+    pub bytes: Range<usize>,
+    pub decoration: Decoration,
+}
+
+/// What stands beside the characters of a [`Run`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Decoration {
+    pub ruby: Option<Arc<str>>,
+    pub emphasis: Option<Emphasis>,
+}
+
+impl Decoration {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_ruby(mut self, ruby: &str) -> Self {
+        self.ruby = (!ruby.is_empty()).then(|| ruby.into());
+        self
+    }
+
+    pub fn with_emphasis(mut self, emphasis: Emphasis) -> Self {
+        self.emphasis = Some(emphasis);
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Emphasis {
+    /// `丶` beside each character.
+    Sesame,
+}
+
+/// An image between two paragraphs.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Image {
+    /// The name by which the caller finds the image again.
+    pub key: Arc<str>,
+    /// The size in layout units, or `None` while it is unknown.
+    pub size: Option<Size>,
+    /// What the image shows, for readers who do not see it.
+    pub description: Option<Arc<str>>,
+}
+
+impl Image {
+    pub fn new(key: &str, size: Option<Size>) -> Self {
+        Self {
+            key: key.into(),
+            size,
+            description: None,
+        }
+    }
+
+    pub fn with_description(mut self, description: &str) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paragraphs(document: &Document) -> Vec<&str> {
+        document
+            .blocks()
+            .iter()
+            .map(|block| match block {
+                Block::Paragraph(paragraph) => paragraph.as_str(),
+                other => panic!("{other:?} is not a paragraph"),
+            })
+            .collect()
+    }
+
+    fn whole(document: &Document) -> PositionRange {
+        PositionRange::new(TextPosition::default(), document.end())
+    }
+
+    #[test]
+    fn plain_text_makes_one_paragraph_of_each_line() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/plain-text.json"))
+                .expect("the fixture is JSON");
+        let cases = cases.as_array().expect("the fixture is an array");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let text = case["text"].as_str().expect("a text");
+            let expected: Vec<&str> = case["paragraphs"]
+                .as_array()
+                .expect("paragraphs")
+                .iter()
+                .map(|paragraph| paragraph.as_str().expect("a paragraph"))
+                .collect();
+            assert_eq!(
+                paragraphs(&Document::from_plain_text(text)),
+                expected,
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn push_returns_the_index_of_the_block() {
+        let mut document = Document::new();
+        assert_eq!(document.push(Paragraph::from("一")), 0);
+        assert_eq!(document.push(Image::new("image", None)), 1);
+        assert_eq!(document.push(Block::PageBreak), 2);
+        assert_eq!(document.blocks().len(), 3);
+        assert_eq!(
+            document.end(),
+            TextPosition {
+                block: 2,
+                offset: 0
+            }
+        );
+    }
+
+    #[test]
+    fn adjacent_texts_make_one_run() {
+        let paragraph = Paragraph::new().text("一").text("").text("二");
+        assert_eq!(paragraph, Paragraph::from("一二"));
+        assert_eq!(paragraph.runs().len(), 1);
+        assert_eq!(paragraph.runs()[0].bytes, 0..6);
+        assert_eq!(Paragraph::from(""), Paragraph::new());
+        assert!(Paragraph::new().runs().is_empty());
+    }
+
+    #[test]
+    fn runs_cover_the_text() {
+        let both = Decoration::new()
+            .with_ruby("ruby")
+            .with_emphasis(Emphasis::Sesame);
+        let paragraph = Paragraph::new()
+            .text("一")
+            .ruby("二", "に")
+            .ruby("三", "に")
+            .emphasis("四")
+            .decorated("五", both.clone());
+        assert_eq!(paragraph.as_str(), "一二三四五");
+        let runs: Vec<_> = paragraph
+            .runs()
+            .iter()
+            .map(|run| (run.bytes.clone(), run.decoration.clone()))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                (0..3, Decoration::new()),
+                (3..6, Decoration::new().with_ruby("に")),
+                (6..9, Decoration::new().with_ruby("に")),
+                (9..12, Decoration::new().with_emphasis(Emphasis::Sesame)),
+                (12..15, both),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_ruby_is_no_ruby() {
+        let mut decoration = Decoration::new();
+        decoration.ruby = Some("".into());
+        assert_eq!(
+            Paragraph::new().text("一").ruby("二", ""),
+            Paragraph::from("一二")
+        );
+        assert_eq!(
+            Paragraph::new().text("一").decorated("二", decoration),
+            Paragraph::from("一二")
+        );
+        assert_eq!(Decoration::new().with_ruby(""), Decoration::new());
+    }
+
+    #[test]
+    fn a_decorated_empty_text_separates_runs() {
+        let paragraph = Paragraph::new().text("一").ruby("", "る").text("二");
+        let bytes: Vec<_> = paragraph
+            .runs()
+            .iter()
+            .map(|run| run.bytes.clone())
+            .collect();
+        assert_eq!(bytes, [0..3, 3..3, 3..6]);
+    }
+
+    #[test]
+    fn text_joins_the_paragraphs_of_a_range() {
+        let document = Document::from_iter([
+            Block::from(Paragraph::new().text("一").ruby("二", "に")),
+            Block::from(Image::new("image", None).with_description("画像")),
+            Block::from(Paragraph::new()),
+            Block::PageBreak,
+            Block::from(Paragraph::from("三四")),
+        ]);
+        assert_eq!(document.text(whole(&document)), "一二\n\n三四");
+        let at = |block, offset| TextPosition { block, offset };
+        for (from, to, expected) in [
+            (at(0, 3), at(0, 6), "二"),
+            (at(0, 3), at(4, 3), "二\n\n三"),
+            (at(4, 3), at(0, 3), "二\n\n三"),
+            (at(0, 4), at(0, 5), ""),
+            (at(1, 0), at(4, 0), "\n"),
+            (at(1, 0), at(1, 9), ""),
+            (at(4, 0), at(9, 9), "三四"),
+        ] {
+            assert_eq!(
+                document.text(PositionRange::new(from, to)),
+                expected,
+                "{from:?} {to:?}"
+            );
+        }
+        assert_eq!(Document::new().text(whole(&document)), "");
+    }
+}

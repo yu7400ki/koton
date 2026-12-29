@@ -11,7 +11,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/yu7400ki/koton"
 
 [workspace.lints.rust]
-missing_debug_implementations = "warn"
+missing_debug_implementations = "deny"
 
 # The tests of the layout spend most of their time in the dependencies.
 [profile.dev.package."*"]
