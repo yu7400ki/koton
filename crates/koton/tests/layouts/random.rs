@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment, Paragraph,
-    Size, TextAlignment, WritingMode,
+    Size, TextAlignment, TextOrientation, WritingMode,
 };
 
 /// A sequence of numbers that depends only on its seed.
@@ -222,6 +222,11 @@ impl Random {
             if self.one_in(6) {
                 decoration = decoration.with_emphasis(Emphasis::Standard);
             }
+            decoration.orientation = match self.below(16) {
+                0 => Some(TextOrientation::Upright),
+                1 => Some(TextOrientation::Sideways),
+                _ => None,
+            };
             paragraph = paragraph.decorated(&text, decoration);
         }
         paragraph

@@ -2,8 +2,8 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions,
-    LineAdjustment, Paragraph, Point, PositionRange, Rect, TextAlignment, TextPosition,
-    WritingMode,
+    LineAdjustment, Paragraph, Point, PositionRange, Rect, TextAlignment, TextOrientation,
+    TextPosition, WritingMode,
 };
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
@@ -93,6 +93,44 @@ fn lines_without_a_common_end_ignore_how_others_reach_it() {
             }
         }
     }
+}
+
+#[test]
+fn orientations_change_vertical_lines_only() {
+    let mut random = Random::new(13);
+    let font = serif();
+    let mut changed = 0;
+    for _ in 0..200 {
+        let options = random.options();
+        let document = random.document(options.font_size());
+        let blocks = document.blocks().iter().cloned();
+        let turned: Document = blocks
+            .map(|block| match block {
+                Block::Paragraph(paragraph) => {
+                    let text = paragraph.as_str();
+                    let runs = paragraph.runs().iter().cloned();
+                    runs.fold(Paragraph::new(), |paragraph, mut run| {
+                        let orientation = &mut run.decoration.orientation;
+                        *orientation = orientation.map(|_| TextOrientation::Sideways);
+                        paragraph.decorated(&text[run.bytes], run.decoration)
+                    })
+                    .into()
+                }
+                block => block,
+            })
+            .collect();
+        for frame in random.frames(options.font_size()) {
+            let layouts =
+                [&document, &turned].map(|document| lay_out(document, &font, &options, frame));
+            let is_equal = lines(&layouts[0]) == lines(&layouts[1]);
+            if frame.writing_mode() == WritingMode::HorizontalTb {
+                assert!(is_equal, "{frame:?}");
+            } else {
+                changed += usize::from(!is_equal);
+            }
+        }
+    }
+    assert!(changed > 0);
 }
 
 #[test]

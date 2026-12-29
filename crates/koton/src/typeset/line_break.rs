@@ -392,6 +392,7 @@ mod tests {
     use super::super::spacing::Gap;
     use super::super::test_support::*;
     use super::*;
+    use crate::document::{Decoration, TextOrientation};
     use crate::options::WritingMode;
 
     fn lines_of(
@@ -1022,6 +1023,22 @@ mod tests {
         assert_eq!(divided(&["1969年"], HorizontalTb), "1969|年");
         let with_ruby = Paragraph::new().ruby("1969", "あ");
         assert_eq!(divided_clusters(&with_ruby, VerticalRl), "1969");
+    }
+
+    #[test]
+    fn characters_that_a_setting_turns_are_divided_like_others() {
+        let upright = Decoration::new().with_orientation(TextOrientation::Upright);
+        let sideways = Decoration::new().with_orientation(TextOrientation::Sideways);
+        let paragraph = Paragraph::new()
+            .decorated("12345", upright.clone())
+            .text("の")
+            .decorated("COVID-19", upright)
+            .text("の")
+            .decorated("312", sideways);
+        assert_eq!(
+            divided_clusters(&paragraph, WritingMode::VerticalRl),
+            "1|2|3|4|5|の|COVID-1|9|の|312"
+        );
     }
 
     /// JLREQ 3.1.10.

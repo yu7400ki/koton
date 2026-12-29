@@ -109,8 +109,12 @@ pub(super) fn is_western(character: char) -> bool {
         || (!character.is_ascii()
             && CodePointSetData::new::<Alphabetic>().contains(character)
             && !is_japanese_width(character)
-            && CodePointMapData::<VerticalOrientation>::new().get(character)
-                == VerticalOrientation::Rotated)
+            && is_rotated(character))
+}
+
+/// Returns whether `character` lies on its side in a vertical line by its Unicode property.
+pub(super) fn is_rotated(character: char) -> bool {
+    CodePointMapData::<VerticalOrientation>::new().get(character) == VerticalOrientation::Rotated
 }
 
 fn is_kana(character: char) -> bool {

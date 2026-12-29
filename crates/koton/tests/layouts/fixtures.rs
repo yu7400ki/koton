@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
-    LineAdjustment, Paragraph, Size, TextAlignment, WritingMode,
+    LineAdjustment, Paragraph, Size, TextAlignment, TextOrientation, WritingMode,
 };
 use serde_json::Value;
 
@@ -169,12 +169,28 @@ fn document_of_substitutes() -> Document {
     ])
 }
 
+/// Returns a document with words of every orientation in vertical lines.
+fn document_of_words() -> Document {
+    let upright = Decoration::new().with_orientation(TextOrientation::Upright);
+    let sideways = Decoration::new().with_orientation(TextOrientation::Sideways);
+    let paragraph = Paragraph::from("1か12か312か2026か12345か-5か1.5か50%か12℃か312!か!!!か")
+        .text("か A かVAVAかAVかinfoか12 1かＡＷ２か１２％か")
+        .decorated("AV-12", upright.clone())
+        .text("か-")
+        .decorated("12", upright)
+        .text("%かVA")
+        .decorated("AV2", sideways)
+        .text("か");
+    Document::from_iter([paragraph.into()])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
         name: format!("{document} {} {frame:?}", font.0),
         document: match document {
             "blocks" => document_of_all_blocks(),
+            "words" => document_of_words(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -185,10 +201,13 @@ fn written_cases() -> Vec<Case> {
         [WritingMode::HorizontalTb, WritingMode::VerticalRl].map(|mode| Frame::grid(mode, 8, 6));
     let frames = grids.into_iter().chain([Frame::continuous(130.0)]);
     let blocks = frames.map(|frame| case("blocks", ("serif", serif()), frame));
+    let words = grids.into_iter().flat_map(|frame| {
+        [("serif", serif()), ("sans", sans())].map(|font| case("words", font, frame))
+    });
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
-    blocks.chain(substitutes).collect()
+    blocks.chain(substitutes).chain(words).collect()
 }
 
 /// Returns the sample document with the options that differ from the default ones.

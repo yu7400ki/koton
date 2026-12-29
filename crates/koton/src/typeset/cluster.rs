@@ -5,7 +5,8 @@ use std::ops::Range;
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::character_class::{
-    CharacterClass, classify, is_shared_quotation_mark, is_unit_of_number, japanese_dashes,
+    CharacterClass, classify, is_rotated, is_shared_quotation_mark, is_unit_of_number,
+    japanese_dashes,
 };
 use super::dash::DashGlyphs;
 use super::measures::is_full_advance;
@@ -15,7 +16,7 @@ use super::shape::shape_group;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
-use crate::document::Paragraph;
+use crate::document::{Paragraph, TextOrientation};
 use crate::font::Font;
 use crate::options::WritingMode;
 
@@ -147,11 +148,12 @@ fn in_text_order(missing: impl Iterator<Item = (usize, char)>) -> Vec<(usize, ch
 
 /// Splits `text` into the pieces that are set in one way each.
 ///
-/// `run_ends` holds the byte offsets at which the runs of the paragraph end.
-/// No piece crosses them.
-fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) -> Vec<Piece> {
+/// No piece crosses the end of a run.
+fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Piece> {
+    let (text, runs) = (paragraph.as_str(), paragraph.runs());
+    let run_ends: Vec<usize> = runs.iter().map(|run| run.bytes.end).collect();
     let mut boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
-    boundaries.extend(run_ends);
+    boundaries.extend(&run_ends);
     boundaries.sort_unstable();
     boundaries.dedup();
     let firsts: Vec<char> = boundaries[..boundaries.len() - 1]
@@ -187,7 +189,17 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) 
             .iter()
             .any(|start| run_ends.binary_search(start).is_ok())
     };
-    oriented_parts(&firsts, &is_sideways, is_divided)
+    let setting = |(&first, &start): (&char, &usize)| {
+        let run = &runs[run_ends.partition_point(|&end| end <= start)];
+        // A space has the same width in each orientation.
+        let is_set = is_rotated(first) && !first.is_whitespace();
+        match run.decoration.orientation.filter(|_| is_set)? {
+            TextOrientation::Upright => Some(Orientation::Upright),
+            TextOrientation::Sideways => Some(Orientation::Sideways),
+        }
+    };
+    let settings: Vec<_> = firsts.iter().zip(&boundaries).map(setting).collect();
+    oriented_parts(&firsts, &is_sideways, &settings, is_divided)
         .into_iter()
         .map(|part| {
             let setting = match part.orientation {
@@ -374,8 +386,7 @@ impl ClusterBuilder<'_> {
 pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> ClusteredParagraph {
     let font_size = style.font_size;
     let text = paragraph.as_str();
-    let run_ends: Vec<usize> = paragraph.runs().iter().map(|run| run.bytes.end).collect();
-    let pieces = split_pieces(style.font, text, &run_ends, style.mode);
+    let pieces = split_pieces(style.font, paragraph, style.mode);
     let mut builder = ClusterBuilder {
         style,
         text,
@@ -387,10 +398,10 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
     let mut ruby_text = String::new();
     let mut rubies = Vec::new();
     let mut remaining = pieces.as_slice();
-    for (run, &run_end) in paragraph.runs().iter().zip(&run_ends) {
+    for run in paragraph.runs() {
         let first_cluster = builder.clusters.len();
         let (mut pieces, rest) =
-            remaining.split_at(remaining.partition_point(|piece| piece.start < run_end));
+            remaining.split_at(remaining.partition_point(|piece| piece.start < run.bytes.end));
         remaining = rest;
         while let Some(first) = pieces.first() {
             let length = match first.setting {
@@ -484,8 +495,12 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
 
 #[cfg(test)]
 mod tests {
+    use super::super::orientation::GlyphPlacement;
+    use super::super::shape::shape_with_direction;
     use super::super::test_support::*;
     use super::*;
+    use crate::document::Decoration;
+    use harfrust::Direction;
 
     /// Returns the text and the class of each cluster of `text`.
     fn classes(text: &str, mode: WritingMode) -> Vec<(&str, CharacterClass)> {
@@ -496,6 +511,47 @@ mod tests {
         clusters
             .map(|cluster| (&text[cluster.start..cluster.end], cluster.class))
             .collect()
+    }
+
+    #[test]
+    fn a_setting_has_the_rules_of_the_orientation_that_it_sets() {
+        use CharacterClass::*;
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, WritingMode::VerticalRl);
+        let upright = Decoration::new().with_orientation(TextOrientation::Upright);
+        let sideways = Decoration::new().with_orientation(TextOrientation::Sideways);
+        let paragraph = Paragraph::new()
+            .decorated("a1-! ――山", upright)
+            .decorated("OK12川", sideways);
+        let clustered = cluster_paragraph(style, &paragraph);
+        let classes: Vec<_> = clustered.clusters.iter().map(|c| c.class).collect();
+        let expected = [
+            UprightWestern,
+            UprightWestern,
+            WesternMark,
+            Dividing,
+            WesternSpace,
+            Inseparable,
+            Inseparable,
+            Ideograph,
+            Western,
+            Western,
+            Western,
+            Western,
+            Ideograph,
+        ];
+        assert_eq!(classes, expected);
+        for (cluster, is_sideways) in [(0, false), (7, false), (8, true), (12, false)] {
+            let glyph = &clustered.glyphs[clustered.clusters[cluster].glyphs.start];
+            let placement = glyph.placement;
+            assert_eq!(
+                matches!(placement, GlyphPlacement::Sideways { .. }),
+                is_sideways
+            );
+        }
+        let space = &clustered.clusters[4];
+        let width = shape_with_direction(font.face(), " ", TEST_FONT_SIZE, Direction::LeftToRight);
+        assert_eq!(space.extent, width[0].advance);
     }
 
     #[test]

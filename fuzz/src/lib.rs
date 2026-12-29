@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use koton::{
     Block, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, LayoutOptions,
     LineAdjustment, Painter, Paragraph, PlacedImage, Point, PositionRange, Shape, Size,
-    TextAlignment, TextPosition,
+    TextAlignment, TextOrientation, TextPosition,
 };
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 
@@ -103,6 +103,11 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
         if u.arbitrary()? {
             decoration = decoration.with_emphasis(Emphasis::Standard);
         }
+        decoration.orientation = *u.choose(&[
+            None,
+            Some(TextOrientation::Upright),
+            Some(TextOrientation::Sideways),
+        ])?;
         paragraph = paragraph.decorated(&text(u)?, decoration);
     }
     Ok(paragraph)

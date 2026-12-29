@@ -41,11 +41,12 @@ const UPRIGHT_CAPITALS: usize = 7;
 
 /// Divides `characters` into the parts that stand in one way each in a vertical line.
 ///
-/// `is_sideways` tells of each character whether it lies on its side by itself. Characters that
-/// `is_divided` returns true for do not form a group.
+/// `is_sideways` tells of each character whether it lies on its side by itself, and `settings` in
+/// which way it has to stand. Characters that `is_divided` returns true for do not form a group.
 pub(super) fn oriented_parts(
     characters: &[char],
     is_sideways: &[bool],
+    settings: &[Option<Orientation>],
     is_divided: impl Fn(&Range<usize>) -> bool,
 ) -> Vec<OrientedPart> {
     let mut parts: Vec<OrientedPart> = Vec::with_capacity(characters.len());
@@ -55,7 +56,12 @@ pub(super) fn oriented_parts(
         if length > 0 {
             let word = next..next + length;
             next = word.end;
-            parts.extend(word_parts(characters, word, &is_divided));
+            for part in word_parts(characters, word, &is_divided) {
+                match settings[part.characters.start] {
+                    Some(setting) => parts.extend(singles(part.characters, setting)),
+                    None => parts.push(part),
+                }
+            }
             continue;
         }
         let is_quantity =
@@ -69,10 +75,19 @@ pub(super) fn oriented_parts(
         } else {
             Orientation::Upright
         };
+        let orientation = settings[next].unwrap_or(orientation);
         parts.push(OrientedPart::new(next..next + 1, orientation));
         next += 1;
     }
     parts
+}
+
+/// Returns a part for each of `characters`.
+fn singles(
+    characters: Range<usize>,
+    orientation: Orientation,
+) -> impl Iterator<Item = OrientedPart> {
+    characters.map(move |index| OrientedPart::new(index..index + 1, orientation))
 }
 
 /// Returns the length of the word of half-width characters that `characters` start with.
@@ -102,30 +117,24 @@ fn word_parts(
             let mut groups = parts.iter().filter(|part| part.is_group());
             is_alone && !groups.any(|group| is_divided(&group.characters))
         })
-        .unwrap_or_else(|| {
-            let part = |index| OrientedPart::new(index..index + 1, Orientation::Sideways);
-            word.map(part).collect()
-        })
+        .unwrap_or_else(|| singles(word, Orientation::Sideways).collect())
 }
 
 /// Returns the parts of `word`, which starts at `start`, when it is short enough to stand upright.
 fn upright_parts(word: &[char], start: usize) -> Option<Vec<OrientedPart>> {
     let end = start + word.len();
-    let singles = |characters: Range<usize>| {
-        characters.map(|index| OrientedPart::new(index..index + 1, Orientation::Upright))
-    };
     // Two digits or two marks share one em.
     let parts = |characters: Range<usize>| -> Vec<OrientedPart> {
         if characters.len() == 2 {
             vec![OrientedPart::new(characters, Orientation::Group)]
         } else {
-            singles(characters).collect()
+            singles(characters, Orientation::Upright).collect()
         }
     };
     let is_letter = word.len() == 1 && word[0].is_ascii_alphabetic();
     let is_acronym = word.len() <= UPRIGHT_CAPITALS && word.iter().all(char::is_ascii_uppercase);
     if is_letter || is_acronym {
-        return Some(singles(start..end).collect());
+        return Some(singles(start..end, Orientation::Upright).collect());
     }
     let digits = word.iter().take_while(|c| c.is_ascii_digit()).count();
     let marks = &word[digits..];
@@ -145,14 +154,23 @@ mod tests {
     /// Returns `text` with the parts that lie on their sides in brackets and the groups in
     /// parentheses. A run of the text ends before each `|`.
     fn oriented(text: &str) -> String {
+        let runs: Vec<_> = text.split('|').map(|run| (run, None)).collect();
+        oriented_runs(&runs)
+    }
+
+    /// Returns the texts of `runs`, whose characters have to stand in the way beside them, like
+    /// [`oriented`].
+    fn oriented_runs(runs: &[(&str, Option<Orientation>)]) -> String {
         let mut characters = Vec::new();
+        let mut settings = Vec::new();
         let mut run_ends = Vec::new();
-        for character in text.chars() {
-            if character == '|' {
-                run_ends.push(characters.len());
-            } else {
+        for (text, setting) in runs {
+            for character in text.chars() {
                 characters.push(character);
+                let is_set = character.is_ascii_graphic() || character == '°';
+                settings.push(setting.filter(|_| is_set));
             }
+            run_ends.push(characters.len());
         }
         let is_sideways: Vec<bool> = characters
             .iter()
@@ -162,7 +180,7 @@ mod tests {
             let mut run_ends = run_ends.iter();
             run_ends.any(|&end| characters.start < end && end < characters.end)
         };
-        let parts = oriented_parts(&characters, &is_sideways, is_divided);
+        let parts = oriented_parts(&characters, &is_sideways, &settings, is_divided);
         let mut result = String::new();
         for chunk in parts.chunk_by(|left, right| {
             left.orientation == Orientation::Sideways && right.orientation == Orientation::Sideways
@@ -277,6 +295,28 @@ mod tests {
             ("12|!?", "(12)(!?)"),
         ] {
             assert_eq!(oriented(text), expected);
+        }
+    }
+
+    #[test]
+    fn a_setting_turns_the_characters_of_its_run_only() {
+        let (upright, sideways) = (Some(Orientation::Upright), Some(Orientation::Sideways));
+        for (runs, expected) in [
+            (vec![("COVID-", None), ("19", upright)], "[COVID-]19"),
+            (vec![("COVID-19", upright)], "COVID-19"),
+            (vec![("STOP", sideways), ("の", None)], "[STOP]の"),
+            (vec![("12", upright), ("月", None)], "12月"),
+            (vec![("12", sideways), ("月", None)], "[12]月"),
+            (vec![("12", sideways), ("!?", None)], "[12](!?)"),
+            (vec![("NEW", upright), (" YORK", None)], "NEW[ YORK]"),
+            (vec![("山と川", sideways)], "山と川"),
+            (vec![("12345", upright), ("㎏", None)], "12345㎏"),
+            (vec![("5", sideways), ("㎏", None)], "[5㎏]"),
+            (vec![("5", None), ("㎏", sideways)], "5㎏"),
+            (vec![("北緯", None), ("°", upright)], "北緯°"),
+            (vec![("90", None), ("°", sideways)], "(90)[°]"),
+        ] {
+            assert_eq!(oriented_runs(&runs), expected);
         }
     }
 }
