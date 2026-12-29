@@ -18,6 +18,7 @@ pub struct LayoutOptions {
     font_size: f32,
     line_height: Option<f32>,
     line_adjustment: LineAdjustment,
+    hanging_punctuation: bool,
 }
 
 /// The default line height as a multiple of the font size.
@@ -30,6 +31,7 @@ impl LayoutOptions {
             font_size,
             line_height: None,
             line_adjustment: LineAdjustment::default(),
+            hanging_punctuation: true,
         }
     }
 
@@ -42,6 +44,12 @@ impl LayoutOptions {
     /// Sets how the lines reach their end.
     pub fn with_line_adjustment(mut self, adjustment: LineAdjustment) -> Self {
         self.line_adjustment = adjustment;
+        self
+    }
+
+    /// Sets whether a comma or a full stop may stand beyond the end of a line. By default, it may.
+    pub fn with_hanging_punctuation(mut self, hangs: bool) -> Self {
+        self.hanging_punctuation = hangs;
         self
     }
 
@@ -61,9 +69,15 @@ impl LayoutOptions {
         self.line_adjustment
     }
 
+    /// Returns whether a comma or a full stop may stand beyond the end of a line.
+    pub fn hanging_punctuation(&self) -> bool {
+        self.hanging_punctuation
+    }
+
     pub(crate) fn justification(&self) -> Justification {
         Justification {
             adjustment: self.line_adjustment,
+            hangs: self.hanging_punctuation,
         }
     }
 }

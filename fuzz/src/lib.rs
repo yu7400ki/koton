@@ -129,7 +129,9 @@ pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
 /// Returns `options` with any settings for the ends of the lines.
 pub fn with_settings(options: LayoutOptions, u: &mut Unstructured<'_>) -> Result<LayoutOptions> {
     let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
-    Ok(options.with_line_adjustment(*u.choose(&adjustments)?))
+    Ok(options
+        .with_line_adjustment(*u.choose(&adjustments)?)
+        .with_hanging_punctuation(u.arbitrary()?))
 }
 
 /// Reads everything that it is given.

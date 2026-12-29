@@ -51,9 +51,19 @@ impl Measure {
 }
 
 /// How the lines of a paragraph reach the end of the measure.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Justification {
     pub(crate) adjustment: LineAdjustment,
+    /// Whether a comma or a full stop may stand outside the measure.
+    pub(crate) hangs: bool,
+}
+
+#[cfg(test)]
+impl Default for Justification {
+    /// Returns the justification of the default options.
+    fn default() -> Self {
+        crate::options::LayoutOptions::new(1.0).justification()
+    }
 }
 
 /// The way in which a line fits the measure.
@@ -179,12 +189,13 @@ impl ClusteredParagraph {
     }
 
     /// Returns the ways to fit a line of the clusters from `start` to `end` into `measure`. The one
-    /// with a hanging mark is the last.
+    /// with a mark that `hangs` is the last.
     pub(super) fn fitted_lines(
         &self,
         start: usize,
         end: usize,
         measure: Measure,
+        hangs: bool,
     ) -> impl Iterator<Item = FittedLine> + use<> {
         let line = self.compose(start, end, measure);
         let lines = if measure.holds(line.length) {
@@ -195,8 +206,8 @@ impl ClusteredParagraph {
             };
             [Some(line.changed(Method::Natural, growth, measure)), None]
         } else {
-            let hung = self.hung_line(&line, measure);
-            [line.squeezed(measure), hung]
+            let hung = hangs.then(|| self.hung_line(&line, measure));
+            [line.squeezed(measure), hung.flatten()]
         };
         lines.into_iter().flatten()
     }
@@ -776,6 +787,7 @@ mod tests {
 
     const SHRINK_FIRST: Justification = Justification {
         adjustment: LineAdjustment::ShrinkFirst,
+        hangs: true,
     };
 
     #[test]
@@ -864,6 +876,35 @@ mod tests {
             "あいう。えお",
             3.0,
             &[("あいう。", &[0.0, 1.0, 2.0, 3.0]), ("えお", &[0.0, 1.0])],
+        );
+    }
+
+    #[test]
+    fn marks_can_stay_inside_the_measure() {
+        let inside = Justification {
+            hangs: false,
+            ..Justification::default()
+        };
+        assert_lines_with(
+            inside,
+            "・あ、い、うえお。かきくけ",
+            8.0,
+            &[
+                (
+                    "・あ、い、うえお。",
+                    &[-0.25, 0.75, 1.75, 2.625, 3.625, 4.5, 5.5, 6.5, 7.5],
+                ),
+                ("かきくけ", &[0.0, 1.0, 2.0, 3.0]),
+            ],
+        );
+        assert_lines_with(
+            inside,
+            "あいうえおか、きく",
+            6.0,
+            &[
+                ("あいうえお", &[0.0, 1.25, 2.5, 3.75, 5.0]),
+                ("か、きく", &[0.0, 1.0, 2.0, 3.0]),
+            ],
         );
     }
 

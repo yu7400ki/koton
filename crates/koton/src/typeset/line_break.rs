@@ -276,13 +276,14 @@ fn candidates(
     start: usize,
     farthest: usize,
     measure: Measure,
+    hangs: bool,
 ) -> Vec<FittedLine> {
     let mut candidates = Vec::new();
     for end in (start + 1..=farthest).rev() {
         if ranks[end] != rank {
             continue;
         }
-        candidates.extend(paragraph.fitted_lines(start, end, measure));
+        candidates.extend(paragraph.fitted_lines(start, end, measure, hangs));
         let last = candidates.last();
         if last.is_some_and(|line| line.method() == Method::Natural) {
             break;
@@ -342,7 +343,8 @@ pub(super) fn break_paragraph(
         ]
         .into_iter()
         .find_map(|rank| {
-            let lines = candidates(&clustered, &ranks, rank, start, farthest, measure);
+            let hangs = justification.hangs;
+            let lines = candidates(&clustered, &ranks, rank, start, farthest, measure, hangs);
             choose_line(lines, justification.adjustment)
         })
         .unwrap_or_else(|| {

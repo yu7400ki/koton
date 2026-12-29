@@ -194,10 +194,15 @@ fn written_cases() -> Vec<Case> {
 /// Returns the sample document with the options that differ from the default ones.
 fn option_cases() -> Vec<Case> {
     let options = LayoutOptions::new(16.0).with_line_height(24.0);
-    let settings = [(
-        "shrink-first",
-        options.with_line_adjustment(LineAdjustment::ShrinkFirst),
-    )];
+    let settings = [
+        (
+            "shrink-first",
+            options
+                .clone()
+                .with_line_adjustment(LineAdjustment::ShrinkFirst),
+        ),
+        ("no-hanging", options.with_hanging_punctuation(false)),
+    ];
     let modes = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
     let cases = settings.into_iter().flat_map(|(name, options)| {
         modes.map(|mode| Case {

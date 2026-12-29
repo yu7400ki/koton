@@ -270,6 +270,7 @@ impl Random {
         LayoutOptions::new(font_size)
             .with_line_height(font_size * line_height)
             .with_line_adjustment(*self.pick(&adjustments))
+            .with_hanging_punctuation(!self.one_in(3))
     }
 
     /// Returns a frame of each kind for characters of `font_size`.
