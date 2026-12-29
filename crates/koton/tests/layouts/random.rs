@@ -232,6 +232,40 @@ impl Random {
         paragraph
     }
 
+    /// Returns a paragraph of characters that take the same length in both writing modes.
+    pub fn japanese_paragraph(&mut self) -> Paragraph {
+        // Quotation marks and this semicolon have other rules in vertical lines, and the glyphs of
+        // double marks are narrow in horizontal ones.
+        let differs = |mark: &&str| "“”‘’；‼⁉".contains(*mark);
+        let marks: Vec<&str> = MARKS
+            .iter()
+            .copied()
+            .filter(|mark| !differs(mark))
+            .collect();
+        let mut paragraph = Paragraph::new();
+        for _ in 0..1 + self.below(8) {
+            let text: String = (0..1 + self.below(12))
+                .map(|_| match self.below(10) {
+                    0..=5 => *self.pick(LETTERS),
+                    6 => *self.pick(SMALL_LETTERS),
+                    7 => *self.pick(&["　", "――", "……"]),
+                    _ => *self.pick(&marks),
+                })
+                .collect();
+            let mut decoration = Decoration::new();
+            if self.one_in(4) {
+                let count = 1 + self.below(8);
+                let ruby: String = (0..count).map(|_| *self.pick(RUBY)).collect();
+                decoration = decoration.with_ruby(&ruby);
+            }
+            if self.one_in(8) {
+                decoration = decoration.with_emphasis(Emphasis::Standard);
+            }
+            paragraph = paragraph.decorated(&text, decoration);
+        }
+        paragraph
+    }
+
     /// Returns paragraphs without line ends in their texts.
     pub fn paragraphs(&mut self) -> Vec<Paragraph> {
         let count = 1 + self.below(5);

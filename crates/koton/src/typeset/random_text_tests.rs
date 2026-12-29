@@ -285,6 +285,20 @@ fn check_ruby_ends(
         let base_end = last_start + last.extent;
         if first_line == last_line {
             check_base(clustered, ruby, |index| cluster_start(index).1, context);
+            if ruby.end < clustered.clusters.len() {
+                let (line, start) = cluster_start(ruby.end);
+                let neighbor = &clustered.clusters[ruby.end];
+                let covered = starts[starts.len() - 1] + RUBY_EM - start;
+                let limit = if neighbor.emphasis || clustered.is_ruby_base(ruby.end) {
+                    0.0
+                } else {
+                    neighbor.class.ruby_overhang(false) * EM
+                };
+                assert!(
+                    line != last_line || covered <= limit + TOLERANCE,
+                    "{context}: ruby covers {covered} of the character after its base"
+                );
+            }
             if ruby.first > 0 {
                 let (line, start) = cluster_start(ruby.first - 1);
                 let neighbor = &clustered.clusters[ruby.first - 1];

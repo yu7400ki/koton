@@ -282,6 +282,29 @@ mod tests {
         }
     }
 
+    /// Every class of characters.
+    const CLASSES: [CharacterClass; 19] = [
+        Opening,
+        Closing,
+        Comma,
+        FullStop,
+        MiddleDot,
+        Dividing,
+        Hyphen,
+        Inseparable,
+        IdeographicSpace,
+        Kana,
+        Ideograph,
+        FullWidthWestern,
+        UprightWestern,
+        Symbol,
+        Western,
+        WesternMark,
+        WesternOpening,
+        WesternClosing,
+        WesternSpace,
+    ];
+
     fn full_width_gap(before: CharacterClass, after: CharacterClass) -> Gap {
         gap_between(spacing(before, false), spacing(after, false))
     }
@@ -342,6 +365,49 @@ mod tests {
         for class in [Closing, Comma, FullStop, MiddleDot] {
             assert!(spacing(class, false).line_end_space() > 0.0);
             assert_eq!(spacing(class, true).line_end_space(), 0.0);
+        }
+    }
+
+    /// Returns the space between full-width characters. The first row that has both classes, of
+    /// which an empty list has every class, gives it.
+    fn space_of_table(before: CharacterClass, after: CharacterClass) -> f32 {
+        let letters: &[CharacterClass] = &[Kana, Ideograph, UprightWestern];
+        let closing: &[CharacterClass] = &[Closing, Comma, FullStop];
+        let rows: &[(&[CharacterClass], &[CharacterClass], f32)] = &[
+            (&[Opening], &[MiddleDot], QUARTER),
+            (&[Opening], &[], 0.0),
+            (closing, closing, 0.0),
+            (&[Closing], &[IdeographicSpace], 0.0),
+            (&[Closing], &[MiddleDot], QUARTER),
+            (&[Comma, FullStop], &[MiddleDot], HALF + QUARTER),
+            (closing, &[], HALF),
+            (&[MiddleDot], &[MiddleDot], HALF),
+            (&[MiddleDot], &[], QUARTER),
+            (&[IdeographicSpace], &[Opening], 0.0),
+            (&[Dividing], &[Western], QUARTER),
+            (letters, &[Western], QUARTER),
+            (&[Western], letters, QUARTER),
+            (&[], &[Opening], HALF),
+            (&[], &[MiddleDot], QUARTER),
+            (&[], &[], 0.0),
+        ];
+        let has =
+            |classes: &[CharacterClass], class| classes.is_empty() || classes.contains(&class);
+        let mut rows = rows.iter();
+        let row = rows.find(|(first, second, _)| has(first, before) && has(second, after));
+        row.expect("the last row has every class").2
+    }
+
+    #[test]
+    fn every_pair_of_classes_has_the_space_of_the_table() {
+        for before in CLASSES {
+            for after in CLASSES {
+                assert_eq!(
+                    full_width_gap(before, after).natural,
+                    space_of_table(before, after),
+                    "{before:?} {after:?}"
+                );
+            }
         }
     }
 
@@ -436,29 +502,6 @@ mod tests {
             );
         }
     }
-
-    /// Every class of characters.
-    const CLASSES: [CharacterClass; 19] = [
-        Opening,
-        Closing,
-        Comma,
-        FullStop,
-        MiddleDot,
-        Dividing,
-        Hyphen,
-        Inseparable,
-        IdeographicSpace,
-        Kana,
-        Ideograph,
-        FullWidthWestern,
-        UprightWestern,
-        Symbol,
-        Western,
-        WesternMark,
-        WesternOpening,
-        WesternClosing,
-        WesternSpace,
-    ];
 
     /// The marks whose spaces grow after those between letters (JLREQ 3.8.4 widens all of them
     /// together).

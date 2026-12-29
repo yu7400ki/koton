@@ -244,6 +244,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn characters_have_the_classes_of_their_shapes_and_scripts() {
+        use CharacterClass::*;
+        let class = |character, mode| classify(character, None, None, mode);
+        for (expected, characters) in [
+            (Opening, "「『（［｛〔【〈《〝〘〖｟"),
+            (Closing, "」』）］｝〕】〉》〟〙〗｠"),
+            (Comma, "、，"),
+            (FullStop, "。．"),
+            (MiddleDot, "・："),
+            (Dividing, "！？‼⁇⁈⁉"),
+            (Hyphen, "〜～゠｢｣､｡･"),
+            (Inseparable, "…‥⋯\u{2500}\u{2501}\u{2588}\u{259F}"),
+            (IdeographicSpace, "\u{3000}"),
+            (Kana, "あっんアヶーｱﾞ\u{31F0}"),
+            (Ideograph, "漢々〆㍿〒￥／\u{20BB7}"),
+            (Western, "aZ09éΩж"),
+            (WesternOpening, "([{"),
+            (WesternClosing, ")]},.:;!?"),
+            (WesternMark, "\"'#$%&*+-/<=>@\\^_`|~“”‘’"),
+            (WesternSpace, " \u{A0}\u{2003}\u{2009}"),
+            (Symbol, "①→★♪−"),
+        ] {
+            for character in characters.chars() {
+                for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                    assert_eq!(class(character, mode), expected, "{character:?} {mode:?}");
+                }
+            }
+        }
+        assert_eq!(class('；', WritingMode::HorizontalTb), MiddleDot);
+        assert_eq!(class('；', WritingMode::VerticalRl), Hyphen);
+        for character in "０９ＡＺａｚ".chars() {
+            assert_eq!(
+                class(character, WritingMode::HorizontalTb),
+                FullWidthWestern
+            );
+            assert_eq!(class(character, WritingMode::VerticalRl), Ideograph);
+        }
+    }
+
+    #[test]
+    fn symbols_of_units_belong_to_half_width_numbers() {
+        let units = "℃℉％‰‱°′″ℓ\u{3371}\u{337A}\u{3380}\u{33DF}\u{33FF}";
+        for unit in units.chars() {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let after = |before| classify(unit, Some(before), None, mode);
+                assert_eq!(after('5'), CharacterClass::WesternMark, "{unit}");
+                assert_ne!(after('あ'), CharacterClass::WesternMark, "{unit}");
+                assert_ne!(after('５'), CharacterClass::WesternMark, "{unit}");
+            }
+            assert!(is_unit_of_number(Some('５'), unit), "{unit}");
+            assert!(!is_unit_of_number(Some('a'), unit), "{unit}");
+        }
+        assert!(!is_unit_of_number(Some('5'), '年'));
+        assert!(!is_unit_of_number(Some('5'), '\u{337B}'));
+    }
+
+    #[test]
     fn dashes_between_western_letters_are_not_japanese() {
         let dashes = |text: &str| japanese_dashes(&text.chars().collect::<Vec<_>>());
         assert_eq!(dashes("あ——い"), [false, true, true, false]);
