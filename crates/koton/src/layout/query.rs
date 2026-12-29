@@ -142,6 +142,11 @@ impl Layout {
     }
 
     /// Returns one rectangle for each line with characters of `range`, in the order of the lines.
+    ///
+    /// An invisible character can have no space of its own. [`Document::text`] returns every
+    /// character of a range.
+    ///
+    /// [`Document::text`]: crate::Document::text
     pub fn rects(&self, range: PositionRange) -> Vec<LineRect> {
         let start = self.document().resolve(range.start());
         let end = self.document().resolve(range.end());

@@ -271,7 +271,8 @@ impl Layout {
     }
 
     /// Returns the visible characters without a glyph in the font, in the order of the text.
-    /// Control characters, format characters, and line and paragraph separators count as invisible.
+    /// Control characters, format characters, line and paragraph separators, and the characters with
+    /// the Unicode property `Default_Ignorable_Code_Point` count as invisible.
     pub fn missing_characters(&self) -> &[MissingCharacter] {
         &self.0.missing_characters
     }
