@@ -194,6 +194,20 @@ pub(super) fn classify(
     }
 }
 
+/// Returns the class of the cluster that starts with `character` and stands upright in a vertical
+/// line, between the characters `before` and `after` it.
+pub(super) fn classify_upright(
+    character: char,
+    before: Option<char>,
+    after: Option<char>,
+) -> CharacterClass {
+    match classify(character, before, after, WritingMode::VerticalRl) {
+        _ if matches!(character, '!' | '?') => CharacterClass::Dividing,
+        CharacterClass::Western => CharacterClass::UprightWestern,
+        class => class,
+    }
+}
+
 /// Returns whether each of `characters` is part of a Japanese dash.
 ///
 /// A dash of one character between Western characters, and a line that joins

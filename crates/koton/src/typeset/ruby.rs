@@ -3,12 +3,13 @@
 use std::ops::Range;
 
 use super::annotation::LineGlyph;
-use super::character_class::{CharacterClass, classify, is_dash_character};
+use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
 use super::cluster::ClusteredParagraph;
 use super::line::{ComposedLine, Measure, TextEnd};
 use super::line_break::TextLine;
-use super::orientation::{ShapedGlyph, shape_text};
+use super::orientation::{ShapedGlyph, ShapedText, TextPart, shape_text};
 use super::style::TextStyle;
+use super::word::Orientation;
 use crate::drawing::Role;
 use crate::font::Font;
 use crate::options::WritingMode;
@@ -55,13 +56,13 @@ impl Ruby {
         clusters: Range<usize>,
     ) -> Self {
         let text = &ruby_text[text_start..];
-        let (extent, glyphs) = shape_text(style.annotation(), text);
+        let shaped = shape_text(style.annotation(), text);
         Self {
             first: clusters.start,
             end: clusters.end,
-            extent,
-            openings: ruby_openings(text, &glyphs),
-            glyphs,
+            extent: shaped.extent,
+            openings: ruby_openings(text, &shaped, style.mode),
+            glyphs: shaped.glyphs,
             text_start,
         }
     }
@@ -87,20 +88,20 @@ impl Ruby {
     }
 }
 
-/// Returns the class of the character at `start` of the ruby `text`.
-fn ruby_class(text: &str, start: usize) -> CharacterClass {
-    let mut following = text[start..].chars();
+/// Returns the class of the part of the ruby `text`.
+fn ruby_class(text: &str, part: TextPart, mode: WritingMode) -> CharacterClass {
+    let mut following = text[part.start..].chars();
     let character = following.next().unwrap_or_default();
     if is_dash_character(character) {
         return CharacterClass::Inseparable;
     }
-    let before = text[..start].chars().next_back();
-    classify(
-        character,
-        before,
-        following.next(),
-        WritingMode::HorizontalTb,
-    )
+    let before = text[..part.start].chars().next_back();
+    let is_upright = part.orientation != Orientation::Sideways;
+    if mode == WritingMode::VerticalRl && is_upright {
+        classify_upright(character, before, following.next())
+    } else {
+        classify(character, before, following.next(), mode)
+    }
 }
 
 /// Returns whether ruby characters of these classes are read or drawn as one,
@@ -116,19 +117,27 @@ fn stay_together(previous: CharacterClass, next: CharacterClass) -> bool {
     let is_western = |class| is_letter(class) || class == WesternSpace;
     match (previous, next) {
         (Inseparable, Inseparable) => true,
+        // The symbol of a unit after an upright number.
+        (UprightWestern, WesternMark) => true,
         (Symbol | Inseparable, other) | (other, Symbol | Inseparable) => is_letter(other),
         _ => is_western(previous) && is_western(next),
     }
 }
 
-/// Returns the indexes of `glyphs` that start a character of the ruby `text`,
-/// except between two characters that stay together.
-fn ruby_openings(text: &str, glyphs: &[ShapedGlyph]) -> Vec<usize> {
-    let class = |glyph: &ShapedGlyph| ruby_class(text, glyph.text.start);
+/// Returns the indexes of the glyphs that start a part of the ruby `text`, except between two parts
+/// that stay together.
+fn ruby_openings(text: &str, shaped: &ShapedText, mode: WritingMode) -> Vec<usize> {
+    let ShapedText { glyphs, parts, .. } = shaped;
+    let classes: Vec<_> = parts
+        .iter()
+        .map(|&part| ruby_class(text, part, mode))
+        .collect();
+    let part_of =
+        |glyph: &ShapedGlyph| parts.partition_point(|part| part.start <= glyph.text.start) - 1;
     (1..glyphs.len())
         .filter(|&index| {
-            let (previous, glyph) = (&glyphs[index - 1], &glyphs[index]);
-            previous.text.start != glyph.text.start && !stay_together(class(previous), class(glyph))
+            let (previous, part) = (part_of(&glyphs[index - 1]), part_of(&glyphs[index]));
+            previous != part && !stay_together(classes[previous], classes[part])
         })
         .collect()
 }
@@ -378,7 +387,7 @@ pub(super) fn place_ruby(
             .advance(position - glyph.pen + glyph.pen * compression + spread);
         line.glyphs.push(LineGlyph {
             glyph_id: glyph.glyph_id,
-            size: Font::annotation_font_size(style.font_size),
+            size: glyph.size,
             placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),
             role: Role::Ruby,
             text: ruby.text_start + glyph.text.start..ruby.text_start + glyph.text.end,
@@ -765,7 +774,11 @@ mod tests {
     fn western_words_and_joined_marks_in_ruby_are_not_spread() {
         for font in test_fonts() {
             for vertical in [false, true] {
-                for word in ["Sky", "Red Sky", "Don’t", "1–2", "2026", "……", "――"] {
+                let mut words = vec!["Sky", "Red Sky", "Don’t", "20260", "……", "――"];
+                if !vertical {
+                    words.extend(["1–2", "2026", "AB"]);
+                }
+                for word in words {
                     let origins = ruby_origins(&font, "漢字漢字", word, vertical);
                     let shaped =
                         shape_with_direction(font.face(), word, 8.0, Direction::LeftToRight);
@@ -805,22 +818,12 @@ mod tests {
 
     #[test]
     fn symbols_beside_western_letters_and_joined_bars_in_ruby_are_not_spread() {
-        let words = [
-            "Wi\u{2010}Fi",
-            "Wi\u{2011}Fi",
-            "a·b",
-            "3×4",
-            "€100",
-            "\u{2212}5",
-            "C♯",
-            "1–2",
-            "Love♡",
-            "━━",
-            "——",
-        ];
+        let words = ["Wi\u{2010}Fi", "Wi\u{2011}Fi", "ab·cd", "Love♡", "━━", "——"];
+        let short_words = ["a·b", "3×4", "€100", "\u{2212}5", "C♯", "1–2"];
         for font in test_fonts() {
             for vertical in [false, true] {
-                for word in words {
+                let short_words = short_words.iter().filter(|_| !vertical);
+                for word in words.iter().chain(short_words) {
                     // A base of one character leaves less space to spread over.
                     let [wide, narrow] = ["漢字漢字", "漢"].map(|base| {
                         let origins = ruby_origins(&font, base, word, vertical);
@@ -838,6 +841,35 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// JLREQ-D 7.4.4 of its rules for ruby.
+    #[test]
+    fn upright_letters_and_digits_in_ruby_are_spread_like_kana() {
+        for font in test_fonts() {
+            // Both digits of a pair stand at the same place along the line.
+            for (word, places) in [
+                ("2026", &[0, 1, 2, 3][..]),
+                ("AB", &[0, 1]),
+                ("3×4", &[0, 1, 2]),
+                ("12か", &[0, 0, 1]),
+                ("!!か!", &[0, 0, 1, 2]),
+            ] {
+                let origins = ruby_origins(&font, "漢字漢字", word, true);
+                assert_eq!(origins.len(), places.len(), "{word}");
+                let kana = "か".repeat(places[places.len() - 1] + 1);
+                let expected = ruby_origins(&font, "漢字漢字", &kana, true);
+                for (origin, &place) in origins.iter().zip(places) {
+                    let expected = expected[place];
+                    // The glyphs of pairs and of others stand on different baselines.
+                    assert!((origin - expected).abs() < 1.0, "{word}: {origins:?}");
+                }
+            }
+            // A unit stays beside its number.
+            let origins = ruby_origins(&font, "漢字漢字", "5㎏か", true);
+            assert!(origins[1] - origins[0] < 9.0, "{origins:?}");
+            assert!(origins[2] - origins[1] > 16.0, "{origins:?}");
         }
     }
 
@@ -1179,6 +1211,23 @@ mod tests {
             spacing < 8.0,
             "vertical ruby glyph spacing {spacing} must be compressed"
         );
+    }
+
+    #[test]
+    fn compressed_ruby_keeps_the_order_of_its_words() {
+        // Eight characters of 8 share a line of 32, so that they start 24 / 7 apart.
+        for font in test_fonts() {
+            let runs = Paragraph::new().ruby("字", "か12か!?か12か!?");
+            let ruby = &layout_runs(&font, runs, vertical_options(100.0, 40.0))[0].ruby;
+            let mut origins: Vec<f32> = ruby.upright.iter().map(|glyph| glyph.y).collect();
+            // Both characters of a pair stand at the same place along the line.
+            origins.dedup_by(|next, last| (*next - *last).abs() < 0.01);
+            assert_eq!(origins.len(), 8, "{origins:?}");
+            for (index, origin) in origins.iter().enumerate() {
+                let expected = origins[0] + index as f32 * 24.0 / 7.0;
+                assert!((origin - expected).abs() < 1.0, "{origins:?}");
+            }
+        }
     }
 
     #[test]

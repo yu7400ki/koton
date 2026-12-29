@@ -182,7 +182,22 @@ fn document_of_words() -> Document {
         .text("%かVA")
         .decorated("AV2", sideways)
         .text("か");
-    Document::from_iter([paragraph.into()])
+    let ruby = [
+        "12",
+        "か12!か",
+        "2026",
+        "VA",
+        "V×A",
+        "5%",
+        "info",
+        "かinfo",
+        "12345",
+        "A",
+    ];
+    let with_ruby = ruby.into_iter().fold(Paragraph::new(), |paragraph, ruby| {
+        paragraph.ruby("山川山", ruby).text("か")
+    });
+    Document::from_iter([paragraph.into(), with_ruby.into()])
 }
 
 /// Returns the documents of this file with their conditions.

@@ -412,7 +412,7 @@ mod tests {
 
         let sideways = layout_runs(
             &font,
-            Paragraph::new().ruby("あ", "AB"),
+            Paragraph::new().ruby("あ", "ab"),
             vertical_options(100.0, 300.0),
         );
         let page = &sideways[0];

@@ -6,14 +6,13 @@ use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::annotation::takes_emphasis;
 use super::character_class::{
-    CharacterClass, classify, is_rotated, is_shared_quotation_mark, is_unit_of_number,
-    japanese_dashes,
+    CharacterClass, classify, classify_upright, is_rotated, is_shared_quotation_mark,
+    is_unit_of_number, japanese_dashes,
 };
 use super::dash::DashGlyphs;
 use super::measures::is_full_advance;
-use super::orientation::{GlyphPlacement, place_run};
+use super::orientation::{GlyphPlacement, place_group, place_run};
 use super::ruby::Ruby;
-use super::shape::shape_group;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
@@ -90,9 +89,6 @@ impl Cluster {
         }
     }
 }
-
-/// The part of a length by which rounding can change it.
-const ROUNDING: f32 = 1e-4;
 
 impl ClusteredParagraph {
     /// Returns the start of each part of `cluster` that has a box of its own.
@@ -221,14 +217,16 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
 
 /// Returns the class that determines the space around `piece`.
 fn piece_class(piece: &Piece, mode: WritingMode) -> CharacterClass {
-    if piece.setting == Setting::Dash {
-        return CharacterClass::Inseparable;
-    }
-    let is_upright = matches!(piece.setting, Setting::Group | Setting::Upright);
-    match classify(piece.first, piece.before, piece.after, mode) {
-        _ if is_upright && matches!(piece.first, '!' | '?') => CharacterClass::Dividing,
-        CharacterClass::Western if is_upright => CharacterClass::UprightWestern,
-        class => class,
+    let &Piece {
+        first,
+        before,
+        after,
+        ..
+    } = piece;
+    match piece.setting {
+        Setting::Dash => CharacterClass::Inseparable,
+        Setting::Group | Setting::Upright => classify_upright(first, before, after),
+        Setting::Horizontal | Setting::Sideways => classify(first, before, after, mode),
     }
 }
 
@@ -279,32 +277,21 @@ impl ClusterBuilder<'_> {
     /// Adds a cluster for `piece`, whose characters share one em of a vertical line.
     fn push_group(&mut self, piece: &Piece) {
         let text = &self.text[piece.start..piece.end];
-        let TextStyle {
-            font, font_size, ..
-        } = self.style;
-        let mut size = font_size;
-        let (mut width, mut shaped) = shape_group(font.face(), text, size);
-        if width > font_size * (1.0 + ROUNDING) {
-            size = font.group_font_size(font_size);
-            (width, shaped) = shape_group(font.face(), text, size);
-        }
-        self.note_missing(piece.start, shaped.iter().filter_map(|glyph| glyph.missing));
-        let baseline = font.column_center(size) + font.column_width(font_size) / 2.0;
+        let font_size = self.style.font_size;
+        let glyphs = place_group(self.style, text);
+        self.note_missing(piece.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         self.push(
             piece,
             ClusterKind::UprightGroup,
             font_size,
             false,
-            shaped
+            glyphs
                 .iter()
                 .filter(|glyph| !glyph.is_hidden)
                 .map(|glyph| ClusterGlyph {
                     glyph_id: glyph.glyph_id,
-                    size,
-                    placement: GlyphPlacement::Upright {
-                        x: glyph.x - width / 2.0,
-                        y: glyph.y + baseline,
-                    },
+                    size: glyph.size,
+                    placement: glyph.placement,
                     text: piece.start + glyph.text.start..piece.start + glyph.text.end,
                 }),
         );
