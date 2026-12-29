@@ -100,7 +100,7 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             decoration = decoration.with_ruby(&text(u)?);
         }
         if u.arbitrary()? {
-            decoration = decoration.with_emphasis(Emphasis::Sesame);
+            decoration = decoration.with_emphasis(Emphasis::Standard);
         }
         paragraph = paragraph.decorated(&text(u)?, decoration);
     }

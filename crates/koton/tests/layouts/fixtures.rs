@@ -70,7 +70,7 @@ fn read_document(value: &Value) -> Document {
                 decoration = decoration.with_ruby(ruby);
             }
             if run["emphasis"] == "sesame" {
-                decoration = decoration.with_emphasis(Emphasis::Sesame);
+                decoration = decoration.with_emphasis(Emphasis::Standard);
             }
             paragraph.decorated(run["text"].as_str().expect("the text"), decoration)
         })
@@ -157,7 +157,7 @@ fn document_of_all_blocks() -> Document {
 fn document_of_substitutes() -> Document {
     let marked = Decoration::new()
         .with_ruby("かっ、")
-        .with_emphasis(Emphasis::Sesame);
+        .with_emphasis(Emphasis::Standard);
     Document::from_iter([
         Paragraph::new()
             .text("あっ、「か――き―――」・山ー。")

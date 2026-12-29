@@ -418,7 +418,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 cluster.emphasis = true;
             }
         }
-        if let Some(ruby) = run.decoration.ruby.as_deref()
+        if let Some(ruby) = run.decoration.ruby.as_ref().map(|ruby| ruby.as_str())
             && ruby.contains(|character| !matches!(character, '\r' | '\n'))
             && first_cluster < end_cluster
         {

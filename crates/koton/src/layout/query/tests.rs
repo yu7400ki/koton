@@ -82,7 +82,15 @@ fn assert_boxes(layout: &Layout, parts: &[(&str, usize, f32, f32)]) {
 
 /// Returns the position nearest to `along` ems on the first line and whether it is inside.
 fn hit(layout: &Layout, along: f32, across: f32) -> (TextPosition, usize, bool) {
-    let point = match layout.frame().writing_mode() {
+    let hit = layout.hit_test(0, point(layout, along, across));
+    let hit = hit.expect("a page");
+    (hit.position, hit.line, hit.inside)
+}
+
+/// Returns the point at the coordinate `along` the lines in ems, and at `across` from the side of
+/// the annotations of the first line.
+fn point(layout: &Layout, along: f32, across: f32) -> Point {
+    match layout.frame().writing_mode() {
         WritingMode::HorizontalTb => Point {
             x: along * EM,
             y: across,
@@ -91,9 +99,7 @@ fn hit(layout: &Layout, along: f32, across: f32) -> (TextPosition, usize, bool) 
             x: layout.page_size().width - across,
             y: along * EM,
         },
-    };
-    let hit = layout.hit_test(0, point).expect("a page");
-    (hit.position, hit.line, hit.inside)
+    }
 }
 
 /// The middle of the characters of the first line, from the side of its annotations.
@@ -654,9 +660,85 @@ fn characters_without_a_glyph_are_reported_in_the_order_of_the_text() {
         );
         let decorated = Paragraph::new().decorated(
             "\u{E000}\u{200D}",
-            Decoration::new().with_emphasis(Emphasis::Sesame),
+            Decoration::new().with_emphasis(Emphasis::Standard),
         );
         assert_eq!(missing(decorated, mode), [('\u{E000}', position(1, 0))]);
+    }
+}
+
+#[test]
+fn a_point_is_nearest_to_a_character_with_a_width() {
+    use WritingMode::{HorizontalTb, VerticalRl};
+    /// The coordinates along the line with the character there.
+    type Points = &'static [(f32, Range<usize>)];
+    let cases: [(&str, &[WritingMode], usize, Points); 9] = [
+        // A boundary belongs to the character after it, except the one at the end of the line.
+        (
+            "あい",
+            &MODES,
+            10,
+            &[
+                (-1.0, 0..3),
+                (0.0, 0..3),
+                (0.4, 0..3),
+                (0.9, 0..3),
+                (1.0, 3..6),
+                (2.0, 3..6),
+                (5.0, 3..6),
+            ],
+        ),
+        (
+            "あ12い",
+            &[VerticalRl],
+            10,
+            &[(1.1, 3..5), (1.9, 3..5), (2.1, 5..8)],
+        ),
+        (
+            "あffiい",
+            &[HorizontalTb],
+            10,
+            &[(1.3, 3..4), (1.7, 4..5), (2.1, 5..6)],
+        ),
+        ("あ――い", &MODES, 10, &[(1.5, 3..6), (2.5, 6..9)]),
+        (
+            "あいう。えおか",
+            &MODES,
+            3,
+            &[(2.9, 6..9), (3.2, 9..12), (9.0, 9..12)],
+        ),
+        // The space of a mark belongs to the character before it.
+        ("あ」い", &MODES, 10, &[(1.8, 3..6), (2.1, 6..9)]),
+        // The spaces at the end of a line and the line end have no width.
+        ("あ　\nい", &MODES, 10, &[(0.9, 0..3), (5.0, 0..3)]),
+        ("\u{200B}あ", &MODES, 10, &[(-1.0, 3..6), (0.0, 3..6)]),
+        ("\nあ", &MODES, 10, &[(0.0, 0..0), (3.0, 0..0)]),
+    ];
+    for (text, modes, characters, points) in cases {
+        for &mode in modes {
+            let layout = layout_paragraph(text.into(), mode, characters);
+            for (along, character) in points {
+                let hit = layout.hit_test(0, point(&layout, *along, MIDDLE));
+                let expected =
+                    PositionRange::new(position(0, character.start), position(0, character.end));
+                let context = format!("{text:?} at {along} {mode:?}");
+                assert_eq!(hit.expect("a page").character, expected, "{context}");
+            }
+        }
+    }
+    for mode in MODES {
+        let blocks = vec![Paragraph::from("あ").into(), image(20.0, 20.0)];
+        let layout = layout(blocks, mode, 10);
+        let image = layout.images().next().expect("the image").rect;
+        let center = Point {
+            x: (image.left + image.right) / 2.0,
+            y: (image.top + image.bottom) / 2.0,
+        };
+        let hit = layout.hit_test(0, center).expect("a page");
+        assert_eq!(hit.position, position(1, 0));
+        assert_eq!(
+            hit.character,
+            PositionRange::new(position(1, 0), position(1, 0))
+        );
     }
 }
 

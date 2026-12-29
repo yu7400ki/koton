@@ -147,7 +147,7 @@ mod tests {
                 base,
                 Decoration::new()
                     .with_ruby("る")
-                    .with_emphasis(Emphasis::Sesame),
+                    .with_emphasis(Emphasis::Standard),
             );
             let sections = sections(&paragraph);
             let paragraphs = sections.into_iter().map(|part| part.paragraph.into_owned());
@@ -156,7 +156,7 @@ mod tests {
         let both = |text: &str| {
             let decoration = Decoration::new()
                 .with_ruby("る")
-                .with_emphasis(Emphasis::Sesame);
+                .with_emphasis(Emphasis::Standard);
             Paragraph::new().decorated(text, decoration)
         };
         let mark = |text: &str| Paragraph::new().emphasis(text);

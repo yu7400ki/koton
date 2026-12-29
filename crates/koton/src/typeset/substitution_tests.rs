@@ -936,7 +936,7 @@ fn decorations_do_not_change_the_rectangle_of_a_dash() {
     let font = minimal!("no-bar");
     let decoration = Decoration::new()
         .with_ruby("あ")
-        .with_emphasis(Emphasis::Sesame);
+        .with_emphasis(Emphasis::Standard);
     for mode in [HorizontalTb, VerticalRl] {
         let paragraph = Paragraph::new().decorated("――", decoration.clone());
         let drawn = draw(&font, paragraph, mode);

@@ -40,6 +40,11 @@ impl Document {
         &self.blocks
     }
 
+    /// Returns the block that `position` is in, or `None` in a document without blocks.
+    pub fn block_at(&self, position: TextPosition) -> Option<&Block> {
+        self.blocks.get(self.resolve(position).block)
+    }
+
     /// Returns the text of `range` without ruby. `\n` stands between two paragraphs.
     /// Images and page breaks have no text.
     pub fn text(&self, range: PositionRange) -> String {
@@ -131,7 +136,7 @@ impl From<Image> for Block {
 }
 
 /// A paragraph. A `\r\n`, `\n`, or `\r` in its text ends the line there.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Paragraph {
     text: String,
     /// The runs cover `text` in order. Two runs without a decoration are never adjacent.
@@ -156,12 +161,11 @@ impl Paragraph {
 
     /// Appends `base` with an emphasis mark beside each character.
     pub fn emphasis(self, base: &str) -> Self {
-        self.decorated(base, Decoration::new().with_emphasis(Emphasis::Sesame))
+        self.decorated(base, Decoration::new().with_emphasis(Emphasis::Standard))
     }
 
     /// Appends `base` with `decoration`.
-    pub fn decorated(mut self, base: &str, mut decoration: Decoration) -> Self {
-        decoration.ruby = decoration.ruby.filter(|ruby| !ruby.is_empty());
+    pub fn decorated(mut self, base: &str, decoration: Decoration) -> Self {
         let start = self.text.len();
         self.text.push_str(base);
         let end = self.text.len();
@@ -201,34 +205,34 @@ impl From<&str> for Paragraph {
 }
 
 /// A part of the text of a paragraph with one decoration.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Run {
     /// The bytes of [`Paragraph::as_str`].
     pub bytes: Range<usize>,
-    /// What stands beside the characters.
+    /// How the characters are set.
     pub decoration: Decoration,
 }
 
-/// What stands beside the characters of a [`Run`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// How the characters of a [`Run`] are set, and what stands beside them.
+#[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Decoration {
-    /// The text beside all characters of the run together.
-    pub ruby: Option<Arc<str>>,
-    /// The mark beside each character of the run.
+    /// The text beside the characters.
+    pub ruby: Option<Ruby>,
+    /// The mark beside each character.
     pub emphasis: Option<Emphasis>,
 }
 
 impl Decoration {
-    /// Makes a decoration with nothing beside the characters.
+    /// Makes a decoration that sets the characters like others and has nothing beside them.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Sets the ruby. An empty `ruby` is no ruby.
+    /// Sets the ruby beside all characters of the run together. An empty `ruby` is no ruby.
     pub fn with_ruby(mut self, ruby: &str) -> Self {
-        self.ruby = (!ruby.is_empty()).then(|| ruby.into());
+        self.ruby = (!ruby.is_empty()).then(|| Ruby { text: ruby.into() });
         self
     }
 
@@ -239,12 +243,26 @@ impl Decoration {
     }
 }
 
+/// The text beside the characters of a [`Run`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ruby {
+    /// The text, which is never empty.
+    text: Arc<str>,
+}
+
+impl Ruby {
+    /// Returns the whole text.
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
 /// A mark that emphasizes a character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Emphasis {
-    /// `丶` beside each character.
-    Sesame,
+    /// The usual mark of the writing mode: `﹅` in vertical lines, and `•` in horizontal ones.
+    Standard,
 }
 
 /// An image between two paragraphs.
@@ -348,7 +366,7 @@ mod tests {
     fn runs_cover_the_text() {
         let both = Decoration::new()
             .with_ruby("ruby")
-            .with_emphasis(Emphasis::Sesame);
+            .with_emphasis(Emphasis::Standard);
         let paragraph = Paragraph::new()
             .text("一")
             .ruby("二", "に")
@@ -367,7 +385,7 @@ mod tests {
                 (0..3, Decoration::new()),
                 (3..6, Decoration::new().with_ruby("に")),
                 (6..9, Decoration::new().with_ruby("に")),
-                (9..12, Decoration::new().with_emphasis(Emphasis::Sesame)),
+                (9..12, Decoration::new().with_emphasis(Emphasis::Standard)),
                 (12..15, both),
             ]
         );
@@ -375,17 +393,22 @@ mod tests {
 
     #[test]
     fn an_empty_ruby_is_no_ruby() {
-        let mut decoration = Decoration::new();
-        decoration.ruby = Some("".into());
         assert_eq!(
             Paragraph::new().text("一").ruby("二", ""),
             Paragraph::from("一二")
         );
-        assert_eq!(
-            Paragraph::new().text("一").decorated("二", decoration),
-            Paragraph::from("一二")
-        );
         assert_eq!(Decoration::new().with_ruby(""), Decoration::new());
+    }
+
+    #[test]
+    fn a_position_is_in_the_block_nearest_to_it() {
+        let blocks = [Paragraph::from("一").into(), Block::PageBreak];
+        let document = Document::from_iter(blocks.clone());
+        for (block, offset, expected) in [(0, 0, 0), (0, 9, 0), (1, 0, 1), (1, 9, 1), (7, 0, 1)] {
+            let position = TextPosition::new(block, offset);
+            assert_eq!(document.block_at(position), Some(&blocks[expected]));
+        }
+        assert_eq!(Document::new().block_at(TextPosition::new(0, 0)), None);
     }
 
     #[test]

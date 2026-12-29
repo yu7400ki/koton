@@ -106,7 +106,7 @@ fn paragraph(runs: &[TestRun]) -> Paragraph {
             decoration = decoration.with_ruby(&run.ruby);
         }
         if run.emphasis {
-            decoration = decoration.with_emphasis(Emphasis::Sesame);
+            decoration = decoration.with_emphasis(Emphasis::Standard);
         }
         paragraph.decorated(&run.text, decoration)
     })
