@@ -18,6 +18,8 @@ use crate::font::Font;
 pub(super) struct Ruby {
     pub(super) first: usize,
     pub(super) end: usize,
+    /// The font size of the base.
+    pub(super) base_size: f32,
     pub(super) extent: f32,
     pub(super) glyphs: Vec<ShapedGlyph>,
     /// The start of the text in [`ClusteredParagraph::ruby_text`].
@@ -57,6 +59,7 @@ impl Ruby {
         Self {
             first: clusters.start,
             end: clusters.end,
+            base_size: style.font_size,
             extent: shaped.extent,
             openings: ruby_openings(&shaped),
             glyphs: shaped.glyphs,
@@ -64,13 +67,18 @@ impl Ruby {
         }
     }
 
+    /// Returns the font size of the ruby.
+    fn em(&self) -> f32 {
+        Font::annotation_font_size(self.base_size)
+    }
+
     /// Returns the space at each opening that spreads the ruby over a base of
     /// the length `base`. The space at both ends is half as wide, up to a limit.
-    pub(super) fn space_over(&self, base: f32, ruby_em: f32) -> f32 {
+    pub(super) fn space_over(&self, base: f32) -> f32 {
         let rest = base - self.extent;
         let openings = self.openings.len() as f32;
         let space = rest / (openings + 1.0);
-        let edge = RUBY_EDGE_LIMIT * ruby_em;
+        let edge = RUBY_EDGE_LIMIT * self.em();
         if space / 2.0 > edge && !self.openings.is_empty() {
             (rest - 2.0 * edge) / openings
         } else {
@@ -173,24 +181,24 @@ pub(super) struct PlacedRuby {
 }
 
 impl ClusteredParagraph {
-    /// Returns how far a ruby may reach over `gap` and the cluster at `index`,
+    /// Returns how far `ruby` may reach over `gap` and the cluster at `index`,
     /// which stands before the base when `before`.
-    fn ruby_room(&self, gap: f32, index: usize, before: bool, font_size: f32) -> f32 {
+    fn ruby_room(&self, ruby: &Ruby, gap: f32, index: usize, before: bool) -> f32 {
         let cluster = &self.clusters[index];
         // The band next to the body has the ruby or the mark of the cluster.
         let overhang = if cluster.emphasis || self.is_ruby_base(index) {
             0.0
         } else {
-            cluster.class.ruby_overhang(before) * font_size
+            cluster.class.ruby_overhang(before) * cluster.font_size
         };
-        (gap + overhang.min(cluster.extent)).min(Font::annotation_font_size(font_size))
+        (gap + overhang.min(cluster.extent)).min(ruby.em())
     }
 
     /// Returns the space of up to `share` that a longer `ruby` puts between the clusters of its base.
-    fn base_space(&self, ruby: &Ruby, share: f32, measure: Measure) -> f32 {
+    fn base_space(&self, ruby: &Ruby, share: f32) -> f32 {
         let mut base = self.clusters[ruby.first..ruby.end].iter();
         if base.all(|cluster| cluster.class.can_stand_apart()) {
-            share.min(BASE_SPACE_LIMIT * measure.font_size)
+            share.min(BASE_SPACE_LIMIT * ruby.base_size)
         } else {
             0.0
         }
@@ -212,7 +220,6 @@ impl ClusteredParagraph {
             end: f32,
             is_long: bool,
         }
-        let ruby_em = Font::annotation_font_size(measure.font_size);
         let start = line.start;
         let bases_end = match text_end {
             TextEnd::HangingMark => line.visible_end - 1,
@@ -241,12 +248,12 @@ impl ClusteredParagraph {
                     gap + self.clusters[index].extent
                 })
                 .sum();
-            let space = ruby.space_over(base, ruby_em);
+            let space = ruby.space_over(base);
             let extent = ruby.extent.min(measure.length) + ruby.spread(space);
             let mut excess = extent - base;
             let is_long = excess > 0.0;
             if is_long {
-                let step = self.base_space(ruby, excess / (base_end - first) as f32, measure);
+                let step = self.base_space(ruby, excess / (base_end - first) as f32);
                 for gap in &mut line.gaps[first + 1 - start..base_end - start] {
                     gap.width += step;
                     base += step;
@@ -256,23 +263,22 @@ impl ClusteredParagraph {
 
             let original_gap = line.gaps[first - start].natural;
             let at_end = base_end == bases_end;
-            let font_size = measure.font_size;
             let room_before = if first == start {
                 0.0
             } else {
-                self.ruby_room(original_gap, first - 1, true, font_size)
+                self.ruby_room(ruby, original_gap, first - 1, true)
             };
             let room_after = if at_end {
                 0.0
             } else {
                 let gap = line.gaps[base_end - start].width;
-                self.ruby_room(gap, base_end, false, font_size)
+                self.ruby_room(ruby, gap, base_end, false)
             };
             let nearest_start = previous.as_ref().map(|previous| {
                 let distance = match previous {
                     previous if !is_long && !previous.is_long => 0.0,
-                    previous if previous.base_end == first => ruby_em / 2.0,
-                    _ => ruby_em,
+                    previous if previous.base_end == first => ruby.em() / 2.0,
+                    _ => ruby.em(),
                 };
                 previous.end + distance
             });

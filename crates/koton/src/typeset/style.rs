@@ -13,12 +13,14 @@ pub(crate) struct TextStyle<'a> {
 }
 
 impl TextStyle<'_> {
+    /// Returns the style with characters of `font_size`.
+    pub(super) fn with_size(self, font_size: f32) -> Self {
+        Self { font_size, ..self }
+    }
+
     /// Returns the style of the ruby and the emphasis marks of this text.
     pub(super) fn annotation(self) -> Self {
-        Self {
-            font_size: Font::annotation_font_size(self.font_size),
-            ..self
-        }
+        self.with_size(Font::annotation_font_size(self.font_size))
     }
 
     /// Returns the style without the ligatures that the text stays readable without.

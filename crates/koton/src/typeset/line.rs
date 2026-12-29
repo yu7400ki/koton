@@ -168,8 +168,9 @@ pub(super) struct ComposedLine {
     pub(super) ruby_end: f32,
 }
 
-fn can_hang(paragraph: &ClusteredParagraph, index: usize, font_size: f32) -> bool {
+fn can_hang(paragraph: &ClusteredParagraph, index: usize) -> bool {
     let cluster = &paragraph.clusters[index];
+    let font_size = cluster.font_size;
     let is_half_width = (cluster.extent - font_size / 2.0).abs() < font_size * TOLERANCE;
     matches!(
         cluster.class,
@@ -202,7 +203,7 @@ impl ClusteredParagraph {
             let before = length + spaces + gap;
             length = before + cluster.extent;
             spaces = 0.0;
-            let visible = if can_hang(self, index, measure.font_size) {
+            let visible = if can_hang(self, index) {
                 before
             } else {
                 length
@@ -342,8 +343,8 @@ impl ClusteredParagraph {
                 .sum(),
         );
         let last = visible_end - 1;
-        line.end_space = clusters[last].spacing().line_end_space() * measure.font_size;
-        if last > start && can_hang(self, last, measure.font_size) {
+        line.end_space = clusters[last].spacing().line_end_space() * clusters[last].font_size;
+        if last > start && can_hang(self, last) {
             line.hanging_extent = Some(clusters[last].extent);
         }
         line
@@ -498,6 +499,7 @@ impl ComposedLine {
         let mut dash_run = 0..0;
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
+            let style = style.with_size(cluster.font_size);
             position += gap.width;
             let (dx, dy) = style.mode.advance(position);
             if cluster.kind == ClusterKind::Dash
@@ -508,7 +510,7 @@ impl ComposedLine {
                         |index: &usize| paragraph.clusters[*index].kind == ClusterKind::Dash;
                     dash_run = index..index + (index..self.end).take_while(is_dash).count();
                 }
-                match dash.at(index - dash_run.start, dash_run.len(), measure.font_size) {
+                match dash.at(index - dash_run.start, dash_run.len(), style.font_size) {
                     DashPart::Glyphs(glyphs, shift) => {
                         let (dx, dy) = style.mode.advance(position + shift);
                         line.glyphs.extend(glyphs.iter().map(|glyph| LineGlyph {

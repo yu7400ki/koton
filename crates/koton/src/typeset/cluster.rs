@@ -31,6 +31,7 @@ pub(super) struct Cluster {
     pub(super) start: usize,
     pub(super) end: usize,
     pub(super) class: CharacterClass,
+    pub(super) font_size: f32,
     pub(super) extent: f32,
     /// Whether the cluster is a punctuation mark whose space is a part of its extent.
     pub(super) has_own_space: bool,
@@ -270,6 +271,7 @@ impl ClusterBuilder<'_> {
             start: piece.start,
             end: piece.end,
             class: piece.class,
+            font_size: self.style.font_size,
             extent,
             has_own_space,
             is_unit_of_number: is_unit_of_number(piece.before, piece.first),
