@@ -227,6 +227,14 @@ mod tests {
             (MiddleDot, Opening, QUARTER),
             (Dividing, Closing, 0.0),
             (Dividing, Dividing, 0.0),
+            (Dividing, Western, QUARTER),
+            (Dividing, Kana, 0.0),
+            (Opening, MiddleDot, QUARTER),
+            (Comma, MiddleDot, HALF + QUARTER),
+            (FullStop, MiddleDot, HALF + QUARTER),
+            (MiddleDot, MiddleDot, HALF),
+            (Closing, IdeographicSpace, 0.0),
+            (Comma, IdeographicSpace, HALF),
             (IdeographicSpace, Opening, 0.0),
             (Kana, Opening, HALF),
             (Closing, Kana, HALF),
@@ -244,6 +252,36 @@ mod tests {
                 gap_between(before, after).natural,
                 expected,
                 "{before:?} {after:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ruby_covers_the_letters_and_marks_that_leave_it_readable() {
+        for class in [Kana, Inseparable, IdeographicSpace] {
+            assert_eq!(
+                [true, false].map(|after| class.ruby_overhang(after)),
+                [HALF; 2]
+            );
+        }
+        assert_eq!(
+            [true, false].map(|after| MiddleDot.ruby_overhang(after)),
+            [QUARTER; 2]
+        );
+        assert_eq!(
+            [true, false].map(|after| Opening.ruby_overhang(after)),
+            [HALF, 0.0]
+        );
+        for class in [Closing, Comma, FullStop] {
+            assert_eq!(
+                [true, false].map(|after| class.ruby_overhang(after)),
+                [0.0, HALF]
+            );
+        }
+        for class in [Ideograph, Western, Symbol] {
+            assert_eq!(
+                [true, false].map(|after| class.ruby_overhang(after)),
+                [0.0; 2]
             );
         }
     }

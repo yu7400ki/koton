@@ -371,7 +371,9 @@ impl ComposedLine {
 mod tests {
     use super::super::line_break::{break_paragraph, line_segmenter};
     use super::super::orientation::GlyphPlacement;
+    use super::super::spacing::Gap;
     use super::super::test_support::*;
+    use super::{Measure, distribute};
     use crate::document::Paragraph;
     use crate::font::Font;
     use crate::options::WritingMode::{self, HorizontalTb, VerticalRl};
@@ -480,6 +482,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_line_exceeds_the_measure_by_a_hundredth_of_an_em_at_most() {
+        let measure = Measure::new(10.0 * EM, EM);
+        assert!(measure.holds((10.0 + 0.0095) * EM));
+        assert!(!measure.holds((10.0 + 0.0105) * EM));
+        assert_eq!(Measure::new((10.0 - 0.0095) * EM, EM).length, 10.0 * EM);
+        assert_eq!(Measure::new((10.0 - 0.0105) * EM, EM).length, 9.0 * EM);
+    }
+
+    #[test]
+    fn spaces_take_a_change_within_a_thousandth_of_it() {
+        let gap = Gap {
+            stretch: [0.0, 1.0, 1.0],
+            ..Gap::default()
+        };
+        let changes = |amount| distribute::<3>(&[gap; 5], amount, |gap| gap.stretch);
+        assert_eq!(changes(5.0), Some(vec![1.0; 5]));
+        assert_eq!(changes(10.009), Some(vec![2.0; 5]));
+        assert_eq!(changes(10.011), None);
     }
 
     #[test]

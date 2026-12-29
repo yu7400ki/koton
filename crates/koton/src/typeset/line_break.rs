@@ -331,14 +331,44 @@ mod tests {
         }
     }
 
+    /// Returns the lines of `text` as the base of a ruby in lines of three characters.
+    ///
+    /// The rules of UAX #14 do not apply to the breaks in such a text.
+    fn lines_of_ruby_base(text: &str) -> Vec<String> {
+        let font = test_font();
+        let lines = break_paragraph(
+            text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
+            &Paragraph::new().ruby(text, "か"),
+            TEST_FONT_SIZE * 3.0,
+            line_segmenter(),
+        );
+        (0..lines.len())
+            .map(|index| line_text(text, &lines, index).to_owned())
+            .collect()
+    }
+
     #[test]
     fn line_head_prohibited_characters_never_start_lines() {
-        for character in LINE_HEAD_PROHIBITED.chars() {
-            let text = format!("あ{character}い");
-            assert!(
-                is_forbidden_break(&text, "あ".len()),
-                "break before {character:?} must be forbidden"
-            );
+        let starts_line = |character: char| {
+            let lines = lines_of_ruby_base(&format!("あいう{character}えお"));
+            lines.iter().any(|line| line.starts_with(character))
+        };
+        assert!(starts_line('か'), "other characters start lines");
+        // The classes of JLREQ 3.1.7.
+        for characters in [
+            "」』）］｝〕】〉》〟〙〗｠”’｣",
+            "‐－〜～゠",
+            "！？‼⁇⁈⁉",
+            "・：；･",
+            "。．｡",
+            "、，､",
+            "ヽヾゝゞ々",
+            "ー",
+            "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ",
+        ] {
+            for character in characters.chars() {
+                assert!(!starts_line(character), "a line starts with {character:?}");
+            }
         }
 
         let font = test_font();
@@ -391,13 +421,14 @@ mod tests {
 
     #[test]
     fn line_end_prohibited_characters_never_end_lines() {
-        for character in LINE_END_PROHIBITED.chars() {
-            let text = format!("あ{character}い");
-            let offset = "あ".len() + character.len_utf8();
-            assert!(
-                is_forbidden_break(&text, offset),
-                "break after {character:?} must be forbidden"
-            );
+        let ends_line = |character: char| {
+            let lines = lines_of_ruby_base(&format!("あい{character}うえお"));
+            lines.iter().any(|line| line.ends_with(character))
+        };
+        assert!(ends_line('か'), "other characters end lines");
+        // The class of JLREQ 3.1.8.
+        for character in "「『（［｛〔【〈《〝〘〖｟“‘｢".chars() {
+            assert!(!ends_line(character), "a line ends with {character:?}");
         }
 
         let font = test_font();
@@ -435,7 +466,7 @@ mod tests {
         assert!(is_forbidden_break("あ。い", 3));
         assert!(is_forbidden_break("あ「い", 6));
         assert!(!is_forbidden_break("あい。", 3));
-        for character in INSEPARABLE.chars() {
+        for character in "―…‥⋯".chars() {
             let text = format!("あ{character}{character}い");
             let between = "あ".len() + character.len_utf8();
             assert!(
@@ -637,7 +668,13 @@ mod tests {
                 "settings/network/advanced."
             ]
         );
+        for mark in "_/.-:?&=@#".chars() {
+            let word = format!("abcdefg{mark}hijklmn");
+            assert_eq!(allowed_run_breaks(&word), [format!("abcdefg{mark}")]);
+        }
         for word in [
+            "abcdefg+hijklmn",
+            "20260102:030405",
             "Wi-Fi",
             "well-known",
             "1,234/9,999",
