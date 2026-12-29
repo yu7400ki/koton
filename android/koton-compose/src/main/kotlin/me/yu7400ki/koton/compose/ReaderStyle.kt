@@ -3,6 +3,8 @@ package me.yu7400ki.koton.compose
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import me.yu7400ki.koton.LineAdjustment
+import me.yu7400ki.koton.TextAlignment
 
 /**
  * The choices that change the layout. Two styles with equal values are equal.
@@ -11,27 +13,39 @@ import androidx.compose.ui.unit.sp
  * [ReaderMode.VerticalPages].
  * @param fontSize the size of the characters in `sp`. The default is 20.
  * @param lineHeightRatio the distance between the starts of two lines in relation to the font size. The default is 1.7.
+ * @param alignment where the lines end. The default is [TextAlignment.Justify].
+ * @param lineAdjustment how the lines of [TextAlignment.Justify] reach their end. The default is
+ * [LineAdjustment.LeastChange].
+ * @param hangingPunctuation whether a comma or a full stop may stand beyond the end of a line of
+ * [TextAlignment.Justify]. The default is true.
  */
 @Immutable
 public class ReaderStyle(
     public val mode: ReaderMode = ReaderMode.VerticalPages,
     public val fontSize: TextUnit = 20.sp,
-    public val lineHeightRatio: Float = 1.7f
+    public val lineHeightRatio: Float = 1.7f,
+    public val alignment: TextAlignment = TextAlignment.Justify,
+    public val lineAdjustment: LineAdjustment = LineAdjustment.LeastChange,
+    public val hangingPunctuation: Boolean = true
 ) {
     /** Returns this style with the given values in place of its own. */
     public fun copy(
         mode: ReaderMode = this.mode,
         fontSize: TextUnit = this.fontSize,
-        lineHeightRatio: Float = this.lineHeightRatio
-    ): ReaderStyle = ReaderStyle(mode, fontSize, lineHeightRatio)
+        lineHeightRatio: Float = this.lineHeightRatio,
+        alignment: TextAlignment = this.alignment,
+        lineAdjustment: LineAdjustment = this.lineAdjustment,
+        hangingPunctuation: Boolean = this.hangingPunctuation
+    ): ReaderStyle = ReaderStyle(mode, fontSize, lineHeightRatio, alignment, lineAdjustment, hangingPunctuation)
 
-    private val values get() = listOf(mode, fontSize, lineHeightRatio)
+    private val values get() = listOf(mode, fontSize, lineHeightRatio, alignment, lineAdjustment, hangingPunctuation)
 
     override fun equals(other: Any?): Boolean = other is ReaderStyle && other.values == values
 
     override fun hashCode(): Int = values.hashCode()
 
-    override fun toString(): String = "ReaderStyle(mode=$mode, fontSize=$fontSize, lineHeightRatio=$lineHeightRatio)"
+    override fun toString(): String = "ReaderStyle(mode=$mode, fontSize=$fontSize, lineHeightRatio=$lineHeightRatio, " +
+        "alignment=$alignment, lineAdjustment=$lineAdjustment, hangingPunctuation=$hangingPunctuation)"
 
     /** Styles to start from. */
     public companion object {

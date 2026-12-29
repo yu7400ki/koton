@@ -1,6 +1,8 @@
 package me.yu7400ki.koton.compose
 
 import androidx.compose.ui.unit.sp
+import me.yu7400ki.koton.LineAdjustment
+import me.yu7400ki.koton.TextAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -10,7 +12,10 @@ class ReaderStyleTest {
         listOf(
             ReaderStyle(mode = ReaderMode.HorizontalPages),
             ReaderStyle(fontSize = 21.sp),
-            ReaderStyle(lineHeightRatio = 2f)
+            ReaderStyle(lineHeightRatio = 2f),
+            ReaderStyle(alignment = TextAlignment.Start),
+            ReaderStyle(lineAdjustment = LineAdjustment.ShrinkFirst),
+            ReaderStyle(hangingPunctuation = false)
         )
 
     @Test
@@ -28,5 +33,8 @@ class ReaderStyleTest {
         assertEquals(ReaderStyle(ReaderMode.VerticalPages, 30.sp, 1.5f), style.copy(mode = ReaderMode.VerticalPages))
         assertEquals(ReaderStyle(ReaderMode.HorizontalScroll, 12.sp, 1.5f), style.copy(fontSize = 12.sp))
         assertEquals(ReaderStyle(ReaderMode.HorizontalScroll, 30.sp, 2f), style.copy(lineHeightRatio = 2f))
+        assertEquals(changed[3], ReaderStyle().copy(alignment = TextAlignment.Start))
+        assertEquals(changed[4], ReaderStyle().copy(lineAdjustment = LineAdjustment.ShrinkFirst))
+        assertEquals(changed[5], ReaderStyle().copy(hangingPunctuation = false))
     }
 }

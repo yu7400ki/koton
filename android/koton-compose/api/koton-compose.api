@@ -150,12 +150,15 @@ public final class me/yu7400ki/koton/compose/ReaderStop {
 public final class me/yu7400ki/koton/compose/ReaderStyle {
 	public static final field $stable I
 	public static final field Companion Lme/yu7400ki/koton/compose/ReaderStyle$Companion;
-	public synthetic fun <init> (Lme/yu7400ki/koton/compose/ReaderMode;JFILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Lme/yu7400ki/koton/compose/ReaderMode;JFLkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun copy-Rk4xWKU (Lme/yu7400ki/koton/compose/ReaderMode;JF)Lme/yu7400ki/koton/compose/ReaderStyle;
-	public static synthetic fun copy-Rk4xWKU$default (Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderMode;JFILjava/lang/Object;)Lme/yu7400ki/koton/compose/ReaderStyle;
+	public synthetic fun <init> (Lme/yu7400ki/koton/compose/ReaderMode;JFLme/yu7400ki/koton/TextAlignment;Lme/yu7400ki/koton/LineAdjustment;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lme/yu7400ki/koton/compose/ReaderMode;JFLme/yu7400ki/koton/TextAlignment;Lme/yu7400ki/koton/LineAdjustment;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun copy-5fiNW4Q (Lme/yu7400ki/koton/compose/ReaderMode;JFLme/yu7400ki/koton/TextAlignment;Lme/yu7400ki/koton/LineAdjustment;Z)Lme/yu7400ki/koton/compose/ReaderStyle;
+	public static synthetic fun copy-5fiNW4Q$default (Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderMode;JFLme/yu7400ki/koton/TextAlignment;Lme/yu7400ki/koton/LineAdjustment;ZILjava/lang/Object;)Lme/yu7400ki/koton/compose/ReaderStyle;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlignment ()Lme/yu7400ki/koton/TextAlignment;
 	public final fun getFontSize-XSAIIZE ()J
+	public final fun getHangingPunctuation ()Z
+	public final fun getLineAdjustment ()Lme/yu7400ki/koton/LineAdjustment;
 	public final fun getLineHeightRatio ()F
 	public final fun getMode ()Lme/yu7400ki/koton/compose/ReaderMode;
 	public fun hashCode ()I

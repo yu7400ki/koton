@@ -15,7 +15,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.KotonException
+import me.yu7400ki.koton.LineAdjustment
 import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TextAlignment
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.buildDocument
 import me.yu7400ki.koton.pager.MoveCause
@@ -499,7 +501,10 @@ class DocumentReaderStateTest : ReaderTest() {
             listOf<(ReaderStyle) -> ReaderStyle>(
                 { it.copy(mode = ReaderMode.HorizontalPages) },
                 { it.copy(fontSize = 24.sp) },
-                { it.copy(lineHeightRatio = 2f) }
+                { it.copy(lineHeightRatio = 2f) },
+                { it.copy(hangingPunctuation = false) },
+                { it.copy(lineAdjustment = LineAdjustment.ShrinkFirst) },
+                { it.copy(alignment = TextAlignment.Start) }
             )
         val state = showReady(newState(middle))
         for (change in changes) {
@@ -507,10 +512,40 @@ class DocumentReaderStateTest : ReaderTest() {
             stops.clear()
             change { style = change(style) }
             assertEquals(1, typesetter.requests.size)
+            val options = typesetter.requests.single().options
+            assertEquals(style.alignment, options.alignment)
+            assertEquals(style.lineAdjustment, options.lineAdjustment)
+            assertEquals(style.hangingPunctuation, options.hangingPunctuation)
             assertPlace(state, middle)
             assertPageOfPositionIsShown(state)
             assertEquals(1, stops.size)
             assertStop(middle, MoveCause.Relayout)
+        }
+    }
+
+    @Test
+    fun aLayoutWithAnotherChoiceForTheEndsOfTheLinesIsNotShown() {
+        val changes =
+            listOf<(ReaderStyle) -> ReaderStyle>(
+                { it.copy(hangingPunctuation = false) },
+                { it.copy(lineAdjustment = LineAdjustment.ShrinkFirst) },
+                { it.copy(alignment = TextAlignment.Start) }
+            )
+        val state = showReady(newState(middle))
+        typesetter.waits = true
+        for (change in changes) {
+            val before = state.layout
+            change { style = style.copy(fontSize = 24.sp) }
+            change { style = change(style) }
+            typesetter.finish()
+            assertSame(before, state.layout)
+            typesetter.finish()
+            assertNotSame(before, state.layout)
+            assertFalse(typesetter.isRunning)
+            assertPlace(state, middle)
+
+            change { style = style.copy(fontSize = 20.sp) }
+            typesetter.finish()
         }
     }
 

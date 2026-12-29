@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ViewRootForTest
@@ -44,9 +45,13 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.DocumentLayout
+import me.yu7400ki.koton.DocumentPainter
 import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextHit
@@ -63,6 +68,9 @@ import org.junit.Test
 private val ink = Color.Black
 private val paper = Color.White
 private val mark = Color.Yellow
+
+/** The empty space around a drawing that nothing cuts. */
+private const val MARGIN = 100
 
 /** Tests what a reader of pages draws and which gestures it takes. */
 class DocumentReaderTest : ReaderTest() {
@@ -180,6 +188,59 @@ class DocumentReaderTest : ReaderTest() {
             assertEquals("$mode", 90f, first.left, 0.01f)
             assertEquals("$mode", 150f, first.top, 0.01f)
         }
+    }
+
+    @Test
+    fun punctuationBeyondTheEndOfALineIsDrawnWhole() {
+        contentInsets = WindowInsets(left = 10, top = 40, right = 10, bottom = 30)
+        val state = show()
+        for (mode in pageModes) {
+            for (fontSize in listOf(14, 20, 32)) {
+                val name = "$mode in $fontSize"
+                change { style = ReaderStyle(mode, fontSize.sp) }
+                val length = checkNotNull(state.layout).run { if (mode == pageModes[0]) pageHeight else pageWidth }
+                val characters = (length / fontSize).roundToInt()
+                change { document = Document.fromPlainText("あ".repeat(characters) + "。" + "あ".repeat(characters)) }
+
+                val layout = checkNotNull(state.layout)
+                val hung = state.rects(character(0, characters)).single()
+                val last = state.rects(character(0, characters - 1)).single()
+                if (mode == pageModes[0]) {
+                    assertEquals(name, state.origin.y + length, last.bottom, 0.01f)
+                    assertEquals(name, last.bottom, hung.top, 0.01f)
+                    assertTrue(name, hung.bottom <= size.height.value - 30f)
+                } else {
+                    assertEquals(name, state.origin.x + length, last.right, 0.01f)
+                    assertEquals(name, last.right, hung.left, 0.01f)
+                    assertTrue(name, hung.right <= size.width.value)
+                }
+                assertEquals(name, inkBeyond(layout, state.origin, hung), pixels().inkIn(hung))
+            }
+        }
+    }
+
+    /** Returns the ink around [area] that [layout] has with its page at [origin] and nothing that cuts it. */
+    private fun inkBeyond(layout: DocumentLayout, origin: Offset, area: Rect): Set<Offset> {
+        val image = ImageBitmap(size.width.value.toInt() + 2 * MARGIN, size.height.value.toInt() + 2 * MARGIN)
+        val canvas = Canvas(image.asAndroidBitmap())
+        canvas.drawColor(paper.toArgb())
+        canvas.translate(origin.x + MARGIN, origin.y + MARGIN)
+        DocumentPainter(ink.toArgb()).draw(canvas, layout, layout.linesOf(0))
+        val margin = Offset(MARGIN.toFloat(), MARGIN.toFloat())
+        return image.toPixelMap().inkIn(area.translate(margin)).mapTo(mutableSetOf()) { it - margin }
+    }
+
+    /** Returns the places in [area] and right beside it that are not empty. */
+    private fun PixelMap.inkIn(area: Rect): Set<Offset> {
+        val around = area.inflate(8f).roundToIntRect()
+        val places =
+            (around.top until around.bottom).flatMap { y ->
+                (around.left until around.right).filter {
+                    this[it, y] != paper
+                }.map { Offset(it.toFloat(), y.toFloat()) }
+            }
+        assertTrue(places.any { it in area })
+        return places.toSet()
     }
 
     @Test

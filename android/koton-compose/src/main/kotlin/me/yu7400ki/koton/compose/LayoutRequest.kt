@@ -44,7 +44,14 @@ internal class ReaderInput(
     /** Returns the request for the same input with another font size. */
     fun requestWith(fontSize: TextUnit): LayoutRequest {
         val size = with(density) { fontSize.toPx() }
-        val options = LayoutOptions(fontSize = size, lineHeight = size * style.lineHeightRatio)
+        val options =
+            LayoutOptions(
+                fontSize = size,
+                lineHeight = size * style.lineHeightRatio,
+                alignment = style.alignment,
+                lineAdjustment = style.lineAdjustment,
+                hangingPunctuation = style.hangingPunctuation
+            )
         val space =
             ReaderSpace(
                 writingMode = style.mode.writingMode,
