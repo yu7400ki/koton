@@ -1,3 +1,5 @@
+mod recorded;
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use koton::{Block, Decoration, Emphasis, Image, Paragraph, Role, Size, TextPosition};
@@ -8,6 +10,7 @@ const SERIF: &[u8] = include_bytes!("../../../fixtures/fonts/KotonTestSerif-Regu
 const COMPLETE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/complete.ttf");
 const NO_DASH: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-dash.ttf");
 const NO_MARKS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-sesame-marks.ttf");
+const NO_ORIGINS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-origins.otf");
 const TALL_LINE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/tall-line.ttf");
 const VARIABLE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/variable.ttf");
 
@@ -414,10 +417,15 @@ fn a_position_outside_the_document_stands_for_the_nearest_one() {
 /// The first line starts with characters of one em.
 #[test]
 fn a_character_starts_before_the_origin_of_its_glyph() {
-    for (data, has_the_ascent) in [(SERIF, true), (COMPLETE, true), (TALL_LINE, false)] {
+    for (data, has_the_ascent) in [
+        (SERIF, true),
+        (COMPLETE, true),
+        (NO_ORIGINS, true),
+        (TALL_LINE, false),
+    ] {
         let font = font(data);
         for frame in FRAMES {
-            let runs = vec![run("一一", None, None)];
+            let runs = vec![run("一山", None, None)];
             let blocks = vec![FfiBlock::Paragraph { runs }];
             let layout = FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, frame.clone());
             let layout = layout.expect("a layout");
@@ -562,4 +570,36 @@ fn the_metrics_and_substitutions_are_those_of_the_font() {
         font(NO_MARKS).substitutions(),
         [FfiSubstitution::SesameMark]
     );
+}
+
+#[test]
+fn the_values_have_the_names_of_those_of_koton() {
+    use koton::Substitution;
+
+    fn assert_same_name(of_koton: impl std::fmt::Debug, of_ffi: impl std::fmt::Debug) {
+        assert_eq!(format!("{of_koton:?}"), format!("{of_ffi:?}"));
+    }
+
+    for mode in [FfiWritingMode::HorizontalTb, FfiWritingMode::VerticalRl] {
+        assert_same_name(WritingMode::from(mode), mode);
+    }
+    for role in [Role::Body, Role::Ruby, Role::Emphasis] {
+        assert_same_name(role, FfiRole::from(role));
+    }
+    for orientation in [Orientation::Upright, Orientation::Sideways] {
+        assert_same_name(orientation, FfiOrientation::from(orientation));
+    }
+    for substitution in [
+        Substitution::SesameMark,
+        Substitution::Dash,
+        Substitution::LongDash,
+        Substitution::VerticalForms,
+        Substitution::VerticalMetrics,
+        Substitution::LineMetrics,
+        Substitution::UprightGroups,
+        Substitution::PunctuationWidth,
+    ] {
+        let converted = FfiSubstitution::of(substitution).expect("the value has a counterpart");
+        assert_same_name(substitution, converted);
+    }
 }

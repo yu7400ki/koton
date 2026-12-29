@@ -64,7 +64,7 @@ enum class FontSubstitution {
     PunctuationWidth
 }
 
-private fun FfiSubstitution.toPublic(): FontSubstitution = when (this) {
+internal fun FfiSubstitution.toPublic(): FontSubstitution = when (this) {
     FfiSubstitution.SESAME_MARK -> FontSubstitution.SesameMark
     FfiSubstitution.DASH -> FontSubstitution.Dash
     FfiSubstitution.LONG_DASH -> FontSubstitution.LongDash

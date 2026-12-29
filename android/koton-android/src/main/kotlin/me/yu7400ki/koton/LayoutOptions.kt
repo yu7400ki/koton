@@ -28,6 +28,8 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
 
     override fun hashCode(): Int = native.hashCode()
 
+    internal val isContinuous: Boolean get() = native is FfiFrame.Continuous
+
     internal fun toFfi(): FfiFrame = native
 
     companion object {

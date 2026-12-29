@@ -3,6 +3,7 @@ package me.yu7400ki.koton
 import android.graphics.RectF
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiEmphasis
+import me.yu7400ki.koton.ffi.FfiLineRect
 import me.yu7400ki.koton.ffi.FfiMetrics
 import me.yu7400ki.koton.ffi.FfiOptions
 import me.yu7400ki.koton.ffi.FfiPosition
@@ -27,10 +28,10 @@ private fun Block.toFfi(): FfiBlock = when (this) {
 }
 
 private fun TextRun.toFfi(text: String): FfiRun =
-    FfiRun(text.replaceLoneSurrogates(), ruby?.replaceLoneSurrogates(), emphasis?.toFfi())
+    FfiRun(text.replaceLoneSurrogates(), ruby?.text?.replaceLoneSurrogates(), emphasis?.toFfi())
 
-private fun EmphasisMark.toFfi(): FfiEmphasis = when (this) {
-    EmphasisMark.Sesame -> FfiEmphasis.SESAME
+internal fun EmphasisMark.toFfi(): FfiEmphasis = when (this) {
+    EmphasisMark.Standard -> FfiEmphasis.STANDARD
 }
 
 /** Replaces each surrogate without its counterpart by U+FFFD, which has the same length. */
@@ -59,6 +60,11 @@ internal fun WritingMode.toFfi(): FfiWritingMode = when (this) {
 internal fun FfiMetrics.toPublic(): LayoutMetrics =
     LayoutMetrics(fontSize, lineHeight, annotationBand, columnWidth, columnAscent)
 
+/** Returns the position, which has no negative number. */
+internal fun TextPosition.toFfi(): FfiPosition = FfiPosition(block.toUInt(), offset.toUInt())
+
 internal fun FfiPosition.toPublic(): TextPosition = TextPosition(block.toInt(), offset.toInt())
 
 internal fun FfiRect.toPublic(): RectF = RectF(left, top, right, bottom)
+
+internal fun FfiLineRect.toPublic(): LineRect = LineRect(page.toInt(), line.toInt(), rect.toPublic())

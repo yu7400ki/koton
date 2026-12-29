@@ -13,10 +13,12 @@ import org.robolectric.annotation.Config
 class WithoutNativeLibraryTest {
     @Test
     fun documentsAndPositionsWork() {
-        val document = buildDocument { paragraph("一") }
+        val document = Document.fromPlainText("一\n二")
 
-        assertEquals(buildDocument { paragraph("一") }, document)
-        assertEquals(TextPosition.Start, TextPosition(0, 0))
+        assertEquals(TextPosition(1, 1), document.end)
+        assertEquals("一\n二", document.text(PositionRange(TextPosition.Start, document.end)))
+        assertEquals(Document(document.blocks).contentKey, document.contentKey)
+        assertEquals(document.blocks[1], document.blockAt(TextPosition(9, 0)))
     }
 
     @Test

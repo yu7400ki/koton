@@ -25,10 +25,16 @@ class DocumentLayout internal constructor(
 ) {
     val metrics: LayoutMetrics
 
-    /** The width of a page, or of the whole surface of a continuous frame. */
+    /**
+     * The width of a page, or of the whole surface of a continuous frame. A comma or a full stop beyond the end of a
+     * horizontal line can lie outside, by at most half of an em.
+     */
     val pageWidth: Float
 
-    /** The height of a page, or of the whole surface of a continuous frame. */
+    /**
+     * The height of a page, or of the whole surface of a continuous frame. A comma or a full stop beyond the end of a
+     * vertical line can lie outside, by at most half of an em.
+     */
     val pageHeight: Float
 
     val lines: List<LayoutLine>
@@ -36,7 +42,8 @@ class DocumentLayout internal constructor(
 
     /**
      * The visible characters without a glyph in the font, in the order of the text. Control characters, format
-     * characters, and line and paragraph separators count as invisible.
+     * characters, line and paragraph separators, and the characters with the Unicode property
+     * `Default_Ignorable_Code_Point` count as invisible.
      */
     val missingCharacters: List<MissingCharacter>
 
@@ -55,11 +62,12 @@ class DocumentLayout internal constructor(
         pageWidth = tables.pageWidth
         pageHeight = tables.pageHeight
         pageStarts = IntArray(tables.pageStarts.size) { tables.pageStarts[it].toInt() }
+        val starts = tables.lines.map { TextPosition(it.block.toInt(), it.start.toInt()) } + document.end
         lines =
             (0 until pageStarts.lastIndex).flatMap { page ->
                 (pageStarts[page] until pageStarts[page + 1]).map {
-                    val line = tables.lines[it]
-                    LayoutLine(page, line.block.toInt(), line.rect.toPublic())
+                    val range = PositionRange(starts[it], starts[it + 1])
+                    LayoutLine(page, starts[it].block, range, tables.lines[it].rect.toPublic())
                 }
             }
         images =
@@ -78,19 +86,79 @@ class DocumentLayout internal constructor(
     fun linesOf(page: Int): IntRange =
         if (page in 0 until pageCount) pageStarts[page] until pageStarts[page + 1] else IntRange.EMPTY
 
+    /** Returns the text of [lines], or null when [lines] has no line of the layout. */
+    fun rangeOf(lines: IntRange): PositionRange? {
+        val first = lines.first.coerceAtLeast(0)
+        val last = lines.last.coerceAtMost(this.lines.lastIndex)
+        return if (first <= last) PositionRange(this.lines[first].range.start, this.lines[last].range.end) else null
+    }
+
+    /** Returns the lines of a continuous frame of which a part is between [top] and [bottom]. */
+    fun linesBetween(top: Float, bottom: Float): IntRange {
+        if (!frame.isContinuous || !(top < bottom)) {
+            return IntRange.EMPTY
+        }
+        val first = countOfFirstLines { it.rect.bottom <= top }
+        val end = countOfFirstLines { it.rect.top - annotationBandOf(it) < bottom }
+        return if (first < end) first until end else IntRange.EMPTY
+    }
+
+    private fun annotationBandOf(line: LayoutLine) =
+        if (document.blocks[line.block] is Block.Image) 0f else metrics.annotationBand
+
+    /**
+     * Returns the last page that starts at [position] or before it, or the first page for a position before all
+     * pages. Returns null without pages.
+     */
+    fun pageOf(position: TextPosition): Int? = lineOf(position)?.let { lines[it].page }
+
+    /**
+     * Returns the last line that starts at [position] or before it, or the first line for a position before all
+     * lines. Returns null without lines.
+     */
+    fun lineOf(position: TextPosition): Int? {
+        if (lines.isEmpty()) {
+            return null
+        }
+        val resolved = document.resolve(position)
+        return (countOfFirstLines { it.range.start <= resolved } - 1).coerceAtLeast(0)
+    }
+
+    /** Returns the number of lines that match [predicate], which no line after another that does not match can do. */
+    private inline fun countOfFirstLines(crossinline predicate: (LayoutLine) -> Boolean): Int =
+        -lines.binarySearch { if (predicate(it)) -1 else 1 } - 1
+
     /** Returns the position nearest to ([x], [y]) on [page], or null without such a page. */
     fun hitTest(page: Int, x: Float, y: Float): TextHit? {
         if (page !in 0 until pageCount) {
             return null
         }
         val hit = callNative { native.hitTest(page.toUInt(), x, y) } ?: return null
-        return TextHit(hit.position.toPublic(), hit.line.toInt(), hit.inside)
+        val character = PositionRange(hit.characterStart.toPublic(), hit.characterEnd.toPublic())
+        return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.inside)
+    }
+
+    /** Returns a rectangle without an extent along the line at [position], or null without lines. */
+    fun caret(position: TextPosition): LineRect? =
+        callNative { native.caret(document.resolve(position).toFfi()) }?.toPublic()
+
+    /**
+     * Returns the rectangles of the characters of [range], in the order of the text. Characters that follow each
+     * other on a line share one.
+     *
+     * An invisible character can have no space of its own. [Document.text] returns every character of a range.
+     */
+    fun rects(range: PositionRange): List<LineRect> {
+        val start = document.resolve(range.start).toFfi()
+        val end = document.resolve(range.end).toFfi()
+        return callNative { native.rects(start, end) }.map { it.toPublic() }
     }
 }
 
 class LayoutLine internal constructor(
     val page: Int,
     val block: Int,
+    val range: PositionRange,
     /** The rectangle of the characters or the image, without annotations. */
     val rect: RectF
 )
@@ -100,9 +168,18 @@ class PlacedImage internal constructor(val image: Block.Image, val block: Int, v
 /** A character of the body or of a ruby. One of a ruby is at the start of its base. */
 class MissingCharacter internal constructor(val codePoint: Int, val position: TextPosition)
 
+/** The position and the character that are nearest to a point. */
 class TextHit internal constructor(
+    /** The boundary between two characters that is nearest to the point along the line. */
     val position: TextPosition,
+    /**
+     * The character that is nearest to the point along the line, or an empty range on a line without characters.
+     * Characters that stand side by side in one em of a vertical line are one.
+     */
+    val character: PositionRange,
     val line: Int,
     /** Whether the point is on a character of the line or on its annotations. */
     val isInside: Boolean
 )
+
+class LineRect internal constructor(val page: Int, val line: Int, val rect: RectF)

@@ -4,11 +4,13 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.yu7400ki.koton.ffi.FfiBlock
+import me.yu7400ki.koton.ffi.FfiEmphasis
 import me.yu7400ki.koton.ffi.FfiFont
 import me.yu7400ki.koton.ffi.FfiFrame
 import me.yu7400ki.koton.ffi.FfiLayout
 import me.yu7400ki.koton.ffi.FfiOptions
 import me.yu7400ki.koton.ffi.FfiRun
+import me.yu7400ki.koton.ffi.FfiSubstitution
 import me.yu7400ki.koton.ffi.FfiWritingMode
 import me.yu7400ki.koton.ffi.InternalException
 import org.junit.Assert.assertEquals
@@ -49,6 +51,25 @@ class BindingsTest {
             layout.copyGlyphs(0u, direct(4), direct(8), direct(8))
         }
     }
+
+    @Test
+    fun theValuesHaveTheNamesOfThoseOfRust() {
+        assertSameNames(FfiWritingMode.entries, WritingMode.entries, WritingMode::toFfi)
+        assertSameNames(FfiEmphasis.entries, EmphasisMark.entries, EmphasisMark::toFfi)
+        assertSameNames(FontSubstitution.entries, FfiSubstitution.entries, FfiSubstitution::toPublic)
+    }
+
+    /** Asserts that [convert] turns [values] into [converted], which have the same names in another case. */
+    private fun <T : Enum<T>, R : Enum<R>> assertSameNames(
+        converted: List<R>,
+        values: List<T>,
+        convert: (T) -> R,
+    ) {
+        assertEquals(converted, values.map(convert))
+        assertEquals(converted.map { it.plainName() }, values.map { it.plainName() })
+    }
+
+    private fun Enum<*>.plainName() = name.replace("_", "").lowercase()
 
     private fun direct(size: Int): ByteBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
 }

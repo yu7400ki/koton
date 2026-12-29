@@ -23,10 +23,20 @@ public final class me/yu7400ki/koton/Block$Paragraph : me/yu7400ki/koton/Block {
 }
 
 public final class me/yu7400ki/koton/Document {
+	public static final field Companion Lme/yu7400ki/koton/Document$Companion;
 	public fun <init> (Ljava/util/List;)V
+	public final fun blockAt (Lme/yu7400ki/koton/TextPosition;)Lme/yu7400ki/koton/Block;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBlocks ()Ljava/util/List;
+	public final fun getContentKey ()Ljava/lang/String;
+	public final fun getEnd ()Lme/yu7400ki/koton/TextPosition;
 	public fun hashCode ()I
+	public final fun text (Lme/yu7400ki/koton/PositionRange;)Ljava/lang/String;
+	public final fun withImageSize (Ljava/lang/String;FF)Lme/yu7400ki/koton/Document;
+}
+
+public final class me/yu7400ki/koton/Document$Companion {
+	public final fun fromPlainText (Ljava/lang/String;)Lme/yu7400ki/koton/Document;
 }
 
 public final class me/yu7400ki/koton/DocumentBuilder {
@@ -42,6 +52,7 @@ public final class me/yu7400ki/koton/DocumentKt {
 }
 
 public final class me/yu7400ki/koton/DocumentLayout {
+	public final fun caret (Lme/yu7400ki/koton/TextPosition;)Lme/yu7400ki/koton/LineRect;
 	public final fun getDocument ()Lme/yu7400ki/koton/Document;
 	public final fun getFont ()Lme/yu7400ki/koton/LoadedFont;
 	public final fun getFrame ()Lme/yu7400ki/koton/LayoutFrame;
@@ -55,7 +66,12 @@ public final class me/yu7400ki/koton/DocumentLayout {
 	public final fun getPageWidth ()F
 	public final fun hitTest (IFF)Lme/yu7400ki/koton/TextHit;
 	public final fun isBlank ()Z
+	public final fun lineOf (Lme/yu7400ki/koton/TextPosition;)Ljava/lang/Integer;
+	public final fun linesBetween (FF)Lkotlin/ranges/IntRange;
 	public final fun linesOf (I)Lkotlin/ranges/IntRange;
+	public final fun pageOf (Lme/yu7400ki/koton/TextPosition;)Ljava/lang/Integer;
+	public final fun rangeOf (Lkotlin/ranges/IntRange;)Lme/yu7400ki/koton/PositionRange;
+	public final fun rects (Lme/yu7400ki/koton/PositionRange;)Ljava/util/List;
 }
 
 public final class me/yu7400ki/koton/DocumentPainter {
@@ -67,7 +83,7 @@ public final class me/yu7400ki/koton/DocumentPainter {
 }
 
 public final class me/yu7400ki/koton/EmphasisMark : java/lang/Enum {
-	public static final field Sesame Lme/yu7400ki/koton/EmphasisMark;
+	public static final field Standard Lme/yu7400ki/koton/EmphasisMark;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/EmphasisMark;
 	public static fun values ()[Lme/yu7400ki/koton/EmphasisMark;
@@ -146,6 +162,7 @@ public final class me/yu7400ki/koton/LayoutFrame$Companion {
 public final class me/yu7400ki/koton/LayoutLine {
 	public final fun getBlock ()I
 	public final fun getPage ()I
+	public final fun getRange ()Lme/yu7400ki/koton/PositionRange;
 	public final fun getRect ()Landroid/graphics/RectF;
 }
 
@@ -164,6 +181,12 @@ public final class me/yu7400ki/koton/LayoutOptions {
 	public final fun getFontSize ()F
 	public final fun getLineHeight ()F
 	public fun hashCode ()I
+}
+
+public final class me/yu7400ki/koton/LineRect {
+	public final fun getLine ()I
+	public final fun getPage ()I
+	public final fun getRect ()Landroid/graphics/RectF;
 }
 
 public final class me/yu7400ki/koton/LoadedFont {
@@ -185,8 +208,10 @@ public final class me/yu7400ki/koton/MissingCharacter {
 }
 
 public final class me/yu7400ki/koton/ParagraphBuilder {
-	public final fun emphasis (Ljava/lang/String;Lme/yu7400ki/koton/EmphasisMark;Ljava/lang/String;)V
-	public static synthetic fun emphasis$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/String;Lme/yu7400ki/koton/EmphasisMark;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun decorated (Lme/yu7400ki/koton/EmphasisMark;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun decorated$default (Lme/yu7400ki/koton/ParagraphBuilder;Lme/yu7400ki/koton/EmphasisMark;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun emphasis (Ljava/lang/String;Lme/yu7400ki/koton/EmphasisMark;)V
+	public static synthetic fun emphasis$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/String;Lme/yu7400ki/koton/EmphasisMark;ILjava/lang/Object;)V
 	public final fun ruby (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun text (Ljava/lang/String;)V
 }
@@ -198,7 +223,24 @@ public final class me/yu7400ki/koton/PlacedImage {
 	public final fun getRect ()Landroid/graphics/RectF;
 }
 
+public final class me/yu7400ki/koton/PositionRange {
+	public fun <init> (Lme/yu7400ki/koton/TextPosition;Lme/yu7400ki/koton/TextPosition;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEnd ()Lme/yu7400ki/koton/TextPosition;
+	public final fun getStart ()Lme/yu7400ki/koton/TextPosition;
+	public fun hashCode ()I
+	public final fun isEmpty ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/Ruby {
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+}
+
 public final class me/yu7400ki/koton/TextHit {
+	public final fun getCharacter ()Lme/yu7400ki/koton/PositionRange;
 	public final fun getLine ()I
 	public final fun getPosition ()Lme/yu7400ki/koton/TextPosition;
 	public final fun isInside ()Z
@@ -233,7 +275,7 @@ public final class me/yu7400ki/koton/TextRun {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEmphasis ()Lme/yu7400ki/koton/EmphasisMark;
 	public final fun getEnd ()I
-	public final fun getRuby ()Ljava/lang/String;
+	public final fun getRuby ()Lme/yu7400ki/koton/Ruby;
 	public final fun getStart ()I
 	public fun hashCode ()I
 }

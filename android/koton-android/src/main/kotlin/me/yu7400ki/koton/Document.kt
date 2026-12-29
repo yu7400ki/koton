@@ -1,14 +1,126 @@
 package me.yu7400ki.koton
 
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+
 /**
  * A text as a sequence of blocks. Two documents with equal blocks are equal.
  */
 class Document(blocks: List<Block>) {
     val blocks: List<Block> = blocks.toList()
 
+    /** The position after the last character of the last block. */
+    val end: TextPosition
+        get() = if (blocks.isEmpty()) TextPosition.Start else TextPosition(blocks.lastIndex, blocks.last().text.length)
+
+    /** A name of the content. Documents that differ only in the sizes of images have the same one. */
+    val contentKey: String by lazy { ContentDigest().apply { blocks.forEach(::add) }.toHex() }
+
+    /** Returns the block that [position] is in, or null in a document without blocks. */
+    fun blockAt(position: TextPosition): Block? = blocks.getOrNull(resolve(position).block)
+
+    /** Returns the text of [range] without ruby. `\n` stands between two paragraphs. Images and page breaks have no text. */
+    fun text(range: PositionRange): String {
+        // The positions that the ends stand for can have another order.
+        val resolved = PositionRange(resolve(range.start), resolve(range.end))
+        val start = resolved.start
+        val end = resolved.end
+        return (start.block..end.block)
+            .mapNotNull { index -> (blocks.getOrNull(index) as? Block.Paragraph)?.let { index to it.text } }
+            .joinToString("\n") { (index, text) ->
+                text.substring(
+                    if (index == start.block) start.offset else 0,
+                    if (index == end.block) end.offset else text.length
+                )
+            }
+    }
+
+    /** Returns the document with [width] and [height] as the size of each image named [key]. */
+    fun withImageSize(key: String, width: Float, height: Float): Document = Document(
+        blocks.map { if (it is Block.Image && it.key == key) Block.Image(key, width, height, it.description) else it }
+    )
+
+    /** Returns the position in the document that [position] stands for. */
+    internal fun resolve(position: TextPosition): TextPosition {
+        val text = (blocks.getOrNull(position.block) ?: return end).text
+        val offset = position.offset.coerceIn(0, text.length)
+        return TextPosition(position.block, if (text.hasCharacterAcross(offset)) offset - 1 else offset)
+    }
+
     override fun equals(other: Any?): Boolean = other is Document && other.blocks == blocks
 
     override fun hashCode(): Int = blocks.hashCode()
+
+    companion object {
+        /**
+         * Makes one paragraph of each line. Lines end at `\r\n`, `\n`, `\r`, or the end of [text].
+         * An empty [text] makes no paragraph, and neither does a line end at the end of [text].
+         */
+        fun fromPlainText(text: String): Document = buildDocument {
+            var start = 0
+            while (start < text.length) {
+                val end = text.indexOfAny(charArrayOf('\r', '\n'), start).let { if (it < 0) text.length else it }
+                paragraph(text.substring(start, end))
+                start = end + if (text.startsWith("\r\n", end)) 2 else 1
+            }
+        }
+    }
+}
+
+private val Block.text: String get() = (this as? Block.Paragraph)?.text.orEmpty()
+
+/** Returns whether [offset] is in a surrogate pair or between a carriage return and its line feed. */
+private fun String.hasCharacterAcross(offset: Int): Boolean {
+    if (offset !in 1 until length) {
+        return false
+    }
+    val before = this[offset - 1]
+    val after = this[offset]
+    return (before.isHighSurrogate() && after.isLowSurrogate()) || (before == '\r' && after == '\n')
+}
+
+/** The hash of blocks. The length before each text and list keeps the hashes of different blocks apart. */
+private class ContentDigest {
+    private val digest = MessageDigest.getInstance("SHA-256")
+
+    fun add(block: Block) {
+        when (block) {
+            is Block.Paragraph -> {
+                add("paragraph")
+                add(block.text)
+                add(block.runs.size)
+                block.runs.forEach(::add)
+            }
+
+            is Block.Image -> {
+                add("image")
+                add(block.key)
+                add(block.description)
+            }
+
+            else -> {
+                add("pageBreak")
+            }
+        }
+    }
+
+    private fun add(run: TextRun) {
+        add(run.end)
+        add(run.ruby?.text)
+        add(run.emphasis?.name)
+    }
+
+    private fun add(number: Int) = digest.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(0, number))
+
+    private fun add(text: String?) {
+        add(text?.length ?: -1)
+        // A surrogate without its counterpart has no form in UTF-8.
+        val units = ByteBuffer.allocate(text.orEmpty().length * Char.SIZE_BYTES)
+        units.asCharBuffer().put(text.orEmpty())
+        digest.update(units)
+    }
+
+    fun toHex(): String = digest.digest().joinToString("") { "%02x".format(it) }
 }
 
 fun buildDocument(build: DocumentBuilder.() -> Unit): Document = DocumentBuilder().apply(build).build()
@@ -39,22 +151,46 @@ class DocumentBuilder internal constructor() {
 /** A `\r\n`, `\n`, or `\r` in the text ends the line there. */
 class ParagraphBuilder internal constructor() {
     private val text = StringBuilder()
+
+    /** The runs cover [text] in order. Two runs without a decoration are never adjacent. */
     private val runs = mutableListOf<TextRun>()
 
-    fun text(text: String) = append(text, null, null)
+    /** The mark of the enclosing calls of [decorated]. */
+    private var emphasis: EmphasisMark? = null
+
+    fun text(text: String) = append(text, null, emphasis)
 
     /** Appends [base] with [ruby] beside it. An empty [ruby] is no ruby. */
-    fun ruby(base: String, ruby: String) = append(base, ruby, null)
+    fun ruby(base: String, ruby: String) = append(base, if (ruby.isEmpty()) null else Ruby(ruby), emphasis)
 
-    /** Appends [base] with [mark] beside each character, and with [ruby] outside the marks. */
-    fun emphasis(base: String, mark: EmphasisMark = EmphasisMark.Sesame, ruby: String? = null) =
-        append(base, ruby, mark)
+    /** Appends [base] with [mark] beside each character. */
+    fun emphasis(base: String, mark: EmphasisMark = EmphasisMark.Standard) = append(base, null, mark)
 
-    private fun append(base: String, ruby: String?, mark: EmphasisMark?) {
-        if (base.isNotEmpty()) {
-            val start = text.length
-            text.append(base)
-            runs += TextRun(start, text.length, ruby?.takeIf { it.isNotEmpty() }, mark)
+    /**
+     * Appends what [build] appends, with the given decorations. A null keeps the decoration outside of [build].
+     *
+     * @param emphasis the mark beside each character. Ruby is between the characters and the marks.
+     */
+    fun decorated(emphasis: EmphasisMark? = null, build: ParagraphBuilder.() -> Unit) {
+        val outer = this.emphasis
+        this.emphasis = emphasis ?: outer
+        try {
+            build(this)
+        } finally {
+            this.emphasis = outer
+        }
+    }
+
+    private fun append(base: String, ruby: Ruby?, emphasis: EmphasisMark?) {
+        val start = text.length
+        text.append(base)
+        val run = TextRun(start, text.length, ruby, emphasis)
+        val last = runs.lastOrNull()
+        when {
+            run.isDecorated -> runs += run
+            base.isEmpty() -> Unit
+            last == null || last.isDecorated -> runs += run
+            else -> runs[runs.lastIndex] = TextRun(last.start, run.end, null, null)
         }
     }
 
@@ -97,7 +233,9 @@ abstract class Block internal constructor() {
 }
 
 /** A part of a paragraph with one decoration, from [start] to [end] in UTF-16 units. */
-class TextRun internal constructor(val start: Int, val end: Int, val ruby: String?, val emphasis: EmphasisMark?) {
+class TextRun internal constructor(val start: Int, val end: Int, val ruby: Ruby?, val emphasis: EmphasisMark?) {
+    internal val isDecorated: Boolean get() = ruby != null || emphasis != null
+
     private val values get() = listOf(start, end, ruby, emphasis)
 
     override fun equals(other: Any?): Boolean = other is TextRun && other.values == values
@@ -105,7 +243,17 @@ class TextRun internal constructor(val start: Int, val end: Int, val ruby: Strin
     override fun hashCode(): Int = values.hashCode()
 }
 
+/** The text beside the characters of a [TextRun]. */
+class Ruby internal constructor(
+    /** The whole text. */
+    val text: String
+) {
+    override fun equals(other: Any?): Boolean = other is Ruby && other.text == text
+
+    override fun hashCode(): Int = text.hashCode()
+}
+
 enum class EmphasisMark {
-    /** `丶` beside each character. */
-    Sesame
+    /** The usual mark of the writing mode: `﹅` in vertical lines, and `•` in horizontal ones. */
+    Standard
 }

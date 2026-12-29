@@ -19,3 +19,16 @@ class TextPosition(val block: Int, val offset: Int) : Comparable<TextPosition> {
         val Start: TextPosition = TextPosition(0, 0)
     }
 }
+
+/** The text from one position to another. The order of the two arguments makes no difference. */
+class PositionRange(a: TextPosition, b: TextPosition) {
+    val start: TextPosition = minOf(a, b)
+    val end: TextPosition = maxOf(a, b)
+    val isEmpty: Boolean get() = start == end
+
+    override fun equals(other: Any?): Boolean = other is PositionRange && other.start == start && other.end == end
+
+    override fun hashCode(): Int = 31 * start.hashCode() + end.hashCode()
+
+    override fun toString(): String = "PositionRange($start, $end)"
+}

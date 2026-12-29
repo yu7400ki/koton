@@ -29,6 +29,41 @@ android {
     }
 }
 
+/** Copies the tables that the tests of Rust read too. */
+abstract class CopyTables : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val tables: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        files.sync {
+            from(tables)
+            into(outputDirectory)
+        }
+    }
+}
+
+val copyTables =
+    tasks.register<CopyTables>("copyTables") {
+        // The directory of the tables also has `fonts`, which would hide the resources of Robolectric with this name.
+        tables.from("../../fixtures/plain-text.json", "../../fixtures/places.json")
+    }
+
+androidComponents {
+    onVariants { variant ->
+        for (component in variant.nestedComponents) {
+            component.sources.resources?.addGeneratedSourceDirectory(copyTables) { it.outputDirectory }
+        }
+    }
+}
+
 // Apps do not use the bindings, whose names are public because UniFFI has no other setting.
 tasks.named<KotlinApiBuildTask>("apiBuild") {
     ignoredPackages.add("me.yu7400ki.koton.ffi")

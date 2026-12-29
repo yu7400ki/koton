@@ -4,12 +4,17 @@ import android.graphics.fonts.Font
 import android.graphics.fonts.FontVariationAxis
 import java.io.File
 import java.nio.ByteBuffer
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Returns the data of the font [name], which consists of boxes. */
-fun testFontData(name: String): ByteArray {
-    val stream = checkNotNull(TestFonts::class.java.getResourceAsStream("/minimal/$name")) { name }
-    return stream.use { it.readBytes() }
-}
+fun testFontData(name: String): ByteArray = testResource("/minimal/$name")
+
+/** Returns the text of the table [name], which the tests of Rust read too. */
+fun testTable(name: String): String = String(testResource("/$name"), Charsets.UTF_8)
+
+private fun testResource(path: String): ByteArray =
+    checkNotNull(TestResources::class.java.getResourceAsStream(path)) { path }.use { it.readBytes() }
 
 fun ByteArray.toDirectBuffer(): ByteBuffer = ByteBuffer.allocateDirect(size).put(this).apply { flip() }
 
@@ -39,4 +44,6 @@ fun temporaryFile(data: ByteArray): File =
         writeBytes(data)
     }
 
-private object TestFonts
+private object TestResources
+
+fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
