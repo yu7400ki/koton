@@ -18,5 +18,6 @@ dependencyResolutionManagement {
 rootProject.name = "koton"
 
 include(":koton-android")
+include(":koton-compose")
 include(":koton-pager")
 include(":sample")

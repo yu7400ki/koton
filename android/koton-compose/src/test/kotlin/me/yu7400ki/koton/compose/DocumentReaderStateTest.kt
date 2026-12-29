@@ -1,0 +1,651 @@
+package me.yu7400ki.koton.compose
+
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.KotonException
+import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.buildDocument
+import me.yu7400ki.koton.pager.MoveCause
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Tests how the status and the layout of a reader follow the conditions. */
+class DocumentReaderStateTest : ReaderTest() {
+    private val middle = TextPosition(12, 50)
+    private val failure = KotonException(KotonException.Reason.FontNotFound)
+    private val blank = buildDocument { pageBreak() }
+
+    private fun images(width: Float?): Document = buildDocument {
+        repeat(30) { paragraph("あ".repeat(100)) }
+        image("map", width, width)
+    }
+
+    private fun assertPlace(state: DocumentReaderState, position: TextPosition, isAtEnd: Boolean = false) {
+        assertEquals(position, state.position)
+        assertEquals(isAtEnd, state.isAtEnd)
+    }
+
+    private fun assertPageOfPositionIsShown(state: DocumentReaderState) {
+        composeRule.onNodeWithTag("page ${state.pageOfPosition()}").assertIsDisplayed()
+    }
+
+    @Test
+    fun aReaderLoadsAtItsInitialPlaceAndIsThenReady() {
+        typesetter.waits = true
+        val state = show(newState(middle))
+        assertEquals(ReaderStatus.Loading, state.status)
+        assertNull(state.layout)
+        assertNull(state.progress)
+        assertNull(state.settled)
+        assertPlace(state, middle)
+
+        typesetter.finish()
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertPlace(state, middle)
+        assertTrue(state.pageOfPosition() > 0)
+        assertPageOfPositionIsShown(state)
+    }
+
+    @Test
+    fun waitsForTheScreenBeforeTheFirstLayout() {
+        size = DpSize(0.dp, 0.dp)
+        val state = show()
+        assertEquals(0, typesetter.requests.size)
+        assertEquals(ReaderStatus.Loading, state.status)
+
+        change { size = DpSize(400.dp, 800.dp) }
+        assertEquals(1, typesetter.requests.size)
+        assertEquals(ReaderStatus.Ready, state.status)
+    }
+
+    @Test
+    fun aDocumentWithNothingToDrawIsBlank() {
+        document = blank
+        val state = show()
+        assertEquals(ReaderStatus.Blank, state.status)
+        assertPlace(state, TextPosition.Start)
+        assertEquals(1, state.progress?.stopCount)
+
+        change { state.requestScrollToEnd() }
+        assertPlace(state, TextPosition.Start, isAtEnd = true)
+        composeRule.onNodeWithTag("end").assertIsDisplayed()
+    }
+
+    @Test
+    fun aDocumentWithoutBlocksIsBlank() {
+        document = Document.fromPlainText("")
+        val state = show()
+        assertEquals(ReaderStatus.Blank, state.status)
+        assertPlace(state, TextPosition.Start)
+    }
+
+    @Test
+    fun aLayoutThatFailsIsReportedInEveryStatus() {
+        typesetter.waits = true
+        val state = show(newState(middle))
+        typesetter.finish(failure)
+        assertEquals(ReaderStatus.Failed, state.status)
+        assertSame(failure, state.failure)
+        assertNull(state.layout)
+        assertPlace(state, middle)
+
+        change { state.retry() }
+        assertEquals(ReaderStatus.Loading, state.status)
+        assertNull(state.failure)
+        typesetter.finish()
+        assertEquals(ReaderStatus.Ready, state.status)
+
+        change { style = style.copy(fontSize = 24.sp) }
+        typesetter.finish(failure)
+        assertEquals(ReaderStatus.Failed, state.status)
+        assertNull(state.layout)
+        assertPlace(state, middle)
+
+        change { document = blank }
+        typesetter.finish()
+        assertEquals(ReaderStatus.Blank, state.status)
+        change { style = style.copy(fontSize = 20.sp) }
+        typesetter.finish(failure)
+        assertEquals(ReaderStatus.Failed, state.status)
+    }
+
+    @Test
+    fun aRequestBeforeTheTextIsReadyWaitsForTheLayout() {
+        typesetter.waits = true
+        val state = show()
+        change { state.requestScrollTo(middle) }
+        assertEquals(ReaderStatus.Loading, state.status)
+        assertPlace(state, middle)
+        change { state.requestScrollToStop(1) }
+        assertPlace(state, middle)
+
+        typesetter.finish()
+        assertPlace(state, middle)
+        assertPageOfPositionIsShown(state)
+        assertEquals(1, stops.size)
+        assertStop(middle, MoveCause.Restore)
+    }
+
+    @Test
+    fun aRequestAfterAFailureWaitsForTheLayout() {
+        typesetter.waits = true
+        val state = show(newState(middle))
+        typesetter.finish(failure)
+        change { state.requestScrollToEnd() }
+        assertEquals(ReaderStatus.Failed, state.status)
+        assertPlace(state, middle, isAtEnd = true)
+
+        change { state.retry() }
+        typesetter.finish()
+        assertPlace(state, middle, isAtEnd = true)
+        composeRule.onNodeWithTag("end").assertIsDisplayed()
+    }
+
+    @Test
+    fun aRequestIsShownAtOnceWhenTheTextIsReady() {
+        val state = showReady()
+        change { state.requestScrollTo(middle) }
+        assertPlace(state, middle)
+        assertPageOfPositionIsShown(state)
+        assertEquals(ReaderStatus.Ready, state.status)
+
+        change { state.requestScrollToEnd() }
+        assertPlace(state, middle, isAtEnd = true)
+        composeRule.onNodeWithTag("end").assertIsDisplayed()
+        assertEquals(0, typesetter.requests.size)
+    }
+
+    @Test
+    fun keepsTheTextAndThePositionWhileItIsLaidOutAgain() {
+        val changes =
+            listOf(
+                { font = TestFont("no-vertical-forms.ttf") },
+                { style = style.copy(fontSize = 14.sp) },
+                { size = DpSize(300.dp, 800.dp) },
+                { density = Density(1f, fontScale = 1.3f) }
+            )
+        val state = showReady(newState(middle))
+        typesetter.waits = true
+        for (change in changes) {
+            val before = state.layout
+            change(change)
+            assertSame(before, state.layout)
+            assertEquals(ReaderStatus.Ready, state.status)
+            assertPlace(state, middle)
+
+            typesetter.finish()
+            assertNotSame(before, state.layout)
+            assertEquals(ReaderStatus.Ready, state.status)
+            assertPlace(state, middle)
+            assertPageOfPositionIsShown(state)
+        }
+        assertEquals(changes.size, typesetter.requests.size)
+    }
+
+    @Test
+    fun aBlankTextBecomesReadyWhenAnotherLayoutHasSomethingToDraw() {
+        // Only the other font has a glyph for the tab.
+        document = Document.fromPlainText("\t")
+        val state = show()
+        assertEquals(ReaderStatus.Blank, state.status)
+        val before = state.layout
+
+        typesetter.waits = true
+        change { font = TestFont("visible-controls.ttf") }
+        assertSame(before, state.layout)
+        assertEquals(ReaderStatus.Blank, state.status)
+        typesetter.finish()
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertPlace(state, TextPosition.Start)
+        assertPageOfPositionIsShown(state)
+
+        change { font = TestFont() }
+        assertEquals(ReaderStatus.Ready, state.status)
+        typesetter.finish()
+        assertEquals(ReaderStatus.Blank, state.status)
+    }
+
+    @Test
+    fun anotherDocumentTakesThePlaceOfABlankOne() {
+        document = blank
+        val state = show()
+        typesetter.waits = true
+        change { document = document() }
+        assertEquals(ReaderStatus.Loading, state.status)
+        typesetter.finish()
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertPageOfPositionIsShown(state)
+    }
+
+    @Test
+    fun returnsToThePageAfterTheWritingDirectionChangedTwice() {
+        val state = showReady()
+        change { state.requestScrollToStop(3) }
+        val position = state.position
+        val pageCount = state.layout?.pageCount
+        for (mode in listOf(ReaderMode.HorizontalPages, ReaderMode.VerticalPages)) {
+            change { style = style.copy(mode = mode) }
+            assertPlace(state, position)
+            assertPageOfPositionIsShown(state)
+        }
+        assertEquals(pageCount, state.layout?.pageCount)
+        assertEquals(3, state.progress?.stop)
+    }
+
+    @Test
+    fun keepsTheEndPageWhenTheWritingDirectionChanges() {
+        val state = showReady(newState(middle))
+        change { state.requestScrollToEnd() }
+        for (mode in listOf(ReaderMode.HorizontalPages, ReaderMode.VerticalPages)) {
+            change { style = style.copy(mode = mode) }
+            assertPlace(state, middle, isAtEnd = true)
+            composeRule.onNodeWithTag("end").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun keepsTheCharacterWhenHorizontalTextFitsTheScreen() {
+        val state = showReady()
+        change { state.requestScrollToStop(3) }
+        val position = state.position
+        change { style = style.copy(mode = ReaderMode.HorizontalScroll) }
+        assertPlace(state, position)
+        assertEquals(ReaderStatus.Ready, state.status)
+        change { style = style.copy(mode = ReaderMode.VerticalPages) }
+        assertPlace(state, position)
+        assertEquals(3, state.progress?.stop)
+    }
+
+    @Test
+    fun keepsTheTextWhenOnlyTheSizeOfAnImageIsAnotherOne() {
+        document = images(null)
+        val state = showReady(newState(middle))
+        typesetter.waits = true
+        val before = state.layout
+        change { document = images(300f) }
+        assertSame(before, state.layout)
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertPageOfPositionIsShown(state)
+
+        typesetter.finish()
+        assertSame(document, state.layout?.document)
+        assertPlace(state, middle)
+        assertStop(middle, MoveCause.Relayout)
+    }
+
+    @Test
+    fun anotherDocumentStartsOverAtTheNearestPlaceOfIt() {
+        val state = showReady(newState(middle))
+        typesetter.waits = true
+        change { document = document("い", paragraphs = 5) }
+        assertEquals(ReaderStatus.Loading, state.status)
+        assertNull(state.layout)
+        assertPlace(state, document.end)
+
+        typesetter.finish()
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertPlace(state, document.end)
+        assertPageOfPositionIsShown(state)
+    }
+
+    @Test
+    fun aTurnEndsBeforeAnotherDocumentTakesThePlace() {
+        val state = showReady()
+        val target = state.startOf(1)
+        withPausedClock {
+            composeRule.runOnUiThread { scope.launch { state.moveForward() } }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.runOnUiThread { document = document("い") }
+        }
+        assertEquals(listOf(MoveCause.User, MoveCause.Relayout), stops.map { it.cause })
+        assertEquals(target, stops.first().position)
+        assertPlace(state, target)
+        assertPageOfPositionIsShown(state)
+    }
+
+    @Test
+    fun anotherDocumentEndsAFailure() {
+        typesetter.failure = failure
+        val state = show(newState(middle))
+        assertEquals(ReaderStatus.Failed, state.status)
+        typesetter.failure = null
+        typesetter.waits = true
+        change { document = document("い") }
+        assertEquals(ReaderStatus.Loading, state.status)
+        assertPlace(state, middle)
+        typesetter.finish()
+        assertEquals(ReaderStatus.Ready, state.status)
+    }
+
+    @Test
+    fun anotherDocumentIsNeverShownWithThePagesOfTheOneBefore() {
+        val state = showReady(newState(middle))
+        val first = document
+        val second = document("い", paragraphs = 40)
+        change { state.requestScrollTo(TextPosition(29, 0)) }
+        drawn.clear()
+        change {
+            document = second
+            state.requestScrollTo(TextPosition(3, 0))
+        }
+
+        // The state took the request over for the first document, which then left the screen.
+        assertTrue(drawn.none { (document, _) -> document === first })
+        assertTrue(drawn.isNotEmpty())
+        assertPlace(state, TextPosition(3, 0))
+        assertPageOfPositionIsShown(state)
+    }
+
+    @Test
+    fun anyChangeOfTheSettingsLaysAFailedTextOutAgain() {
+        typesetter.failure = failure
+        val state = show(newState(middle))
+        assertEquals(ReaderStatus.Failed, state.status)
+        assertEquals(1, typesetter.requests.size)
+
+        typesetter.failure = null
+        typesetter.waits = true
+        change { style = style.copy(fontSize = 14.sp) }
+        assertEquals(ReaderStatus.Loading, state.status)
+        assertNull(state.failure)
+        typesetter.finish()
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertPlace(state, middle)
+    }
+
+    @Test
+    fun aRetryLoadsTheFontAgain() {
+        val font = TestFont("absent.ttf")
+        this.font = font
+        val state = show()
+        assertEquals(ReaderStatus.Failed, state.status)
+        assertEquals(KotonException.Reason.FontNotFound, state.failure?.reason)
+        assertEquals(1, font.openCount)
+
+        change { state.retry() }
+        assertEquals(ReaderStatus.Failed, state.status)
+        assertEquals(2, font.openCount)
+    }
+
+    @Test
+    fun aRestoredStateKeepsItsPlaceAndAnotherKeyStartsOver() {
+        val tester = StateRestorationTester(composeRule)
+        var key by mutableStateOf("first")
+        lateinit var state: DocumentReaderState
+        tester.setContent {
+            state = rememberDocumentReaderState(key, initialPosition = TextPosition(1, 0))
+            key(state) { Reader(state) }
+        }
+        change { state.requestScrollTo(middle) }
+        change { state.requestScrollToEnd() }
+        val saved = state
+        stops.clear()
+        tester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        assertNotSame(saved, state)
+        assertPlace(state, middle, isAtEnd = true)
+        assertStop(middle, MoveCause.Restore, isAtEnd = true)
+
+        typesetter.waits = true
+        change { key = "second" }
+        assertEquals("second", state.key)
+        assertEquals(ReaderStatus.Loading, state.status)
+        assertPlace(state, TextPosition(1, 0))
+        typesetter.finish()
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertStop(TextPosition(1, 0), MoveCause.Restore)
+    }
+
+    @Test
+    fun aSubstitutedTextFollowsItsDocumentAndNeedsNoLayout() {
+        isSubstituted = true
+        var key by mutableStateOf("first")
+        lateinit var state: DocumentReaderState
+        composeRule.setContent {
+            state = rememberDocumentReaderState(key, initialPosition = middle)
+            key(state) { Reader(state) }
+        }
+        composeRule.waitForIdle()
+        assertEquals(ReaderStatus.Substituted, state.status)
+        assertNull(state.layout)
+        assertPlace(state, middle)
+
+        change { state.requestScrollTo(TextPosition(20, 0)) }
+        assertPlace(state, TextPosition(20, 0))
+        assertEquals(ReaderStatus.Substituted, state.status)
+
+        change { style = style.copy(fontSize = 30.sp) }
+        assertPlace(state, TextPosition(20, 0))
+        change { document = document("い", paragraphs = 5) }
+        assertEquals(ReaderStatus.Substituted, state.status)
+        assertPlace(state, document.end)
+        assertNotNull(state.pagesOf(document))
+
+        change { key = "second" }
+        assertEquals(ReaderStatus.Substituted, state.status)
+        assertPlace(state, middle)
+        assertEquals(0, typesetter.requests.size)
+    }
+
+    @Test
+    fun eachValueOfTheStyleLaysTheTextOutOnceAndKeepsThePosition() {
+        val changes =
+            listOf<(ReaderStyle) -> ReaderStyle>(
+                { it.copy(mode = ReaderMode.HorizontalPages) },
+                { it.copy(fontSize = 24.sp) },
+                { it.copy(lineHeightRatio = 2f) }
+            )
+        val state = showReady(newState(middle))
+        for (change in changes) {
+            typesetter.requests.clear()
+            stops.clear()
+            change { style = change(style) }
+            assertEquals(1, typesetter.requests.size)
+            assertPlace(state, middle)
+            assertPageOfPositionIsShown(state)
+            assertEquals(1, stops.size)
+            assertStop(middle, MoveCause.Relayout)
+        }
+    }
+
+    @Test
+    fun aPolicyThatIsMadeAtEveryCallDoesNotLayTheTextOutAgain() {
+        class Policy(val offset: Float = 0f) : ReaderFramePolicy by ReaderFramePolicy.Default {
+            override fun Density.pageFrame(space: ReaderSpace): PageFrame {
+                val frame = with(ReaderFramePolicy.Default) { pageFrame(space) }
+                return PageFrame(frame.characters, frame.lines, frame.left + offset, frame.top + offset)
+            }
+        }
+        val state = showReady(newState(middle))
+        val layout = state.layout
+        val hit = state.startRect()
+        repeat(3) { change { framePolicy = Policy() } }
+        assertEquals(hit, state.startRect())
+
+        change { framePolicy = Policy(offset = 5f) }
+        assertSame(layout, state.layout)
+        assertEquals(hit.translate(5f, 5f), state.startRect())
+        assertEquals(0, typesetter.requests.size)
+        assertEquals(0, stops.size)
+    }
+
+    private fun DocumentReaderState.startRect() =
+        rects(PositionRange(position, TextPosition(position.block, position.offset + 1))).single()
+
+    @Test
+    fun insetsThatLeaveTheNumberOfLinesDoNotLayTheTextOutAgain() {
+        val state = showReady(newState(middle))
+        val rect = state.startRect()
+        change { contentInsets = WindowInsets(0, 3, 0, 0) }
+        assertEquals(0, typesetter.requests.size)
+        assertEquals(rect.translate(0f, 3f), state.startRect())
+
+        change { contentInsets = WindowInsets(0, 60, 0, 0) }
+        assertEquals(1, typesetter.requests.size)
+        assertPlace(state, middle)
+    }
+
+    @Test
+    fun horizontalTextIsLaidOutAgainOnlyForAnotherWidth() {
+        style = style.copy(mode = ReaderMode.HorizontalScroll)
+        showReady()
+        change { size = DpSize(400.dp, 600.dp) }
+        assertEquals(0, typesetter.requests.size)
+        change { size = DpSize(300.dp, 600.dp) }
+        assertEquals(1, typesetter.requests.size)
+    }
+
+    @Test
+    fun verticalTextIsLaidOutForTheHeightThatChangedWhileItWasHorizontal() {
+        val state = showReady()
+        val before = checkNotNull(state.layout).frame
+        change { style = style.copy(mode = ReaderMode.HorizontalScroll) }
+        change { size = DpSize(400.dp, 600.dp) }
+        change { style = style.copy(mode = ReaderMode.VerticalPages) }
+        assertTrue(checkNotNull(state.layout).frame != before)
+        assertEquals(2, typesetter.requests.size)
+    }
+
+    @Test
+    fun showsTheFinishedSizeWhileTheLastOneIsLaidOut() {
+        val state = showReady(newState(middle))
+        typesetter.waits = true
+        change { style = style.copy(fontSize = 14.sp) }
+        change { style = style.copy(fontSize = 24.sp) }
+        change { style = style.copy(fontSize = 28.sp) }
+        typesetter.finish()
+        assertEquals(14f, state.layout?.options?.fontSize)
+        assertPlace(state, middle)
+        assertPageOfPositionIsShown(state)
+
+        typesetter.finish()
+        assertEquals(28f, state.layout?.options?.fontSize)
+        assertPlace(state, middle)
+        assertEquals(listOf(14f, 28f), typesetter.requests.map { it.options.fontSize })
+        assertFalse(typesetter.isRunning)
+        assertEquals(listOf(MoveCause.Relayout, MoveCause.Relayout), stops.map { it.cause })
+    }
+
+    @Test
+    fun aFinishedLayoutThatDiffersInMoreThanTheSizeIsNotShown() {
+        val state = showReady()
+        val shown = state.layout
+        typesetter.waits = true
+        change { style = ReaderStyle(ReaderMode.HorizontalPages) }
+        change { style = ReaderStyle(fontSize = 14.sp) }
+        typesetter.finish()
+        assertSame(shown, state.layout)
+        typesetter.finish()
+        assertEquals(14f, state.layout?.options?.fontSize)
+    }
+
+    @Test
+    fun aFinishedLayoutWithAnotherSpaceIsNotShown() {
+        val state = showReady()
+        val shown = state.layout
+        typesetter.waits = true
+        change { style = style.copy(fontSize = 14.sp) }
+        change {
+            style = style.copy(fontSize = 16.sp)
+            size = DpSize(200.dp, 800.dp)
+        }
+        typesetter.finish()
+        assertSame(shown, state.layout)
+        typesetter.finish()
+        assertEquals(16f, state.layout?.options?.fontSize)
+        assertEquals(2, typesetter.requests.size)
+    }
+
+    @Test
+    fun aFailureOfASizeThatIsNoLongerChosenIsNotShown() {
+        val state = showReady()
+        val shown = state.layout
+        typesetter.waits = true
+        change { style = style.copy(fontSize = 14.sp) }
+        change { style = style.copy(fontSize = 24.sp) }
+        typesetter.finish(failure)
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertNull(state.failure)
+        assertSame(shown, state.layout)
+        typesetter.finish()
+        assertEquals(24f, state.layout?.options?.fontSize)
+    }
+
+    @Test
+    fun aFinishedLayoutForAnotherDensityIsNotShown() {
+        val state = showReady()
+        val shown = state.layout
+        typesetter.waits = true
+        change { style = style.copy(fontSize = 14.sp) }
+        change { density = Density(2f) }
+        typesetter.finish()
+        assertSame(shown, state.layout)
+        typesetter.finish()
+        assertEquals(28f, state.layout?.options?.fontSize)
+    }
+
+    @Test
+    fun keepsTheShownLayoutWhenItsSettingsComeBackBeforeAnotherLayoutEnds() {
+        val state = showReady()
+        val shown = state.layout
+        val default = style
+        typesetter.waits = true
+        change { style = style.copy(fontSize = 14.sp) }
+        change { style = default }
+        typesetter.finish()
+        assertSame(shown, state.layout)
+        assertFalse(typesetter.isRunning)
+        assertEquals(1, typesetter.requests.size)
+        assertEquals(0, stops.size)
+    }
+
+    @Test
+    fun aLayoutOfAnotherDocumentIsNotShown() {
+        typesetter.waits = true
+        val state = show()
+        change { document = document("い") }
+        typesetter.finish()
+        assertEquals(ReaderStatus.Loading, state.status)
+        assertNull(state.layout)
+        typesetter.finish()
+        assertSame(document, state.layout?.document)
+    }
+
+    @Test
+    fun aTurnThatRunsWhenANewLayoutArrivesReachesItsPage() {
+        val state = showReady()
+        typesetter.waits = true
+        change { style = style.copy(fontSize = 14.sp) }
+        val target = state.startOf(1)
+        withPausedClock {
+            composeRule.runOnUiThread { scope.launch { state.moveForward() } }
+            composeRule.mainClock.advanceTimeByFrame()
+            assertTrue(state.isMoving)
+            assertPlace(state, target)
+            typesetter.finish()
+        }
+        assertPlace(state, target)
+        assertEquals(listOf(MoveCause.User, MoveCause.Relayout), stops.map { it.cause })
+        assertStop(target, MoveCause.Relayout)
+        assertPageOfPositionIsShown(state)
+    }
+}

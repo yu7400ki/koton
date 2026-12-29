@@ -1,0 +1,120 @@
+package me.yu7400ki.koton.compose
+
+import android.graphics.Insets
+import android.graphics.Rect
+import androidx.compose.ui.unit.Density
+import me.yu7400ki.koton.WritingMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Tests the default frames. The lengths of the screens are in dp, and a dp is 3 pixels. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ReaderFramePolicyTest {
+    private class Screen(
+        val width: Float,
+        val height: Float,
+        val left: Float = 0f,
+        val top: Float = 0f,
+        val right: Float = 0f,
+        val bottom: Float = 0f
+    )
+
+    private val phone = Screen(width = 412f, height = 892f, top = 40f, bottom = 24f)
+    private val phoneOnItsSide = Screen(width = 892f, height = 412f, left = 47f, bottom = 24f)
+    private val tablet = Screen(width = 800f, height = 1280f, top = 24f, bottom = 24f)
+    private val tiny = Screen(width = 10f, height = 10f)
+    private val screens = listOf(phone, phoneOnItsSide, tablet)
+    private val sizes = listOf(14f, 18f, 20f, 24f, 32f)
+    private val density = Density(3f)
+
+    private fun Screen.space(mode: WritingMode, fontSize: Float) = ReaderSpace(
+        mode,
+        width * 3,
+        height * 3,
+        left * 3,
+        top * 3,
+        right * 3,
+        bottom * 3,
+        fontSize = fontSize * 3,
+        lineHeight = fontSize * 3 * 1.7f
+    )
+
+    private fun Screen.vertical(fontSize: Float) = page(WritingMode.VerticalRl, fontSize)
+
+    private fun Screen.horizontal(fontSize: Float) = page(WritingMode.HorizontalTb, fontSize)
+
+    private fun Screen.page(mode: WritingMode, fontSize: Float): PageFrame =
+        with(ReaderFramePolicy.Default) { density.pageFrame(space(mode, fontSize)) }
+
+    private fun Screen.scroll(fontSize: Float): ScrollFrame =
+        with(ReaderFramePolicy.Default) { density.scrollFrame(space(WritingMode.HorizontalTb, fontSize)) }
+
+    private fun assertFrame(characters: Int, lines: Int, left: Float, top: Float, frame: PageFrame) {
+        assertEquals("characters", characters, frame.characters)
+        assertEquals("lines", lines, frame.lines)
+        assertEquals("left", left * 3, frame.left, 0.01f)
+        assertEquals("top", top * 3, frame.top, 0.01f)
+    }
+
+    @Test
+    fun verticalPagesFillTheScreensInsideOfTheirMargins() {
+        assertFrame(characters = 38, lines = 11, left = 26f, top = 72f, phone.vertical(20f))
+        assertFrame(characters = 16, lines = 23, left = 62f, top = 32f, phoneOnItsSide.vertical(20f))
+        assertFrame(characters = 45, lines = 22, left = 33f, top = 56f, tablet.vertical(20f))
+    }
+
+    @Test
+    fun horizontalPagesFillTheScreensInsideOfTheirMargins() {
+        assertFrame(characters = 18, lines = 22, left = 26f, top = 92f, phone.horizontal(20f))
+        assertFrame(characters = 38, lines = 9, left = 66f, top = 52f, phoneOnItsSide.horizontal(20f))
+        assertFrame(characters = 37, lines = 34, left = 30f, top = 76f, tablet.horizontal(20f))
+        assertEquals(40, tablet.horizontal(14f).characters)
+    }
+
+    @Test
+    fun scrolledTextHasLinesOfAtMostTheReadableLength() {
+        assertEquals(18, phone.scroll(20f).characters)
+        assertEquals(30, phoneOnItsSide.scroll(20f).characters)
+        assertEquals(40, tablet.scroll(14f).characters)
+        assertEquals(92f * 3, phone.scroll(20f).top, 0.01f)
+    }
+
+    @Test
+    fun keepsOneLineOfOneCharacterOnTheSmallestScreen() {
+        for (frame in listOf(tiny.vertical(20f), tiny.horizontal(20f))) {
+            assertEquals(1, frame.characters)
+            assertEquals(1, frame.lines)
+        }
+        assertEquals(1, tiny.scroll(20f).characters)
+    }
+
+    @Test
+    fun leavesTheSameMarginOnBothSidesOfTheLines() {
+        for (screen in screens) {
+            for (size in sizes) {
+                val page = screen.vertical(size)
+                val lines = size * 3 + (page.lines - 1) * size * 3 * 1.7f
+                assertEquals(page.left, screen.width * 3 - page.left - lines, 0.01f)
+                assertTrue(page.left >= (maxOf(screen.left, screen.right) + 12) * 3)
+            }
+        }
+    }
+
+    @Test
+    fun startsTheLinesAtTheSameHeightForEveryFontSizeOnAPhone() {
+        for (screen in screens) assertEquals(1, sizes.map { screen.vertical(it).top }.distinct().size)
+    }
+
+    @Test
+    fun onlyTheCoveredPartsOfTheViewAreInsets() {
+        val bars = Insets.of(0, 40, 0, 24)
+        assertEquals(bars, bars.within(Rect(0, 0, 400, 800), windowWidth = 400, windowHeight = 800))
+        assertEquals(Insets.NONE, bars.within(Rect(0, 40, 400, 776), windowWidth = 400, windowHeight = 800))
+        assertEquals(Insets.of(0, 10, 0, 4), bars.within(Rect(0, 30, 400, 780), windowWidth = 400, windowHeight = 800))
+    }
+}

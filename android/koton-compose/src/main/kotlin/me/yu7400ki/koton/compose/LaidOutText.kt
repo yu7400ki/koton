@@ -1,0 +1,59 @@
+package me.yu7400ki.koton.compose
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.FontSource
+
+/**
+ * Lays [document] out for the space that it is given, and lets [state] follow the result.
+ *
+ * It fills the space. While that is empty, it lays nothing out. [content] shows the state.
+ */
+@Composable
+internal fun LaidOutText(
+    document: Document,
+    font: FontSource,
+    state: DocumentReaderState,
+    style: ReaderStyle,
+    framePolicy: ReaderFramePolicy,
+    contentInsets: WindowInsets,
+    modifier: Modifier = Modifier,
+    isSubstituted: Boolean = false,
+    typesetter: Typesetter = Layouts.Shared,
+    content: @Composable () -> Unit
+) {
+    LaunchedEffect(state, typesetter) { state.layOut(typesetter) }
+    LaunchedEffect(state) { state.followPages() }
+    BoxWithConstraints(modifier) {
+        check(constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+            "The reader needs a width and a height. A parent that scrolls gives it none in its direction."
+        }
+        val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
+        val area =
+            ReaderArea(
+                width = constraints.maxWidth,
+                height = constraints.maxHeight,
+                insetLeft = contentInsets.getLeft(density, direction),
+                insetTop = contentInsets.getTop(density),
+                insetRight = contentInsets.getRight(density, direction),
+                insetBottom = contentInsets.getBottom(density)
+            )
+        if (area.width > 0 && area.height > 0) {
+            val input =
+                remember(document, font, style, framePolicy, area, density, isSubstituted) {
+                    ReaderInput(document, font, style, framePolicy, area, density, isSubstituted)
+                }
+            SideEffect { state.update(input) }
+        }
+        content()
+    }
+}

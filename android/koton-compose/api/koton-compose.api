@@ -1,0 +1,148 @@
+public final class me/yu7400ki/koton/compose/DocumentReaderState {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/compose/DocumentReaderState$Companion;
+	public fun <init> (Ljava/lang/String;Lme/yu7400ki/koton/TextPosition;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Lme/yu7400ki/koton/TextPosition;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFailure ()Lme/yu7400ki/koton/KotonException;
+	public final fun getKey ()Ljava/lang/String;
+	public final fun getLayout ()Lme/yu7400ki/koton/DocumentLayout;
+	public final fun getPosition ()Lme/yu7400ki/koton/TextPosition;
+	public final fun getProgress ()Lme/yu7400ki/koton/compose/ReadingProgress;
+	public final fun getSettled ()Lme/yu7400ki/koton/compose/ReaderStop;
+	public final fun getStatus ()Lme/yu7400ki/koton/compose/ReaderStatus;
+	public final fun hitTest-k-4lQ0M (J)Lme/yu7400ki/koton/TextHit;
+	public final fun isAtEnd ()Z
+	public final fun isEndVisible ()Z
+	public final fun isMoving ()Z
+	public final fun moveBackward (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun moveForward (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun rects (Lme/yu7400ki/koton/PositionRange;)Ljava/util/List;
+	public final fun requestFocus ()V
+	public final fun requestScrollTo (Lme/yu7400ki/koton/TextPosition;)V
+	public final fun requestScrollToEnd (Z)V
+	public static synthetic fun requestScrollToEnd$default (Lme/yu7400ki/koton/compose/DocumentReaderState;ZILjava/lang/Object;)V
+	public final fun requestScrollToStop (I)V
+	public final fun retry ()V
+	public final fun settleNow ()V
+}
+
+public final class me/yu7400ki/koton/compose/DocumentReaderState$Companion {
+	public final fun getSaver ()Landroidx/compose/runtime/saveable/Saver;
+}
+
+public final class me/yu7400ki/koton/compose/DocumentReaderStateKt {
+	public static final fun rememberDocumentReaderState (Ljava/lang/String;Lme/yu7400ki/koton/TextPosition;ZLandroidx/compose/runtime/Composer;II)Lme/yu7400ki/koton/compose/DocumentReaderState;
+}
+
+public final class me/yu7400ki/koton/compose/PageFrame {
+	public static final field $stable I
+	public fun <init> (IIFF)V
+	public final fun getCharacters ()I
+	public final fun getLeft ()F
+	public final fun getLines ()I
+	public final fun getTop ()F
+}
+
+public final class me/yu7400ki/koton/compose/ReaderDefaults {
+	public static final field $stable I
+	public static final field INSTANCE Lme/yu7400ki/koton/compose/ReaderDefaults;
+	public final fun getContentInsets (Landroidx/compose/runtime/Composer;I)Landroidx/compose/foundation/layout/WindowInsets;
+}
+
+public abstract interface class me/yu7400ki/koton/compose/ReaderFramePolicy {
+	public static final field Companion Lme/yu7400ki/koton/compose/ReaderFramePolicy$Companion;
+	public abstract fun pageFrame (Landroidx/compose/ui/unit/Density;Lme/yu7400ki/koton/compose/ReaderSpace;)Lme/yu7400ki/koton/compose/PageFrame;
+	public abstract fun scrollFrame (Landroidx/compose/ui/unit/Density;Lme/yu7400ki/koton/compose/ReaderSpace;)Lme/yu7400ki/koton/compose/ScrollFrame;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderFramePolicy$Companion {
+	public final fun getDefault ()Lme/yu7400ki/koton/compose/ReaderFramePolicy;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderMode : java/lang/Enum {
+	public static final field HorizontalPages Lme/yu7400ki/koton/compose/ReaderMode;
+	public static final field HorizontalScroll Lme/yu7400ki/koton/compose/ReaderMode;
+	public static final field VerticalPages Lme/yu7400ki/koton/compose/ReaderMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/compose/ReaderMode;
+	public static fun values ()[Lme/yu7400ki/koton/compose/ReaderMode;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderSpace {
+	public static final field $stable I
+	public fun <init> (Lme/yu7400ki/koton/WritingMode;FFFFFFFF)V
+	public final fun getFontSize ()F
+	public final fun getHeight ()F
+	public final fun getInsetBottom ()F
+	public final fun getInsetLeft ()F
+	public final fun getInsetRight ()F
+	public final fun getInsetTop ()F
+	public final fun getLineHeight ()F
+	public final fun getWidth ()F
+	public final fun getWritingMode ()Lme/yu7400ki/koton/WritingMode;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderStatus : java/lang/Enum {
+	public static final field Blank Lme/yu7400ki/koton/compose/ReaderStatus;
+	public static final field Failed Lme/yu7400ki/koton/compose/ReaderStatus;
+	public static final field Loading Lme/yu7400ki/koton/compose/ReaderStatus;
+	public static final field Ready Lme/yu7400ki/koton/compose/ReaderStatus;
+	public static final field Substituted Lme/yu7400ki/koton/compose/ReaderStatus;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/compose/ReaderStatus;
+	public static fun values ()[Lme/yu7400ki/koton/compose/ReaderStatus;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderStop {
+	public static final field $stable I
+	public final fun getCause ()Lme/yu7400ki/koton/pager/MoveCause;
+	public final fun getPercent ()I
+	public final fun getPosition ()Lme/yu7400ki/koton/TextPosition;
+	public final fun isAtEnd ()Z
+	public final fun isForward ()Z
+	public final fun isTextEndShown ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderStyle {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/compose/ReaderStyle$Companion;
+	public synthetic fun <init> (Lme/yu7400ki/koton/compose/ReaderMode;JFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lme/yu7400ki/koton/compose/ReaderMode;JFLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun copy-Rk4xWKU (Lme/yu7400ki/koton/compose/ReaderMode;JF)Lme/yu7400ki/koton/compose/ReaderStyle;
+	public static synthetic fun copy-Rk4xWKU$default (Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderMode;JFILjava/lang/Object;)Lme/yu7400ki/koton/compose/ReaderStyle;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFontSize-XSAIIZE ()J
+	public final fun getLineHeightRatio ()F
+	public final fun getMode ()Lme/yu7400ki/koton/compose/ReaderMode;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderStyle$Companion {
+	public final fun getDefault ()Lme/yu7400ki/koton/compose/ReaderStyle;
+}
+
+public final class me/yu7400ki/koton/compose/ReadingProgress {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/compose/ReadingProgress$Companion;
+	public synthetic fun <init> (IIILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getPercent ()I
+	public final fun getStop ()I
+	public final fun getStopCount ()I
+	public final fun percentAt (I)I
+	public final fun positionAt (I)Lme/yu7400ki/koton/TextPosition;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/compose/ReadingProgress$Companion {
+	public final fun preview (II)Lme/yu7400ki/koton/compose/ReadingProgress;
+}
+
+public final class me/yu7400ki/koton/compose/ScrollFrame {
+	public static final field $stable I
+	public fun <init> (IF)V
+	public final fun getCharacters ()I
+	public final fun getTop ()F
+}
+
