@@ -211,14 +211,14 @@ impl ClusteredParagraph {
             }
             let base_end = ruby.end.min(bases_end);
             for index in next..first {
-                pen += line.gaps[index - start].natural + self.clusters[index].extent;
+                pen += line.gaps[index - start].width + self.clusters[index].extent;
             }
             let base: f32 = (first..base_end)
                 .map(|index| {
                     let gap = if index == first {
                         0.0
                     } else {
-                        line.gaps[index - start].natural
+                        line.gaps[index - start].width
                     };
                     gap + self.clusters[index].extent
                 })
@@ -228,11 +228,7 @@ impl ClusteredParagraph {
             let excess = extent - base;
             let is_long = excess > 0.0;
 
-            let original_gap = if first == start {
-                0.0
-            } else {
-                self.gaps[first].natural
-            };
+            let original_gap = line.gaps[first - start].natural;
             let at_end = base_end == bases_end;
             let font_size = measure.font_size;
             let room_before = |at_edge: bool| {
@@ -244,7 +240,7 @@ impl ClusteredParagraph {
             let room_after = if at_end {
                 0.0
             } else {
-                let gap = line.gaps[base_end - start].natural;
+                let gap = line.gaps[base_end - start].width;
                 self.ruby_room(ruby, gap, base_end, false, first == start, font_size)
             };
             let nearest_start = previous.as_ref().map(|previous| {
@@ -255,7 +251,7 @@ impl ClusteredParagraph {
                 };
                 previous.end + distance
             });
-            let current_gap = line.gaps[first - start].natural;
+            let current_gap = line.gaps[first - start].width;
             let gap_with = |before: f32, room: f32| {
                 let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
                 current_gap
@@ -294,16 +290,15 @@ impl ClusteredParagraph {
 
             if first > start {
                 let gap = &mut line.gaps[first - start];
-                let natural = gap_with(before, room);
-                gap.natural = natural;
+                gap.width = gap_with(before, room);
+                pen += gap.width;
                 gap.keep(original_gap.min(before) + (before - room).max(0.0));
-                pen += natural;
             }
             if let (Some(previous), Some(nearest)) = (&previous, nearest_start) {
                 let mut slack = (pen - before - nearest).max(0.0);
                 for gap in &mut line.gaps[previous.base_end - start..=first - start] {
-                    gap.keep(gap.natural - slack);
-                    slack -= gap.natural - gap.minimum();
+                    gap.keep(gap.width - slack);
+                    slack -= gap.width - gap.minimum();
                 }
             }
             line.ruby_end = pen - before + extent;
@@ -321,10 +316,10 @@ impl ClusteredParagraph {
                 }
             } else if is_long {
                 let gap = &mut line.gaps[base_end - start];
-                let gap_after = gap.natural;
+                let gap_after = gap.width;
                 let used = after.min(room_after);
                 gap.keep(gap_after.min(used));
-                gap.natural += after - used;
+                gap.width += after - used;
             }
         }
     }

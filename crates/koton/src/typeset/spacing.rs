@@ -5,7 +5,8 @@ use super::character_class::CharacterClass;
 /// The number of steps in which spaces shrink to fit a line.
 pub(super) const SHRINK_STAGES: usize = 3;
 
-/// The number of steps in which spaces grow to fill a line.
+/// The number of steps in which spaces grow to fill a line: those between words, those beside
+/// Western characters, and all of them.
 pub(super) const STRETCH_STAGES: usize = 3;
 
 /// The space between two clusters and how far it can change to adjust a line.
@@ -13,7 +14,10 @@ pub(super) const STRETCH_STAGES: usize = 3;
 /// `shrink` and `stretch` hold the greatest change in each stage.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) struct Gap {
+    /// The space that the characters beside the gap have by themselves.
     pub(super) natural: f32,
+    /// The space on the line, which ruby can make wider than the natural one.
+    pub(super) width: f32,
     pub(super) shrink: [f32; SHRINK_STAGES],
     pub(super) stretch: [f32; STRETCH_STAGES],
 }
@@ -22,6 +26,7 @@ impl Gap {
     pub(super) fn scaled(self, font_size: f32) -> Self {
         Self {
             natural: self.natural * font_size,
+            width: self.width * font_size,
             shrink: self.shrink.map(|value| value * font_size),
             stretch: self.stretch.map(|value| value * font_size),
         }
@@ -31,17 +36,18 @@ impl Gap {
     pub(super) fn rigid(self) -> Self {
         Self {
             natural: self.natural,
+            width: self.width,
             ..Self::default()
         }
     }
 
     pub(super) fn minimum(&self) -> f32 {
-        self.natural - self.shrink.iter().sum::<f32>()
+        self.width - self.shrink.iter().sum::<f32>()
     }
 
     /// Limits shrinking so that the gap stays at least `minimum` wide.
     pub(super) fn keep(&mut self, minimum: f32) {
-        let mut room = (self.natural - minimum).max(0.0);
+        let mut room = (self.width - minimum).max(0.0);
         for value in &mut self.shrink {
             *value = value.min(room);
             room -= *value;
@@ -58,11 +64,6 @@ const EIGHTH: f32 = 1.0 / 8.0;
 const SHRINK_MIDDLE_DOT: usize = 0;
 const SHRINK_PUNCTUATION: usize = 1;
 const SHRINK_WESTERN: usize = 2;
-
-// The stages of `Gap::stretch`.
-const STRETCH_WORD_SPACE: usize = 0;
-const STRETCH_WESTERN: usize = 1;
-const STRETCH_ANY: usize = 2;
 
 /// The greatest growth in ems of a space other than a word space.
 const STRETCH_LIMIT: f32 = 1.0 / 6.0;
@@ -201,6 +202,17 @@ fn remaining_gap(before: Spacing, after: Spacing) -> f32 {
     }
 }
 
+/// Returns the greatest growth in each stage of a space that grows by up to `reach[stage]` until the
+/// end of the stage, and by `limit` in all.
+fn stretch_stages(limit: f32, reach: [f32; STRETCH_STAGES]) -> [f32; STRETCH_STAGES] {
+    let mut grown = 0.0_f32;
+    reach.map(|reach| {
+        let start = grown;
+        grown = reach.min(limit).max(start);
+        grown - start
+    })
+}
+
 /// Returns the space in ems between two clusters that follow each other on a line.
 pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
     use CharacterClass::*;
@@ -208,6 +220,7 @@ pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
     let (before, after) = (before.class, after.class);
     let mut gap = Gap {
         natural,
+        width: natural,
         ..Gap::default()
     };
 
@@ -231,14 +244,15 @@ pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
     if fixed {
         return gap;
     }
-    if before == WesternSpace {
-        gap.stretch[STRETCH_WORD_SPACE] = WORD_SPACE_LIMIT - WORD_SPACE;
-        return gap;
-    }
-    if beside_western {
-        gap.stretch[STRETCH_WESTERN] = THIRD - QUARTER;
-    }
-    gap.stretch[STRETCH_ANY] = STRETCH_LIMIT - gap.stretch[STRETCH_WESTERN];
+    gap.stretch = if before == WesternSpace {
+        stretch_stages(
+            WORD_SPACE_LIMIT - WORD_SPACE,
+            [f32::INFINITY; STRETCH_STAGES],
+        )
+    } else {
+        let western = if beside_western { THIRD - QUARTER } else { 0.0 };
+        stretch_stages(STRETCH_LIMIT, [0.0, western, f32::INFINITY])
+    };
     gap
 }
 

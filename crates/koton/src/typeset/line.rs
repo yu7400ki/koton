@@ -256,7 +256,7 @@ impl ClusteredParagraph {
 
         line.length = line.length.max(
             (start..visible_end)
-                .map(|index| line.gaps[index - start].natural + clusters[index].extent)
+                .map(|index| line.gaps[index - start].width + clusters[index].extent)
                 .sum(),
         );
         let last = visible_end - 1;
@@ -329,7 +329,7 @@ impl ComposedLine {
     fn capacity(&self) -> f32 {
         self.visible_gaps()
             .iter()
-            .map(|gap| gap.natural - gap.minimum())
+            .map(|gap| gap.width - gap.minimum())
             .sum()
     }
 
@@ -382,7 +382,7 @@ impl FittedLine {
             adjustment,
         } = self;
         for (gap, change) in line.gaps.iter_mut().zip(adjustment.changes) {
-            gap.natural += change;
+            gap.width += change;
         }
         line.place(style, paragraph, text, measure)
     }
@@ -418,7 +418,7 @@ impl ComposedLine {
         let mut dash_run = 0..0;
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
-            position += gap.natural;
+            position += gap.width;
             let (dx, dy) = style.mode.advance(position);
             if cluster.kind == ClusterKind::Dash
                 && let Some(dash) = &paragraph.dash
@@ -442,8 +442,7 @@ impl ComposedLine {
                     DashPart::Rectangle => {
                         let rest: f32 = (index + 1..dash_run.end)
                             .map(|next| {
-                                self.gaps[next - self.start].natural
-                                    + paragraph.clusters[next].extent
+                                self.gaps[next - self.start].width + paragraph.clusters[next].extent
                             })
                             .sum();
                         let along = (position, position + cluster.extent + rest);
