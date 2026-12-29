@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
@@ -193,13 +192,18 @@ class DocumentReaderTest : ReaderTest() {
     @Test
     fun punctuationBeyondTheEndOfALineIsDrawnWhole() {
         contentInsets = WindowInsets(left = 10, top = 40, right = 10, bottom = 30)
+        var characters = 0
+        framePolicy =
+            object : ReaderFramePolicy by ReaderFramePolicy.Default {
+                override fun Density.pageFrame(space: ReaderSpace) =
+                    with(ReaderFramePolicy.Default) { pageFrame(space) }.also { characters = it.characters }
+            }
         val state = show()
         for (mode in pageModes) {
             for (fontSize in listOf(14, 20, 32)) {
                 val name = "$mode in $fontSize"
                 change { style = ReaderStyle(mode, fontSize.sp) }
-                val length = checkNotNull(state.layout).run { if (mode == pageModes[0]) pageHeight else pageWidth }
-                val characters = (length / fontSize).roundToInt()
+                val length = characters * fontSize
                 change { document = Document.fromPlainText("あ".repeat(characters) + "。" + "あ".repeat(characters)) }
 
                 val layout = checkNotNull(state.layout)
@@ -212,7 +216,7 @@ class DocumentReaderTest : ReaderTest() {
                 } else {
                     assertEquals(name, state.origin.x + length, last.right, 0.01f)
                     assertEquals(name, last.right, hung.left, 0.01f)
-                    assertTrue(name, hung.right <= size.width.value)
+                    assertTrue(name, hung.right <= size.width.value - 10f)
                 }
                 assertEquals(name, inkBeyond(layout, state.origin, hung), pixels().inkIn(hung))
             }

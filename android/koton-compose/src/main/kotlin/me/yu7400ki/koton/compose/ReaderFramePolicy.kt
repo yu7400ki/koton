@@ -45,13 +45,15 @@ public class ReaderSpace(
 
 /**
  * A page of [lines] lines of [characters] full-width characters. [left] and [top] are the distances in pixels
- * from the reader to the characters of the leftmost and the uppermost place, without annotations.
+ * from the reader to the characters of the leftmost and the uppermost place, without annotations. A comma or a full
+ * stop can stand beyond the end of a line, by at most half of an em.
  */
 public class PageFrame(public val characters: Int, public val lines: Int, public val left: Float, public val top: Float)
 
 /**
- * Scrolled text with lines of [characters] full-width characters, which stand in the middle. [top] is the distance
- * in pixels from the reader to the characters of the first line at the beginning of the text.
+ * Scrolled text with lines of [characters] full-width characters, which stand in the middle. A comma or a full stop
+ * can stand beyond the end of a line, by at most half of an em. [top] is the distance in pixels from the reader to the
+ * characters of the first line at the beginning of the text.
  */
 public class ScrollFrame(public val characters: Int, public val top: Float)
 
@@ -65,8 +67,8 @@ private object DefaultFramePolicy : ReaderFramePolicy {
 
     override fun Density.pageFrame(space: ReaderSpace): PageFrame = with(space) {
         val clearWidth = width - 2 * sideOf(space)
-        val clearHeight = height - insetTop - insetBottom - 2 * margin.toPx()
         if (writingMode == WritingMode.VerticalRl) {
+            val clearHeight = height - insetTop - insetBottom - margin.toPx() - maxOf(margin.toPx(), fontSize / 2)
             val lines = countOf((clearWidth - fontSize) / lineHeight + 1)
             PageFrame(
                 characters = countOf(clearHeight / fontSize, MAX_VERTICAL_CHARACTERS),
@@ -75,6 +77,7 @@ private object DefaultFramePolicy : ReaderFramePolicy {
                 top = insetTop + margin.toPx()
             )
         } else {
+            val clearHeight = height - insetTop - insetBottom - 2 * margin.toPx()
             val characters = countOf(clearWidth / fontSize, MAX_HORIZONTAL_CHARACTERS)
             PageFrame(
                 characters = characters,
@@ -93,9 +96,14 @@ private object DefaultFramePolicy : ReaderFramePolicy {
         )
     }
 
-    /** Returns the margin at the left and the right, which are equal so that the text is in the middle. */
-    private fun Density.sideOf(space: ReaderSpace): Float =
-        maxOf(minSide.toPx(), maxOf(space.insetLeft, space.insetRight) + sideOfInset.toPx())
+    /**
+     * Returns the margin at the left and the right, which are equal so that the text is in the middle. It has room for
+     * the punctuation beyond the ends of horizontal lines.
+     */
+    private fun Density.sideOf(space: ReaderSpace): Float = with(space) {
+        val side = maxOf(minSide.toPx(), maxOf(insetLeft, insetRight) + sideOfInset.toPx())
+        if (writingMode == WritingMode.VerticalRl) side else maxOf(side, insetRight + fontSize / 2)
+    }
 
     private fun countOf(value: Float, max: Int = Int.MAX_VALUE): Int = floor(value).toInt().coerceIn(1, max)
 }

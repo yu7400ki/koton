@@ -106,6 +106,25 @@ class ReaderFramePolicyTest {
     }
 
     @Test
+    fun leavesRoomForPunctuationBeyondTheEndsOfTheLines() {
+        val notched = Screen(width = 892f, height = 412f, right = 47f, bottom = 24f)
+        for (screen in screens + notched) {
+            for (size in sizes + listOf(48f, 64f, 100f)) {
+                val name = "$size on ${screen.width}"
+                val mark = size * 3 / 2
+                val page = screen.vertical(size)
+                val bottom = page.top + page.characters * size * 3 + mark
+                assertTrue(name, bottom <= (screen.height - screen.bottom) * 3 + 0.01f)
+
+                for (characters in listOf(screen.horizontal(size).characters, screen.scroll(size).characters)) {
+                    val right = (screen.width * 3 + characters * size * 3) / 2 + mark
+                    assertTrue(name, right <= (screen.width - screen.right) * 3 + 0.01f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun startsTheLinesAtTheSameHeightForEveryFontSizeOnAPhone() {
         for (screen in screens) assertEquals(1, sizes.map { screen.vertical(it).top }.distinct().size)
     }
