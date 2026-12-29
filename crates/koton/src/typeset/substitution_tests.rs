@@ -154,6 +154,7 @@ fn a_font_lists_what_it_lacks() {
         (minimal!("no-long-dash"), &[LongDash]),
         (minimal!("thick-bar"), &[LongDash]),
         (minimal!("high-bar"), &[LongDash]),
+        (minimal!("near-bar"), &[]),
         (minimal!("only-em-dash"), &[Dash]),
         (minimal!("no-vertical-forms"), &[VerticalForms]),
         (minimal!("only-vrt2"), &[VerticalForms]),
@@ -397,7 +398,7 @@ fn with_advance(font: &Font, character: char, advance: u16) -> Font {
 fn each_advance_that_matters_is_measured() {
     let complete = minimal!("complete");
     for character in ['、', '。', '「', '」', '・'] {
-        let font = with_advance(&complete, character, 980);
+        let font = with_advance(&complete, character, 985);
         assert_eq!(font.substitutions(), [PunctuationWidth], "{character}");
         let font = with_advance(&complete, character, 991);
         assert_eq!(font.substitutions(), [], "{character}");

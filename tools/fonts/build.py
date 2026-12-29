@@ -336,11 +336,15 @@ def build_all_minimal() -> None:
             "no-dash-ligature", features=(HALF_WIDTH_DIGITS, VERTICAL_FORMS)
         ),
         "no-long-dash": build_minimal("no-long-dash", without=(0x2500,)),
+        # The bar can be up to 10 thicker or higher than the dash.
         "thick-bar": build_minimal(
-            "thick-bar", changed={"boxhorizontal": (EM, (0, 340, 1000, 420))}
+            "thick-bar", changed={"boxhorizontal": (EM, (0, 353, 1000, 408))}
         ),
         "high-bar": build_minimal(
-            "high-bar", changed={"boxhorizontal": (EM, (0, 400, 1000, 440))}
+            "high-bar", changed={"boxhorizontal": (EM, (0, 375, 1000, 415))}
+        ),
+        "near-bar": build_minimal(
+            "near-bar", changed={"boxhorizontal": (EM, (0, 364, 1000, 412))}
         ),
         "only-em-dash": build_minimal(
             "only-em-dash",
