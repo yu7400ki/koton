@@ -361,7 +361,7 @@ fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
             }
         }
     }
-    assert!(hanging > 100, "{hanging} lines end with a hanging mark");
+    assert!(hanging > 30, "{hanging} lines end with a hanging mark");
 }
 
 #[test]

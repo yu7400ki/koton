@@ -234,9 +234,39 @@ mod tests {
     #[test]
     fn other_words_lie_on_their_sides() {
         for text in [
-            "12345", "10!!!", "2,000", "3.14", "10:30", "-5", "80%", "iPhone", "ABCDEFGH", "A4",
-            "COVID-19", "Don’t", "It’s", "“A”", "‘90", "200km", "What!?", "é", "Éa", "αβ", "LV.5",
-            "!a", "1a!", "(1)",
+            "12345",
+            "10!!!",
+            "2,000",
+            "3.14",
+            "10:30",
+            "-5",
+            "80%",
+            "iPhone",
+            "ABCDEFGH",
+            "A4",
+            "COVID-19",
+            "Don’t",
+            "It’s",
+            "“A”",
+            "‘90",
+            "200km",
+            "What!?",
+            "é",
+            "Éa",
+            "αβ",
+            "LV.5",
+            "!a",
+            "1a!",
+            "(1)",
+            "$100",
+            "€100",
+            "5€",
+            "€",
+            "\u{20A9}5",
+            "\u{2212}5",
+            "\u{2212}",
+            "10\u{2013}20",
+            "A\u{2013}B",
         ] {
             assert_eq!(oriented(&format!("の{text}の")), format!("の[{text}]の"));
         }
@@ -244,7 +274,15 @@ mod tests {
 
     #[test]
     fn words_in_a_row_lie_on_their_sides() {
-        for text in ["Chapter 12", "12 monkeys", "NEW YORK", "A  B", "1 2 3"] {
+        for text in [
+            "Chapter 12",
+            "12 monkeys",
+            "NEW YORK",
+            "A  B",
+            "1 2 3",
+            "€ 5",
+            "3 \u{2212} 2",
+        ] {
             assert_eq!(oriented(text), format!("[{text}]"));
         }
         assert_eq!(oriented("A　B、C"), "A　B、C");
@@ -280,6 +318,7 @@ mod tests {
             ("312㎏", "312㎏"),
             ("12345㎏", "[12345㎏]"),
             ("-5℃", "[-5℃]"),
+            ("\u{2212}5℃", "[\u{2212}5℃]"),
             ("3.5％の", "[3.5％]の"),
             ("90°", "(90)°"),
             ("12345°", "[12345°]"),

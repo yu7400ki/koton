@@ -1052,6 +1052,28 @@ mod tests {
     }
 
     #[test]
+    fn signs_of_currencies_are_divided_like_the_dollar_sign() {
+        for text in [
+            "約$100の",
+            "約100$の",
+            "約$か",
+            "は“$5”の",
+            "($3.50)",
+            "A$$の",
+            "$—5",
+            "https://example.com/?$=100",
+        ] {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let expected = divided(&[text], mode);
+                for sign in ["\u{20AC}", "\u{A3}", "\u{A5}", "\u{20A9}"] {
+                    let text = text.replace('$', sign);
+                    assert_eq!(divided(&[&text], mode), expected.replace('$', sign));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn characters_that_a_setting_turns_are_divided_like_others() {
         let upright = Decoration::new().with_orientation(TextOrientation::Upright);
         let sideways = Decoration::new().with_orientation(TextOrientation::Sideways);

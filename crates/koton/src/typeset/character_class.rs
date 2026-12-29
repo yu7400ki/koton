@@ -94,18 +94,27 @@ fn is_box_drawing(character: char) -> bool {
     ('\u{2500}'..='\u{259F}').contains(&character)
 }
 
+/// Returns whether `character` is a sign outside ASCII that Western words and numbers have, such as
+/// those of currencies, the minus sign, and the dash of a range.
+fn is_western_sign(character: char) -> bool {
+    let category = CodePointMapData::<GeneralCategory>::new().get(character);
+    let is_currency = category == GeneralCategory::CurrencySymbol && is_rotated(character);
+    is_currency || matches!(character, '\u{2212}' | '\u{2013}')
+}
+
 /// Returns whether `character` has the width of a Japanese character, half-width katakana
 /// included.
 pub(super) fn is_japanese_width(character: char) -> bool {
     matches!(
         CodePointMapData::<EastAsianWidth>::new().get(character),
         EastAsianWidth::Wide | EastAsianWidth::Fullwidth | EastAsianWidth::Halfwidth
-    )
+    ) && !is_western_sign(character)
 }
 
 /// Returns whether `character` is a part of a Western word.
 pub(super) fn is_western(character: char) -> bool {
     character.is_ascii_graphic()
+        || is_western_sign(character)
         || (!character.is_ascii()
             && CodePointSetData::new::<Alphabetic>().contains(character)
             && !is_japanese_width(character)
@@ -188,7 +197,7 @@ pub(super) fn classify(
         _ if character.is_whitespace() => WesternSpace,
         _ if WESTERN_OPENING.contains(character) => WesternOpening,
         _ if WESTERN_CLOSING.contains(character) => WesternClosing,
-        _ if character.is_ascii_punctuation() => WesternMark,
+        _ if character.is_ascii_punctuation() || is_western_sign(character) => WesternMark,
         _ if is_western(character) => Western,
         _ => Symbol,
     }
@@ -258,13 +267,17 @@ mod tests {
             (Inseparable, "…‥⋯\u{2500}\u{2501}\u{2588}\u{259F}"),
             (IdeographicSpace, "\u{3000}"),
             (Kana, "あっんアヶーｱﾞ\u{31F0}"),
-            (Ideograph, "漢々〆㍿〒￥／\u{20BB7}"),
+            (Ideograph, "漢々〆㍿〒￥\u{FF04}\u{FFE1}／\u{20BB7}"),
             (Western, "aZ09éΩж"),
             (WesternOpening, "([{"),
             (WesternClosing, ")]},.:;!?"),
             (WesternMark, "\"'#$%&*+-/<=>@\\^_`|~“”‘’"),
+            (
+                WesternMark,
+                "\u{A2}\u{A3}\u{A5}\u{20A9}\u{20AC}\u{20BF}\u{E3F}\u{2212}\u{2013}",
+            ),
             (WesternSpace, " \u{A0}\u{2003}\u{2009}"),
-            (Symbol, "①→★♪−"),
+            (Symbol, "①→★♪"),
         ] {
             for character in characters.chars() {
                 for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {

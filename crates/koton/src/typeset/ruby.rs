@@ -907,9 +907,9 @@ mod tests {
     fn western_words_and_joined_marks_in_ruby_are_not_spread() {
         for font in test_fonts() {
             for vertical in [false, true] {
-                let mut words = vec!["Sky", "Red Sky", "Don’t", "20260", "……", "――"];
+                let mut words = vec!["Sky", "Red Sky", "Don’t", "20260", "1–2", "……", "――"];
                 if !vertical {
-                    words.extend(["1–2", "2026", "AB"]);
+                    words.extend(["2026", "AB"]);
                 }
                 for word in words {
                     let origins = ruby_origins(&font, "漢字漢字", word, vertical);
@@ -951,8 +951,18 @@ mod tests {
 
     #[test]
     fn symbols_beside_western_letters_and_joined_bars_in_ruby_are_not_spread() {
-        let words = ["Wi\u{2010}Fi", "Wi\u{2011}Fi", "ab·cd", "Love♡", "━━", "——"];
-        let short_words = ["a·b", "3×4", "€100", "\u{2212}5", "C♯", "1–2"];
+        let words = [
+            "Wi\u{2010}Fi",
+            "Wi\u{2011}Fi",
+            "ab·cd",
+            "Love♡",
+            "€100",
+            "\u{2212}5",
+            "1–2",
+            "━━",
+            "——",
+        ];
+        let short_words = ["a·b", "3×4", "C♯"];
         for font in test_fonts() {
             for vertical in [false, true] {
                 let short_words = short_words.iter().filter(|_| !vertical);
