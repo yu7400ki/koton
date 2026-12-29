@@ -3,7 +3,7 @@
 use super::character_class::CharacterClass;
 
 /// The number of steps in which spaces shrink to fit a line.
-pub(super) const SHRINK_STAGES: usize = 3;
+pub(super) const SHRINK_STAGES: usize = 2;
 
 /// The number of steps in which spaces grow to fill a line: those between words, those beside
 /// Western characters, and all of them.
@@ -61,9 +61,8 @@ const THIRD: f32 = 1.0 / 3.0;
 const EIGHTH: f32 = 1.0 / 8.0;
 
 // The stages of `Gap::shrink`.
-const SHRINK_MIDDLE_DOT: usize = 0;
-const SHRINK_PUNCTUATION: usize = 1;
-const SHRINK_WESTERN: usize = 2;
+const SHRINK_PUNCTUATION: usize = 0;
+const SHRINK_WESTERN: usize = 1;
 
 /// The greatest growth in ems of a space other than a word space.
 const STRETCH_LIMIT: f32 = 1.0 / 6.0;
@@ -226,8 +225,7 @@ pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
 
     let beside_western = natural == QUARTER && (before.is_western() || after.is_western());
     match (before, after) {
-        (MiddleDot, MiddleDot) | (FullStop, _) | (Comma, MiddleDot) => {}
-        (MiddleDot, _) | (_, MiddleDot) => gap.shrink[SHRINK_MIDDLE_DOT] = natural,
+        (FullStop | MiddleDot, _) | (_, MiddleDot) => {}
         _ if beside_western => gap.shrink[SHRINK_WESTERN] = QUARTER - EIGHTH,
         _ if natural == HALF => gap.shrink[SHRINK_PUNCTUATION] = HALF - QUARTER,
         _ => {}
@@ -410,8 +408,19 @@ mod tests {
         assert_eq!(full_width_gap(FullStop, Kana).minimum(), HALF);
         assert_eq!(full_width_gap(Comma, Kana).minimum(), QUARTER);
         assert_eq!(full_width_gap(Kana, Opening).minimum(), QUARTER);
-        assert_eq!(full_width_gap(Kana, MiddleDot).minimum(), 0.0);
         assert_eq!(full_width_gap(Kana, Western).minimum(), EIGHTH);
+        for (before, after) in [
+            (Kana, MiddleDot),
+            (MiddleDot, Kana),
+            (MiddleDot, MiddleDot),
+            (MiddleDot, Western),
+            (Western, MiddleDot),
+            (Closing, MiddleDot),
+            (MiddleDot, Opening),
+        ] {
+            let gap = full_width_gap(before, after);
+            assert_eq!(gap.minimum(), gap.natural, "{before:?} {after:?}");
+        }
         for (before, after) in [
             (Inseparable, Inseparable),
             (Dividing, Dividing),

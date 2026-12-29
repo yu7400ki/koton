@@ -804,6 +804,18 @@ mod tests {
     }
 
     #[test]
+    fn middle_dots_keep_their_space() {
+        assert_lines(
+            "あ・いう・え」か",
+            6.0,
+            &[
+                ("あ・いう・", &[0.0, 1.0, 2.0, 3.0, 4.0]),
+                ("え」か", &[0.0, 1.0, 2.0]),
+            ],
+        );
+    }
+
+    #[test]
     fn full_stops_keep_their_space() {
         assert_lines(
             "あ。い。う」えお",
