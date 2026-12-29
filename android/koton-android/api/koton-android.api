@@ -1,0 +1,5 @@
+public final class me/yu7400ki/koton/Koton {
+	public static final field INSTANCE Lme/yu7400ki/koton/Koton;
+	public final fun isAvailable ()Z
+}
+

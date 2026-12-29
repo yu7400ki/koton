@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# Devices with memory pages of 16 KB load only libraries that are aligned to them.
+[target.'cfg(target_os = "android")']
+rustflags = ["-Clink-arg=-Wl,-z,max-page-size=16384", "-Clink-arg=-Wl,-z,common-page-size=16384"]

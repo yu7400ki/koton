@@ -1,0 +1,51 @@
+package me.yu7400ki.koton
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import me.yu7400ki.koton.ffi.FfiBlock
+import me.yu7400ki.koton.ffi.FfiFont
+import me.yu7400ki.koton.ffi.FfiFrame
+import me.yu7400ki.koton.ffi.FfiLayout
+import me.yu7400ki.koton.ffi.FfiOptions
+import me.yu7400ki.koton.ffi.FfiRun
+import me.yu7400ki.koton.ffi.FfiWritingMode
+import me.yu7400ki.koton.ffi.InternalException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BindingsTest {
+    private val layout by lazy {
+        val block = FfiBlock.Paragraph(listOf(FfiRun("一一一", null, null)))
+        val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
+        FfiLayout(FfiFont(testFont("complete.ttf"), 0u, emptyList()), listOf(block), FfiOptions(20f, 34f), frame)
+    }
+
+    @Test
+    fun copiesGlyphsIntoTheBuffers() {
+        val run = layout.tables().runs.single()
+        val count = run.glyphCount.toInt()
+        val ids = direct(count * 4)
+        val positions = direct(count * 8)
+        val lineStarts = direct((layout.tables().lines.size + 1) * 4)
+
+        layout.copyGlyphs(0u, ids, positions, lineStarts)
+
+        assertEquals(3, count)
+        assertTrue((0 until count).all { ids.getInt(it * 4) > 0 })
+        assertEquals(listOf(0, 2, 3), (0..2).map { lineStarts.getInt(it * 4) })
+    }
+
+    @Test
+    fun aDefectOfTheCallerIsAnInternalException() {
+        assertThrows(InternalException::class.java) {
+            layout.copyGlyphs(9u, direct(0), direct(0), direct(0))
+        }
+        assertThrows(InternalException::class.java) {
+            layout.copyGlyphs(0u, direct(4), direct(8), direct(8))
+        }
+    }
+
+    private fun direct(size: Int): ByteBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+}

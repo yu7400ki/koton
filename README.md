@@ -12,6 +12,12 @@ cargo run --example minimal -- font.otf > page.svg
 
 koton lays text out with TrueType and OpenType fonts. `Font::substitutions` lists what the layout does in place of the glyphs and values that a font lacks.
 
+## Android
+
+`koton-android` is a library with this layout for apps on Android 12 or later. It brings [JNA](https://github.com/java-native-access/jna) into the app, and rules for R8. Its public API is the package `me.yu7400ki.koton` without `me.yu7400ki.koton.ffi`, which has the generated bindings of the Rust code and changes with every version.
+
+The licenses of the crates in the native library are in `META-INF/koton-android/THIRD-PARTY-LICENSES.txt`.
+
 ## Status
 
 koton is under development. There is no release, and the API changes without notice.
@@ -19,6 +25,15 @@ koton is under development. There is no release, and the API changes without not
 ## Development
 
 `cargo xtask check` runs the checks of the workspace, and needs the Rust toolchains `stable` and `1.88.0`.
+
+The projects for Android in `android` need JDK 21, version 35 of the Android SDK, the version of the NDK in `android/gradle/libs.versions.toml`, and the Rust targets of its four ABIs:
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+cd android
+./gradlew check
+./gradlew :koton-android:connectedCheck # with a device or an emulator
+```
 
 `fuzz` has targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), which need a C++ compiler. `cargo xtask check-fuzz` checks them. These commands run them, with the small fonts of the tests as the start of the first one:
 

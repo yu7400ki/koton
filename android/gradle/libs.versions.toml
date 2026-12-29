@@ -1,24 +1,33 @@
 [versions]
 # Tools. They do not reach the users of the libraries.
 agp = "9.5.3"
+androidxTest = "1.7.0"
 asm = "9.11.1"
 binaryCompatibilityValidator = "0.18.2"
+junit = "4.13.2"
 kotlin = "2.3.21"
 ktlint = "1.8.0"
 ktlintPlugin = "15.0.1"
+ndk = "27.1.12297006"
 robolectric = "4.18.1"
 
 # What the libraries require of their users. Raising one of these is a change for the changelog.
 compileSdk = "35"
 kotlinLanguage = "2.1"
 kotlinStdlib = "2.1.21"
+annotation = "1.9.1"
 compose = "1.8.3"
+jna = "5.17.0"
 
 [libraries]
+androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "compose" }
 androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "compose" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTest" }
 asm-tree = { module = "org.ow2.asm:asm-tree", version.ref = "asm" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-metadata = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
