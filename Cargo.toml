@@ -16,3 +16,9 @@ missing_debug_implementations = "deny"
 # The tests of the layout spend most of their time in the dependencies.
 [profile.dev.package."*"]
 opt-level = 2
+
+# The native library in the published library for Android, which is smaller and takes longer to build.
+[profile.dist]
+inherits = "release"
+codegen-units = 1
+lto = true

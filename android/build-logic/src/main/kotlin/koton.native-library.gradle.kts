@@ -27,13 +27,6 @@ tasks.withType<CargoTask>().configureEach {
     workspace.set(rustWorkspace)
 }
 
-val buildNativeLibraries =
-    tasks.register<BuildNativeLibraries>("buildNativeLibraries") {
-        description = "Builds the native library for each ABI of Android."
-        ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)
-        minSdk.set(provider { android.defaultConfig.minSdk })
-    }
-
 val buildHostLibrary =
     tasks.register<BuildHostLibrary>("buildHostLibrary") {
         description = "Builds the native library for the platform of the build."
@@ -57,6 +50,13 @@ val collectLicenses =
 
 androidComponents {
     onVariants { variant ->
+        val buildNativeLibraries =
+            tasks.register<BuildNativeLibraries>(variant.computeTaskName("build", "nativeLibraries")) {
+                description = "Builds the native library of the variant ${variant.name} for each ABI of Android."
+                ndkDirectory.set(sdkComponents.ndkDirectory)
+                minSdk.set(variant.minSdk.apiLevel)
+                profile.set(if (variant.buildType == "release") "dist" else "release")
+            }
         variant.sources.jniLibs?.addGeneratedSourceDirectory(buildNativeLibraries) { it.outputDirectory }
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateBindings) { it.outputDirectory }
         variant.sources.resources?.addGeneratedSourceDirectory(collectLicenses) { it.outputDirectory }

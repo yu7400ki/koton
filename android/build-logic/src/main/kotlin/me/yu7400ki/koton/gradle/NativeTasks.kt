@@ -56,6 +56,10 @@ abstract class BuildNativeLibraries : CargoTask() {
     @get:Internal
     abstract val minSdk: Property<Int>
 
+    /** The name of a profile of Cargo other than `dev`. */
+    @get:Internal
+    abstract val profile: Property<String>
+
     /** Has a directory with the library for each ABI. */
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
@@ -63,13 +67,14 @@ abstract class BuildNativeLibraries : CargoTask() {
     @TaskAction
     fun build() {
         cargo(
-            *arrayOf("build", "--package=koton-ffi", "--lib", "--release", "--locked"),
+            *arrayOf("build", "--package=koton-ffi", "--lib", "--locked"),
+            "--profile=${profile.get()}",
             "--target-dir=$targetDirectory",
             *AndroidAbi.entries.map { "--target=${it.target}" }.toTypedArray(),
             environment = AndroidAbi.entries.associate { it.linkerVariable to linkerOf(it).path }
         )
         for (abi in AndroidAbi.entries) {
-            val library = targetDirectory.resolve("${abi.target}/release/libkoton_ffi.so")
+            val library = targetDirectory.resolve("${abi.target}/${profile.get()}/libkoton_ffi.so")
             library.copyTo(outputDirectory.file("${abi.directory}/libkoton_ffi.so").get().asFile, overwrite = true)
         }
     }
