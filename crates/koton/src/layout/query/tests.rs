@@ -495,6 +495,27 @@ fn a_point_on_an_annotation_is_on_the_line_of_its_base() {
     assert_eq!(hit(&layout, 0.1, end + 1.0), (position(1, 0), 1, true));
 }
 
+#[test]
+fn a_point_on_two_lines_is_on_the_one_with_the_nearer_center() {
+    let document = Document::from_iter(["あい", "うえ"].map(|text| Paragraph::from(text).into()));
+    let options = LayoutOptions::new(EM).with_line_height(TEST_COLUMN_WIDTH - 6.0);
+    for mode in MODES {
+        let frame = Frame::page(mode, 200.0, 200.0);
+        let layout = Layout::new(&document, &test_font(), &options, frame);
+        let layout = layout.expect("the layout succeeds");
+        // The characters of the lines share the 6 before this coordinate.
+        let end = TEST_ANNOTATION_BAND + TEST_COLUMN_WIDTH;
+        for (across, line) in [
+            (end - 5.0, 0),
+            (end - 3.5, 0),
+            (end - 2.5, 1),
+            (end - 1.0, 1),
+        ] {
+            assert_eq!(hit(&layout, 1.1, across), (position(line, 3), line, true));
+        }
+    }
+}
+
 /// Returns the text of each glyph and its role.
 fn glyph_texts(layout: &Layout) -> Vec<(Role, Option<&str>)> {
     let mut texts = Vec::new();
