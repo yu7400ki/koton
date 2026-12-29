@@ -737,48 +737,99 @@ fn line_offset(layout: &Layout, index: usize) -> f32 {
 
 #[test]
 fn a_page_passes_its_items_to_the_painter() {
+    #[derive(Debug, PartialEq)]
+    enum Drawn {
+        Glyphs(Role, Orientation, usize),
+        Rectangle(Role),
+        Ellipse(Role),
+        Image(String),
+    }
+
     #[derive(Default)]
-    struct Recorder(Vec<(Role, Orientation, usize)>);
+    struct Recorder(Vec<Drawn>);
 
     impl Painter for Recorder {
         fn glyphs(&mut self, run: GlyphRun<'_>) {
             let glyphs = run.glyphs().len();
-            self.0.push((run.role(), run.orientation(), glyphs));
+            self.0
+                .push(Drawn::Glyphs(run.role(), run.orientation(), glyphs));
         }
 
-        fn rectangle(&mut self, shape: crate::drawing::Shape) {
-            panic!("{shape:?} stands in for a glyph");
+        fn rectangle(&mut self, shape: Shape) {
+            self.0.push(Drawn::Rectangle(shape.role));
         }
 
-        fn ellipse(&mut self, shape: crate::drawing::Shape) {
-            panic!("{shape:?} stands in for a glyph");
+        fn ellipse(&mut self, shape: Shape) {
+            self.0.push(Drawn::Ellipse(shape.role));
         }
 
-        fn image(&mut self, image: crate::drawing::PlacedImage<'_>) {
-            panic!("{image:?} is not in the document");
+        fn image(&mut self, image: PlacedImage<'_>) {
+            self.0.push(Drawn::Image(image.image.key.to_string()));
         }
     }
 
-    let font = test_font();
-    let paragraph = Paragraph::new()
-        .ruby("山", "やま")
-        .emphasis("ab")
-        .text("川");
-    let options = vertical_options(100.0, 100.0);
-    let document = Document::from_iter([paragraph.into()]);
-    let layout = Layout::new(&document, &font, &options.options(), options.frame())
-        .expect("the layout succeeds");
-    let mut recorder = Recorder::default();
-    layout.page(0).expect("a page").draw(&mut recorder);
-    assert_eq!(
-        recorder.0,
-        [
-            (Role::Body, Orientation::Upright, 2),
-            (Role::Body, Orientation::Sideways, 2),
-            (Role::Ruby, Orientation::Upright, 2),
-            (Role::Emphasis, Orientation::Upright, 2),
-        ]
-    );
+    let minimal = |data: &'static [u8]| Font::from_data(data, 0).expect("the font loads");
+    let no_marks = minimal(include_bytes!(
+        "../../../../fixtures/fonts/minimal/no-sesame-marks.ttf"
+    ));
+    let no_dashes = minimal(include_bytes!(
+        "../../../../fixtures/fonts/minimal/no-dash-characters.ttf"
+    ));
+    let upright = |role, glyphs| Drawn::Glyphs(role, Orientation::Upright, glyphs);
+    let sideways = |role, glyphs| Drawn::Glyphs(role, Orientation::Sideways, glyphs);
+    let mark = || Drawn::Ellipse(Role::Emphasis);
+    for (font, expected) in [
+        (
+            test_font(),
+            vec![
+                upright(Role::Body, 2),
+                sideways(Role::Body, 3),
+                upright(Role::Ruby, 2),
+                upright(Role::Emphasis, 2),
+            ],
+        ),
+        (
+            no_marks,
+            vec![
+                upright(Role::Body, 2),
+                sideways(Role::Body, 3),
+                upright(Role::Ruby, 2),
+                mark(),
+                mark(),
+            ],
+        ),
+        (
+            no_dashes,
+            vec![
+                upright(Role::Body, 2),
+                sideways(Role::Body, 2),
+                upright(Role::Ruby, 2),
+                upright(Role::Emphasis, 2),
+                Drawn::Rectangle(Role::Body),
+            ],
+        ),
+    ] {
+        let paragraph = Paragraph::new()
+            .ruby("山", "かき")
+            .emphasis("aA")
+            .text("川――");
+        let image = Image::new(
+            "photo",
+            Some(Size {
+                width: 5.0,
+                height: 5.0,
+            }),
+        );
+        let document = Document::from_iter([paragraph.into(), image.into()]);
+        let options = vertical_options(100.0, 100.0);
+        let layout = Layout::new(&document, &font, &options.options(), options.frame())
+            .expect("the layout succeeds");
+        let mut recorder = Recorder::default();
+        layout.page(0).expect("a page").draw(&mut recorder);
+        let mut expected = expected;
+        expected.push(Drawn::Image("photo".to_owned()));
+        assert_eq!(recorder.0, expected);
+    }
 }
 
 #[test]

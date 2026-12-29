@@ -257,7 +257,7 @@ def build_minimal(
         )
         builder.setupVerticalHeader(ascent=EM // 2, descent=-EM // 2)
     builder.setupOS2(sTypoAscender=line[0], sTypoDescender=line[1], sTypoLineGap=0)
-    builder.setupPost(keepGlyphNames=False)
+    builder.setupPost()
     builder.setupNameTable({"familyName": f"Koton Minimal {name}", "styleName": "Regular"})
     if features:
         addOpenTypeFeaturesFromString(builder.font, "\n".join(features))

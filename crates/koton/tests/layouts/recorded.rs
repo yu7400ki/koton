@@ -15,9 +15,9 @@ const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/layouts.
 
 /// Returns the function that names the glyphs of the font of `layout`.
 ///
-/// The names are the CIDs, which stay the same when the subsets of the fonts get more
-/// characters, unlike the glyph numbers. A font without CIDs has the numbers.
-fn glyph_names(layout: &Layout) -> impl Fn(u32) -> u32 {
+/// The names are the CIDs, or those of the `post` table of a font without CIDs. They stay the
+/// same when the fonts get more glyphs, unlike the glyph numbers.
+fn glyph_names(layout: &Layout) -> impl Fn(u32) -> String {
     let font = &layout.fonts()[0];
     let font = FontRef::from_index(font.data(), font.index()).expect("a font");
     let charset = font.data_for_tag(Tag::new(b"CFF ")).map(|table| {
@@ -27,9 +27,13 @@ fn glyph_names(layout: &Layout) -> impl Fn(u32) -> u32 {
     move |id| match &charset {
         Some(charset) => {
             let cid = charset.string_id(GlyphId::new(id)).expect("a CID");
-            cid.to_u16().into()
+            cid.to_u16().to_string()
         }
-        None => id,
+        None => {
+            let id = u16::try_from(id).expect("a glyph of 16 bits");
+            let name = font.post().expect("a post table").glyph_name(id.into());
+            name.expect("a name").to_owned()
+        }
     }
 }
 

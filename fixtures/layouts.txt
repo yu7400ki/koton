@@ -1342,797 +1342,797 @@ Image image 0 907 130 933
 layout substitutes complete.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes complete.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-sesame-mark.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 6.133333: 15 4.9333334 62.33067, 15 20.933334 62.33067
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 6.133333: sesame.dot 4.9333334 62.33067, sesame.dot 20.933334 62.33067
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 6.133333: 15 20.933334 86.330666, 15 37.413334 86.330666, 15 53.893333 86.330666
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 6.133333: sesame.dot 20.933334 86.330666, sesame.dot 37.413334 86.330666, sesame.dot 53.893333 86.330666
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-sesame-mark.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 6.133333: 15 88.933334 10.330667, 15 88.933334 26.330666
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 6.133333: sesame.dot 88.933334 10.330667, sesame.dot 88.933334 26.330666
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 6.133333: 15 64.933334 26.330666, 15 64.933334 42.330666, 15 64.933334 58.330666
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 6.133333: sesame.dot 64.933334 26.330666, sesame.dot 64.933334 42.330666, sesame.dot 64.933334 58.330666
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-sesame-marks.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
 Emphasis Ellipse 6.4 58.4 9.6 61.600002
 Emphasis Ellipse 22.4 58.4 25.6 61.600002
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
 Emphasis Ellipse 22.4 82.4 25.6 85.600006
 Emphasis Ellipse 38.88 82.4 42.079998 85.600006
 Emphasis Ellipse 55.36 82.4 58.559998 85.600006
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-sesame-marks.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
 Emphasis Ellipse 90.4 6.4 93.6 9.6
 Emphasis Ellipse 90.4 22.4 93.6 25.6
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
 Emphasis Ellipse 66.4 22.4 69.6 25.6
 Emphasis Ellipse 66.4 38.4 69.6 41.6
 Emphasis Ellipse 66.4 54.4 69.6 57.6
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-dash.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 28 78 30.08, 28 93.52 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, boxhorizontal 78 30.08, boxhorizontal 93.52 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 28 0 54.08, 28 15.52 54.08, 28 31.04 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: boxhorizontal 0 54.08, boxhorizontal 15.52 54.08, boxhorizontal 31.04 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-dash.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 28 121.92 78, 28 121.92 93.52
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: boxhorizontal 121.92 78, boxhorizontal 121.92 93.52
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 28 97.92 0, 28 97.92 15.52, 28 97.92 31.04
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: boxhorizontal 97.92 0, boxhorizontal 97.92 15.52, boxhorizontal 97.92 31.04
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-dash-characters.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, ki.hira 112 30.08
 Body Rectangle 78 23.68 110 24.32
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 0 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, .notdef 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-dash-characters.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
 Body Rectangle 127.68 78 128.32 110
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
 Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 0 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, .notdef 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-bar.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, ki.hira 112 30.08
 Body Rectangle 78 23.68 110 24.32
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-bar.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
 Body Rectangle 127.68 78 128.32 110
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
 Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-dash-ligature.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 26 78 30.08, 26 93.52 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar 78 30.08, horizontalbar 93.52 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 26 0 54.08, 26 15.52 54.08, 26 31.04 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar 0 54.08, horizontalbar 15.52 54.08, horizontalbar 31.04 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-dash-ligature.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 26 121.92 78, 26 121.92 93.52
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar 121.92 78, horizontalbar 121.92 93.52
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 26 97.92 0, 26 97.92 15.52, 26 97.92 31.04
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar 97.92 0, horizontalbar 97.92 15.52, horizontalbar 97.92 31.04
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-long-dash.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-long-dash.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
 Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes thick-bar.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes thick-bar.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
 Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes high-bar.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 Body Rectangle 0 47.68 48 48.32
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes high-bar.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
 Body Rectangle 103.68 0 104.32 48
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes only-em-dash.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, ki.hira 112 30.08
 Body Rectangle 78 24.48 110 25.279999
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 Body Rectangle 0 48.480003 48 49.280003
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 0 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, .notdef 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes only-em-dash.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
 Body Rectangle 126.72 78 127.52 110
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
 Body Rectangle 102.72 0 103.52 48
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 0 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, .notdef 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-vertical-forms.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-vertical-forms.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 19 121.6 30.480001, 8 129.6 36.559998, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 10 121.92 44, 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.hira 121.6 30.480001, comma.full 129.6 36.559998, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: bracketleft.full 121.92 44, horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 12 96 70.08, 23 96 86.08, 9 104.8 107.36
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52, 11 97.92 48, 21 97.92 88
+Body Upright 16: middledot.full 96 70.08, yama.kan 96 86.08, period.full 104.8 107.36
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52, bracketright.full 97.92 48, prolonged 97.92 88
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 19 96.8 18.24, 8 100.8 23.946665
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.hira 96.8 18.24, comma.full 100.8 23.946665
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 20 49.6 28.48, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.hira 49.6 28.48, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 8 33.6 34.559998, 17 24 70.08, 9 32.8 83.36
-Body Sideways 16: 10 25.92 40, 11 25.92 72
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.full 33.6 34.559998, ka.hira 24 70.08, period.full 32.8 83.36
+Body Sideways 16: bracketleft.full 25.92 40, bracketright.full 25.92 72
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 17 0 22.080002, 12 0 46.08, 18 0 62.08, 8 9.6 66.56
-Body Sideways 16: 10 1.9199996 -8, 11 1.9199996 24
+Body Upright 16: ka.hira 0 22.080002, middledot.full 0 46.08, ki.hira 0 62.08, comma.full 9.6 66.56
+Body Sideways 16: bracketleft.full 1.9199996 -8, bracketright.full 1.9199996 24
 layout substitutes only-vrt2.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes only-vrt2.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 19 121.6 30.480001, 8 129.6 36.559998, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 10 121.92 44, 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.hira 121.6 30.480001, comma.full 129.6 36.559998, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: bracketleft.full 121.92 44, horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 12 96 70.08, 23 96 86.08, 9 104.8 107.36
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52, 11 97.92 48, 21 97.92 88
+Body Upright 16: middledot.full 96 70.08, yama.kan 96 86.08, period.full 104.8 107.36
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52, bracketright.full 97.92 48, prolonged 97.92 88
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 19 96.8 18.24, 8 100.8 23.946665
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.hira 96.8 18.24, comma.full 100.8 23.946665
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 20 49.6 28.48, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.hira 49.6 28.48, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 8 33.6 34.559998, 17 24 70.08, 9 32.8 83.36
-Body Sideways 16: 10 25.92 40, 11 25.92 72
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.full 33.6 34.559998, ka.hira 24 70.08, period.full 32.8 83.36
+Body Sideways 16: bracketleft.full 25.92 40, bracketright.full 25.92 72
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 17 0 22.080002, 12 0 46.08, 18 0 62.08, 8 9.6 66.56
-Body Sideways 16: 10 1.9199996 -8, 11 1.9199996 24
+Body Upright 16: ka.hira 0 22.080002, middledot.full 0 46.08, ki.hira 0 62.08, comma.full 9.6 66.56
+Body Sideways 16: bracketleft.full 1.9199996 -8, bracketright.full 1.9199996 24
 layout substitutes no-vertical-metrics.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-vertical-metrics.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes tall-line.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 28.81768, 19 18 28.81768, 8 34 28.81768, 10 44 28.81768, 17 60 28.81768, 27 78 28.81768, 18 112 28.81768
+Body Upright 16: a.hira 0 28.81768, tu.small.hira 18 28.81768, comma.full 34 28.81768, bracketleft.full 44 28.81768, ka.hira 60 28.81768, horizontalbar_horizontalbar 78 28.81768, ki.hira 112 28.81768
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 52.81768, 28 31.52 52.81768, 11 48 52.81768, 12 56 52.81768, 23 72 52.81768, 21 88 52.81768, 9 104 52.81768
+Body Upright 16: horizontalbar_horizontalbar 0 52.81768, boxhorizontal 31.52 52.81768, bracketright.full 48 52.81768, middledot.full 56 52.81768, yama.kan 72 52.81768, prolonged 88 52.81768, period.full 104 52.81768
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 76.81768, 24 16 76.81768, 37 36 76.81768, 38 44.96 76.81768, 17 57.92 76.81768, 3 73.92 76.81768, 4 78.72 76.81768, 5 85.92 76.81768, 26 95.52 76.81768
-Ruby Upright 8: 17 1.333333 54.40884, 19 12 54.40884, 8 22.666666 54.40884
-Emphasis Upright 8: 14 3.7999997 63.239998, 14 19.8 63.239998
+Body Upright 16: yama.kan 0 76.81768, kawa.kan 16 76.81768, digit1 36 76.81768, digit2 44.96 76.81768, ka.hira 57.92 76.81768, exclam 73.92 76.81768, question 78.72 76.81768, A 85.92 76.81768, horizontalbar 95.52 76.81768
+Ruby Upright 8: ka.hira 1.333333 54.40884, tu.small.hira 12 54.40884, comma.full 22.666666 54.40884
+Emphasis Upright 8: sesame 3.7999997 63.239998, sesame 19.8 63.239998
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 100.81768, 20 16 100.81768, 37 36 100.81768, 18 48.96 100.81768
-Emphasis Upright 8: 14 19.8 87.24, 14 36.28 87.24, 14 52.76 87.24
+Body Upright 16: ka.hira 0 100.81768, a.small.hira 16 100.81768, digit1 36 100.81768, ki.hira 48.96 100.81768
+Emphasis Upright 8: sesame 19.8 87.24, sesame 36.28 87.24, sesame 52.76 87.24
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 124.81768, 17 16 124.81768, 8 32 124.81768, 10 40 124.81768, 17 56 124.81768, 11 72 124.81768, 9 80 124.81768
+Body Upright 16: ki.hira 0 124.81768, ka.hira 16 124.81768, comma.full 32 124.81768, bracketleft.full 40 124.81768, ka.hira 56 124.81768, bracketright.full 72 124.81768, period.full 80 124.81768
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 148.81769, 17 8 148.81769, 11 24 148.81769, 12 32 148.81769, 18 48 148.81769, 8 64 148.81769
+Body Upright 16: bracketleft.full -8 148.81769, ka.hira 8 148.81769, bracketright.full 24 148.81769, middledot.full 32 148.81769, ki.hira 48 148.81769, comma.full 64 148.81769
 layout substitutes tall-line.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 123.18232 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 123.18232 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 99.18232 0, 28 99.18232 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 99.18232 0, boxhorizontal 99.18232 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 44.81768, 48 80 44.81768, 17 72 62.08
-Body Sideways 16: 3 75.18232 64, 4 75.18232 68.8, 5 75.18232 76, 26 75.18232 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 44.81768, digit2.half 80 44.81768, ka.hira 72 62.08
+Body Sideways 16: exclam 75.18232 64, question 75.18232 68.8, A 75.18232 76, horizontalbar 75.18232 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes no-line.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes no-line.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes only-hhea.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.4, 19 18 30.4, 8 34 30.4, 10 44 30.4, 17 60 30.4, 27 78 30.4, 18 112 30.4
+Body Upright 16: a.hira 0 30.4, tu.small.hira 18 30.4, comma.full 34 30.4, bracketleft.full 44 30.4, ka.hira 60 30.4, horizontalbar_horizontalbar 78 30.4, ki.hira 112 30.4
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.4, 28 31.52 54.4, 11 48 54.4, 12 56 54.4, 23 72 54.4, 21 88 54.4, 9 104 54.4
+Body Upright 16: horizontalbar_horizontalbar 0 54.4, boxhorizontal 31.52 54.4, bracketright.full 48 54.4, middledot.full 56 54.4, yama.kan 72 54.4, prolonged 88 54.4, period.full 104 54.4
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.4, 24 16 78.4, 37 36 78.4, 38 44.96 78.4, 17 57.92 78.4, 3 73.92 78.4, 4 78.72 78.4, 5 85.92 78.4, 26 95.52 78.4
-Ruby Upright 8: 17 1.333333 55.200005, 19 12 55.200005, 8 22.666666 55.200005
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.4, kawa.kan 16 78.4, digit1 36 78.4, digit2 44.96 78.4, ka.hira 57.92 78.4, exclam 73.92 78.4, question 78.72 78.4, A 85.92 78.4, horizontalbar 95.52 78.4
+Ruby Upright 8: ka.hira 1.333333 55.200005, tu.small.hira 12 55.200005, comma.full 22.666666 55.200005
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.4, 20 16 102.4, 37 36 102.4, 18 48.96 102.4
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.4, a.small.hira 16 102.4, digit1 36 102.4, ki.hira 48.96 102.4
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.4, 17 16 126.4, 8 32 126.4, 10 40 126.4, 17 56 126.4, 11 72 126.4, 9 80 126.4
+Body Upright 16: ki.hira 0 126.4, ka.hira 16 126.4, comma.full 32 126.4, bracketleft.full 40 126.4, ka.hira 56 126.4, bracketright.full 72 126.4, period.full 80 126.4
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.4, 17 8 150.4, 11 24 150.4, 12 32 150.4, 18 48 150.4, 8 64 150.4
+Body Upright 16: bracketleft.full -8 150.4, ka.hira 8 150.4, bracketright.full 24 150.4, middledot.full 32 150.4, ki.hira 48 150.4, comma.full 64 150.4
 layout substitutes only-hhea.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.6 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.6 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.6 0, 28 97.6 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.6 0, boxhorizontal 97.6 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.4, 48 80 46.4, 17 72 62.08
-Body Sideways 16: 3 73.6 64, 4 73.6 68.8, 5 73.6 76, 26 73.6 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.4, digit2.half 80 46.4, ka.hira 72 62.08
+Body Sideways 16: exclam 73.6 64, question 73.6 68.8, A 73.6 76, horizontalbar 73.6 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes wide-digits.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes wide-digits.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 17 72 62.08
-Body Upright 13.333333: 37 72.53333 45.066666, 38 80 45.066666
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, ka.hira 72 62.08
+Body Upright 13.333333: digit1 72.53333 45.066666, digit2 80 45.066666
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes narrow-punctuation.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 112 32
-Body Upright 16: 16 0 30.08, 19 16 30.08, 8 32 30.08, 10 40 30.08, 17 48 30.08, 27 64 30.08, 18 96 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 16 30.08, comma.full 32 30.08, bracketleft.full 40 30.08, ka.hira 48 30.08, horizontalbar_horizontalbar 64 30.08, ki.hira 96 30.08
 line 0:24 page 0 rect 0 40 104 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 64 54.08, 21 80 54.08, 9 96 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 64 54.08, prolonged 80 54.08, period.full 96 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 2 55.04, 19 14 55.04, 8 26 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 2 55.04, tu.small.hira 14 55.04, comma.full 26 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 127.99999 128
-Body Upright 16: 18 0 126.08, 17 18.666666 126.08, 8 34.666664 126.08, 10 45.333332 126.08, 17 53.333332 126.08, 11 69.33333 126.08, 9 77.33333 126.08, 10 87.99999 126.08, 17 95.99999 126.08, 11 111.99999 126.08, 12 119.99999 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 18.666666 126.08, comma.full 34.666664 126.08, bracketleft.full 45.333332 126.08, ka.hira 53.333332 126.08, bracketright.full 69.33333 126.08, period.full 77.33333 126.08, bracketleft.full 87.99999 126.08, ka.hira 95.99999 126.08, bracketright.full 111.99999 126.08, middledot.full 119.99999 126.08
 line 1:33 page 0 rect 0 136 24 152
-Body Upright 16: 18 0 150.08, 8 16 150.08
+Body Upright 16: ki.hira 0 150.08, comma.full 16 150.08
 layout substitutes narrow-punctuation.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 100 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 100 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 4 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 4 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes negative-advance.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 128 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 37.46 78.08, 38 46.42 78.08, 17 60.839996 78.08, 3 76.84 78.08, 4 81.64 78.08, 5 88.84 78.08, 26 79.49333 78.08, 17 95.746666 78.08, 20 112 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24, 14 115.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 37.46 78.08, digit2 46.42 78.08, ka.hira 60.839996 78.08, exclam 76.84 78.08, question 81.64 78.08, A 88.84 78.08, horizontalbar 79.49333 78.08, ka.hira 95.746666 78.08, a.small.hira 112 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24, sesame 115.8 63.24
 line 0:71 page 0 rect 0 88 28.96 104
-Body Upright 16: 37 0 102.08, 18 12.959999 102.08
-Emphasis Upright 8: 14 0.27999926 87.240005, 14 16.759998 87.240005
+Body Upright 16: digit1 0 102.08, ki.hira 12.959999 102.08
+Emphasis Upright 8: sesame 0.27999926 87.240005, sesame 16.759998 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes negative-advance.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 114.4
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08, 17 72 96.48, 34 72 112.48
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 66.4
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24, 14 87.8 109.64
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08, ka.hira 72 96.48, a.small.vert 72 112.48
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 66.4
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24, sesame 87.8 109.64
 line 0:71 page 0 rect 48 0 64 32
-Body Upright 16: 37 51.52 14.080002, 18 48 30.080002
-Emphasis Upright 8: 14 63.8 11.24, 14 63.8 27.24
+Body Upright 16: digit1 51.52 14.080002, ki.hira 48 30.080002
+Emphasis Upright 8: sesame 63.8 11.24, sesame 63.8 27.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
 layout substitutes variable.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
 pages 128 152
 line 0:0 page 0 rect 0 16 128 32
-Body Upright 16: 16 0 30.08, 19 18 30.08, 8 34 30.08, 10 44 30.08, 17 60 30.08, 27 78 30.08, 18 112 30.08
+Body Upright 16: a.hira 0 30.08, tu.small.hira 18 30.08, comma.full 34 30.08, bracketleft.full 44 30.08, ka.hira 60 30.08, horizontalbar_horizontalbar 78 30.08, ki.hira 112 30.08
 line 0:24 page 0 rect 0 40 112 56
-Body Upright 16: 27 0 54.08, 28 31.52 54.08, 11 48 54.08, 12 56 54.08, 23 72 54.08, 21 88 54.08, 9 104 54.08
+Body Upright 16: horizontalbar_horizontalbar 0 54.08, boxhorizontal 31.52 54.08, bracketright.full 48 54.08, middledot.full 56 54.08, yama.kan 72 54.08, prolonged 88 54.08, period.full 104 54.08
 line 0:48 page 0 rect 0 64 111.52 80
-Body Upright 16: 23 0 78.08, 24 16 78.08, 37 36 78.08, 38 44.96 78.08, 17 57.92 78.08, 3 73.92 78.08, 4 78.72 78.08, 5 85.92 78.08, 26 95.52 78.08
-Ruby Upright 8: 17 1.333333 55.04, 19 12 55.04, 8 22.666666 55.04
-Emphasis Upright 8: 14 3.7999997 63.24, 14 19.8 63.24
+Body Upright 16: yama.kan 0 78.08, kawa.kan 16 78.08, digit1 36 78.08, digit2 44.96 78.08, ka.hira 57.92 78.08, exclam 73.92 78.08, question 78.72 78.08, A 85.92 78.08, horizontalbar 95.52 78.08
+Ruby Upright 8: ka.hira 1.333333 55.04, tu.small.hira 12 55.04, comma.full 22.666666 55.04
+Emphasis Upright 8: sesame 3.7999997 63.24, sesame 19.8 63.24
 line 0:65 page 0 rect 0 88 64.96 104
-Body Upright 16: 17 0 102.08, 20 16 102.08, 37 36 102.08, 18 48.96 102.08
-Emphasis Upright 8: 14 19.8 87.240005, 14 36.28 87.240005, 14 52.76 87.240005
+Body Upright 16: ka.hira 0 102.08, a.small.hira 16 102.08, digit1 36 102.08, ki.hira 48.96 102.08
+Emphasis Upright 8: sesame 19.8 87.240005, sesame 36.28 87.240005, sesame 52.76 87.240005
 line 1:0 page 0 rect 0 112 88 128
-Body Upright 16: 18 0 126.08, 17 16 126.08, 8 32 126.08, 10 40 126.08, 17 56 126.08, 11 72 126.08, 9 80 126.08
+Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
-Body Upright 16: 10 -8 150.08, 17 8 150.08, 11 24 150.08, 12 32 150.08, 18 48 150.08, 8 64 150.08
+Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
 layout substitutes variable.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
 pages 152 128
 line 0:0 page 0 rect 120 0 136 128
-Body Upright 16: 16 120 14.080001, 33 120 32.08, 29 120 48.08, 31 120 58.08, 17 120 74.08, 18 120 126.08
-Body Sideways 16: 27 121.92 78
+Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.08, comma.vert 120 48.08, bracketleft.vert 120 58.08, ka.hira 120 74.08, ki.hira 120 126.08
+Body Sideways 16: horizontalbar_horizontalbar 121.92 78
 line 0:24 page 0 rect 96 0 112 112
-Body Upright 16: 32 96 62.08, 12 96 70.08, 23 96 86.08, 35 96 102.08, 30 96 118.08
-Body Sideways 16: 27 97.92 0, 28 97.92 31.52
+Body Upright 16: bracketright.vert 96 62.08, middledot.full 96 70.08, yama.kan 96 86.08, prolonged.vert 96 102.08, period.vert 96 118.08
+Body Sideways 16: horizontalbar_horizontalbar 97.92 0, boxhorizontal 97.92 31.52
 line 0:48 page 0 rect 72 0 88 101.6
-Body Upright 16: 23 72 14.080001, 24 72 30.080002, 47 72 46.08, 48 80 46.08, 17 72 62.08
-Body Sideways 16: 3 73.92 64, 4 73.92 68.8, 5 73.92 76, 26 73.92 85.6
-Ruby Upright 8: 17 96 8.373333, 33 96 19.04, 29 96 29.706667
-Emphasis Upright 8: 14 87.8 11.24, 14 87.8 27.24
+Body Upright 16: yama.kan 72 14.080001, kawa.kan 72 30.080002, digit1.half 72 46.08, digit2.half 80 46.08, ka.hira 72 62.08
+Body Sideways 16: exclam 73.92 64, question 73.92 68.8, A 73.92 76, horizontalbar 73.92 85.6
+Ruby Upright 8: ka.hira 96 8.373333, tu.small.vert 96 19.04, comma.vert 96 29.706667
+Emphasis Upright 8: sesame 87.8 11.24, sesame 87.8 27.24
 line 0:65 page 0 rect 48 0 64 64
-Body Upright 16: 17 48 14.080001, 34 48 30.080002, 37 51.52 46.08, 18 48 62.08
-Emphasis Upright 8: 14 63.8 27.24, 14 63.8 43.24, 14 63.8 59.24
+Body Upright 16: ka.hira 48 14.080001, a.small.vert 48 30.080002, digit1 51.52 46.08, ki.hira 48 62.08
+Emphasis Upright 8: sesame 63.8 27.24, sesame 63.8 43.24, sesame 63.8 59.24
 line 1:0 page 0 rect 24 0 40 88
-Body Upright 16: 18 24 14.080001, 17 24 30.080002, 29 24 46.08, 31 24 54.08, 17 24 70.08, 32 24 86.08, 30 24 94.08
+Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
-Body Upright 16: 31 0 6.080002, 17 0 22.080002, 32 0 38.08, 12 0 46.08, 18 0 62.08, 29 0 78.08
+Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
