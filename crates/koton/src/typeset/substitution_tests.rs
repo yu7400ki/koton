@@ -380,9 +380,8 @@ fn read_u16(data: &[u8], offset: usize) -> usize {
     u16::from_be_bytes([data[offset], data[offset + 1]]).into()
 }
 
-/// Returns the complete font with another advance of `character`.
-fn with_advance(character: char, advance: u16) -> Font {
-    let font = minimal!("complete");
+/// Returns `font` with another advance of `character` in a horizontal line.
+fn with_advance(font: &Font, character: char, advance: u16) -> Font {
     let glyph = font.face().charmap().map_unicode(character);
     let glyph = glyph.expect("the character has a glyph").to_u32() as usize;
     let mut data = font.data().to_vec();
@@ -394,16 +393,23 @@ fn with_advance(character: char, advance: u16) -> Font {
 
 #[test]
 fn each_advance_that_matters_is_measured() {
+    let complete = minimal!("complete");
     for character in ['、', '。', '「', '」', '・'] {
-        let font = with_advance(character, 980);
+        let font = with_advance(&complete, character, 980);
         assert_eq!(font.substitutions(), [PunctuationWidth], "{character}");
-        let font = with_advance(character, 991);
+        let font = with_advance(&complete, character, 991);
         assert_eq!(font.substitutions(), [], "{character}");
     }
     // The marks are 300 and 450 wide.
-    assert_eq!(with_advance('!', 560).substitutions(), [UprightGroups]);
-    assert_eq!(with_advance('?', 720).substitutions(), [UprightGroups]);
-    assert_eq!(with_advance('?', 500).substitutions(), []);
+    assert_eq!(
+        with_advance(&complete, '!', 560).substitutions(),
+        [UprightGroups]
+    );
+    assert_eq!(
+        with_advance(&complete, '?', 720).substitutions(),
+        [UprightGroups]
+    );
+    assert_eq!(with_advance(&complete, '?', 500).substitutions(), []);
 }
 
 /// Returns the complete font with `glyph` as the number of the glyph of `character`, which is
@@ -613,6 +619,12 @@ fn narrow_punctuation_adds_no_space() {
     // The space beside Western letters stays.
     assert_starts(&ink("あ、aあ"), &[5.0, 110.0, 155.0, 230.0]);
 
+    // The box of a combining mark without a glyph is not a part of the comma.
+    let narrow = with_advance(&test_font(), '、', 500);
+    let layout = lay_out(&narrow, "あ、\u{0711}あ".into(), HorizontalTb, 20);
+    let end = layout.caret(layout.document().end()).expect("a line");
+    assert!((end.rect.left - 3.5 * EM).abs() < 0.01, "{end:?}");
+
     // The marks have full cells in a vertical line.
     let vertical = "あ、あ「あ」あ";
     assert_eq!(
@@ -644,6 +656,15 @@ fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
             let start = start.expect("a line").rect.along(mode).0;
             assert!((start - 1.5 * EM).abs() < 0.01, "{start}");
         }
+        // The glyph of U+0301 has no width of its own.
+        let text = "。\u{0301}い";
+        let layout = lay_out(&font, text.into(), HorizontalTb, 20);
+        let caret = layout.caret(TextPosition {
+            block: 0,
+            offset: 5,
+        });
+        let start = caret.expect("a line").rect.left;
+        assert!((start - EM).abs() < 0.01, "{start}");
         // After Hebrew letters, the box of U+10D6B has no width and stands before the full stop.
         let text = "\u{5E9}。\u{10D6B}い";
         let layout = lay_out(&font, text.into(), HorizontalTb, 20);
