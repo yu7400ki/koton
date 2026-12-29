@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment, Paragraph,
-    Size, WritingMode,
+    Size, TextAlignment, WritingMode,
 };
 
 /// A sequence of numbers that depends only on its seed.
@@ -267,7 +267,13 @@ impl Random {
             _ => *self.pick(&[1.5, 1.6, 1.7, 1.75, 2.0]),
         };
         let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
+        let alignment = if self.one_in(4) {
+            TextAlignment::Start
+        } else {
+            TextAlignment::Justify
+        };
         LayoutOptions::new(font_size)
+            .with_alignment(alignment)
             .with_line_height(font_size * line_height)
             .with_line_adjustment(*self.pick(&adjustments))
             .with_hanging_punctuation(!self.one_in(3))

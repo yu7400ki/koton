@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
-    LineAdjustment, Paragraph, Size, WritingMode,
+    LineAdjustment, Paragraph, Size, TextAlignment, WritingMode,
 };
 use serde_json::Value;
 
@@ -201,7 +201,11 @@ fn option_cases() -> Vec<Case> {
                 .clone()
                 .with_line_adjustment(LineAdjustment::ShrinkFirst),
         ),
-        ("no-hanging", options.with_hanging_punctuation(false)),
+        (
+            "no-hanging",
+            options.clone().with_hanging_punctuation(false),
+        ),
+        ("start", options.with_alignment(TextAlignment::Start)),
     ];
     let modes = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
     let cases = settings.into_iter().flat_map(|(name, options)| {

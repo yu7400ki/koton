@@ -318,7 +318,7 @@ fn page_starts_match_first_lines_and_locate_every_line() {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
             Measure::new(page_width, TEST_FONT_SIZE),
-            Justification::default(),
+            Some(Justification::default()),
             segmenter,
         )
         .lines

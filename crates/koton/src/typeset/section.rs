@@ -74,7 +74,7 @@ pub(crate) fn compose_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
     measure: Measure,
-    justification: Justification,
+    justification: Option<Justification>,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let mut composed = ComposedParagraph::default();
@@ -183,7 +183,7 @@ mod tests {
                     style,
                     &paragraph,
                     measure,
-                    Justification::default(),
+                    Some(Justification::default()),
                     segmenter,
                 )
             )

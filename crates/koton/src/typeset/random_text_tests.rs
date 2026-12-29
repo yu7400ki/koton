@@ -13,7 +13,7 @@ use super::test_support::*;
 use crate::document::{Decoration, Emphasis, Paragraph};
 use crate::drawing::Role;
 use crate::font::Font;
-use crate::options::WritingMode;
+use crate::options::{LineAdjustment, WritingMode};
 
 const EM: f32 = 20.0;
 const RUBY_EM: f32 = EM / 2.0;
@@ -281,7 +281,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
         text_style(font, EM, mode),
         &paragraph,
         Measure::new(limit, EM),
-        Justification::default(),
+        Some(Justification::default()),
         line_segmenter(),
     )
     .lines;
@@ -360,12 +360,13 @@ fn check_spaces(
     clustered: &ClusteredParagraph,
     lines: &[TextLine],
     measure: Measure,
-    context: &str,
+    justification: Option<Justification>,
+    text: &str,
 ) {
     let clusters = &clustered.clusters;
     let index_of = |byte: usize| clusters.partition_point(|cluster| cluster.start < byte);
     for (number, line) in lines.iter().enumerate() {
-        let context = format!("{context}, line {number}");
+        let context = format!("{text:?} at {measure:?} {justification:?}, line {number}");
         let start = index_of(line.start_byte);
         let next = lines.get(number + 1);
         let end = next.map_or(clusters.len(), |next| index_of(next.start_byte));
@@ -418,11 +419,34 @@ fn check_spaces(
         let last = &clusters[visible_end - 1];
         let line_end = position(visible_end - 1) + last.extent;
         let end_space = last.spacing().line_end_space() * EM;
-        let hangs = matches!(last.class, CharacterClass::Comma | CharacterClass::FullStop)
-            && (line_end - last.extent - measure.length).abs() < TOLERANCE;
+        let is_mark = matches!(last.class, CharacterClass::Comma | CharacterClass::FullStop);
+        let holds = |place: f32| place < measure.length + TOLERANCE;
+        let hangs = justification.is_some_and(|justification| justification.hangs)
+            && is_mark
+            && !holds(line_end)
+            && holds(line_end - last.extent);
+        // The end of what is inside the measure.
+        let inner_end = if hangs {
+            line_end - last.extent
+        } else {
+            line_end
+        };
+        if !holds(inner_end) {
+            let characters = &text[clusters[start].start..clusters[visible_end - 1].end];
+            let count = GraphemeClusterSegmenter::new()
+                .segment_str(characters)
+                .count()
+                - 1;
+            assert_eq!(count, 1, "{context}: {characters:?} is outside the measure");
+            continue;
+        }
+        if justification.is_none() {
+            assert!(!grows && !shrinks, "{context}: {changes:?}");
+            continue;
+        }
         let ends_at = |place: f32| (place - measure.length).abs() < TOLERANCE;
-        let is_full = hangs || ends_at(line_end) || ends_at(line_end + end_space);
-        if is_full || next.is_none() || line_end > measure.length {
+        let is_full = ends_at(inner_end) || (!hangs && ends_at(line_end + end_space));
+        if is_full || next.is_none() {
             continue;
         }
         // A short line has its natural spaces, because they cannot grow enough.
@@ -433,8 +457,8 @@ fn check_spaces(
             .flat_map(|(_, gap)| gap.stretch)
             .sum();
         assert!(
-            line_end + room < measure.length + TOLERANCE,
-            "{context}: a line ends at {line_end} although its spaces can grow"
+            holds(inner_end + room),
+            "{context}: a line ends at {inner_end} although its spaces can grow"
         );
     }
 }
@@ -455,16 +479,16 @@ fn spaces_change_within_their_limits_to_reach_the_line_end() {
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             let style = text_style(font, EM, mode);
             let clustered = cluster_paragraph(style, &paragraph);
-            let lines = break_paragraph(
-                style,
-                &paragraph,
-                measure,
-                Justification::default(),
-                line_segmenter(),
-            )
-            .lines;
-            let context = format!("{:?} at {characters} {mode:?}", paragraph.as_str());
-            check_spaces(&clustered, &lines, measure, &context);
+            let hangs = random.below(2) == 0;
+            let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
+            let justifications =
+                adjustments.map(|adjustment| Some(Justification { adjustment, hangs }));
+            for justification in justifications.into_iter().chain([None]) {
+                let composed =
+                    break_paragraph(style, &paragraph, measure, justification, line_segmenter());
+                let text = paragraph.as_str();
+                check_spaces(&clustered, &composed.lines, measure, justification, text);
+            }
         }
     }
 }

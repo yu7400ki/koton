@@ -62,7 +62,10 @@ pub(crate) struct Justification {
 impl Default for Justification {
     /// Returns the justification of the default options.
     fn default() -> Self {
-        crate::options::LayoutOptions::new(1.0).justification()
+        let options = crate::options::LayoutOptions::new(1.0);
+        options
+            .justification()
+            .expect("lines end at the same place")
     }
 }
 
@@ -189,25 +192,27 @@ impl ClusteredParagraph {
     }
 
     /// Returns the ways to fit a line of the clusters from `start` to `end` into `measure`. The one
-    /// with a mark that `hangs` is the last.
+    /// with a hanging mark is the last. Without a `justification`, a line keeps its natural spaces.
     pub(super) fn fitted_lines(
         &self,
         start: usize,
         end: usize,
         measure: Measure,
-        hangs: bool,
+        justification: Option<Justification>,
     ) -> impl Iterator<Item = FittedLine> + use<> {
         let line = self.compose(start, end, measure);
         let lines = if measure.holds(line.length) {
-            let growth = if end == self.clusters.len() {
+            let growth = if justification.is_none() || end == self.clusters.len() {
                 0.0
             } else {
                 line.rest(measure)
             };
             [Some(line.changed(Method::Natural, growth, measure)), None]
-        } else {
+        } else if let Some(Justification { hangs, .. }) = justification {
             let hung = hangs.then(|| self.hung_line(&line, measure));
             [line.squeezed(measure), hung.flatten()]
+        } else {
+            [None, None]
         };
         lines.into_iter().flatten()
     }
@@ -556,7 +561,7 @@ mod tests {
     }
 
     fn compose(font: &Font, text: &str, ems: f32, mode: WritingMode) -> Vec<Line> {
-        compose_with(font, text, ems, mode, Justification::default())
+        compose_with(font, text, ems, mode, Some(Justification::default()))
     }
 
     fn compose_with(
@@ -564,7 +569,7 @@ mod tests {
         text: &str,
         ems: f32,
         mode: WritingMode,
-        justification: Justification,
+        justification: Option<Justification>,
     ) -> Vec<Line> {
         let paragraph = Paragraph::from(text);
         let lines = break_paragraph(
@@ -635,11 +640,11 @@ mod tests {
 
     /// Checks the lines of `text` in both fonts and directions.
     fn assert_lines(text: &str, ems: f32, expected: &[(&str, &[f32])]) {
-        assert_lines_with(Justification::default(), text, ems, expected);
+        assert_lines_with(Some(Justification::default()), text, ems, expected);
     }
 
     fn assert_lines_with(
-        justification: Justification,
+        justification: Option<Justification>,
         text: &str,
         ems: f32,
         expected: &[(&str, &[f32])],
@@ -777,7 +782,7 @@ mod tests {
         for font in test_fonts() {
             for mode in [HorizontalTb, VerticalRl] {
                 let text = "が」と、がと、空は波、「と」と、船と波、は海海灯";
-                for justification in [Justification::default(), SHRINK_FIRST] {
+                for justification in [Some(Justification::default()), SHRINK_FIRST] {
                     let lines = compose_with(&font, text, 17.0, mode, justification);
                     assert_eq!(lines[0].text, "が」と、がと、空は波、「と」と、船と");
                 }
@@ -785,10 +790,10 @@ mod tests {
         }
     }
 
-    const SHRINK_FIRST: Justification = Justification {
+    const SHRINK_FIRST: Option<Justification> = Some(Justification {
         adjustment: LineAdjustment::ShrinkFirst,
         hangs: true,
-    };
+    });
 
     #[test]
     fn a_line_ends_where_no_space_changes_more_than_necessary() {
@@ -828,7 +833,7 @@ mod tests {
     #[test]
     fn a_line_that_is_full_keeps_its_spaces() {
         // The next letter, which is half as wide, would fit if the spaces shrank.
-        for justification in [Justification::default(), SHRINK_FIRST] {
+        for justification in [Some(Justification::default()), SHRINK_FIRST] {
             assert_lines_with(
                 justification,
                 "あ、い、うｶえ",
@@ -881,10 +886,10 @@ mod tests {
 
     #[test]
     fn marks_can_stay_inside_the_measure() {
-        let inside = Justification {
+        let inside = Some(Justification {
             hangs: false,
             ..Justification::default()
-        };
+        });
         assert_lines_with(
             inside,
             "・あ、い、うえお。かきくけ",
@@ -905,6 +910,27 @@ mod tests {
                 ("あいうえお", &[0.0, 1.25, 2.5, 3.75, 5.0]),
                 ("か、きく", &[0.0, 1.0, 2.0, 3.0]),
             ],
+        );
+    }
+
+    #[test]
+    fn lines_without_a_common_end_keep_their_natural_spaces() {
+        assert_lines_with(
+            None,
+            "あ、い、う」えおっか「きく",
+            5.0,
+            &[
+                ("あ、い、", &[0.0, 1.0, 2.0, 3.0]),
+                ("う」えおっ", &[0.0, 1.0, 2.0, 3.0, 4.0]),
+                ("か「きく", &[0.0, 1.0, 2.0, 3.0]),
+            ],
+        );
+        // The mark that does not fit takes the letter before it along.
+        assert_lines_with(
+            None,
+            "あいう。え",
+            3.0,
+            &[("あい", &[0.0, 1.0]), ("う。え", &[0.0, 1.0, 2.0])],
         );
     }
 

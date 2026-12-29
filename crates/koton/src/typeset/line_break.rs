@@ -276,14 +276,14 @@ fn candidates(
     start: usize,
     farthest: usize,
     measure: Measure,
-    hangs: bool,
+    justification: Option<Justification>,
 ) -> Vec<FittedLine> {
     let mut candidates = Vec::new();
     for end in (start + 1..=farthest).rev() {
         if ranks[end] != rank {
             continue;
         }
-        candidates.extend(paragraph.fitted_lines(start, end, measure, hangs));
+        candidates.extend(paragraph.fitted_lines(start, end, measure, justification));
         let last = candidates.last();
         if last.is_some_and(|line| line.method() == Method::Natural) {
             break;
@@ -292,8 +292,14 @@ fn candidates(
     candidates
 }
 
-/// Returns the one of `candidates` that `adjustment` prefers.
-fn choose_line(mut candidates: Vec<FittedLine>, adjustment: LineAdjustment) -> Option<FittedLine> {
+/// Returns the one of `candidates` that suits `justification` best.
+fn choose_line(
+    mut candidates: Vec<FittedLine>,
+    justification: Option<Justification>,
+) -> Option<FittedLine> {
+    let Some(Justification { adjustment, .. }) = justification else {
+        return candidates.pop();
+    };
     match adjustment {
         LineAdjustment::LeastChange => candidates
             .into_iter()
@@ -314,7 +320,7 @@ pub(super) fn break_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
     measure: Measure,
-    justification: Justification,
+    justification: Option<Justification>,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let text = paragraph.as_str();
@@ -343,9 +349,16 @@ pub(super) fn break_paragraph(
         ]
         .into_iter()
         .find_map(|rank| {
-            let hangs = justification.hangs;
-            let lines = candidates(&clustered, &ranks, rank, start, farthest, measure, hangs);
-            choose_line(lines, justification.adjustment)
+            let lines = candidates(
+                &clustered,
+                &ranks,
+                rank,
+                start,
+                farthest,
+                measure,
+                justification,
+            );
+            choose_line(lines, justification)
         })
         .unwrap_or_else(|| {
             let end = (start + 1..ranks.len())
@@ -375,7 +388,7 @@ mod tests {
     fn lines_of(
         paragraph: &Paragraph,
         measure: Measure,
-        justification: Justification,
+        justification: Option<Justification>,
     ) -> Vec<TextLine> {
         let font = test_font();
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
@@ -493,7 +506,7 @@ mod tests {
         let ranks = break_ranks(text, &clustered.clusters, &rule_breaks);
         let measure = Measure::of_characters(characters, TEST_FONT_SIZE);
         let length = f64::from(measure.length);
-        let lines = lines_of(paragraph, measure, Justification::default());
+        let lines = lines_of(paragraph, measure, Some(Justification::default()));
         let clusters = &clustered.clusters;
         let index_of = |byte: usize| clusters.partition_point(|cluster| cluster.start < byte);
         for (index, line) in lines.iter().enumerate() {
@@ -559,7 +572,7 @@ mod tests {
         let paragraph = cluster_paragraph(style, &Paragraph::from("あいう"));
         let measure = Measure::of_characters(3, TEST_FONT_SIZE);
         let lines = [3, 2, 1].map(|end| paragraph.unadjusted_line(0, end, measure));
-        let line = choose_line(lines.into(), LineAdjustment::LeastChange);
+        let line = choose_line(lines.into(), Some(Justification::default()));
         assert_eq!(line.map(|line| line.end()), Some(3));
     }
 
@@ -573,7 +586,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
             Measure::new(page_width, TEST_FONT_SIZE),
-            Justification::default(),
+            Some(Justification::default()),
             line_segmenter(),
         )
         .lines;
@@ -600,7 +613,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &Paragraph::new().ruby(text, "か"),
             Measure::new(TEST_FONT_SIZE * 3.0, TEST_FONT_SIZE),
-            Justification::default(),
+            Some(Justification::default()),
             line_segmenter(),
         )
         .lines;
@@ -640,7 +653,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
             Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE),
-            Justification::default(),
+            Some(Justification::default()),
             line_segmenter(),
         )
         .lines;
@@ -702,7 +715,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &paragraph,
             Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE),
-            Justification::default(),
+            Some(Justification::default()),
             line_segmenter(),
         )
         .lines;
@@ -750,7 +763,7 @@ mod tests {
             text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
             &empty,
             Measure::new(100.0, TEST_FONT_SIZE),
-            Justification::default(),
+            Some(Justification::default()),
             line_segmenter(),
         )
         .lines;
@@ -785,7 +798,7 @@ mod tests {
                 text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb),
                 &paragraph,
                 Measure::new(page_width, TEST_FONT_SIZE),
-                Justification::default(),
+                Some(Justification::default()),
                 line_segmenter(),
             )
             .lines;
@@ -843,7 +856,7 @@ mod tests {
                 text_style(&font, TEST_FONT_SIZE, mode),
                 &paragraph,
                 Measure::new(TEST_FONT_SIZE, TEST_FONT_SIZE),
-                Justification::default(),
+                Some(Justification::default()),
                 line_segmenter(),
             )
             .lines;

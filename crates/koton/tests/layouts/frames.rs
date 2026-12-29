@@ -1,8 +1,9 @@
 //! What holds for the lines and the images of every frame.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions, Paragraph,
-    Point, PositionRange, Rect, TextPosition, WritingMode,
+    Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions,
+    LineAdjustment, Paragraph, Point, PositionRange, Rect, TextAlignment, TextPosition,
+    WritingMode,
 };
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
@@ -67,6 +68,29 @@ fn check_ranges(document: &Document, layout: &Layout, context: &str) {
         assert_eq!(starts.first().copied(), first, "{context}: block {block}");
         if matches!(content, Block::Image(_)) {
             assert_eq!(starts.len(), 1, "{context}: block {block}");
+        }
+    }
+}
+
+#[test]
+fn lines_without_a_common_end_ignore_how_others_reach_it() {
+    let mut random = Random::new(12);
+    let font = serif();
+    for index in 0..100 {
+        let options = random.options().with_alignment(TextAlignment::Start);
+        let document = random.document(options.font_size());
+        for frame in random.frames(options.font_size()) {
+            let expected = lines(&lay_out(&document, &font, &options, frame));
+            for adjustment in [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst] {
+                for hangs in [false, true] {
+                    let options = options
+                        .clone()
+                        .with_line_adjustment(adjustment)
+                        .with_hanging_punctuation(hangs);
+                    let layout = lay_out(&document, &font, &options, frame);
+                    assert!(lines(&layout) == expected, "document {index} {frame:?}");
+                }
+            }
         }
     }
 }

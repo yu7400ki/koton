@@ -17,6 +17,7 @@ pub enum WritingMode {
 pub struct LayoutOptions {
     font_size: f32,
     line_height: Option<f32>,
+    alignment: TextAlignment,
     line_adjustment: LineAdjustment,
     hanging_punctuation: bool,
 }
@@ -25,11 +26,13 @@ pub struct LayoutOptions {
 const LINE_HEIGHT_RATIO: f32 = 1.7;
 
 impl LayoutOptions {
-    /// Makes options with a line height of 1.7 times `font_size`.
+    /// Makes options with a line height of 1.7 times `font_size`, and with lines that end at the
+    /// same place.
     pub fn new(font_size: f32) -> Self {
         Self {
             font_size,
             line_height: None,
+            alignment: TextAlignment::default(),
             line_adjustment: LineAdjustment::default(),
             hanging_punctuation: true,
         }
@@ -41,13 +44,20 @@ impl LayoutOptions {
         self
     }
 
-    /// Sets how the lines reach their end.
+    /// Sets where the lines end.
+    pub fn with_alignment(mut self, alignment: TextAlignment) -> Self {
+        self.alignment = alignment;
+        self
+    }
+
+    /// Sets how the lines of [`TextAlignment::Justify`] reach their end.
     pub fn with_line_adjustment(mut self, adjustment: LineAdjustment) -> Self {
         self.line_adjustment = adjustment;
         self
     }
 
-    /// Sets whether a comma or a full stop may stand beyond the end of a line. By default, it may.
+    /// Sets whether a comma or a full stop may stand beyond the end of a line of
+    /// [`TextAlignment::Justify`]. By default, it may.
     pub fn with_hanging_punctuation(mut self, hangs: bool) -> Self {
         self.hanging_punctuation = hangs;
         self
@@ -64,7 +74,12 @@ impl LayoutOptions {
             .unwrap_or(self.font_size * LINE_HEIGHT_RATIO)
     }
 
-    /// Returns how the lines reach their end.
+    /// Returns where the lines end.
+    pub fn alignment(&self) -> TextAlignment {
+        self.alignment
+    }
+
+    /// Returns how the lines of [`TextAlignment::Justify`] reach their end.
     pub fn line_adjustment(&self) -> LineAdjustment {
         self.line_adjustment
     }
@@ -74,12 +89,27 @@ impl LayoutOptions {
         self.hanging_punctuation
     }
 
-    pub(crate) fn justification(&self) -> Justification {
-        Justification {
-            adjustment: self.line_adjustment,
-            hangs: self.hanging_punctuation,
+    /// Returns how the lines reach the same end, or `None` when they do not.
+    pub(crate) fn justification(&self) -> Option<Justification> {
+        match self.alignment {
+            TextAlignment::Justify => Some(Justification {
+                adjustment: self.line_adjustment,
+                hangs: self.hanging_punctuation,
+            }),
+            TextAlignment::Start => None,
         }
     }
+}
+
+/// Where the lines of a paragraph end.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TextAlignment {
+    /// At the same place, except the last line of each paragraph.
+    #[default]
+    Justify,
+    /// Wherever the characters end that have their natural spaces.
+    Start,
 }
 
 /// How a line changes the spaces between its characters to reach its end.
@@ -336,6 +366,24 @@ mod tests {
         let options = LayoutOptions::new(20.0);
         assert_eq!((options.font_size(), options.line_height()), (20.0, 34.0));
         assert_eq!(options.with_line_height(30.0).line_height(), 30.0);
+    }
+
+    #[test]
+    fn the_order_of_the_settings_does_not_matter() {
+        let options = LayoutOptions::new(20.0)
+            .with_line_height(30.0)
+            .with_alignment(TextAlignment::Start)
+            .with_line_adjustment(LineAdjustment::ShrinkFirst)
+            .with_hanging_punctuation(false);
+        let reversed = LayoutOptions::new(20.0)
+            .with_hanging_punctuation(false)
+            .with_line_adjustment(LineAdjustment::ShrinkFirst)
+            .with_alignment(TextAlignment::Start)
+            .with_line_height(30.0);
+        assert_eq!(options, reversed);
+        assert_eq!(options.alignment(), TextAlignment::Start);
+        assert_eq!(options.line_adjustment(), LineAdjustment::ShrinkFirst);
+        assert!(!options.hanging_punctuation());
     }
 
     #[test]

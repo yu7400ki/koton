@@ -83,7 +83,7 @@ pub use drawing::{
 pub use font::{Axis, Font, FontData, FontError, Substitution, Variation};
 pub use geometry::{Point, Rect, Size};
 pub use layout::{Hit, Layout, LayoutError, Line, LineRect, MissingCharacter, Page};
-pub use options::{Frame, LayoutOptions, LineAdjustment, Metrics, WritingMode};
+pub use options::{Frame, LayoutOptions, LineAdjustment, Metrics, TextAlignment, WritingMode};
 pub use position::{PositionRange, TextPosition};
 
 #[cfg(test)]
