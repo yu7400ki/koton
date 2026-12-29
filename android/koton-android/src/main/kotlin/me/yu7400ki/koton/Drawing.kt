@@ -99,9 +99,9 @@ internal class Glyphs(val ids: IntArray, val positions: FloatArray, val lineStar
 
 /** The bounds of the ink of the glyphs of [font]. */
 private class GlyphBounds(private val font: Font) {
-    // The bounds are whole pixels, which are a small part of a character at this size.
+    // The bounds are whole pixels up to this size. Those of larger text are scaled from a small one.
     private val paint = Paint(Paint.SUBPIXEL_TEXT_FLAG).apply {
-        textSize = 1000f
+        textSize = 256f
         hinting = Paint.HINTING_OFF
     }
     private val known = SparseArray<RectF>()

@@ -142,6 +142,17 @@ class DocumentPainterTest {
     }
 
     @Test
+    fun knowsWhereTheInkOfAGlyphStarts() {
+        val document = buildDocument { paragraph("山山") }
+        // The ink starts at 5 % of the width, and at 5 % of the height below the start of a vertical character.
+        for (mode in WritingMode.entries) {
+            val run = font.layOut(document, options, frame(mode)).drawing.runs.single()
+
+            assertArrayEquals("$mode", floatArrayOf(2f, 42f), run.inkStarts, 40f / 256)
+        }
+    }
+
+    @Test
     fun aCharacterWithItsOriginBeforeTheLineIsWholeAtTheStartOfTheLine() {
         val document = buildDocument { paragraph("「山」") }
         for (mode in WritingMode.entries) {
