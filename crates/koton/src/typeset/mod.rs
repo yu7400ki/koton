@@ -26,7 +26,7 @@ pub(crate) mod test_support;
 mod word;
 
 pub(crate) use annotation::LineGlyph;
-pub(crate) use line::{Justification, Measure};
+pub(crate) use line::{Justification, Measure, whole_ems};
 pub(crate) use line_break::{ComposedParagraph, line_segmenter};
 pub(crate) use measures::Measures;
 pub(crate) use orientation::GlyphPlacement;

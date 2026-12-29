@@ -15,9 +15,11 @@ fn lines_per_page(font: &Font, options: &PageOptions) -> usize {
     lines.expect("the frame has pages")
 }
 
+/// Lays `document` out on a surface that has the place of the hanging marks in addition to
+/// `line_length`.
 fn layout_continuous(font: &Font, document: &Document, line_length: f32) -> Layout {
     let options = LayoutOptions::new(TEST_FONT_SIZE).with_line_height(TEST_LINE_HEIGHT);
-    let frame = Frame::continuous(line_length);
+    let frame = Frame::continuous(line_length + TEST_FONT_SIZE / 2.0);
     Layout::new(document, font, &options, frame).expect("the layout succeeds")
 }
 
@@ -465,7 +467,7 @@ fn flow_layout_reports_body_offset_line_extent_and_height() {
     );
     let last_top = (layout.line_count() - 1) as f32 * TEST_LINE_HEIGHT;
     let size = layout.page_size();
-    assert_eq!(size.width, TEST_FONT_SIZE * 2.0);
+    assert_eq!(size.width, TEST_FONT_SIZE * 2.5);
     assert!(
         (size.height - (last_top + line_extent)).abs() < 0.001,
         "height {} != {}",
@@ -602,17 +604,12 @@ fn layout_document_validates_layout_options() {
         (100.0, 200.0, TEST_LINE_HEIGHT, -1.0, "font_size"),
     ] {
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-            let options = PageOptions {
-                page_width: width,
-                page_height: height,
-                font_size,
-                line_height,
-                mode,
-            };
-            let result = Layout::new(&document, &font, &options.options(), options.frame());
+            let options = LayoutOptions::new(font_size).with_line_height(line_height);
+            let frame = Frame::page(mode, width, height);
+            let result = Layout::new(&document, &font, &options, frame);
             assert!(
                 matches!(result, Err(LayoutError::InvalidLength { name, .. }) if name == expected),
-                "expected an invalid {expected} for {options:?}, got {result:?}"
+                "expected an invalid {expected} for {options:?} in {frame:?}, got {result:?}"
             );
         }
     }

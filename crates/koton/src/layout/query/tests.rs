@@ -12,9 +12,9 @@ fn position(block: usize, offset: usize) -> TextPosition {
     TextPosition { block, offset }
 }
 
-/// Lays `blocks` out in lines of `characters` characters.
+/// Lays `blocks` out in lines of `characters` characters and the place of a hanging mark.
 fn layout(blocks: Vec<Block>, mode: WritingMode, characters: usize) -> Layout {
-    let length = EM * characters as f32;
+    let length = EM * (characters as f32 + 0.5);
     let (width, height) = match mode {
         WritingMode::HorizontalTb => (length, EM * 40.0),
         WritingMode::VerticalRl => (EM * 40.0, length),
