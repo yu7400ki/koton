@@ -340,11 +340,10 @@ pub(super) fn break_paragraph(
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let text = paragraph.as_str();
-    let area = format.area();
     if text.is_empty() {
         return ComposedParagraph {
             lines: vec![TextLine {
-                start: area.start,
+                start: format.area(0).line_start(0.0, format.alignment),
                 ..TextLine::default()
             }],
             ruby_text: String::new(),
@@ -354,11 +353,12 @@ pub(super) fn break_paragraph(
     let clustered = cluster_paragraph(style, paragraph);
     let ranks = break_ranks(text, &clustered.clusters, segmenter);
 
-    let measure = area.measure;
-    let justification = format.justification();
+    let justification = format.alignment.justification();
     let mut lines = Vec::new();
     let mut start = 0usize;
     while start < clustered.clusters.len() {
+        let area = format.area(lines.len());
+        let measure = area.measure;
         let farthest = clustered.farthest_end(start, measure);
         let line = [
             BreakRank::Rule,
@@ -384,8 +384,9 @@ pub(super) fn break_paragraph(
                 .unwrap_or(clustered.clusters.len());
             clustered.unadjusted_line(start, end, measure)
         });
+        let line = clustered.with_aligned_ruby(line, format.alignment, measure);
         start = line.end();
-        lines.push(line.place(style, &clustered, text, area));
+        lines.push(line.place(style, &clustered, text, area, format.alignment));
     }
     ComposedParagraph {
         lines,

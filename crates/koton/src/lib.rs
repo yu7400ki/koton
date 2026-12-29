@@ -77,7 +77,8 @@ mod position;
 mod typeset;
 
 pub use document::{
-    Block, Decoration, Document, Emphasis, Image, Paragraph, Ruby, Run, TextOrientation,
+    Block, Decoration, Document, Emphasis, Image, Paragraph, ParagraphFormat, Ruby, Run,
+    TextOrientation,
 };
 pub use drawing::{
     Glyph, GlyphRun, Item, Orientation, Painter, PlacedImage, Role, Shape, ShapeKind,

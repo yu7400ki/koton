@@ -89,14 +89,20 @@ impl LayoutOptions {
         self.hanging_punctuation
     }
 
-    /// Returns where lines with `room` end.
-    pub(crate) fn line_alignment(&self, room: LineRoom) -> Alignment {
-        match self.alignment {
+    /// Returns where lines with `room` end in a paragraph with its own alignment `of_paragraph`.
+    pub(crate) fn line_alignment(
+        &self,
+        of_paragraph: Option<TextAlignment>,
+        room: LineRoom,
+    ) -> Alignment {
+        match of_paragraph.unwrap_or(self.alignment) {
             TextAlignment::Justify => Alignment::Justify(Justification {
                 adjustment: self.line_adjustment,
                 hangs: room.hanging > 0.0,
             }),
             TextAlignment::Start => Alignment::Start,
+            TextAlignment::Center => Alignment::Center,
+            TextAlignment::End => Alignment::End,
         }
     }
 
@@ -119,6 +125,12 @@ pub enum TextAlignment {
     Justify,
     /// Wherever the characters end that have their natural spaces.
     Start,
+    /// As far from the end as the line starts from the start. The characters have their natural
+    /// spaces.
+    Center,
+    /// At the same place. The characters have their natural spaces, and a line starts wherever they
+    /// start.
+    End,
 }
 
 /// How a line changes the spaces between its characters to reach its end.
@@ -501,7 +513,7 @@ mod tests {
             for frame in frames(extent) {
                 let room = frame.line_room(&options);
                 assert_eq!(room, LineRoom { length, hanging }, "{frame:?}");
-                let Alignment::Justify(justification) = options.line_alignment(room) else {
+                let Alignment::Justify(justification) = options.line_alignment(None, room) else {
                     panic!("the lines end at different places");
                 };
                 assert_eq!(justification.hangs, hanging > 0.0, "{frame:?}");

@@ -4,7 +4,7 @@ use harfrust::{Direction, ShaperFont};
 use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
 use read_fonts::types::GlyphId;
 
-use crate::document::{Document, Paragraph};
+use crate::document::{Document, Paragraph, ParagraphFormat};
 use crate::drawing::{GlyphRun, Item, Orientation, Role};
 use crate::font::Font;
 use crate::layout::{Layout, Page};
@@ -129,7 +129,7 @@ pub(crate) fn text_style(font: &Font, font_size: f32, mode: WritingMode) -> Text
 /// `justification`.
 pub(crate) fn line_format(measure: Measure, justification: Option<Justification>) -> LineFormat {
     let alignment = justification.map_or(Alignment::Start, Alignment::Justify);
-    LineFormat::new(measure, alignment)
+    LineFormat::new(&ParagraphFormat::default(), measure, alignment)
 }
 
 /// Returns the format of lines that fill `measure` with the default options.

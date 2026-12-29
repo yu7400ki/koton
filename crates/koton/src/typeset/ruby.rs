@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::annotation::LineGlyph;
 use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
 use super::cluster::ClusteredParagraph;
-use super::line::{ComposedLine, Measure, TextEnd};
+use super::line::{ComposedLine, Measure, TextEnd, TextStart};
 use super::line_break::TextLine;
 use super::orientation::{ShapedGlyph, ShapedText, TextPart, shape_text};
 use super::style::TextStyle;
@@ -158,8 +158,8 @@ enum BasePlace {
         after: f32,
     },
     LineEnd,
-    /// At the end of a line that has room for the ruby beyond the base.
-    BeforeRoom,
+    /// At an end of a line that has room for the ruby beyond the base.
+    BesideRoom,
 }
 
 impl BasePlace {
@@ -173,7 +173,7 @@ impl BasePlace {
                 between_zero_and(excess, (excess + before - after) / 2.0)
             }
             Self::LineEnd => excess,
-            Self::BeforeRoom => excess / 2.0,
+            Self::BesideRoom => excess / 2.0,
         }
     }
 }
@@ -222,6 +222,7 @@ impl ClusteredParagraph {
     pub(super) fn make_room_for_ruby(
         &self,
         line: &mut ComposedLine,
+        text_start: TextStart,
         text_end: TextEnd,
         measure: Measure,
     ) {
@@ -234,7 +235,7 @@ impl ClusteredParagraph {
         let start = line.start;
         let bases_end = match text_end {
             TextEnd::HangingMark => line.visible_end - 1,
-            TextEnd::Line | TextEnd::Paragraph => line.visible_end,
+            TextEnd::Line | TextEnd::Paragraph | TextEnd::Room => line.visible_end,
         };
         let mut previous: Option<Previous> = None;
         // The end of the clusters before `next`.
@@ -304,21 +305,24 @@ impl ClusteredParagraph {
 
             let half = excess / 2.0;
             let before = if is_long {
-                let place = if first == start {
+                let has_room = match text_end {
+                    TextEnd::Room => true,
+                    TextEnd::Paragraph => measure.holds(pen + gap_with(half) + base + half),
+                    TextEnd::Line | TextEnd::HangingMark => false,
+                };
+                let place = if first == start && text_start == TextStart::Line {
                     BasePlace::LineStart
-                } else if !at_end {
+                } else if at_end && !has_room {
+                    BasePlace::LineEnd
+                } else if at_end || first == start {
+                    BasePlace::BesideRoom
+                } else {
                     BasePlace::Inside {
                         before: nearest_start.map_or(room_before, |nearest| {
                             between_zero_and(room_before, pen + current_gap - nearest)
                         }),
                         after: room_after,
                     }
-                } else if text_end == TextEnd::Paragraph
-                    && measure.holds(pen + gap_with(half) + base + half)
-                {
-                    BasePlace::BeforeRoom
-                } else {
-                    BasePlace::LineEnd
                 };
                 place.excess_before(excess)
             } else {
@@ -331,6 +335,9 @@ impl ClusteredParagraph {
                 space,
             });
 
+            if first == start && text_start == TextStart::Room {
+                line.ruby_before = before.max(0.0);
+            }
             if first > start {
                 let gap = &mut line.gaps[first - start];
                 gap.width = gap_with(before);
@@ -354,8 +361,11 @@ impl ClusteredParagraph {
             next = base_end;
 
             if at_end {
-                if first == start {
+                if first == start && text_start == TextStart::Line {
                     line.length = extent.max(base);
+                }
+                if text_end == TextEnd::Room {
+                    line.ruby_after = after.max(0.0);
                 }
             } else if is_long {
                 let gap = &mut line.gaps[base_end - start];
@@ -462,7 +472,7 @@ mod tests {
         }
         assert_eq!(BasePlace::LineStart.excess_before(3.0), 0.0);
         assert_eq!(BasePlace::LineEnd.excess_before(3.0), 3.0);
-        assert_eq!(BasePlace::BeforeRoom.excess_before(3.0), 1.5);
+        assert_eq!(BasePlace::BesideRoom.excess_before(3.0), 1.5);
     }
 
     #[test]

@@ -6,8 +6,8 @@ use std::sync::LazyLock;
 
 use koton::{
     Block, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, LayoutOptions,
-    LineAdjustment, Painter, Paragraph, PlacedImage, Point, PositionRange, Shape, Size,
-    TextAlignment, TextOrientation, TextPosition,
+    LineAdjustment, Painter, Paragraph, ParagraphFormat, PlacedImage, Point, PositionRange, Shape,
+    Size, TextAlignment, TextOrientation, TextPosition,
 };
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 
@@ -103,8 +103,39 @@ fn text(u: &mut Unstructured<'_>) -> Result<String> {
         .collect()
 }
 
+const ALIGNMENTS: [TextAlignment; 4] = [
+    TextAlignment::Justify,
+    TextAlignment::Start,
+    TextAlignment::Center,
+    TextAlignment::End,
+];
+
+/// Returns a valid indent. Most of them are shorter than a line.
+fn indent(u: &mut Unstructured<'_>) -> Result<f32> {
+    if u.ratio(1, 8)? {
+        let any: f32 = u.arbitrary()?;
+        Ok(if any.is_finite() { any.abs() } else { 0.0 })
+    } else {
+        Ok(f32::from(u.int_in_range(0..=40_u8)?) / 4.0)
+    }
+}
+
+fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
+    let mut format = ParagraphFormat::new();
+    if u.arbitrary()? {
+        format.indent = indent(u)?;
+        format.end_indent = indent(u)?;
+        format.first_indent = indent(u)?;
+        format.rest_indent = indent(u)?;
+    }
+    if u.arbitrary()? {
+        format.alignment = Some(*u.choose(&ALIGNMENTS)?);
+    }
+    Ok(format)
+}
+
 fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
-    let mut paragraph = Paragraph::new();
+    let mut paragraph = Paragraph::new().with_format(format(u)?);
     for _ in 0..u.int_in_range(0..=6)? {
         let mut decoration = Decoration::new();
         if u.arbitrary()? {
@@ -144,9 +175,8 @@ pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
 /// Returns `options` with any settings for the ends of the lines.
 pub fn with_settings(options: LayoutOptions, u: &mut Unstructured<'_>) -> Result<LayoutOptions> {
     let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
-    let alignments = [TextAlignment::Justify, TextAlignment::Start];
     Ok(options
-        .with_alignment(*u.choose(&alignments)?)
+        .with_alignment(*u.choose(&ALIGNMENTS)?)
         .with_line_adjustment(*u.choose(&adjustments)?)
         .with_hanging_punctuation(u.arbitrary()?))
 }

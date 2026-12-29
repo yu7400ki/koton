@@ -73,13 +73,14 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
 pub(crate) fn compose_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
-    format: LineFormat,
+    mut format: LineFormat,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let mut composed = ComposedParagraph::default();
     for section in sections(paragraph) {
         let lines = break_paragraph(style, &section.paragraph, format, segmenter);
         composed.append(lines, section.start);
+        format = format.after_first();
         if let (Some(line_end), Some(line)) = (section.line_end, composed.lines.last_mut()) {
             line.characters.push(LineCharacter {
                 start_byte: line_end.start,

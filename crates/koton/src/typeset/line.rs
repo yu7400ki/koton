@@ -5,7 +5,7 @@ use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
 use super::dash::DashPart;
 use super::line_break::{LineCharacter, TextLine};
-use super::line_format::LineArea;
+use super::line_format::{Alignment, LineArea};
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
 use super::style::TextStyle;
@@ -70,8 +70,7 @@ impl Default for Justification {
     fn default() -> Self {
         let options = crate::options::LayoutOptions::new(1.0);
         let room = crate::options::Frame::continuous(f32::MAX).line_room(&options);
-        let super::line_format::Alignment::Justify(justification) = options.line_alignment(room)
-        else {
+        let Alignment::Justify(justification) = options.line_alignment(None, room) else {
             panic!("the lines end at different places");
         };
         justification
@@ -127,6 +126,15 @@ impl FittedLine {
     }
 }
 
+/// What the text whose ruby must stay on the line follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TextStart {
+    /// The place where the bases of all lines start.
+    Line,
+    /// Room for a ruby beyond its base.
+    Room,
+}
+
 /// What follows the text whose ruby must stay on the line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TextEnd {
@@ -134,6 +142,8 @@ pub(super) enum TextEnd {
     Paragraph,
     /// A mark that stands outside the measure.
     HangingMark,
+    /// Room for a ruby beyond its base.
+    Room,
 }
 
 /// The clusters from `start` to `end` as one line before it is adjusted.
@@ -148,6 +158,10 @@ pub(super) struct ComposedLine {
     pub(super) gaps: Vec<Gap>,
     pub(super) rubies: Vec<PlacedRuby>,
     pub(super) length: f32,
+    /// The length of the ruby in the room before the first base.
+    pub(super) ruby_before: f32,
+    /// The length of the ruby in the room after the last base.
+    pub(super) ruby_after: f32,
     end_space: f32,
     hanging_extent: Option<f32>,
     /// The end of the last ruby from the start of the line.
@@ -231,7 +245,8 @@ impl ClusteredParagraph {
     fn hung_line(&self, line: &ComposedLine, measure: Measure) -> Option<FittedLine> {
         let extent = line.hanging_extent?;
         let line = if line.ruby_end > line.length - extent + measure.tolerance() {
-            self.compose_until(line.start, line.end, TextEnd::HangingMark, measure)
+            let end = TextEnd::HangingMark;
+            self.compose_between(line.start, line.end, TextStart::Line, end, measure)
         } else {
             line.clone()
         };
@@ -254,13 +269,38 @@ impl ClusteredParagraph {
         } else {
             TextEnd::Line
         };
-        self.compose_until(start, end, text_end, measure)
+        self.compose_between(start, end, TextStart::Line, text_end, measure)
     }
 
-    fn compose_until(
+    /// Returns `line` with the rubies at its ends where `alignment` puts them. At an end that does
+    /// not align with those of other lines, a longer ruby is in the center of its base if the line
+    /// has room for it.
+    pub(super) fn with_aligned_ruby(
+        &self,
+        line: FittedLine,
+        alignment: Alignment,
+        measure: Measure,
+    ) -> FittedLine {
+        let text_end = match alignment {
+            Alignment::Justify(_) | Alignment::Start => return line,
+            Alignment::Center => TextEnd::Room,
+            Alignment::End => TextEnd::Line,
+        };
+        let ComposedLine { start, end, .. } = line.line;
+        let centered = self.compose_between(start, end, TextStart::Room, text_end, measure);
+        let line = if measure.holds(centered.length_with_ruby()) {
+            centered
+        } else {
+            self.compose_between(start, end, TextStart::Line, TextEnd::Line, measure)
+        };
+        line.changed(Method::Natural, 0.0, measure)
+    }
+
+    fn compose_between(
         &self,
         start: usize,
         end: usize,
+        text_start: TextStart,
         text_end: TextEnd,
         measure: Measure,
     ) -> ComposedLine {
@@ -288,11 +328,13 @@ impl ClusteredParagraph {
             gaps,
             rubies: Vec::new(),
             length: 0.0,
+            ruby_before: 0.0,
+            ruby_after: 0.0,
             end_space: 0.0,
             hanging_extent: None,
             ruby_end: 0.0,
         };
-        self.make_room_for_ruby(&mut line, text_end, measure);
+        self.make_room_for_ruby(&mut line, text_start, text_end, measure);
 
         line.length = line.length.max(
             (start..visible_end)
@@ -339,6 +381,11 @@ fn distribute<const STAGES: usize>(
 impl ComposedLine {
     fn visible_gaps(&self) -> &[Gap] {
         &self.gaps[..self.visible_end - self.start]
+    }
+
+    /// Returns the length of the line with the ruby beyond its bases at both ends.
+    fn length_with_ruby(&self) -> f32 {
+        self.ruby_before + self.length + self.ruby_after
     }
 
     /// Returns the length that a line that fits `measure` lacks after the space of its last mark.
@@ -403,6 +450,7 @@ impl FittedLine {
         paragraph: &ClusteredParagraph,
         text: &str,
         area: LineArea,
+        alignment: Alignment,
     ) -> TextLine {
         let Self {
             mut line, changes, ..
@@ -410,7 +458,7 @@ impl FittedLine {
         for (gap, change) in line.gaps.iter_mut().zip(changes) {
             gap.width += change;
         }
-        line.place(style, paragraph, text, area)
+        line.place(style, paragraph, text, area, alignment)
     }
 }
 
@@ -422,11 +470,12 @@ impl ComposedLine {
         paragraph: &ClusteredParagraph,
         text: &str,
         area: LineArea,
+        alignment: Alignment,
     ) -> TextLine {
         let measure = area.measure;
         let mut line = TextLine {
             start_byte: paragraph.clusters[self.start].start,
-            start: area.start,
+            start: area.line_start(self.length_with_ruby(), alignment) + self.ruby_before,
             glyphs: Vec::with_capacity(self.end - self.start),
             ..TextLine::default()
         };
