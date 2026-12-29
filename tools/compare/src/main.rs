@@ -1,8 +1,10 @@
 //! Lays documents out with koton and with the implementation that it replaces,
 //! and reports the layouts that are not the same in every bit.
 
+mod after;
 mod before;
 mod input;
+mod record;
 mod snapshot;
 
 use std::collections::BTreeMap;
@@ -22,6 +24,8 @@ Options:
   --first <n>    Begin with the document at <n> of the sequence [default: 0]
   --count <n>    Compare <n> random documents [default: 1000]
   --self-test    Check that a change of any part of a layout is reported
+  --record <path>
+                 Write the layouts of `fixtures` by the replaced implementation to <path>
 ";
 
 /// The number of differences to describe.
@@ -33,6 +37,7 @@ struct Arguments {
     first: u64,
     count: u64,
     self_test: bool,
+    record: Option<String>,
 }
 
 impl Arguments {
@@ -43,6 +48,7 @@ impl Arguments {
             first: 0,
             count: 1000,
             self_test: false,
+            record: None,
         };
         while let Some(name) = arguments.next() {
             match name.as_str() {
@@ -51,6 +57,7 @@ impl Arguments {
                 "--first" => parsed.first = arguments.next()?.parse().ok()?,
                 "--count" => parsed.count = arguments.next()?.parse().ok()?,
                 "--self-test" => parsed.self_test = true,
+                "--record" => parsed.record = Some(arguments.next()?),
                 _ => return None,
             }
         }
@@ -61,14 +68,17 @@ impl Arguments {
 struct Fonts {
     path: String,
     before: before::Font,
+    after: after::Font,
 }
 
 impl Fonts {
     fn load(path: &str) -> Result<Self, String> {
-        let data = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+        let describe = |error| format!("{path}: {error}");
+        let data = std::fs::read(path).map_err(|error| describe(error.to_string()))?;
         Ok(Self {
             path: path.to_owned(),
-            before: before::Font::new(data).map_err(|error| format!("{path}: {error}"))?,
+            before: before::Font::new(data.clone()).map_err(describe)?,
+            after: after::Font::new(data).map_err(describe)?,
         })
     }
 }
@@ -148,7 +158,7 @@ fn compare(
         let context = || format!("{name}, {}, {conditions}", fonts.path);
         let before = fonts.before.snapshot(document, &conditions);
         let before = before.map_err(|error| format!("{}: {error}", context()))?;
-        let after = fonts.before.snapshot(document, &conditions);
+        let after = fonts.after.snapshot(document, &conditions);
         report.count_layout(&conditions, &before);
         let difference = match &after {
             Ok(after) => before.difference(after),
@@ -195,6 +205,10 @@ fn run(arguments: &Arguments) -> Result<Report, String> {
         .iter()
         .map(|path| Fonts::load(path))
         .collect::<Result<_, _>>()?;
+    if let Some(path) = &arguments.record {
+        let layouts = record::layouts(&fonts)?;
+        std::fs::write(path, layouts).map_err(|error| format!("{path}: {error}"))?;
+    }
     let mut report = Report::default();
     for (name, document) in samples()? {
         for fonts in &fonts {

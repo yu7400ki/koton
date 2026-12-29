@@ -1,0 +1,286 @@
+use super::character_class::CharacterClass;
+
+/// The number of steps in which spaces shrink to fit a line.
+pub(super) const SHRINK_STAGES: usize = 3;
+
+/// The number of steps in which spaces grow to fill a line.
+pub(super) const STRETCH_STAGES: usize = 3;
+
+/// The space between two clusters and how far it can change to adjust a line.
+///
+/// `shrink` and `stretch` hold the greatest change in each stage.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Gap {
+    pub(super) natural: f32,
+    pub(super) shrink: [f32; SHRINK_STAGES],
+    pub(super) stretch: [f32; STRETCH_STAGES],
+}
+
+impl Gap {
+    pub(super) fn scaled(self, font_size: f32) -> Self {
+        Self {
+            natural: self.natural * font_size,
+            shrink: self.shrink.map(|value| value * font_size),
+            stretch: self.stretch.map(|value| value * font_size),
+        }
+    }
+
+    /// Returns this gap with a fixed size.
+    pub(super) fn rigid(self) -> Self {
+        Self {
+            natural: self.natural,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn minimum(&self) -> f32 {
+        self.natural - self.shrink.iter().sum::<f32>()
+    }
+
+    /// Limits shrinking so that the gap stays at least `minimum` wide.
+    pub(super) fn keep(&mut self, minimum: f32) {
+        let mut room = (self.natural - minimum).max(0.0);
+        for value in &mut self.shrink {
+            *value = value.min(room);
+            room -= *value;
+        }
+    }
+}
+
+const HALF: f32 = 1.0 / 2.0;
+const QUARTER: f32 = 1.0 / 4.0;
+const THIRD: f32 = 1.0 / 3.0;
+const EIGHTH: f32 = 1.0 / 8.0;
+
+const SHRINK_MIDDLE_DOT: usize = 0;
+const SHRINK_PUNCTUATION: usize = 1;
+const SHRINK_WESTERN: usize = 2;
+
+const STRETCH_WORD_SPACE: usize = 0;
+const STRETCH_WESTERN: usize = 1;
+const STRETCH_ANY: usize = 2;
+
+/// The greatest growth in ems of a space other than a word space.
+const STRETCH_LIMIT: f32 = 1.0 / 6.0;
+
+/// The natural advance of a word space in ems above which it does not grow
+/// before the other spaces.
+const WORD_SPACE_LIMIT: f32 = HALF;
+const WORD_SPACE: f32 = QUARTER;
+
+impl CharacterClass {
+    /// Returns whether the class has a blank half in its full-width cell.
+    pub(super) fn is_half_body(self) -> bool {
+        matches!(
+            self,
+            Self::Opening | Self::Closing | Self::Comma | Self::FullStop | Self::MiddleDot
+        )
+    }
+
+    /// Returns the distance in ems from the start of the full-width cell to the body.
+    pub(super) fn body_offset(self) -> f32 {
+        match self {
+            Self::Opening => HALF,
+            Self::MiddleDot => QUARTER,
+            _ => 0.0,
+        }
+    }
+
+    pub(super) fn is_space(self) -> bool {
+        matches!(self, Self::IdeographicSpace | Self::WesternSpace)
+    }
+
+    /// Returns the space in ems after a cluster of this class at a line end
+    /// that has room for it.
+    pub(super) fn line_end_space(self) -> f32 {
+        match self {
+            Self::Closing | Self::Comma | Self::FullStop => HALF,
+            Self::MiddleDot => QUARTER,
+            _ => 0.0,
+        }
+    }
+
+    /// Returns the part in ems of a cluster of this class that the ruby of the
+    /// cluster `after` it can cover, or of the one before it.
+    pub(super) fn ruby_overhang(self, after: bool) -> f32 {
+        match self {
+            Self::Kana | Self::Inseparable | Self::IdeographicSpace => HALF,
+            Self::Opening if after => HALF,
+            Self::Closing | Self::Comma | Self::FullStop if !after => HALF,
+            Self::MiddleDot => QUARTER,
+            _ => 0.0,
+        }
+    }
+
+    fn is_japanese_letter(self) -> bool {
+        matches!(self, Self::Kana | Self::Ideograph | Self::UprightDigits)
+    }
+
+    fn is_western(self) -> bool {
+        matches!(
+            self,
+            Self::Western | Self::WesternMark | Self::WesternOpening | Self::WesternClosing
+        )
+    }
+
+    /// Returns whether nothing may come between a cluster of this class and
+    /// the one before it.
+    fn clings_to_previous(self) -> bool {
+        matches!(
+            self,
+            Self::Closing
+                | Self::Comma
+                | Self::FullStop
+                | Self::MiddleDot
+                | Self::Dividing
+                | Self::Hyphen
+        )
+    }
+}
+
+fn natural_gap(before: CharacterClass, after: CharacterClass) -> f32 {
+    use CharacterClass::*;
+    let after_space = match after {
+        Opening => HALF,
+        MiddleDot => QUARTER,
+        _ => 0.0,
+    };
+    match (before, after) {
+        (Opening, MiddleDot) => QUARTER,
+        (Opening, _) => 0.0,
+        (Closing | Comma | FullStop, Closing | Comma | FullStop) => 0.0,
+        (Closing, IdeographicSpace) => 0.0,
+        (Closing, MiddleDot) => QUARTER,
+        (Comma | FullStop, MiddleDot) => HALF + QUARTER,
+        (Closing | Comma | FullStop, _) => HALF,
+        (MiddleDot, MiddleDot) => HALF,
+        (MiddleDot, _) => QUARTER,
+        (IdeographicSpace, Opening) => 0.0,
+        (Dividing, Western) => QUARTER,
+        (Western, _) if after.is_japanese_letter() => QUARTER,
+        (_, Western) if before.is_japanese_letter() => QUARTER,
+        _ => after_space,
+    }
+}
+
+/// Returns the space in ems between clusters of the classes `before` and
+/// `after`, which follow each other on a line.
+pub(super) fn gap_between(before: CharacterClass, after: CharacterClass) -> Gap {
+    use CharacterClass::*;
+    let natural = natural_gap(before, after);
+    let mut gap = Gap {
+        natural,
+        ..Gap::default()
+    };
+
+    let beside_western = natural == QUARTER && (before.is_western() || after.is_western());
+    match (before, after) {
+        (MiddleDot, MiddleDot) | (FullStop, _) | (Comma, MiddleDot) => {}
+        (MiddleDot, _) | (_, MiddleDot) => gap.shrink[SHRINK_MIDDLE_DOT] = natural,
+        _ if beside_western => gap.shrink[SHRINK_WESTERN] = QUARTER - EIGHTH,
+        _ if natural == HALF => gap.shrink[SHRINK_PUNCTUATION] = HALF - QUARTER,
+        _ => {}
+    }
+
+    let fixed = before == Opening
+        || after.clings_to_previous()
+        || (before.is_western() && after.is_western())
+        || before == WesternOpening
+        || after == WesternClosing
+        || (before == FullWidthWestern && after == FullWidthWestern)
+        || (before == Inseparable && after == Inseparable)
+        || after == WesternSpace;
+    if fixed {
+        return gap;
+    }
+    if before == WesternSpace {
+        gap.stretch[STRETCH_WORD_SPACE] = WORD_SPACE_LIMIT - WORD_SPACE;
+        return gap;
+    }
+    if beside_western {
+        gap.stretch[STRETCH_WESTERN] = THIRD - QUARTER;
+    }
+    gap.stretch[STRETCH_ANY] = STRETCH_LIMIT - gap.stretch[STRETCH_WESTERN];
+    gap
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CharacterClass::*;
+    use super::*;
+
+    #[test]
+    fn consecutive_punctuation_shares_its_space() {
+        for (before, after, expected) in [
+            (Closing, Closing, 0.0),
+            (Comma, Opening, HALF),
+            (Closing, Opening, HALF),
+            (Opening, Opening, 0.0),
+            (FullStop, Closing, 0.0),
+            (Closing, FullStop, 0.0),
+            (Closing, MiddleDot, QUARTER),
+            (MiddleDot, Opening, QUARTER),
+            (Dividing, Closing, 0.0),
+            (Dividing, Dividing, 0.0),
+            (IdeographicSpace, Opening, 0.0),
+            (Kana, Opening, HALF),
+            (Closing, Kana, HALF),
+            (Kana, Western, QUARTER),
+            (Western, Ideograph, QUARTER),
+            (Kana, WesternMark, 0.0),
+            (WesternMark, Kana, 0.0),
+            (Kana, WesternOpening, 0.0),
+            (WesternClosing, Kana, 0.0),
+            (Kana, WesternClosing, 0.0),
+            (WesternOpening, Kana, 0.0),
+            (Kana, WesternSpace, 0.0),
+        ] {
+            assert_eq!(
+                gap_between(before, after).natural,
+                expected,
+                "{before:?} {after:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_space_but_a_word_space_grows_more_than_a_sixth_of_an_em() {
+        for (before, after) in [
+            (Kana, Ideograph),
+            (Kana, Western),
+            (Western, Kana),
+            (Closing, Kana),
+            (Kana, Inseparable),
+            (IdeographicSpace, Kana),
+        ] {
+            let growth: f32 = gap_between(before, after).stretch.iter().sum();
+            assert!((growth - 1.0 / 6.0).abs() < 1e-6, "{before:?} {after:?}");
+        }
+        let growth: f32 = gap_between(WesternSpace, Western).stretch.iter().sum();
+        assert_eq!(growth, QUARTER);
+    }
+
+    #[test]
+    fn full_stops_and_joined_marks_keep_their_space() {
+        assert_eq!(gap_between(FullStop, Kana).minimum(), HALF);
+        assert_eq!(gap_between(Comma, Kana).minimum(), QUARTER);
+        assert_eq!(gap_between(Kana, Opening).minimum(), QUARTER);
+        assert_eq!(gap_between(Kana, MiddleDot).minimum(), 0.0);
+        assert_eq!(gap_between(Kana, Western).minimum(), EIGHTH);
+        for (before, after) in [
+            (Inseparable, Inseparable),
+            (Dividing, Dividing),
+            (Western, Western),
+            (Western, WesternMark),
+            (WesternMark, Western),
+            (Kana, FullStop),
+            (Opening, Kana),
+        ] {
+            assert_eq!(
+                gap_between(before, after),
+                Gap::default(),
+                "{before:?} {after:?}"
+            );
+        }
+    }
+}

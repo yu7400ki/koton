@@ -15,13 +15,22 @@
 #![cfg_attr(test, allow(clippy::expect_used, clippy::panic, clippy::unwrap_used))]
 
 mod document;
+mod drawing;
 mod font;
 mod geometry;
+mod layout;
+mod options;
 mod position;
+mod typeset;
 
 pub use document::{Block, Decoration, Document, Emphasis, Image, Paragraph, Run};
+pub use drawing::{
+    Glyph, GlyphRun, Item, Orientation, Painter, PlacedImage, Role, Shape, ShapeKind,
+};
 pub use font::{Axis, Font, FontData, FontError, Variation};
 pub use geometry::{Point, Rect, Size};
+pub use layout::{Layout, LayoutError, Line, Page};
+pub use options::{Frame, LayoutOptions, Metrics, WritingMode};
 pub use position::{PositionRange, TextPosition};
 
 #[cfg(test)]
@@ -33,5 +42,7 @@ mod tests {
     #[test]
     fn public_types_cross_threads() {
         assert_send_sync::<(Document, Font, FontData, FontError)>();
+        assert_send_sync::<(LayoutOptions, Frame, Layout, LayoutError)>();
+        assert_send_sync::<(Page<'_>, Line<'_>, GlyphRun<'_>, Glyph<'_>, Item<'_>)>();
     }
 }

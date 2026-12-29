@@ -4,6 +4,8 @@ use std::sync::Arc;
 use harfrust::Tag;
 use read_fonts::TableProvider;
 
+use crate::typeset::{Measures, ShapingFont};
+
 /// The bytes of a font file.
 #[derive(Clone)]
 pub struct FontData(Arc<dyn AsRef<[u8]> + Send + Sync>);
@@ -57,7 +59,8 @@ struct FontInner {
     variations: Vec<Variation>,
     /// One value for each axis.
     normalized_coords: Vec<i16>,
-    face: harfrust::Font,
+    face: ShapingFont,
+    measures: Measures,
 }
 
 impl fmt::Debug for Font {
@@ -124,13 +127,24 @@ impl Font {
             .collect();
         // A font at the default of all axes has no coordinates.
         normalized_coords.resize(face.axes().iter().count(), 0);
+        let face = ShapingFont::new(face);
+        let measures = Measures::new(&face);
         Self(Arc::new(FontInner {
             data,
             index,
             variations,
             normalized_coords,
             face,
+            measures,
         }))
+    }
+
+    pub(crate) fn face(&self) -> &ShapingFont {
+        &self.0.face
+    }
+
+    pub(crate) fn measures(&self) -> &Measures {
+        &self.0.measures
     }
 
     pub fn data(&self) -> &[u8] {
@@ -284,7 +298,7 @@ mod tests {
 
     #[test]
     fn a_font_that_ends_in_a_required_table_is_an_error() {
-        for length in [16, 64, 256, 512, 1024] {
+        for length in [16, 64, 128, 256, 512, 1024] {
             Font::from_data(COMPLETE[..length].to_vec(), 0).expect_err("the tables are cut");
         }
     }

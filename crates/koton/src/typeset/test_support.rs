@@ -1,0 +1,205 @@
+//! Helpers of the unit tests.
+
+use harfrust::{Direction, ShaperFont};
+use read_fonts::types::GlyphId;
+
+use crate::document::{Document, Paragraph};
+use crate::drawing::{GlyphRun, Item, Orientation, PlacedGlyph, Role};
+use crate::font::Font;
+use crate::layout::{Layout, Page};
+use crate::options::{Frame, LayoutOptions, WritingMode};
+use crate::position::TextPosition;
+
+use super::line_break::LineRange;
+use super::shape::shape_with_direction;
+
+const SERIF: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSerif-Regular.otf");
+const SANS: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSans-Regular.otf");
+
+pub(crate) const TEST_FONT_SIZE: f32 = 16.0;
+pub(crate) const TEST_LINE_HEIGHT: f32 = 24.0;
+pub(crate) const TEST_ANNOTATION_EXTENT: f32 = 8.0;
+pub(crate) const TEST_ANNOTATION_BAND: f32 = 16.0;
+pub(crate) const TEST_COLUMN_WIDTH: f32 = 16.0;
+pub(crate) const TEST_BODY_ASCENDER: f32 = 14.08;
+pub(crate) const TEST_BODY_DESCENDER: f32 = -1.92;
+pub(crate) const TEST_ANNOTATION_ASCENDER: f32 = 7.04;
+pub(crate) const TEST_ANNOTATION_DESCENDER: f32 = -0.96;
+
+pub(crate) fn test_font() -> Font {
+    Font::from_data(SERIF, 0).expect("the serif font loads")
+}
+
+pub(crate) fn test_fonts() -> [Font; 2] {
+    [
+        test_font(),
+        Font::from_data(SANS, 0).expect("the sans font loads"),
+    ]
+}
+
+/// Returns the left, top, right, and bottom of the ink of a glyph drawn
+/// upright at the origin, with y growing downward.
+pub(crate) fn glyph_ink(font: &Font, glyph_id: u32, font_size: f32) -> [f32; 4] {
+    let ink = ShaperFont::new(font.face())
+        .glyph_extents(GlyphId::new(glyph_id))
+        .expect("glyph has an outline");
+    let scale = font_size / f32::from(font.face().units_per_em());
+    [
+        ink.x_bearing as f32 * scale,
+        -ink.y_bearing as f32 * scale,
+        (ink.x_bearing + ink.width) as f32 * scale,
+        -(ink.y_bearing + ink.height) as f32 * scale,
+    ]
+}
+
+pub(crate) fn glyph_h_advance(font: &Font, glyph_id: u32, font_size: f32) -> f32 {
+    let shaper = ShaperFont::new(font.face());
+    let scale = font_size / f32::from(font.face().units_per_em());
+    shaper.default_glyph_h_advance(GlyphId::new(glyph_id)) as f32 * scale
+}
+
+/// Returns the advances of the glyphs of `text` in a horizontal line.
+pub(crate) fn horizontal_advances(font: &Font, text: &str, font_size: f32) -> Vec<f32> {
+    shape_with_direction(font.face(), text, font_size, Direction::LeftToRight)
+        .iter()
+        .map(|glyph| glyph.advance)
+        .collect()
+}
+
+/// The conditions of a layout into pages.
+#[derive(Debug, Clone)]
+pub(crate) struct PageOptions {
+    pub(crate) page_width: f32,
+    pub(crate) page_height: f32,
+    pub(crate) font_size: f32,
+    pub(crate) line_height: f32,
+    pub(crate) direction: WritingMode,
+}
+
+impl PageOptions {
+    pub(crate) fn options(&self) -> LayoutOptions {
+        LayoutOptions::new(self.font_size).with_line_height(self.line_height)
+    }
+
+    pub(crate) fn frame(&self) -> Frame {
+        Frame::page(self.direction, self.page_width, self.page_height)
+    }
+}
+
+pub(crate) fn horizontal_options(page_width: f32, page_height: f32) -> PageOptions {
+    PageOptions {
+        page_width,
+        page_height,
+        font_size: TEST_FONT_SIZE,
+        line_height: TEST_LINE_HEIGHT,
+        direction: WritingMode::HorizontalTb,
+    }
+}
+
+pub(crate) fn vertical_options(page_width: f32, page_height: f32) -> PageOptions {
+    PageOptions {
+        direction: WritingMode::VerticalRl,
+        ..horizontal_options(page_width, page_height)
+    }
+}
+
+/// The glyphs of a page, divided by their roles.
+#[derive(Debug)]
+pub(crate) struct PageGlyphs {
+    pub(crate) start: TextPosition,
+    pub(crate) body: RoleGlyphs,
+    pub(crate) ruby: RoleGlyphs,
+    pub(crate) emphasis: RoleGlyphs,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct RoleGlyphs {
+    /// It is 0 without glyphs.
+    pub(crate) font_size: f32,
+    pub(crate) upright: Vec<PlacedGlyph>,
+    pub(crate) rotated: Vec<PlacedGlyph>,
+}
+
+pub(crate) fn placed_glyphs(run: &GlyphRun<'_>) -> Vec<PlacedGlyph> {
+    run.glyphs()
+        .map(|glyph| PlacedGlyph {
+            glyph_id: glyph.id(),
+            x: glyph.origin().x,
+            y: glyph.origin().y,
+        })
+        .collect()
+}
+
+pub(crate) fn page_glyphs(page: Page<'_>) -> PageGlyphs {
+    let mut glyphs = PageGlyphs {
+        start: page.range().start(),
+        body: RoleGlyphs::default(),
+        ruby: RoleGlyphs::default(),
+        emphasis: RoleGlyphs::default(),
+    };
+    for item in page.items() {
+        let Item::Glyphs(run) = item else {
+            panic!("{item:?} is not a run of glyphs");
+        };
+        let role = match run.role() {
+            Role::Body => &mut glyphs.body,
+            Role::Ruby => &mut glyphs.ruby,
+            Role::Emphasis => &mut glyphs.emphasis,
+        };
+        role.font_size = run.size();
+        match run.orientation() {
+            Orientation::Upright => role.upright = placed_glyphs(&run),
+            Orientation::Sideways => role.rotated = placed_glyphs(&run),
+        }
+    }
+    glyphs
+}
+
+pub(crate) fn layout_pages(
+    font: &Font,
+    document: &Document,
+    options: &PageOptions,
+) -> Vec<PageGlyphs> {
+    let layout = Layout::new(document, font, &options.options(), options.frame());
+    let layout = layout.expect("the layout succeeds");
+    layout.pages().map(page_glyphs).collect()
+}
+
+pub(crate) fn layout_runs(
+    font: &Font,
+    paragraph: Paragraph,
+    options: PageOptions,
+) -> Vec<PageGlyphs> {
+    layout_pages(font, &Document::from_iter([paragraph.into()]), &options)
+}
+
+pub(crate) fn layout_paragraphs(
+    font: &Font,
+    paragraphs: &[&str],
+    page_width: f32,
+    page_height: f32,
+) -> Vec<PageGlyphs> {
+    let options = horizontal_options(page_width, page_height);
+    layout_pages(font, &paragraph_document(paragraphs), &options)
+}
+
+pub(crate) fn paragraph_document(paragraphs: &[&str]) -> Document {
+    let paragraphs = paragraphs.iter().map(|&text| Paragraph::from(text));
+    paragraphs.map(Into::into).collect()
+}
+
+/// Returns the block and the offset at which each page starts.
+pub(crate) fn page_starts(pages: &[PageGlyphs]) -> Vec<(usize, usize)> {
+    pages
+        .iter()
+        .map(|page| (page.start.block, page.start.offset))
+        .collect()
+}
+
+pub(crate) fn line_text<'a>(text: &'a str, lines: &[LineRange], index: usize) -> &'a str {
+    let start = lines[index].start_byte;
+    let end = lines
+        .get(index + 1)
+        .map_or(text.len(), |next| next.start_byte);
+    &text[start..end]
+}

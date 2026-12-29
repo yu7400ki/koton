@@ -1,0 +1,24 @@
+//! The composition of paragraphs into lines.
+//!
+//! Lines are composed from the start of the first line, without regard to
+//! their place on a page. [`crate::layout`] puts them there.
+
+mod annotation;
+mod character_class;
+mod cluster;
+mod font;
+mod line;
+mod line_break;
+mod orientation;
+#[cfg(test)]
+mod random_text_tests;
+mod shape;
+mod spacing;
+#[cfg(test)]
+pub(crate) mod test_support;
+
+pub(crate) use annotation::LineGlyph;
+pub(crate) use font::Measures;
+pub(crate) use line_break::{break_paragraph, line_segmenter};
+pub(crate) use orientation::GlyphPlacement;
+pub(crate) use shape::ShapingFont;

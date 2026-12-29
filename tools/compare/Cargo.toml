@@ -9,6 +9,7 @@ publish = false
 [workspace]
 
 [dependencies]
+koton = { path = "../../crates/koton" }
 serde_json = "1.0.154"
 
 # The registry does not have this crate. `cargo xtask compare` patches in its path.

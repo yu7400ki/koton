@@ -16,6 +16,10 @@ impl Length {
         Self(value.to_bits())
     }
 
+    pub fn value(self) -> f32 {
+        f32::from_bits(self.0)
+    }
+
     /// Returns the next longer length.
     pub fn next(self) -> Self {
         Self(self.0 + 1)
