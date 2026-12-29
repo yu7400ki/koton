@@ -176,11 +176,7 @@ impl Font {
     }
 
     pub fn has_glyph(&self, character: char) -> bool {
-        self.0
-            .face
-            .charmap()
-            .map_unicode(character)
-            .is_some_and(|glyph| glyph.to_u32() != 0)
+        self.0.face.charmap().map_unicode(character).is_some()
     }
 
     /// Returns what the layout does in place of the glyphs and values that the font lacks.

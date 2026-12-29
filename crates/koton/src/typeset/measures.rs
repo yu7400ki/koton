@@ -166,7 +166,6 @@ impl ShapingFont {
     /// Returns the glyph of `character` and its ink, or `None` when it has none.
     pub(super) fn ink_of(&self, character: char) -> Option<(u32, Ink)> {
         let glyph = self.charmap().map_unicode(character)?.to_u32();
-        (glyph != 0).then_some(())?;
         Some((glyph, self.ink(glyph)?))
     }
 }
