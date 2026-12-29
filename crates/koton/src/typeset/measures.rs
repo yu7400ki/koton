@@ -234,7 +234,10 @@ impl Font {
         (x, y): (f32, f32),
         font_size: f32,
     ) -> (f32, f32) {
-        if self.measures().has_vertical_forms {
+        let nominal = self.face().charmap().map_unicode(character);
+        // Shaping replaces a character by its vertical presentation form when the font has one.
+        let is_substituted = nominal.is_none_or(|nominal| nominal.to_u32() != glyph_id);
+        if self.measures().has_vertical_forms || is_substituted {
             return (0.0, 0.0);
         }
         if is_small_kana(character) {

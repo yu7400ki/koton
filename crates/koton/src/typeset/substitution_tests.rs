@@ -157,6 +157,7 @@ fn a_font_lists_what_it_lacks() {
         (minimal!("only-em-dash"), &[Dash]),
         (minimal!("no-vertical-forms"), &[VerticalForms]),
         (minimal!("only-vrt2"), &[VerticalForms]),
+        (minimal!("vertical-punctuation"), &[VerticalForms]),
         (minimal!("no-vertical-metrics"), &[VerticalMetrics]),
         (minimal!("tall-line"), &[LineMetrics]),
         (minimal!("no-line"), &[LineMetrics]),
@@ -519,6 +520,23 @@ fn vertical_forms_stand_in_for_those_that_the_font_lacks() {
         let complete = draw(&minimal!("complete"), "あ、っ", HorizontalTb);
         assert_eq!(draw(&font, "あ、っ", HorizontalTb), complete);
     }
+}
+
+#[test]
+fn the_characters_for_vertical_punctuation_are_not_moved() {
+    let (font, complete) = (minimal!("vertical-punctuation"), minimal!("complete"));
+    for paragraph in [
+        Paragraph::from("あ、あ。あ"),
+        Paragraph::new().ruby("山川", "あ、か。"),
+    ] {
+        assert_eq!(
+            draw(&font, paragraph.clone(), VerticalRl),
+            draw(&complete, paragraph, VerticalRl)
+        );
+    }
+    // The font has no other vertical forms.
+    let drawn = draw(&font, "あっ", VerticalRl);
+    assert_ink(&drawn[1], VerticalRl, (133.0, 183.0), (10.0, 70.0));
 }
 
 #[test]

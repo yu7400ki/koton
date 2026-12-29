@@ -224,6 +224,7 @@ def build_minimal(
     name: str,
     *,
     without: tuple[int, ...] = (),
+    added: dict[int, str] | None = None,
     changed: dict[str, Glyph] | None = None,
     features: tuple[str, ...] = (DASH_LIGATURE, HALF_WIDTH_DIGITS, VERTICAL_FORMS),
     vertical_metrics: bool = True,
@@ -233,8 +234,9 @@ def build_minimal(
     builder = FontBuilder(EM, isTTF=True)
     builder.setupHead(unitsPerEm=EM, created=TIMESTAMP, modified=TIMESTAMP)
     builder.setupGlyphOrder(list(glyphs))
+    characters = CHARACTERS | (added or {})
     builder.setupCharacterMap(
-        {code: glyph for code, glyph in CHARACTERS.items() if code not in without}
+        {code: glyph for code, glyph in characters.items() if code not in without}
     )
     outlines = {}
     for glyph, (_, ink) in glyphs.items():
@@ -348,6 +350,11 @@ def build_all_minimal() -> None:
         ),
         "no-vertical-forms": build_minimal(
             "no-vertical-forms", features=(DASH_LIGATURE, HALF_WIDTH_DIGITS)
+        ),
+        "vertical-punctuation": build_minimal(
+            "vertical-punctuation",
+            added={0xFE11: "comma.vert", 0xFE12: "period.vert"},
+            features=(DASH_LIGATURE, HALF_WIDTH_DIGITS),
         ),
         "only-vrt2": build_minimal(
             "only-vrt2",
