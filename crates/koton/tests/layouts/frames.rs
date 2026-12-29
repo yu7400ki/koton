@@ -1,5 +1,6 @@
 //! What holds for the lines and the images of every frame.
 
+use icu_segmenter::GraphemeClusterSegmenter;
 use koton::{
     Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions,
     LineAdjustment, Paragraph, Point, PositionRange, Rect, TextAlignment, TextOrientation,
@@ -312,6 +313,55 @@ fn a_grid_holds_the_given_numbers_of_lines_and_characters() {
             assert_eq!(last.offset, line.len(), "{context}");
         }
     }
+}
+
+#[test]
+fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
+    let mut random = Random::new(17);
+    let fonts = fonts();
+    let mut hanging = 0;
+    for index in 0..1000 {
+        let options = random.options();
+        let font_size = options.font_size();
+        let document = random.document(font_size);
+        let (name, font) = &fonts[index % 2];
+        let characters = 1 + random.below(20) as u32;
+        let grids = MODES.map(|mode| Frame::grid(mode, characters, 10));
+        for frame in random.frames(font_size).into_iter().chain(grids) {
+            let layout = lay_out(&document, font, &options, frame);
+            let context = format!("document {index}, {name}, {options:?}, {frame:?}");
+            let mode = frame.writing_mode();
+            let along = |rect: Rect| match mode {
+                WritingMode::HorizontalTb => rect.right,
+                WritingMode::VerticalRl => rect.bottom,
+            };
+            let size = layout.page_size();
+            let page_end = match mode {
+                WritingMode::HorizontalTb => size.width,
+                WritingMode::VerticalRl => size.height,
+            };
+            if page_end < font_size {
+                continue;
+            }
+            for line in layout.lines() {
+                let text = document.text(line.range());
+                let boundaries = GraphemeClusterSegmenter::new().segment_str(text.trim());
+                let end = along(line.rect());
+                // One character can be longer than the page.
+                assert!(
+                    end <= page_end + 0.011 * font_size || boundaries.count() <= 2,
+                    "{context}: {text:?} ends at {end}"
+                );
+                let has_place =
+                    options.hanging_punctuation() && options.alignment() == TextAlignment::Justify;
+                let line_end = page_end - font_size / 2.0;
+                if has_place && end > line_end + 0.1 * font_size && text.ends_with(['、', '。']) {
+                    hanging += 1;
+                }
+            }
+        }
+    }
+    assert!(hanging > 100, "{hanging} lines end with a hanging mark");
 }
 
 #[test]

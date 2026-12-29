@@ -6,7 +6,7 @@ use crate::document::{Document, Image};
 use crate::drawing::{Orientation, PlacedGlyph, Role, Shape, Strand};
 use crate::font::Font;
 use crate::geometry::Rect;
-use crate::options::{Frame, LayoutOptions, Metrics, WritingMode};
+use crate::options::{Frame, LayoutOptions, LineRoom, Metrics, WritingMode};
 use crate::position::TextPosition;
 use crate::typeset::{ComposedParagraph, GlyphPlacement, LineGlyph};
 
@@ -27,6 +27,7 @@ pub(super) fn check_count(count: usize, limit: usize) -> Result<(), LayoutError>
 pub(super) struct LayoutBuilder {
     frame: Frame,
     metrics: Metrics,
+    room: LineRoom,
     places: Places,
     strands: Strands,
     shapes: Vec<Shape>,
@@ -39,11 +40,12 @@ pub(super) struct LayoutBuilder {
 }
 
 impl LayoutBuilder {
-    pub(super) fn new(frame: Frame, metrics: Metrics) -> Self {
+    pub(super) fn new(frame: Frame, metrics: Metrics, room: LineRoom) -> Self {
         Self {
             frame,
             metrics,
-            places: Places::new(frame, metrics),
+            room,
+            places: Places::new(frame, metrics, room.length),
             strands: Strands::default(),
             shapes: Vec::new(),
             lines: Vec::new(),
@@ -139,13 +141,14 @@ impl LayoutBuilder {
         options: &LayoutOptions,
     ) -> LayoutInner {
         self.page_starts.push(self.lines.len());
+        let place_count = self.places.taken();
         LayoutInner {
             document: document.clone(),
             options: options.clone(),
             frame: self.frame,
             metrics: self.metrics,
             fonts: vec![font.clone()],
-            page_size: self.frame.page_size(&self.metrics, self.places.taken()),
+            page_size: self.frame.page_size(self.room, &self.metrics, place_count),
             lines: self.lines,
             page_starts: self.page_starts,
             strands: self.strands.finish(),

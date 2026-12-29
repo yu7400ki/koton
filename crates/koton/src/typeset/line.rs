@@ -15,6 +15,11 @@ use crate::options::LineAdjustment;
 /// The part of an em that inexact sums of widths can differ by.
 const TOLERANCE: f32 = 0.01;
 
+/// Returns the number of whole ems in `length`.
+pub(crate) fn whole_ems(length: f32, font_size: f32) -> f32 {
+    (length / font_size + TOLERANCE).floor()
+}
+
 /// The length that lines are composed to.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Measure {
@@ -26,7 +31,7 @@ impl Measure {
     /// Returns the measure for `limit`, which is a whole number of ems when at
     /// least one fits.
     pub(crate) fn new(limit: f32, font_size: f32) -> Self {
-        let ems = (limit / font_size + TOLERANCE).floor();
+        let ems = whole_ems(limit, font_size);
         Self {
             length: if ems < 1.0 { limit } else { ems * font_size },
             font_size,
@@ -63,8 +68,9 @@ impl Default for Justification {
     /// Returns the justification of the default options.
     fn default() -> Self {
         let options = crate::options::LayoutOptions::new(1.0);
+        let room = crate::options::Frame::continuous(f32::MAX).line_room(&options);
         options
-            .justification()
+            .justification(room)
             .expect("lines end at the same place")
     }
 }

@@ -137,9 +137,7 @@ fn assert_valid_continuous_layout(document: &Document, layout: &Layout) {
         let rect = line.rect();
         assert!(rect.top > previous_top, "the lines go down");
         assert!(rect.top >= metrics.annotation_band && rect.bottom <= size.height + 0.01);
-        // A mark that hangs after the line is one character wide.
-        let limit = PAGE_WIDTH + FONT_SIZE;
-        assert!(rect.left == 0.0 && (0.0..=limit).contains(&rect.right));
+        assert!(rect.left == 0.0 && (0.0..=PAGE_WIDTH).contains(&rect.right));
         previous_top = rect.top;
     }
 

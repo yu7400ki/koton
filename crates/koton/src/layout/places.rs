@@ -13,6 +13,7 @@ const CONTINUOUS_IMAGE_LIMIT: f32 = 3.0;
 pub(super) struct Places {
     frame: Frame,
     metrics: Metrics,
+    line_length: f32,
     /// It is `None` on a continuous surface.
     per_page: Option<usize>,
     /// The number of places that are taken on the current page.
@@ -22,10 +23,11 @@ pub(super) struct Places {
 }
 
 impl Places {
-    pub(super) fn new(frame: Frame, metrics: Metrics) -> Self {
+    pub(super) fn new(frame: Frame, metrics: Metrics, line_length: f32) -> Self {
         Self {
             frame,
             metrics,
+            line_length,
             per_page: frame.places_per_page(&metrics),
             taken: 0,
             ends_with_line: false,
@@ -59,7 +61,7 @@ impl Places {
     /// the image. `is_last` states whether neither a line nor an image follows.
     pub(super) fn take_image(&mut self, size: Option<Size>, is_last: bool) -> (usize, Rect) {
         let mode = self.frame.writing_mode();
-        let line_length = self.frame.line_length(&self.metrics);
+        let line_length = self.line_length;
         let limit = match self.per_page {
             Some(count) => self.region_end(count, is_last),
             None => CONTINUOUS_IMAGE_LIMIT * line_length,
@@ -98,7 +100,7 @@ impl Places {
         let sides = match mode {
             WritingMode::HorizontalTb => (from, from + across),
             WritingMode::VerticalRl => {
-                let right = self.frame.page_size(&self.metrics, 0).width - from;
+                let right = self.frame.extent_across(&self.metrics, 0) - from;
                 (right - across, right)
             }
         };
@@ -162,11 +164,7 @@ impl Places {
     fn region_end(&self, next: usize, is_last: bool) -> f32 {
         match self.per_page {
             Some(per_page) if next >= per_page => {
-                let size = self.frame.page_size(&self.metrics, 0);
-                let page_extent = match self.frame.writing_mode() {
-                    WritingMode::HorizontalTb => size.height,
-                    WritingMode::VerticalRl => size.width,
-                };
+                let page_extent = self.frame.extent_across(&self.metrics, 0);
                 self.metrics.extent_of_places(per_page).min(page_extent)
             }
             None if is_last => self.metrics.extent_of_places(next),
