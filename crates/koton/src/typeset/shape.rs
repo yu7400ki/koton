@@ -375,6 +375,25 @@ mod tests {
     }
 
     #[test]
+    fn western_characters_are_kerned() {
+        for font in test_fonts() {
+            for text in ["AV", "かAVか", "Aかか、V"] {
+                let glyphs = shape_with_direction(font.face(), text, 1.0, Direction::LeftToRight);
+                let advances: f32 = glyphs.iter().map(|glyph| glyph.advance).sum();
+                let nominal = text.chars().map(|character| {
+                    let glyph = font.face().charmap().map_unicode(character).unwrap();
+                    let metrics = font.face().tables().hmtx().unwrap();
+                    f32::from(metrics.advance(GlyphId::new(glyph.into())).unwrap()) / 1000.0
+                });
+                let kerning = advances - nominal.sum::<f32>();
+                let is_kerned = text.contains("AV");
+                assert_eq!(kerning < -0.01, is_kerned, "{text}: {kerning}");
+                assert!(kerning < 1e-4, "{text}: {kerning}");
+            }
+        }
+    }
+
+    #[test]
     fn shaping_does_not_depend_on_earlier_texts() {
         let texts = ["す、AV", "AVす、", "かき", "トムWAVE", "AV", "fi", "ト"];
         let shapes = |font: &ShapingFont, text: &str| -> Vec<(u32, f32)> {
