@@ -1,0 +1,15 @@
+[package]
+name = "koton"
+description = "Japanese text layout with ruby, emphasis marks, and vertical writing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["japanese", "typesetting", "layout", "vertical", "ruby"]
+categories = ["text-processing"]
+include = ["/src", "/examples"]
+
+[lints]
+workspace = true

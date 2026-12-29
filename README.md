@@ -1,1 +1,11 @@
-# Koton
+# koton
+
+koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library.
+
+## Status
+
+koton is under development. There is no release, and the API changes without notice.
+
+## License
+
+koton is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT License](LICENSE-MIT) at your option.
