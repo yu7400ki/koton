@@ -2,13 +2,16 @@ package me.yu7400ki.koton.pager
 
 import android.view.ViewConfiguration
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -16,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -29,6 +33,8 @@ import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -493,39 +499,76 @@ class ReaderPagerInputTest : ReaderPagerTest() {
         assertEquals(listOf("1"), places())
     }
 
-    private fun assertKeysKeepTheFocusInThePage(beyondViewportPageCount: Int) {
+    /** Moves the focus by keys from each side of page 3, whose controls are inside of [container]. */
+    private fun assertKeysKeepTheFocusInThePage(beyondViewportPageCount: Int, container: @Composable () -> Modifier) {
         lateinit var inputModes: InputModeManager
         val state = newState(initialPage = 3)
+        var pagerHasFocus = false
         composeRule.setContent {
             inputModes = LocalInputModeManager.current
-            ReaderPager(state, beyondViewportPageCount = beyondViewportPageCount) { page ->
-                Box(Modifier.fillMaxSize().testTag("page $page")) {
-                    Control("left of $page", Modifier.align(Alignment.CenterStart)) {}
-                    Control("right of $page", Modifier.align(Alignment.CenterEnd)) {}
+            ReaderPager(
+                state = state,
+                modifier = Modifier.onFocusChanged { pagerHasFocus = it.hasFocus },
+                direction = direction,
+                beyondViewportPageCount = beyondViewportPageCount
+            ) { page ->
+                Box(Modifier.fillMaxSize().testTag("page $page").then(container())) {
+                    Box(Modifier.fillMaxSize()) {
+                        Control("left of $page", Modifier.align(Alignment.CenterStart)) {}
+                        Control("right of $page", Modifier.align(Alignment.CenterEnd)) {}
+                    }
                 }
             }
         }
         composeRule.runOnIdle { inputModes.requestInputMode(InputMode.Keyboard) }
 
-        composeRule.onNodeWithText("right of 3").requestFocus()
-        composeRule.onNodeWithText("right of 3").performKeyInput { pressKey(Key.DirectionLeft) }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("left of 3").assertIsFocused()
-
-        for ((side, key) in listOf("left" to Key.DirectionLeft, "right" to Key.DirectionRight, "right" to Key.Tab)) {
+        fun press(side: String, press: KeyInjectionScope.() -> Unit) {
             composeRule.onNodeWithText("$side of 3").requestFocus()
-            composeRule.onNodeWithText("$side of 3").performKeyInput { pressKey(key) }
+            composeRule.onNodeWithText("$side of 3").performKeyInput(press)
             composeRule.waitForIdle()
-            assertEquals(3, state.currentPage)
-            assertShown("page 3")
+        }
+
+        for (order in PageDirection.entries) {
+            direction = order
+            composeRule.waitForIdle()
+            press("right") { pressKey(Key.DirectionLeft) }
+            composeRule.onNodeWithText("left of 3").assertIsFocused()
+
+            val keys =
+                listOf<Triple<String, String, KeyInjectionScope.() -> Unit>>(
+                    Triple("left", "left", { pressKey(Key.DirectionLeft) }),
+                    Triple("right", "right", { pressKey(Key.DirectionRight) }),
+                    Triple("right", "tab", { pressKey(Key.Tab) }),
+                    Triple("left", "shift + tab", { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } })
+                )
+            for ((side, key, press) in keys) {
+                press(side, press)
+                for (page in listOf(2, 4)) {
+                    for (control in listOf("left of $page", "right of $page")) {
+                        val focused = composeRule.onAllNodes(hasText(control) and isFocused()).fetchSemanticsNodes()
+                        assertTrue("$order, $key: $control has the focus", focused.isEmpty())
+                    }
+                }
+                assertTrue("$order, $key: nothing has the focus", pagerHasFocus)
+                assertEquals(3, state.currentPage)
+                assertShown("page 3")
+            }
         }
     }
 
     @Test
-    fun keysDoNotMoveTheFocusToTheControlsOfAnotherPage() = assertKeysKeepTheFocusInThePage(0)
+    fun keysDoNotMoveTheFocusToTheControlsOfAnotherPage() = assertKeysKeepTheFocusInThePage(0) { Modifier }
 
     @Test
-    fun keysDoNotMoveTheFocusToTheControlsOfAComposedNeighbor() = assertKeysKeepTheFocusInThePage(1)
+    fun keysDoNotMoveTheFocusToTheControlsOfAComposedNeighbor() = assertKeysKeepTheFocusInThePage(1) { Modifier }
+
+    @Test
+    fun keysDoNotMoveTheFocusToTheGroupOfAComposedNeighbor() =
+        assertKeysKeepTheFocusInThePage(1) { Modifier.focusGroup() }
+
+    @Test
+    fun keysDoNotMoveTheFocusToTheScrollingPartOfAComposedNeighbor() =
+        assertKeysKeepTheFocusInThePage(1) { Modifier.verticalScroll(rememberScrollState()) }
 
     @Test
     fun pagesReceiveEveryGestureAndKeyWhileTheUserCannotTurnThem() {
