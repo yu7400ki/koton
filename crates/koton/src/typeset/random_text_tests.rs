@@ -171,7 +171,7 @@ fn check_rubies(
             let step = pair[1] - pair[0];
             assert!((step - ruby[1] + ruby[0]).abs() < TOLERANCE, "{context}");
             assert!(
-                (RUBY_EM - TOLERANCE..3.0 * RUBY_EM + TOLERANCE).contains(&step),
+                step >= RUBY_EM - TOLERANCE,
                 "{context}: ruby characters are {step} apart"
             );
         }
@@ -210,7 +210,8 @@ fn check_rubies(
     );
 }
 
-/// Checks that ruby that fits its base leaves the same space at both ends.
+/// Checks that ruby that fits its base leaves the same space at both ends, which is half of the
+/// one between its characters or one ruby character at most.
 ///
 /// Bases that a line divides or that end with a space or a mark that may hang
 /// are left out.
@@ -262,6 +263,15 @@ fn check_ruby_ends(
             (before - after).abs() < TOLERANCE,
             "{context}: ruby leaves {before} before it and {after} after it"
         );
+        if starts.len() > 1 {
+            // The ratio of JLREQ 3.3.6.
+            let half = (base_end - base_start - ruby.extent) / (2 * starts.len()) as f32;
+            let expected = half.min(RUBY_EM);
+            assert!(
+                (before - expected).abs() < TOLERANCE,
+                "{context}: ruby leaves {before} before it instead of {expected}"
+            );
+        }
     }
 }
 

@@ -28,9 +28,8 @@ pub(super) struct Ruby {
     openings: Vec<usize>,
 }
 
-/// The number of ruby characters by which the characters of ruby may stand
-/// apart.
-const MAX_RUBY_SPACE: f32 = 2.0;
+/// The greatest space in ruby characters at each end of ruby whose characters stand apart.
+const RUBY_EDGE_LIMIT: f32 = 1.0;
 
 /// Returns `value`, or the nearer of 0 and `max` when it is not between them.
 ///
@@ -68,10 +67,17 @@ impl Ruby {
     }
 
     /// Returns the space at each opening that spreads the ruby over a base of
-    /// the length `base`, with at least half of it left at both ends.
+    /// the length `base`. The space at both ends is half as wide, up to a limit.
     pub(super) fn space_over(&self, base: f32, ruby_em: f32) -> f32 {
-        let space = (base - self.extent) / (self.openings.len() + 1) as f32;
-        between_zero_and(MAX_RUBY_SPACE * ruby_em, space)
+        let rest = base - self.extent;
+        let openings = self.openings.len() as f32;
+        let space = rest / (openings + 1.0);
+        let edge = RUBY_EDGE_LIMIT * ruby_em;
+        if space / 2.0 > edge && !self.openings.is_empty() {
+            (rest - 2.0 * edge) / openings
+        } else {
+            space.max(0.0)
+        }
     }
 
     /// Returns the length that `space` at each opening adds to the ruby.
@@ -710,16 +716,16 @@ mod tests {
     }
 
     #[test]
-    fn spread_ruby_characters_are_two_ruby_characters_apart_at_most() {
+    fn short_ruby_starts_one_ruby_character_after_its_base_at_most() {
         assert_starts(
             Paragraph::new().ruby("漢字漢字漢", "かき"),
             &[0.0, 16.0, 32.0, 48.0, 64.0],
-            &[24.0, 48.0],
+            &[8.0, 64.0],
         );
         assert_starts(
             Paragraph::new().ruby("漢字漢字漢字漢", "かきく"),
             &[0.0, 16.0, 32.0, 48.0, 64.0, 80.0, 96.0],
-            &[28.0, 52.0, 76.0],
+            &[8.0, 52.0, 96.0],
         );
     }
 
@@ -895,11 +901,11 @@ mod tests {
         for font in test_fonts() {
             for vertical in [false, true] {
                 for (ruby, space) in [
-                    ("●●", 16.0),
+                    ("●●", 32.0),
                     ("○○○", 40.0 / 3.0),
-                    ("××", 16.0),
-                    ("・・", 16.0),
-                    ("﹅﹅", 16.0),
+                    ("××", 32.0),
+                    ("・・", 32.0),
+                    ("﹅﹅", 32.0),
                 ] {
                     let origins = ruby_origins(&font, "漢字漢字", ruby, vertical);
                     assert_eq!(origins.len(), ruby.chars().count(), "{ruby}");
