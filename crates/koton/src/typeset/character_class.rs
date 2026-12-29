@@ -168,11 +168,6 @@ pub(super) fn is_unit_of_number(before: Option<char>, character: char) -> bool {
     is_unit(character) && before.is_some_and(is_digit)
 }
 
-/// Returns whether `character` is the symbol of a unit after a digit of half width.
-pub(super) fn is_unit_of_western_number(before: Option<char>, character: char) -> bool {
-    is_unit(character) && before.is_some_and(|before| before.is_ascii_digit())
-}
-
 fn is_full_width_western(character: char) -> bool {
     matches!(character, '０'..='９' | 'Ａ'..='Ｚ' | 'ａ'..='ｚ')
 }
@@ -196,7 +191,9 @@ pub(super) fn classify(
         '”' | '’' if before.is_some_and(is_japanese_width) => Closing,
         '“' | '”' | '‘' | '’' => WesternMark,
         '\u{3000}' => IdeographicSpace,
-        _ if is_unit_of_western_number(before, character) => WesternMark,
+        _ if is_unit(character) && before.is_some_and(|before| before.is_ascii_digit()) => {
+            WesternMark
+        }
         // The ink of the vertical glyph fills more than the middle of the em box.
         '；' if mode == WritingMode::VerticalRl => Hyphen,
         _ if OPENING.contains(character) => Opening,
@@ -331,6 +328,10 @@ mod tests {
             }
             assert!(is_unit_of_number(Some('５'), unit), "{unit}");
             assert!(!is_unit_of_number(Some('a'), unit), "{unit}");
+        }
+        for prime in "′″‴".chars() {
+            let class = classify(prime, Some('５'), None, WritingMode::HorizontalTb);
+            assert_eq!(class, CharacterClass::Symbol);
         }
         assert!(!is_unit_of_number(Some('5'), '年'));
         assert!(!is_unit_of_number(Some('5'), '\u{337B}'));

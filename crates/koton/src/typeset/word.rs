@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::character_class::{is_japanese_width, is_unit_of_western_number, is_western};
+use super::character_class::{is_japanese_width, is_unit_of_number, is_western};
 
 /// How characters stand in a vertical line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +68,7 @@ pub(super) fn oriented_parts(
             continue;
         }
         let before = next.checked_sub(1).map(|index| characters[index]);
-        let is_quantity = is_unit_of_western_number(before, characters[next]);
+        let is_quantity = is_unit_of_number(before, characters[next]);
         let is_sideways = match parts.last() {
             Some(number) if is_quantity => number.orientation == Orientation::Sideways,
             _ => is_sideways[next],
@@ -338,6 +338,10 @@ mod tests {
             // The fraction stands upright by its Unicode property.
             ("½の", "½の"),
             ("５㎏", "５㎏"),
+            ("１０°の", "１０°の"),
+            ("５′３０″の", "５′３０″の"),
+            ("１０\u{2034}", "１０\u{2034}"),
+            ("Ａ′", "Ａ[′]"),
         ] {
             assert_eq!(oriented(text), expected);
         }

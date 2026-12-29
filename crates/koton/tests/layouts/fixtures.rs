@@ -181,7 +181,7 @@ fn document_of_words() -> Document {
         .decorated("12", upright)
         .text("%かVA")
         .decorated("AV2", sideways)
-        .text("か€100か\u{2212}5か5m²か5′か");
+        .text("か€100か\u{2212}5か5m²か5′か１０°か");
     let ruby = [
         "12",
         "か12!か",
