@@ -66,6 +66,22 @@ class DeviceTest {
         assertTrue(countAllocations { repeat(100) { layout.linesOf(it) } } > 0)
     }
 
+    @Test
+    fun theFirstFadingWithAFontAllocatesNothing() {
+        val painter = DocumentPainter(Color.BLACK)
+        val canvas = Canvas(Bitmap.createBitmap(1200, 1200, Bitmap.Config.ARGB_8888))
+        val counts =
+            List(4) {
+                val layout = loadTestFont().layOut(document, options, frame)
+                val lines = layout.linesOf(0)
+                painter.draw(canvas, layout, lines)
+                countAllocations { painter.draw(canvas, layout, lines, fadeBefore = 200f) }
+            }
+
+        // The first drawing of all loads classes.
+        assertEquals(listOf(0, 0, 0), counts.drop(1))
+    }
+
     /** Returns the number of objects that [block] allocates on this thread. */
     @Suppress("DEPRECATION")
     private inline fun countAllocations(block: () -> Unit): Int {
