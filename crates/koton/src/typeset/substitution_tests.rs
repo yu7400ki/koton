@@ -434,6 +434,22 @@ fn with_glyph(character: char, glyph: u16) -> Font {
 }
 
 #[test]
+fn the_format_of_the_outlines_does_not_matter() {
+    let data = include_bytes!("../../../../fixtures/fonts/minimal/cff.otf");
+    let font = Font::from_data(data, 0).expect("the font loads");
+    assert_eq!(font.substitutions(), []);
+    let paragraph = Paragraph::new()
+        .text("あ、「か」12か―――!?")
+        .emphasis("きっ");
+    for mode in [HorizontalTb, VerticalRl] {
+        assert_eq!(
+            draw(&font, paragraph.clone(), mode),
+            draw(&minimal!("complete"), paragraph.clone(), mode)
+        );
+    }
+}
+
+#[test]
 fn a_character_with_the_glyph_of_missing_ones_has_no_emphasis_mark() {
     let font = with_glyph('丶', 0);
     assert_eq!(font.substitutions(), [SesameMark]);

@@ -21,6 +21,7 @@ from fontTools import subset
 from fontTools.designspaceLib import DesignSpaceDocument
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTCollection, TTFont
 from fontTools.varLib import build as build_variable
@@ -265,6 +266,25 @@ def build_minimal(
     return builder.font
 
 
+def with_cff(font: TTFont, name: str) -> TTFont:
+    """Replaces the outlines of `font` with the same ones in a `CFF` table."""
+    metrics = font["hmtx"].metrics
+    char_strings = {}
+    for glyph, outline in font.getGlyphSet().items():
+        pen = T2CharStringPen(metrics[glyph][0], None)
+        outline.draw(pen)
+        char_strings[glyph] = pen.getCharString()
+    for table in ("glyf", "loca", "maxp"):
+        del font[table]
+    font.sfntVersion = "OTTO"
+    builder = FontBuilder(font=font)
+    builder.setupCFF(f"KotonMinimal-{name}", {}, char_strings, {})
+    builder.setupVerticalOrigins({}, defaultVerticalOrigin=ASCENT)
+    builder.setupMaxp()
+    builder.setupPost(keepGlyphNames=False)
+    return font
+
+
 def without_os2(font: TTFont) -> TTFont:
     del font["OS/2"]
     return font
@@ -361,9 +381,11 @@ def build_all_minimal() -> None:
             features=(DASH_LIGATURE, HALF_WIDTH_DIGITS, NEGATIVE_ADVANCE, VERTICAL_FORMS),
         ),
         "variable": build_weights(),
+        "cff": with_cff(build_minimal("cff"), "cff"),
     }
     for name, font in fonts.items():
-        font.save(directory / f"{name}.ttf")
+        extension = "otf" if "CFF " in font else "ttf"
+        font.save(directory / f"{name}.{extension}")
     collection = TTCollection()
     collection.fonts = [
         TTFont(directory / f"{name}.ttf", recalcTimestamp=False)
