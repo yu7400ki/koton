@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -91,10 +92,14 @@ class ReaderPagerAccessibilityTest : ReaderPagerTest() {
         }
         val id = selected.lastOrNull() ?: return null
         val hasId = SemanticsMatcher("has the id $id") { it.id == id }
-        val config = composeRule.onNode(hasId, useUnmergedTree = true).fetchSemanticsNode().config
-        return config.getOrNull(SemanticsProperties.ContentDescription)?.single()
-            ?: config.getOrNull(SemanticsProperties.Text)?.joinToString("")
+        return nameOf(composeRule.onNode(hasId, useUnmergedTree = true).fetchSemanticsNode())
     }
+
+    /** Returns the description or the text of [node], or that of a part inside, or null without one. */
+    private fun nameOf(node: SemanticsNode): String? =
+        node.config.getOrNull(SemanticsProperties.ContentDescription)?.single()
+            ?: node.config.getOrNull(SemanticsProperties.Text)?.joinToString("")
+            ?: node.children.firstNotNullOfOrNull(::nameOf)
 
     private fun centerOf(text: String): Offset = composeRule
         .onNodeWithText(text)
