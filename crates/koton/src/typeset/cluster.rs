@@ -4,10 +4,7 @@ use std::ops::Range;
 
 use icu_segmenter::GraphemeClusterSegmenter;
 
-use super::character_class::{
-    CharacterClass, classify, is_shared_quotation_mark, is_unit, japanese_dashes,
-    upright_half_width_ranges,
-};
+use super::character_class::{CharacterClass, classify, is_shared_quotation_mark, japanese_dashes};
 use super::dash::DashGlyphs;
 use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_run};
@@ -15,6 +12,7 @@ use super::ruby::Ruby;
 use super::shape::shape_group;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
+use super::word::{Orientation, oriented_parts};
 use crate::document::Paragraph;
 use crate::font::Font;
 use crate::options::WritingMode;
@@ -156,60 +154,44 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) 
         .filter_map(|&start| text[start..].chars().next())
         .collect();
     let dashes = japanese_dashes(&firsts);
-    let mut pieces: Vec<Piece> = firsts
-        .iter()
-        .enumerate()
-        .map(|(index, &first)| {
-            let (start, end) = (boundaries[index], boundaries[index + 1]);
-            let setting = if dashes[index] && end - start == first.len_utf8() {
-                Setting::Dash
-            } else if mode == WritingMode::HorizontalTb {
-                Setting::Horizontal
-            } else if font.is_sideways_cluster(&text[start..end]) {
-                Setting::Sideways
-            } else {
-                Setting::Upright
-            };
-            Piece {
-                start,
-                end,
-                first,
-                before: text[..start].chars().next_back(),
-                after: text[end..].chars().next(),
-                setting,
-            }
-        })
-        .collect();
+    let piece = |characters: Range<usize>, setting: Setting| {
+        let (start, end) = (boundaries[characters.start], boundaries[characters.end]);
+        let first = firsts[characters.start];
+        let is_dash = dashes[characters.start] && end - start == first.len_utf8();
+        Piece {
+            start,
+            end,
+            first,
+            before: text[..start].chars().next_back(),
+            after: text[end..].chars().next(),
+            setting: if is_dash { Setting::Dash } else { setting },
+        }
+    };
     if mode == WritingMode::HorizontalTb {
-        return pieces;
+        return (0..firsts.len())
+            .map(|index| piece(index..index + 1, Setting::Horizontal))
+            .collect();
     }
-    let mut grouped = vec![false; pieces.len()];
-    for (first, end) in upright_half_width_ranges(&firsts) {
-        let (start_byte, end_byte) = (pieces[first].start, pieces[end - 1].end);
-        let run_end = run_ends.partition_point(|&run_end| run_end <= start_byte);
-        if end - first == 1 {
-            pieces[first].setting = Setting::Upright;
-        } else if run_ends[run_end] >= end_byte {
-            pieces[first].end = end_byte;
-            pieces[first].after = pieces[end - 1].after;
-            pieces[first].setting = Setting::Group;
-            grouped[first + 1..end].fill(true);
-        }
-    }
-    for index in 1..pieces.len() {
-        let number = &pieces[index - 1];
-        if !grouped[index - 1]
-            && number.setting == Setting::Sideways
-            && number.first.is_ascii_digit()
-            && is_unit(pieces[index].first)
-        {
-            pieces[index].setting = Setting::Sideways;
-        }
-    }
-    pieces
+    let is_sideways: Vec<bool> = boundaries
+        .windows(2)
+        .map(|bounds| font.is_sideways_cluster(&text[bounds[0]..bounds[1]]))
+        .collect();
+    let is_divided = |characters: &Range<usize>| {
+        let inner = &boundaries[characters.start + 1..characters.end];
+        inner
+            .iter()
+            .any(|start| run_ends.binary_search(start).is_ok())
+    };
+    oriented_parts(&firsts, &is_sideways, is_divided)
         .into_iter()
-        .zip(grouped)
-        .filter_map(|(piece, grouped)| (!grouped).then_some(piece))
+        .map(|part| {
+            let setting = match part.orientation {
+                Orientation::Upright => Setting::Upright,
+                Orientation::Sideways => Setting::Sideways,
+                Orientation::Group => Setting::Group,
+            };
+            piece(part.characters, setting)
+        })
         .collect()
 }
 
