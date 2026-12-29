@@ -7,7 +7,7 @@ use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
 use super::script::{ShapingScript, shaping_scripts};
-use super::shape::{shape_group, shape_with_direction};
+use super::shape::{Shaping, shape_group, shape_run};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
 use crate::options::WritingMode;
@@ -78,13 +78,23 @@ pub(super) fn place_run(
         font,
         font_size,
         mode,
+        has_ligatures,
     } = style;
-    let shaping_direction = match mode {
+    let direction = match mode {
         WritingMode::VerticalRl if !sideways => Direction::TopToBottom,
         _ => Direction::LeftToRight,
     };
     let center = font.column_center(font_size);
-    let shaped = shape_with_direction(font.face(), text, font_size, shaping_direction, script);
+    let shaped = shape_run(
+        font.face(),
+        text,
+        font_size,
+        Shaping {
+            direction,
+            script,
+            has_ligatures,
+        },
+    );
     let extent = shaped.iter().map(|glyph| glyph.advance).sum();
     // The glyphs that stand for the same characters move together.
     let mut shift = (0.0, 0.0);

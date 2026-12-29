@@ -111,6 +111,11 @@ impl LineFormat {
         }
     }
 
+    /// Returns the length of the shortest line that the characters can fill.
+    pub(super) fn least_length(&self) -> f32 {
+        self.first.measure.length.min(self.rest.measure.length)
+    }
+
     /// Returns the area of the line at `index`.
     pub(super) fn area(&self, index: usize) -> LineArea {
         if index == 0 { self.first } else { self.rest }

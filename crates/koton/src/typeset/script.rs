@@ -127,6 +127,7 @@ mod tests {
             ("(A4) の", "LLLLLJ"),
             ("の“A”の", "JLLLJ"),
             ("12か34", "JJJJJ"),
+            ("Aか12か", "LJJJJ"),
             ("か 12 か", "JJJJJJ"),
             ("か 12 A 34か", "JLLLLLLLLJ"),
             ("Aα5ж-한", "LGGCCH"),

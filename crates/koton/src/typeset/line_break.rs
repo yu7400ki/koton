@@ -353,7 +353,10 @@ pub(super) fn break_paragraph(
             missing_characters: Vec::new(),
         };
     }
-    let clustered = cluster_paragraph(style, paragraph);
+    let mut clustered = cluster_paragraph(style, paragraph);
+    if clustered.longest_ligature > format.least_length() {
+        clustered = cluster_paragraph(style.without_ligatures(), paragraph);
+    }
     let ranks = break_ranks(text, &clustered.clusters, segmenter);
 
     let justification = format.alignment.justification();
@@ -401,11 +404,12 @@ pub(super) fn break_paragraph(
 #[cfg(test)]
 mod tests {
     use super::super::character_class::classify;
+    use super::super::line_format::Alignment;
     use super::super::orientation::GlyphPlacement;
     use super::super::spacing::Gap;
     use super::super::test_support::*;
     use super::*;
-    use crate::document::{Decoration, TextOrientation};
+    use crate::document::{Decoration, ParagraphFormat, TextOrientation};
     use crate::options::WritingMode;
 
     fn lines_of(
@@ -600,6 +604,70 @@ mod tests {
         let lines = [3, 2, 1].map(|end| paragraph.unadjusted_line(0, end, measure));
         let line = choose_line(lines.into(), Some(Justification::default()));
         assert_eq!(line.map(|line| line.end()), Some(3));
+    }
+
+    #[test]
+    fn ligatures_do_not_make_a_line_longer() {
+        for font in test_fonts() {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let style = text_style(&font, TEST_FONT_SIZE, mode);
+                for text in ["ffi", "山の━―――", "――━", "か゚か゚", "office"] {
+                    let paragraph = Paragraph::from(text);
+                    let lines = |ems| {
+                        let format = justified(Measure::of_characters(ems, TEST_FONT_SIZE));
+                        break_paragraph(style, &paragraph, format, line_segmenter()).lines
+                    };
+                    for ems in 1..4 {
+                        let limit = (ems as f32 + 0.01) * TEST_FONT_SIZE;
+                        let longest = lines(ems)
+                            .iter()
+                            .map(|line| line.extent)
+                            .fold(0.0, f32::max);
+                        assert!(longest <= limit, "{text} {mode:?} {ems}: {longest}");
+                    }
+                    // Longer lines have the ligatures of the font.
+                    let glyphs = lines(10)
+                        .iter()
+                        .map(|line| line.glyphs.len())
+                        .sum::<usize>();
+                    let characters = text.chars().count();
+                    assert!(glyphs < characters, "{text} {mode:?}: {glyphs}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_shortest_line_decides_on_the_ligatures() {
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
+        let paragraph = Paragraph::from("山の━―――");
+        for (first_indent, rest_indent) in [(0.0, 5.0), (5.0, 0.0)] {
+            let format = ParagraphFormat::new()
+                .with_first_indent(first_indent)
+                .with_rest_indent(rest_indent);
+            let measure = Measure::of_characters(6, TEST_FONT_SIZE);
+            let alignment = Alignment::Justify(Justification::default());
+            let format = LineFormat::new(&format, measure, alignment);
+            let lines = break_paragraph(style, &paragraph, format, line_segmenter()).lines;
+            let glyphs: usize = lines.iter().map(|line| line.glyphs.len()).sum();
+            assert_eq!(glyphs, 6, "{first_indent} {rest_indent}");
+        }
+    }
+
+    #[test]
+    fn a_dash_keeps_its_line_without_ligatures() {
+        for font in test_fonts() {
+            let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
+            let last_line = |text: &str| -> Vec<u32> {
+                let format = justified(Measure::of_characters(2, TEST_FONT_SIZE));
+                let paragraph = Paragraph::from(text);
+                let mut lines = break_paragraph(style, &paragraph, format, line_segmenter()).lines;
+                let line = lines.pop().expect("a line");
+                line.glyphs.iter().map(|glyph| glyph.glyph_id).collect()
+            };
+            assert_eq!(last_line("━―――山山――"), last_line("山山――"));
+        }
     }
 
     #[test]

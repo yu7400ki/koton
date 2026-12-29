@@ -69,6 +69,8 @@ pub(super) struct ClusteredParagraph {
     pub(super) clusters: Vec<Cluster>,
     pub(super) gaps: Vec<Gap>,
     pub(super) glyphs: Vec<ClusterGlyph>,
+    /// The extent of the longest cluster that a ligature joins, or 0 without one.
+    pub(super) longest_ligature: f32,
     /// The start of each part of the text that has a box of its own.
     pub(super) character_starts: Vec<usize>,
     pub(super) rubies: Vec<Ruby>,
@@ -256,6 +258,7 @@ struct ClusterBuilder<'a> {
     text: &'a str,
     clusters: Vec<Cluster>,
     glyphs: Vec<ClusterGlyph>,
+    longest_ligature: f32,
     missing_characters: Vec<(usize, char)>,
 }
 
@@ -358,6 +361,7 @@ impl ClusterBuilder<'_> {
             };
             if end_index - index > 1 {
                 piece.classify(self.style.mode);
+                self.longest_ligature = self.longest_ligature.max(advance);
             }
             let class = piece.class;
             let trimmed = class.is_half_body() && is_full_advance(advance, font_size);
@@ -409,6 +413,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         text,
         clusters: Vec::with_capacity(pieces.len()),
         glyphs: Vec::with_capacity(pieces.len()),
+        longest_ligature: 0.0,
         missing_characters: Vec::new(),
     };
     let character_starts = pieces.iter().map(|piece| piece.start).collect();
@@ -502,6 +507,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         clusters,
         gaps,
         glyphs: builder.glyphs,
+        longest_ligature: builder.longest_ligature,
         character_starts,
         rubies,
         ruby_text,

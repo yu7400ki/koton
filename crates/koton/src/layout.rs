@@ -135,6 +135,7 @@ impl Layout {
             font,
             font_size: metrics.font_size,
             mode: frame.writing_mode(),
+            has_ligatures: true,
         };
         let segmenter = line_segmenter();
         let blocks = document.blocks();

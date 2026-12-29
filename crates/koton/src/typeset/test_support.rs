@@ -16,7 +16,7 @@ use super::line::{Justification, Measure};
 use super::line_break::TextLine;
 use super::line_format::{Alignment, LineFormat};
 use super::script::{ShapingScript, shaping_scripts};
-use super::shape::{RunGlyph, ShapingFont, shape_with_direction};
+use super::shape::{RunGlyph, Shaping, ShapingFont, shape_run};
 use super::style::TextStyle;
 
 const SERIF: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSerif-Regular.otf");
@@ -124,6 +124,7 @@ pub(crate) fn text_style(font: &Font, font_size: f32, mode: WritingMode) -> Text
         font,
         font_size,
         mode,
+        has_ligatures: true,
     }
 }
 
@@ -313,5 +314,10 @@ pub(super) fn shape_letters(
         .iter()
         .find(is_other)
         .unwrap_or(&ShapingScript::Japanese);
-    shape_with_direction(font, text, font_size, direction, *script)
+    let shaping = Shaping {
+        direction,
+        script: *script,
+        has_ligatures: true,
+    };
+    shape_run(font, text, font_size, shaping)
 }

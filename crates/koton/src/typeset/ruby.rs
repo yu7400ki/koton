@@ -410,9 +410,10 @@ fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) ->
 #[cfg(test)]
 mod tests {
     use super::super::test_support::*;
-    use super::{BasePlace, between_zero_and};
+    use super::{BasePlace, Ruby, between_zero_and};
     use crate::document::Paragraph;
     use crate::font::Font;
+    use crate::options::WritingMode;
     use harfrust::Direction;
 
     #[test]
@@ -944,6 +945,30 @@ mod tests {
         assert!((origins[1] - origins[0] - first).abs() < 0.5, "{origins:?}");
         assert!((origins[2] - origins[0] - width - space).abs() < 0.01);
         assert!((origins[3] - origins[2] - 8.0 - space).abs() < 0.01);
+    }
+
+    #[test]
+    fn marks_in_ruby_look_the_same_after_western_letters() {
+        for font in test_fonts() {
+            for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+                let last_glyph = |ruby: &str| {
+                    let style = text_style(&font, 16.0, mode);
+                    let ruby = Ruby::shape(style, ruby, 0, 0..1);
+                    let glyph = ruby.glyphs.last().expect("a glyph");
+                    (glyph.glyph_id, glyph.advance)
+                };
+                for mark in ["…", "〜", "、"] {
+                    let [japanese, western] =
+                        ["か", "ABか12"].map(|before| last_glyph(&format!("{before}{mark}")));
+                    assert_eq!(japanese, western, "{mark} {mode:?}");
+                    assert_eq!(
+                        japanese,
+                        last_glyph(&format!("AB{mark}")),
+                        "{mark} {mode:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

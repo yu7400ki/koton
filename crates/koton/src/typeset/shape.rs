@@ -10,7 +10,7 @@ use harfrust::{
 use read_fonts::TableProvider;
 use read_fonts::types::{GlyphId, Tag};
 
-use super::character_class::{is_invisible, is_japanese_width};
+use super::character_class::{is_dash_character, is_invisible, is_japanese_width};
 use super::script::ShapingScript;
 
 /// The number of plans that a font keeps.
@@ -187,6 +187,37 @@ pub(super) struct RunGlyph {
     pub(super) pen: f32,
 }
 
+/// How to shape a text.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Shaping {
+    pub(super) direction: Direction,
+    pub(super) script: ShapingScript,
+    /// Whether the font can join characters into one glyph where the text stays readable without it.
+    pub(super) has_ligatures: bool,
+}
+
+impl Shaping {
+    /// Returns the shaping of Japanese characters in `direction`.
+    pub(super) fn japanese(direction: Direction) -> Self {
+        Self {
+            direction,
+            script: ShapingScript::Japanese,
+            has_ligatures: true,
+        }
+    }
+}
+
+/// Returns the features that keep the glyphs of `text` apart. Those that compose the characters of
+/// other scripts stay on.
+fn without_ligatures(text: &str) -> impl Iterator<Item = Feature> {
+    let optional = [b"liga", b"clig", b"calt"].map(|tag| Feature::new(Tag::new(tag), 0, ..));
+    let dashes = text.char_indices().filter_map(|(start, character)| {
+        let range = start..start + character.len_utf8();
+        is_dash_character(character).then(|| Feature::new(Tag::new(b"ccmp"), 0, range))
+    });
+    optional.into_iter().chain(dashes)
+}
+
 /// Returns the features that keep the glyphs of Japanese text on their full cells.
 fn unkerned_japanese(text: &str) -> Vec<Feature> {
     let mut ranges: Vec<Range<usize>> = Vec::new();
@@ -206,16 +237,18 @@ fn unkerned_japanese(text: &str) -> Vec<Feature> {
         .collect()
 }
 
-/// Shapes `text`, whose characters have `script`, with kerning between Western characters only.
-pub(super) fn shape_with_direction(
+/// Shapes `text` with kerning between Western characters only.
+pub(super) fn shape_run(
     font: &ShapingFont,
     text: &str,
     font_size: f32,
-    direction: Direction,
-    script: ShapingScript,
+    shaping: Shaping,
 ) -> Vec<RunGlyph> {
-    let features = unkerned_japanese(text);
-    shape_with_features(font, text, font_size, (direction, script), &features)
+    let mut features = unkerned_japanese(text);
+    if !shaping.has_ligatures {
+        features.extend(without_ligatures(text));
+    }
+    shape_with_features(font, text, font_size, shaping, &features)
 }
 
 /// Shapes `text`, whose characters share one em of a vertical line, and returns its width. Digits
@@ -226,8 +259,8 @@ pub(super) fn shape_group(font: &ShapingFont, text: &str, font_size: f32) -> (f3
     } else {
         Vec::new()
     };
-    let properties = (Direction::LeftToRight, ShapingScript::Japanese);
-    let glyphs = shape_with_features(font, text, font_size, properties, &features);
+    let shaping = Shaping::japanese(Direction::LeftToRight);
+    let glyphs = shape_with_features(font, text, font_size, shaping, &features);
     (glyphs.iter().map(|glyph| glyph.advance).sum(), glyphs)
 }
 
@@ -236,9 +269,12 @@ fn shape_with_features(
     font: &ShapingFont,
     text: &str,
     font_size: f32,
-    (direction, script): (Direction, ShapingScript),
+    shaping: Shaping,
     features: &[Feature],
 ) -> Vec<RunGlyph> {
+    let Shaping {
+        direction, script, ..
+    } = shaping;
     let vertical_metrics = font.vertical_metrics.as_ref();
     let shaper =
         ShaperFont::new(font).with_font_funcs(vertical_metrics.map(VerticalMetrics::font_funcs));
