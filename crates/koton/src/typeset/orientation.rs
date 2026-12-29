@@ -188,7 +188,7 @@ mod tests {
             line_height: 48.0,
             mode: WritingMode::VerticalRl,
         };
-        for text in ["Hello", "2026"] {
+        for text in ["Hello", "20260"] {
             let result = layout_pages(&font, &paragraph_document(&[text]), &options);
             let page = &result[0];
             let sideways = &page.body.sideways;
@@ -266,11 +266,11 @@ mod tests {
             line_height: 48.0,
             mode: WritingMode::VerticalRl,
         };
-        let result = layout_pages(&font, &paragraph_document(&["2026年"]), &options);
+        let result = layout_pages(&font, &paragraph_document(&["20260年"]), &options);
         let page = &result[0];
         let sideways = &page.body.sideways;
         let upright = &page.body.upright;
-        assert_eq!(sideways.len(), 4);
+        assert_eq!(sideways.len(), 5);
         assert_eq!(upright.len(), 1);
 
         let shaper = ShaperFont::new(font.face());

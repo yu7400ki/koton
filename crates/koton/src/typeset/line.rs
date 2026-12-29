@@ -1100,7 +1100,7 @@ mod tests {
                 (HorizontalTb, "あabcい"),
                 (HorizontalTb, "あ12い"),
                 (VerticalRl, "あabcい"),
-                (VerticalRl, "あ123い"),
+                (VerticalRl, "あ12345い"),
             ] {
                 let line = compose(&font, text, 9.0, mode).remove(0);
                 let word = shape_width(&font, text.trim_matches(['あ', 'い']));
@@ -1154,6 +1154,19 @@ mod tests {
         }
     }
 
+    /// JLREQ 3.2.3.
+    #[test]
+    fn longer_numbers_and_acronyms_stand_one_character_below_another() {
+        for font in test_fonts() {
+            for word in ["A", "312", "1969", "OECD", "ABCDEFG", "312!"] {
+                let text = format!("あ{word}い");
+                let line = compose(&font, &text, 20.0, VerticalRl).remove(0);
+                assert_close(&line.starts(), &spread(0.0, word.len() + 2, 1.0), &text);
+                assert!(line.glyphs.iter().all(|glyph| !glyph.sideways), "{text}");
+            }
+        }
+    }
+
     #[test]
     fn two_exclamation_or_question_marks_take_one_upright_em() {
         for font in test_fonts() {
@@ -1169,9 +1182,9 @@ mod tests {
     }
 
     #[test]
-    fn three_digits_and_words_are_rotated() {
+    fn long_numbers_and_words_are_rotated() {
         let font = test_font();
-        for text in ["あ100い", "あWi-Fiい", "あ1,234い", "あ-5い"] {
+        for text in ["あ12345い", "あWi-Fiい", "あ1,234い", "あ-5い"] {
             let line = compose(&font, text, 9.0, VerticalRl).remove(0);
             let last = line.glyphs.len() - 1;
             assert!(
@@ -1289,7 +1302,7 @@ mod tests {
     fn a_unit_has_the_direction_of_its_number() {
         for font in test_fonts() {
             for unit in ["℃", "％", "‰", "㎏"] {
-                for number in ["-5", "100", "3.5"] {
+                for number in ["-5", "12345", "3.5"] {
                     let text = format!("夜{number}{unit}の");
                     let line = compose(&font, &text, 9.0, VerticalRl).remove(0);
                     let last = line.glyphs.len() - 1;
@@ -1299,7 +1312,7 @@ mod tests {
                         .collect();
                     assert!(turned.iter().all(|&sideways| sideways), "{text} {turned:?}");
                 }
-                for text in [format!("夜25{unit}の"), format!("夜５{unit}の")] {
+                for text in ["25", "312", "５"].map(|number| format!("夜{number}{unit}の")) {
                     let line = compose(&font, &text, 9.0, VerticalRl).remove(0);
                     assert!(line.glyphs.iter().all(|glyph| !glyph.sideways), "{text}");
                 }
@@ -1312,11 +1325,11 @@ mod tests {
         for font in test_fonts() {
             for unit in ["℃", "％"] {
                 for mode in [HorizontalTb, VerticalRl] {
-                    let text = format!("あ100{unit}い");
+                    let text = format!("あ12345{unit}い");
                     let line = compose(&font, &text, 9.0, mode).remove(0);
-                    let word = shape_width(&font, "100");
+                    let word = shape_width(&font, "12345");
                     assert_close(
-                        &[line.glyphs[4].start, line.glyphs[5].start],
+                        &[line.glyphs[6].start, line.glyphs[7].start],
                         &[1.25 + word, 2.25 + word],
                         &text,
                     );

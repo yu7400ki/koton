@@ -197,15 +197,14 @@ fn split_pieces(font: &Font, text: &str, run_ends: &[usize], mode: WritingMode) 
 
 /// Returns the class that determines the space around `piece`.
 fn piece_class(piece: &Piece, mode: WritingMode) -> CharacterClass {
-    match piece.setting {
-        Setting::Dash => CharacterClass::Inseparable,
-        Setting::Group | Setting::Upright if matches!(piece.first, '!' | '?') => {
-            CharacterClass::Dividing
-        }
-        Setting::Group | Setting::Upright if piece.first.is_ascii_digit() => {
-            CharacterClass::UprightDigits
-        }
-        _ => classify(piece.first, piece.before, piece.after, mode),
+    if piece.setting == Setting::Dash {
+        return CharacterClass::Inseparable;
+    }
+    let is_upright = matches!(piece.setting, Setting::Group | Setting::Upright);
+    match classify(piece.first, piece.before, piece.after, mode) {
+        _ if is_upright && matches!(piece.first, '!' | '?') => CharacterClass::Dividing,
+        CharacterClass::Western if is_upright => CharacterClass::UprightWestern,
+        class => class,
     }
 }
 
@@ -474,5 +473,46 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         ruby_text,
         missing_characters,
         dash,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::*;
+    use super::*;
+
+    /// Returns the text and the class of each cluster of `text`.
+    fn classes(text: &str, mode: WritingMode) -> Vec<(&str, CharacterClass)> {
+        let font = test_font();
+        let style = text_style(&font, TEST_FONT_SIZE, mode);
+        let clustered = cluster_paragraph(style, &Paragraph::from(text));
+        let clusters = clustered.clusters.iter();
+        clusters
+            .map(|cluster| (&text[cluster.start..cluster.end], cluster.class))
+            .collect()
+    }
+
+    #[test]
+    fn half_width_characters_have_the_class_of_their_orientation() {
+        use CharacterClass::*;
+        assert_eq!(
+            classes("山A12!?", WritingMode::HorizontalTb),
+            [
+                ("山", Ideograph),
+                ("A", Western),
+                ("1", Western),
+                ("2", Western),
+                ("!", WesternClosing),
+                ("?", WesternClosing),
+            ]
+        );
+        for (text, expected) in [
+            ("12!?", vec![("12", UprightWestern), ("!?", Dividing)]),
+            ("5!", vec![("5", UprightWestern), ("!", Dividing)]),
+            ("OK", vec![("O", UprightWestern), ("K", UprightWestern)]),
+            ("-5", vec![("-", WesternMark), ("5", Western)]),
+        ] {
+            assert_eq!(classes(text, WritingMode::VerticalRl), expected);
+        }
     }
 }

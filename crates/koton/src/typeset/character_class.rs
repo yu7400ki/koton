@@ -27,8 +27,8 @@ pub(super) enum CharacterClass {
     Ideograph,
     /// Full-width digits and Latin letters.
     FullWidthWestern,
-    /// Digits standing upright in a vertical line.
-    UprightDigits,
+    /// Half-width letters and digits that stand upright in a vertical line.
+    UprightWestern,
     Symbol,
     /// Letters and digits of Western text.
     Western,

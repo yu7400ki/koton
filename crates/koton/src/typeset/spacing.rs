@@ -107,7 +107,7 @@ impl CharacterClass {
     }
 
     fn is_japanese_letter(self) -> bool {
-        matches!(self, Self::Kana | Self::Ideograph | Self::UprightDigits)
+        matches!(self, Self::Kana | Self::Ideograph | Self::UprightWestern)
     }
 
     fn is_western(self) -> bool {
@@ -406,7 +406,7 @@ mod tests {
         Kana,
         Ideograph,
         FullWidthWestern,
-        UprightDigits,
+        UprightWestern,
         Symbol,
         Western,
         WesternMark,
@@ -432,7 +432,7 @@ mod tests {
 
     #[test]
     fn spaces_grow_by_a_quarter_of_an_em_in_the_order_of_their_stages() {
-        let letters = [Kana, Ideograph, UprightDigits];
+        let letters = [Kana, Ideograph, UprightWestern];
         for before in CLASSES {
             for after in CLASSES {
                 let western = [Western, WesternMark, WesternOpening, WesternClosing];
