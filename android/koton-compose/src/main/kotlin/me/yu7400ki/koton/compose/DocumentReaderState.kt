@@ -274,6 +274,15 @@ public class DocumentReaderState(
         move(forward)
     }
 
+    /** Moves as far as [line] of [layout] needs to be on the reader, as the user does. */
+    internal suspend fun bringIntoView(line: Int) {
+        try {
+            shown?.text?.bringIntoView(line)
+        } finally {
+            follow()
+        }
+    }
+
     private fun moveTo(place: Place) {
         follow()
         requested = null

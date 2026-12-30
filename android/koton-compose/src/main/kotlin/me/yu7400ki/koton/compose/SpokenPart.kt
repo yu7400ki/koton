@@ -15,7 +15,7 @@ import me.yu7400ki.koton.TextPosition
  * lack of them when it [isName]. The text of a paragraph that starts with a heading [followsHeading], which can be on
  * the same line.
  *
- * The characters are of [block] in the body or in [note]. [marks] are the marks of notes among them, and [markOfNote]
+ * The characters are those of [range], which is in one paragraph of the body or of a note. [marks] are the marks of notes among them, and [markOfNote]
  * is the first mark of the note that they are in.
  */
 internal class SpokenPart(
@@ -25,8 +25,7 @@ internal class SpokenPart(
     val isName: Boolean = false,
     val isHeading: Boolean = false,
     val followsHeading: Boolean = false,
-    val note: Int? = null,
-    val block: Int = 0,
+    val range: PositionRange? = null,
     val marks: List<NoteMark> = emptyList(),
     val markOfNote: PlacedNoteMark? = null
 ) {
@@ -117,8 +116,7 @@ private fun VisibleText.partOf(
         firstLine = layout.lineOf(range.start) ?: 0,
         isHeading = isHeading,
         followsHeading = followsHeading,
-        note = note,
-        block = range.start.block,
+        range = range,
         marks = marks,
         markOfNote = note?.let { layout.noteMarks.firstOrNull { placed -> placed.mark.note == it } }
     )

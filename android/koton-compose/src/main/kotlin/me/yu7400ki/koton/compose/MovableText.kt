@@ -74,6 +74,9 @@ internal sealed interface MovableText {
     /** Moves by a page or a screen, and waits for the end of the motion. Returns false when there is none. */
     suspend fun move(forward: Boolean): Boolean
 
+    /** Moves as far as [line] needs to be on the screen, as the user does. */
+    suspend fun bringIntoView(line: Int)
+
     /** Ends a motion with a decided target at that target. */
     fun settleNow()
 

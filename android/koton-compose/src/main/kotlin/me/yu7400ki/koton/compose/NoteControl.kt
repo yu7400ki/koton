@@ -85,7 +85,7 @@ internal class NoteControl(
             for (mark in part.marks) {
                 if (state.layout?.document?.hasNote(mark.note) != true) continue
                 val action = CustomAccessibilityAction(names.openNote.withMark(mark.text)) {
-                    opener = MarkPlace(part.note, part.block, mark)
+                    opener = part.range?.start?.run { MarkPlace(note, block, mark) }
                     open(mark.note)
                     true
                 }
@@ -115,7 +115,8 @@ internal class NoteControl(
     /** Returns whether a screen reader has to go to [part] now. */
     fun leadsTo(part: SpokenPart): Boolean {
         val focused = focused ?: return false
-        return part.note == focused.note && part.block == focused.block && focused.mark in part.marks
+        val start = part.range?.start ?: return false
+        return start.note == focused.note && start.block == focused.block && focused.mark in part.marks
     }
 
     /** Leads screen readers to the paragraphs that they go back to, until it is cancelled. */

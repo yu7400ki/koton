@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.NotePlacement
@@ -130,6 +131,22 @@ class NoteMarksTest : ReaderTest() {
         tap(state.centerOfMark(0) + Offset(0f, 200f))
         assertEquals(1, centerTaps)
         assertTrue(!isShown(0))
+    }
+
+    @Test
+    fun aClickOfAMouseOnAMarkShowsItsNote() {
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            stops.clear()
+            reader.performMouseInput { click(state.centerOfMark(0)) }
+            composeRule.mainClock.advanceTimeBy(1_000)
+            composeRule.waitForIdle()
+            assertTrue("$mode", isShown(0))
+            change { close() }
+            assertEquals("$mode", emptyList<ReaderStop>(), stops)
+        }
+        assertEquals(0, centerTaps)
     }
 
     @Test

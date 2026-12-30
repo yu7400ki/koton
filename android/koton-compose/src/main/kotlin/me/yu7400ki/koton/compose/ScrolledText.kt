@@ -378,6 +378,20 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         return true
     }
 
+    override suspend fun bringIntoView(line: Int) {
+        val rect = layout.lines[line].rect
+        val first = rect.top - layout.metrics.annotationBand
+
+        fun distanceFrom(top: Double): Double {
+            val origin = originAt(top.roundToLong().toInt()).y
+            val above = first + origin - clearArea.top
+            val below = rect.bottom + origin - clearArea.bottom
+            return if (above < 0) above.toDouble() else maxOf(minOf(below, above), 0f).toDouble()
+        }
+        val distance = distanceFrom(motion?.target ?: top)
+        if (abs(distance) >= STILL) moveBy(forward = distance > 0, ::distanceFrom)
+    }
+
     /** Returns whether [moveBy] has something to move to. */
     fun canMoveBy(forward: Boolean, distance: (top: Double) -> Double): Boolean {
         if (!forward && canLeaveEndInPlace) return true

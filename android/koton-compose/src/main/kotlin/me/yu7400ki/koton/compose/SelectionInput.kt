@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
@@ -30,8 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 
 /**
- * Lets a finger select text through [control] with a long press and with the handles. The rest of such a gesture turns
- * no page and scrolls nothing.
+ * Lets a finger select text through [control] with a long press and with the handles, which a mouse drags as well. The
+ * rest of such a gesture turns no page and scrolls nothing.
  */
 @Composable
 internal fun Modifier.selectsText(control: SelectionControl): Modifier = magnifies(control).pointerInput(control) {
@@ -39,13 +40,14 @@ internal fun Modifier.selectsText(control: SelectionControl): Modifier = magnifi
         try {
             // The handles are in front of everything on the reader.
             val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val handle = control.handleAt(first.position)
+            val handle = control.handleAt(first.position, isExact = first.type == PointerType.Mouse)
             if (handle != null) {
                 first.consume()
                 control.dragHandle(handle, first.position)
             } else {
                 val down = awaitPointerEvent().changes.singleOrNull()
-                val isPress = down != null && !down.isConsumed && isHeld(down) && control.pressText(down.position)
+                val isFinger = down != null && !down.isConsumed && down.type != PointerType.Mouse
+                val isPress = isFinger && isHeld(down) && control.pressText(down.position)
                 if (!isPress) return@awaitEachGesture
             }
             followFinger(first.id, control)

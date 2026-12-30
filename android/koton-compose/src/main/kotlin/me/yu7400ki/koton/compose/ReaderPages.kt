@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.traversalIndex
@@ -68,6 +69,7 @@ import me.yu7400ki.koton.pager.PagerLayerScope
 import me.yu7400ki.koton.pager.ReaderPageScope
 import me.yu7400ki.koton.pager.ReaderPagerLabels
 import me.yu7400ki.koton.pager.TapZones
+import me.yu7400ki.koton.pager.tap
 
 /** What a reader shows of a text apart from its characters. */
 internal class TextLook(
@@ -115,10 +117,19 @@ internal fun ReaderPages(
     end: (@Composable EndScope.() -> Unit)?
 ) {
     var pager: LayoutCoordinates? by remember { mutableStateOf(null) }
+    val direction = if (pages.isVertical) PageDirection.RightToLeft else PageDirection.LeftToRight
+    val selects =
+        look.selection?.let { control ->
+            Modifier.selectsTextByKeys(control).selectsTextByMouse(control) { point ->
+                if (look.takesTap?.invoke(point) == true) return@selectsTextByMouse
+                val width = state.area.run { insetLeft.toFloat()..(width - insetRight).toFloat() }
+                pages.pager.tap(point.x, width, tapZones, direction, onCenterTap)
+            }
+        }
     LayeredReaderPager(
         state = pages.pager,
-        modifier = Modifier.onPlaced { pager = it },
-        direction = if (pages.isVertical) PageDirection.RightToLeft else PageDirection.LeftToRight,
+        modifier = Modifier.onPlaced { pager = it }.then(selects ?: Modifier),
+        direction = direction,
         tapZones = tapZones,
         tapInsets = insets,
         labels = labels,
@@ -357,7 +368,7 @@ private fun PartsArea(parts: PageParts, modifier: Modifier = Modifier, content: 
 private fun SpokenParts(parts: PageParts, look: TextLook) {
     for (part in parts.reading.parts) {
         // A screen reader that finds the part that it has read on another page would go on after it.
-        key(part.key) { SpokenText(part, parts.orderOf(part.firstLine), look.notes, parts.placeOf(part.bounds)) }
+        key(part.key) { SpokenText(part, parts.orderOf(part.firstLine), look, parts.placeOf(part.bounds)) }
     }
 }
 
@@ -388,17 +399,19 @@ internal fun rememberSpokenParts(text: VisibleText?, look: TextLook): List<Spoke
     return remember(text, names) { text?.spokenParts(names).orEmpty() }
 }
 
-/** What screen readers read of [part] and do with its [notes]. Its line has the place [order]. */
+/** What screen readers read of [part] and can do with it. Its line has the place [order]. */
 @Composable
-internal fun SpokenText(part: SpokenPart, order: Float, notes: NoteControl?, modifier: Modifier = Modifier) {
+internal fun SpokenText(part: SpokenPart, order: Float, look: TextLook, modifier: Modifier = Modifier) {
     Spacer(
         modifier.semantics {
             if (part.isName) contentDescription = part.text else text = AnnotatedString(part.text)
             if (part.isHeading) heading()
             traversalIndex = order + part.orderOnLine
-            notes?.actionsOf(part)?.takeIf { it.isNotEmpty() }?.let { customActions = it }
+            val actions = look.notes?.actionsOf(part).orEmpty() + look.selection?.actionsOf(part).orEmpty()
+            if (actions.isNotEmpty()) customActions = actions
+            if (look.selection?.isSelected(part) == true) selected = true
             // The change of the focus leads a screen reader here.
-            if (notes?.leadsTo(part) == true) focused = true
+            if (look.notes?.leadsTo(part) == true) focused = true
         }
     )
 }

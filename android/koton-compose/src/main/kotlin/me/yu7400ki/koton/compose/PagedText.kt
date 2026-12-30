@@ -9,9 +9,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.roundToIntRect
+import kotlin.math.abs
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.WritingMode
+import me.yu7400ki.koton.pager.MoveCause
 import me.yu7400ki.koton.pager.PagerStop
 import me.yu7400ki.koton.pager.ReaderPagerState
 
@@ -27,6 +29,9 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
     val pager = ReaderPagerState(key, pageOf(place.position), place.isAtEnd) { pageCount }
 
     private var takenStop: PagerStop? = null
+
+    /** Whether the user causes the next stop with a move that is no turn. */
+    private var isNextOfUser = false
 
     /** The pager on the screen changes it. */
     override var isEndVisible: Boolean by mutableStateOf(false)
@@ -100,7 +105,8 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
         val stop = pager.settled
         if (stop == null || stop === takenStop) return null
         takenStop = stop
-        val cause = reportedCause(stop.cause, before)
+        val cause = if (isNextOfUser) MoveCause.User else reportedCause(stop.cause, before)
+        isNextOfUser = false
         val position = if (stop.isAtEnd) place.position else positionOn(stop.page, place.position)
         return ReaderStop(
             position = position,
@@ -124,6 +130,21 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
     override fun showStop(stop: Int, place: Place) = show(place)
 
     override suspend fun move(forward: Boolean): Boolean = if (forward) pager.turnForward() else pager.turnBackward()
+
+    override suspend fun bringIntoView(line: Int) {
+        val page = layout?.lines?.getOrNull(line)?.page ?: return
+        val distance = page - pager.currentPage
+        when {
+            distance == 0 && !pager.isAtEnd -> Unit
+
+            abs(distance) == 1 && !pager.isAtEnd -> move(forward = distance > 0)
+
+            else -> {
+                isNextOfUser = true
+                pager.requestScrollToPage(page)
+            }
+        }
+    }
 
     override fun settleNow() {
         pager.settleNow()

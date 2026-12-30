@@ -19,4 +19,8 @@
     <string name="koton_compose_open_note">Open note %s</string>
     <string name="koton_compose_back_to_note_mark">Go back to the text of note %s</string>
     <string name="koton_compose_close_note">Close the note</string>
+    <string name="koton_compose_select_paragraph">Select this paragraph</string>
+    <string name="koton_compose_extend_selection">Extend the selection to this paragraph</string>
+    <string name="koton_compose_copy_selection">Copy the selected text</string>
+    <string name="koton_compose_clear_selection">Clear the selection</string>
 </resources>

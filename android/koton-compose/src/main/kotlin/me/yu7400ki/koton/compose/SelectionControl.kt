@@ -20,7 +20,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineStart
@@ -66,7 +68,9 @@ internal fun rememberSelectionControl(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val control =
         remember(state, selection, density, haptics, touchSlop, context) {
-            SelectionControl(state, selection, density, haptics, touchSlop, { currentEdges() }) { text ->
+            SelectionControl(state, selection, density, haptics, touchSlop, {
+                currentEdges()
+            }, { currentNames }) { text ->
                 val isCopied = context.copyText(text)
                 if (!isCopied) Toast.makeText(context, currentNames.copyFailed, Toast.LENGTH_LONG).show()
                 isCopied
@@ -76,7 +80,7 @@ internal fun rememberSelectionControl(
     return control
 }
 
-/** What a finger does with [selection] in the text of [state]. */
+/** What a finger, a mouse, a keyboard, and a screen reader do with [selection] in the text of [state]. */
 @Stable
 internal class SelectionControl(
     private val state: DocumentReaderState,
@@ -85,21 +89,23 @@ internal class SelectionControl(
     private val haptics: HapticFeedback,
     private val touchSlop: Float,
     private val obscuredEdges: () -> ObscuredEdges,
+    private val names: () -> SelectionNames,
     /** Puts a text on the clipboard. It returns false after a message to the user when the text is too long. */
     val putOnClipboard: (String) -> Boolean
 ) {
     /**
-     * A drag that selects the text of [layout] from [kept] to the finger, which is [selected] now. The place in the text
-     * is that of the finger moved by [grip].
+     * A drag that selects the text of [layout] from [kept] to the finger or the mouse, which is [selected] now. The place
+     * in the text is that of the finger moved by [grip].
      */
     private class Drag(
         val layout: DocumentLayout,
         val kept: PositionRange,
         var selected: PositionRange?,
-        val isOfHandle: Boolean,
         val grip: Offset,
         val start: Offset,
-        movesStart: Boolean
+        movesStart: Boolean,
+        val isOfHandle: Boolean = false,
+        val isOfMouse: Boolean = false
     ) {
         var finger by mutableStateOf(start)
 
@@ -126,8 +132,13 @@ internal class SelectionControl(
     /** The range whose menu the user closed. A range that is selected later is another instance. */
     private var withoutMenu: PositionRange? by mutableStateOf(null, referentialEqualityPolicy())
 
-    /** The range whose start handle, and not its end handle, moved last. It is compared as an instance as well. */
+    /** The range whose start, and not its end, the user moved last. It is compared as an instance as well. */
     private var movedAtStart: PositionRange? by mutableStateOf(null, referentialEqualityPolicy())
+
+    /** Where the keyboard put the end of [range] that it moved. The place in the text can be on two lines. */
+    private class MovedEnd(val range: PositionRange?, val spot: LineSpot)
+
+    private var movedEnd: MovedEnd? = null
 
     val isVertical: Boolean get() = layout?.isVertical == true
 
@@ -211,11 +222,14 @@ internal class SelectionControl(
         return if (top < bottom) center.copy(y = center.y.coerceIn(top, bottom)) else center
     }
 
-    /** Returns the handle that takes a touch at [point] of the reader, or null when the text takes it. */
-    fun handleAt(point: Offset): SelectionHandle? {
+    /**
+     * Returns the handle that takes a touch at [point] of the reader, or null when the text takes it. A pointer that
+     * [isExact], like a mouse, has to be on the handle itself.
+     */
+    fun handleAt(point: Offset, isExact: Boolean): SelectionHandle? {
         if (state.isMoving) return null
         return shownHandles()
-            .filter { point in touchAreaOf(it) }
+            .filter { point in areaOf(it, if (isExact) handleDiameter else handleTouchSize) }
             .minByOrNull { (point - centerOf(it)).getDistanceSquared() }
     }
 
@@ -227,8 +241,9 @@ internal class SelectionControl(
     }
 
     /** Returns the area on the reader in which touches are for [handle]. */
-    private fun touchAreaOf(handle: SelectionHandle): Rect =
-        Rect(centerOf(handle), with(density) { handleTouchSize.toPx() / 2 })
+    private fun touchAreaOf(handle: SelectionHandle): Rect = areaOf(handle, handleTouchSize)
+
+    private fun areaOf(handle: SelectionHandle, size: Dp) = Rect(centerOf(handle), with(density) { size.toPx() / 2 })
 
     /** Lets a finger at [point] drag [handle]. */
     fun dragHandle(handle: SelectionHandle, point: Offset) {
@@ -243,10 +258,10 @@ internal class SelectionControl(
                 layout,
                 kept = PositionRange(end, end),
                 selected = range,
-                isOfHandle = true,
                 grip = handle.point + origin - point,
                 start = point,
-                movesStart = handle.isStart
+                movesStart = handle.isStart,
+                isOfHandle = true
             )
     }
 
@@ -260,7 +275,7 @@ internal class SelectionControl(
         movedAtStart = null
         selection.selectByUser(word)
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        drag = Drag(layout, word, selection.range, isOfHandle = false, Offset.Zero, start = point, movesStart = false)
+        drag = Drag(layout, word, selection.range, Offset.Zero, start = point, movesStart = false)
         return true
     }
 
@@ -286,17 +301,190 @@ internal class SelectionControl(
      */
     fun takesTap(point: Offset): Boolean {
         val range = selection.range ?: return false
-        val metrics = layout?.metrics ?: return false
-        val space = (metrics.lineHeight - metrics.fontSize).coerceAtLeast(0f) / 2
-        val isOnText = state.rects(range).any { rect ->
-            point in if (isVertical) rect.widenedBy(space, 0f) else rect.widenedBy(0f, space)
-        }
+        if (layout == null) return false
         when {
-            !isOnText -> selection.clear()
+            !isSelectedAt(point) -> selection.clear()
             range === withoutMenu -> withoutMenu = null
             else -> withoutMenu = range
         }
         return true
+    }
+
+    private fun isSelectedAt(point: Offset): Boolean {
+        val range = selection.range ?: return false
+        val metrics = layout?.metrics ?: return false
+        val space = (metrics.lineHeight - metrics.fontSize).coerceAtLeast(0f) / 2
+        return state.rects(range).any { rect ->
+            point in if (isVertical) rect.widenedBy(space, 0f) else rect.widenedBy(0f, space)
+        }
+    }
+
+    /** Returns whether [point] is in the area of the text, which rests. */
+    fun isText(point: Offset): Boolean {
+        if (state.isMoving || layout == null || state.hitTest(point) == null) return false
+        val scrolled = state.shownText as? ScrolledText ?: return true
+        return !scrolled.isEndVisible || point.y < scrolled.endTop
+    }
+
+    /** Returns whether there is a character at [point]. */
+    fun isCharacter(point: Offset): Boolean = characterAt(point) != null
+
+    private fun characterAt(point: Offset): PositionRange? =
+        state.hitTest(point)?.takeIf { it.isInside && !it.character.isEmpty }?.character
+
+    fun requestFocus() {
+        state.requestFocus()
+    }
+
+    /** Lets a mouse that went down at [point] select the characters from there on. */
+    fun dragFrom(point: Offset) {
+        val position = state.hitTest(point)?.position ?: return
+        dragByMouse(PositionRange(position, position), point, movesStart = false)
+    }
+
+    /** Moves the end that the user moved last to a mouse at [point]. Returns false when nothing is selected. */
+    fun dragEndTo(point: Offset): Boolean {
+        val range = selection.range ?: return false
+        val movesStart = range === movedAtStart
+        val kept = if (movesStart) range.end else range.start
+        dragByMouse(PositionRange(kept, kept), point, movesStart)
+        dragTo(point)
+        return true
+    }
+
+    /**
+     * Selects the word at [point] for two [clicks] of a mouse and its paragraph for three, and lets the mouse extend it.
+     * Returns false when there is no character.
+     */
+    fun selectByClicks(point: Offset, clicks: Int): Boolean {
+        val document = layout?.document ?: return false
+        val character = characterAt(point) ?: return false
+        val range =
+            if (clicks == 2) document.wordOf(character) else document.paragraphOf(character.start) ?: return false
+        withoutMenu = null
+        movedAtStart = null
+        selection.selectByUser(range)
+        dragByMouse(range, point, movesStart = false)
+        return true
+    }
+
+    /**
+     * Opens the menu for the selected text at [point], or for the word there. Returns false when there is no character.
+     */
+    fun openMenuAt(point: Offset): Boolean {
+        val isSelected = isSelectedAt(point)
+        val character = characterAt(point)
+        if (!isSelected && character == null) return false
+        withoutMenu = null
+        if (!isSelected && character != null) {
+            movedAtStart = null
+            layout?.document?.let { selection.selectByUser(it.wordOf(character)) }
+        }
+        return true
+    }
+
+    private fun dragByMouse(kept: PositionRange, point: Offset, movesStart: Boolean) {
+        val layout = layout ?: return
+        withoutMenu = null
+        drag = Drag(layout, kept, selection.range, Offset.Zero, start = point, movesStart, isOfMouse = true)
+    }
+
+    /**
+     * Moves the end that the user moved last by [step]. Without a selection, it starts before the first character on the
+     * screen. Returns false when no text is shown.
+     */
+    fun moveEnd(step: SelectionStep): Boolean {
+        val layout = layout ?: return false
+        val range = selection.range
+        val movesStart = range != null && range === movedAtStart
+        val first = (if (range == null) firstOnScreen(layout) else null)
+        val kept = (if (movesStart) range?.end else range?.start) ?: first ?: return false
+        val position = (if (movesStart) range?.start else range?.end) ?: kept
+        val spot =
+            spotOfKeys(range)
+                ?: ends?.let { layout.spotOf(it, movesStart) }
+                ?: layout.spotAfter(kept)
+                ?: return false
+        val end = layout.step(step, position, spot, kept) ?: return true
+        val next = layout.extend(PositionRange(kept, kept), end.position, movesStart) ?: return true
+        withoutMenu = null
+        selection.selectByUser(next)
+        movedAtStart = selection.range.takeIf { if (end.position == kept) movesStart else end.position < kept }
+        movedEnd = end.spot?.let { MovedEnd(selection.range, it) }
+        return true
+    }
+
+    private fun firstOnScreen(layout: DocumentLayout): TextPosition? {
+        val lines = (state.shownText as? ScrolledText)?.readableLines() ?: state.shownText?.visibleText()?.lines
+        val line = lines?.firstOrNull() ?: return null
+        return layout.characterAfter(layout.lines[line].range.start)?.start
+    }
+
+    /** Returns where the keyboard put the end of [range], or null when the characters of it tell. */
+    private fun spotOfKeys(range: PositionRange?): LineSpot? =
+        movedEnd?.takeIf { range != null && it.range === range }?.spot
+
+    /** Brings the end that the keyboard moved on the screen. */
+    suspend fun showMovedEnd() {
+        val layout = layout ?: return
+        val range = selection.range
+        val spot = spotOfKeys(range) ?: ends?.let { layout.spotOf(it, isStart = range === movedAtStart) } ?: return
+        state.bringIntoView(spot.line)
+    }
+
+    /** Selects the whole body, or the whole note that the selection or the text on the reader is in. */
+    fun selectAll(): Boolean {
+        val layout = layout ?: return false
+        selectAll(layout.document.wholeOf((selection.range ?: layout.lines.first().range).start.note))
+        return true
+    }
+
+    /** Copies the selected text and ends the selection. Returns false when nothing is selected. */
+    fun copy(): Boolean {
+        val selected = selected ?: return false
+        selected.copy()
+        return true
+    }
+
+    /** Ends the selection. Returns false when nothing is selected. */
+    fun clear(): Boolean {
+        if (!isTextSelected) return false
+        selection.clear()
+        return true
+    }
+
+    /** Returns whether a character of [part] is selected. */
+    fun isSelected(part: SpokenPart): Boolean {
+        val range = selection.range ?: return false
+        val own = part.range ?: return false
+        return layout != null && range.start < own.end && own.start < range.end
+    }
+
+    /** Returns what a screen reader can do with the paragraph of [part] and the selection. */
+    fun actionsOf(part: SpokenPart): List<CustomAccessibilityAction> {
+        val paragraph = part.range?.let { layout?.document?.paragraphOf(it.start) } ?: return emptyList()
+        val names = names()
+        val range = selection.range
+
+        fun action(label: String, action: () -> Unit) = CustomAccessibilityAction(label) {
+            action()
+            true
+        }
+
+        fun select(range: PositionRange) {
+            withoutMenu = null
+            movedAtStart = null
+            selection.selectByUser(range)
+        }
+        if (range == null) return listOf(action(names.select) { select(paragraph) })
+        // A selection cannot go from the body to a note.
+        val change =
+            if (range.start.note != paragraph.start.note) {
+                action(names.select) { select(paragraph) }
+            } else {
+                action(names.extend) { select(range.expandedTo(paragraph)) }
+            }
+        return listOf(change, action(names.copy) { copy() }, action(names.clear) { clear() })
     }
 
     private fun follow(drag: Drag) {
@@ -312,8 +500,8 @@ internal class SelectionControl(
         selection.selectByUser(range)
         drag.selected = selection.range
         drag.movesStart = range.start < drag.kept.start
+        if (drag.isOfHandle || drag.isOfMouse) movedAtStart = selection.range.takeIf { drag.movesStart }
         if (drag.isOfHandle) {
-            if (drag.movesStart) movedAtStart = selection.range
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
@@ -383,7 +571,7 @@ internal class SelectionControl(
         val drag = activeDrag
         val ends = ends
         val origin = state.layoutOrigin
-        if (drag == null || ends == null || origin == null) return@derivedStateOf null
+        if (drag == null || drag.isOfMouse || ends == null || origin == null) return@derivedStateOf null
         val end = if (drag.movesStart) ends.first else ends.last
         val line = drag.layout.lines[end.line].rect
         Magnified(

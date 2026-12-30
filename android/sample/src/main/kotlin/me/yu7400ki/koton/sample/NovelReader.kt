@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,9 +64,12 @@ import me.yu7400ki.koton.compose.DocumentReader
 import me.yu7400ki.koton.compose.EdgeBar
 import me.yu7400ki.koton.compose.ObscuredEdges
 import me.yu7400ki.koton.compose.ReaderColors
+import me.yu7400ki.koton.compose.ReaderDefaults
 import me.yu7400ki.koton.compose.ReaderMode
 import me.yu7400ki.koton.compose.ReaderStyle
+import me.yu7400ki.koton.compose.SelectionMenuItem
 import me.yu7400ki.koton.compose.rememberDocumentReaderState
+import me.yu7400ki.koton.compose.rememberReaderSelection
 
 private enum class Panel(val label: String) {
     Contents("目次"),
@@ -131,6 +135,7 @@ private fun NovelReader(
             document = document,
             font = FontSource.system("serif"),
             state = state,
+            selection = rememberReaderSelection(),
             style = style,
             colors = colors,
             obscuredEdges = {
@@ -148,6 +153,16 @@ private fun NovelReader(
             },
             drawBehindText = { text ->
                 for (rect in hits.flatMap(text::rects)) drawRect(highlight, rect.topLeft, rect.size)
+            },
+            selectionMenu = { selected ->
+                val search =
+                    SelectionMenuItem("検索") {
+                        query.setTextAndPlaceCursorAtEnd(it.text)
+                        it.clear()
+                        showsControls = true
+                        panel = Panel.Search
+                    }
+                ReaderDefaults.SelectionMenu(selected, listOf(search))
             },
             end = {
                 val next = (index + 1) % chapters.size

@@ -49,6 +49,26 @@ public class PagerLayerScope internal constructor(
 }
 
 /**
+ * Does what a tap at [x] of a [ReaderPager] does, for one that the pager did not receive. Its [zones] divide [width].
+ */
+@InternalPagerApi
+public fun ReaderPagerState.tap(
+    x: Float,
+    width: ClosedFloatingPointRange<Float>,
+    zones: TapZones,
+    direction: PageDirection,
+    onCenterTap: (() -> Unit)?
+) {
+    val zone = zones.zoneAt(x - width.start, width.endInclusive - width.start)
+    val forward = zones.turnsForward(zone, direction)
+    if (forward != null) {
+        turn(forward)
+    } else if (zone == Zone.Center) {
+        onCenterTap?.invoke()
+    }
+}
+
+/**
  * A [ReaderPager] with a [layer] over the pages and below the overlay, which takes no part in the turns.
  *
  * [takesTap] receives the place of each tap before the zones, and returns whether it handled the tap.

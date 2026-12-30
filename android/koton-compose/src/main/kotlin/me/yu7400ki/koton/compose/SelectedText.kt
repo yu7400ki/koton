@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.TransactionTooLargeException
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Rect
+import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
@@ -27,12 +28,7 @@ public class SelectedText internal constructor(
 
     /** The body, or the note that [range] is in. */
     private val whole: PositionRange
-        get() = with(range.start) {
-            PositionRange(
-                document.nearest(TextPosition(0, 0, note)),
-                document.nearest(TextPosition(Int.MAX_VALUE, 0, note))
-            )
-        }
+        get() = document.wholeOf(range.start.note)
 
     internal val isWhole: Boolean get() = range == whole
 
@@ -53,6 +49,16 @@ public class SelectedText internal constructor(
     public fun clear() {
         control.selection.clear()
     }
+}
+
+/** Returns the range of the body or of [note]. */
+internal fun Document.wholeOf(note: Int?) =
+    PositionRange(nearest(TextPosition(0, 0, note)), nearest(TextPosition(Int.MAX_VALUE, 0, note)))
+
+/** Returns the range of the paragraph that [position] is in, or null when it is in no paragraph. */
+internal fun Document.paragraphOf(position: TextPosition): PositionRange? {
+    val length = (blockAt(position) as? Block.Paragraph ?: return null).text.length
+    return position.run { PositionRange(TextPosition(block, 0, note), TextPosition(block, length, note)) }
 }
 
 /** Puts [text] on the clipboard, and returns false when it is too long for that. */
