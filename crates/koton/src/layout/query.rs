@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use super::blocks::SidesAlong;
 use super::{Layout, LayoutInner, MarkOnLine, PlacedCharacter, PlacedLine};
 use crate::document::Block;
 use crate::geometry::{Point, Rect};
@@ -122,10 +123,17 @@ impl Layout {
         let mode = self.frame().writing_mode();
         let (along, across) = point.along_and_across(mode);
         let lines = self.page(page)?.lines();
-        let (line, (part, _)) = lines
-            .map(|line| (line, self.part_and_distance(line, across)))
-            .min_by(|(_, (part, distance)), (_, (other_part, other_distance))| {
+        let (line, (part, ..)) = lines
+            .map(|line| {
+                let SidesAlong { start, end } = self.0.lines[line].sides;
+                let beside = (start - along).max(along - end).max(0.0);
+                let (part, distance) = self.part_and_distance(line, across);
+                (line, (part, beside, distance))
+            })
+            .min_by(|(_, (part, beside, distance)), (_, other)| {
+                let (other_part, other_beside, other_distance) = other;
                 part.cmp(other_part)
+                    .then(beside.total_cmp(other_beside))
                     .then(distance.total_cmp(other_distance))
             })?;
 

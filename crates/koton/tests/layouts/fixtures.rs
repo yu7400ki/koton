@@ -438,6 +438,37 @@ fn document_of_notes() -> Document {
     document
 }
 
+/// Returns a document with headings of one line and of more beside other lines.
+fn document_of_cut_ins() -> Document {
+    let heading = |paragraph: Paragraph, format: ParagraphFormat| {
+        paragraph.with_heading(2).with_format(format.with_cut_in())
+    };
+    let first = Paragraph::new()
+        .text("山")
+        .ruby("川", "かき")
+        .note_mark("1", 0);
+    let paragraphs = [
+        heading(first, ParagraphFormat::new()),
+        Paragraph::from("山か川か、山かきか。「山か川」か、山か。川か山か、川かきか。"),
+        heading(
+            Paragraph::from("山か川か、山かきか"),
+            ParagraphFormat::new().with_scale(0.9),
+        ),
+        Paragraph::from("山か。"),
+        Paragraph::from("川かきか、山か川か。山か、川か。")
+            .with_format(ParagraphFormat::new().with_first_indent(1.0)),
+        heading(
+            Paragraph::from("山\n川かきか"),
+            ParagraphFormat::new().with_alignment(TextAlignment::Center),
+        ),
+        Paragraph::from("山か川か、山かきか。山か川か、山かきか。山か川か、山かきか。"),
+        Paragraph::from("川か。"),
+    ];
+    let mut document = Document::from_iter(paragraphs.map(Block::from));
+    document.push_note(Paragraph::from("1　川か山か。"));
+    document
+}
+
 fn document_of_images_in_text() -> Document {
     let image = |width, height| Image::new("image", Some(Size { width, height }));
     let word = Decoration::new()
@@ -544,6 +575,7 @@ fn written_cases() -> Vec<Case> {
             "images in text" => document_of_images_in_text(),
             "scripts" => document_of_scripts(),
             "warichu" => document_of_warichu(),
+            "cut-ins" => document_of_cut_ins(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -599,6 +631,11 @@ fn written_cases() -> Vec<Case> {
     let warichu = frames
         .clone()
         .map(|frame| case("warichu", ("serif", serif()), frame));
+    let wide = [WritingMode::HorizontalTb, WritingMode::VerticalRl]
+        .map(|mode| Frame::grid(mode, 16, 8))
+        .into_iter()
+        .chain([Frame::continuous(260.0)]);
+    let cut_ins = wide.map(|frame| case("cut-ins", ("serif", serif()), frame));
     let underlines = frames.map(|frame| case("underlines", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
@@ -618,6 +655,7 @@ fn written_cases() -> Vec<Case> {
         .chain(images_in_text)
         .chain(scripts)
         .chain(warichu)
+        .chain(cut_ins)
         .collect()
 }
 

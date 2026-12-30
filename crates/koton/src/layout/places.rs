@@ -6,9 +6,11 @@
 //! again. A paragraph can also take the places of a number of lines of the body and stand in the middle
 //! of them.
 
+mod cut_in;
 mod figure;
 mod notes;
 
+pub(super) use self::cut_in::Area;
 pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces, Together};
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
@@ -93,6 +95,17 @@ struct Stack {
 impl Stack {
     /// Stacks lines that are `line_height` apart, or more where larger characters need it.
     fn new(line_height: f32, reaches: impl Iterator<Item = LineReach>) -> Self {
+        Self::with_distances(reaches, |before, after| {
+            let least = least_between_centers(before, after);
+            least.map_or(line_height, |least| least.max(line_height))
+        })
+    }
+
+    /// Stacks lines whose centers are `between_centers` apart.
+    fn with_distances(
+        reaches: impl Iterator<Item = LineReach>,
+        between_centers: impl Fn(LineReach, LineReach) -> f32,
+    ) -> Self {
         let mut stack = Self {
             centers: Vec::new(),
             extent: 0.0,
@@ -101,10 +114,7 @@ impl Stack {
         let mut previous: Option<LineReach> = None;
         for reach in reaches {
             let center = match (previous, stack.centers.last()) {
-                (Some(previous), Some(center)) => {
-                    let least = least_between_centers(previous, reach);
-                    center + least.map_or(line_height, |least| least.max(line_height))
-                }
+                (Some(previous), Some(center)) => center + between_centers(previous, reach),
                 _ => {
                     stack.overhang = reach.overhang();
                     reach.characters
@@ -232,6 +242,14 @@ impl Places {
         }
     }
 
+    /// Leaves `count` places empty before the next line.
+    fn leave_empty_before(&mut self, count: usize) {
+        self.left_before = match self.note_room {
+            Some(room) => count.min(room.places),
+            None => count,
+        };
+    }
+
     /// Places the `lines` of a paragraph, which have `metrics`, with the empty lines of `format` around
     /// them.
     pub(super) fn place_paragraph(
@@ -240,10 +258,7 @@ impl Places {
         metrics: Metrics,
         lines: impl Iterator<Item = LineToPlace> + Clone,
     ) -> Vec<LinePlace> {
-        self.left_before = format.lines_before as usize;
-        if let Some(room) = self.note_room {
-            self.left_before = self.left_before.min(room.places);
-        }
+        self.leave_empty_before(format.lines_before as usize);
         let in_span = format
             .line_span
             .and_then(|span| self.take_span(span, metrics, lines.clone()));
@@ -271,6 +286,11 @@ impl Places {
     ) -> Option<Vec<LinePlace>> {
         let stack = Stack::new(metrics.line_height, lines.clone().map(|line| line.reach));
         let count = self.count_of_span(span, metrics, &stack, lines)?;
+        Some(self.take_stack(count, metrics, &stack))
+    }
+
+    /// Takes `count` places, which a page has, and puts the lines of `stack` in the middle.
+    fn take_stack(&mut self, count: usize, metrics: Metrics, stack: &Stack) -> Vec<LinePlace> {
         let before = std::mem::take(&mut self.left_before);
         let after = std::mem::take(&mut self.left_after);
         let mut first = self.place_of_body(before.saturating_add(after));
@@ -278,7 +298,7 @@ impl Places {
             && first.saturating_add(count) > per_page
         {
             self.end_page();
-            first = before.min(per_page - count);
+            first = before.min(per_page.saturating_sub(count));
         }
         let margin = (self.extent_of_span(count) - stack.extent) / 2.0;
         self.start_content(ContentStart {
@@ -299,14 +319,13 @@ impl Places {
             page,
             distance: start + center - metrics.character_band / 2.0,
         });
-        Some(places.collect())
+        places.collect()
     }
 
     /// Returns the number of places for `lines`, which form `stack`: `span` or the least greater one
     /// that holds them, or `None` when that of a page does not.
     ///
-    /// The annotations of the first line reach over the start of the span as far as those of the body
-    /// reach between two lines. The space beside lines that continue others is as large as without the
+    /// The space beside lines that continue others is as large as without the
     /// breaks between them, unless a page does not have it.
     fn count_of_span(
         &self,
@@ -315,15 +334,8 @@ impl Places {
         stack: &Stack,
         lines: impl Iterator<Item = LineToPlace>,
     ) -> Option<usize> {
-        let between_lines = self.metrics.line_height - self.metrics.character_band;
-        let overhang_limit = between_lines.min(self.metrics.annotation_band).max(0.0);
-        let needed =
-            |stack: &Stack| stack.extent + 2.0 * (stack.overhang - overhang_limit).max(0.0);
-        let count_for = |extent: f32| {
-            let rest = extent - self.metrics.character_band - self.tolerance();
-            let more = (rest / self.metrics.line_height).ceil().max(0.0) as usize;
-            more.saturating_add(1).max(span as usize)
-        };
+        let needed = |stack: &Stack| self.needed_extent(stack);
+        let count_for = |extent: f32| self.count_for(extent, span as usize);
 
         let mut whole_lines: Vec<LineReach> = Vec::new();
         for line in lines {
@@ -346,6 +358,23 @@ impl Places {
             }
             _ => Some(count),
         }
+    }
+
+    /// Returns the extent of places that `stack` can stand in the middle of.
+    ///
+    /// The annotations of its first line reach over the start as far as those of the body reach
+    /// between two lines.
+    fn needed_extent(&self, stack: &Stack) -> f32 {
+        let between_lines = self.metrics.line_height - self.metrics.character_band;
+        let overhang_limit = between_lines.min(self.metrics.annotation_band).max(0.0);
+        stack.extent + 2.0 * (stack.overhang - overhang_limit).max(0.0)
+    }
+
+    /// Returns the number of places with `extent`, `least` at least.
+    fn count_for(&self, extent: f32, least: usize) -> usize {
+        let rest = extent - self.metrics.character_band - self.tolerance();
+        let more = (rest / self.metrics.line_height).ceil().max(0.0) as usize;
+        more.saturating_add(1).max(least)
     }
 
     /// Returns the distance from the start of the characters of the first of `count` places to the end

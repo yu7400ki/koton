@@ -139,6 +139,7 @@ pub(crate) fn line_format(measure: Measure, justification: Option<Justification>
         measure,
         measure.font_size,
         alignment,
+        None,
     )
 }
 

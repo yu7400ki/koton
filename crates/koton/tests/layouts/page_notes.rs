@@ -500,6 +500,30 @@ fn an_image_in_a_note_is_not_larger_than_its_page() {
 }
 
 #[test]
+fn two_images_in_notes_are_apart() {
+    let mark = Paragraph::from("山").note_mark("1", 0).note_mark("2", 1);
+    for tenths in 15..35 {
+        let image = || Block::from(image(3.0, tenths as f32 / 10.0));
+        let mut document = Document::from_iter([Block::from(mark.clone())]);
+        document.push_note(Note::from_iter([image(), image()]));
+        document.push_note(Note::from_iter([image()]));
+        for line_height in [1.5, LINE_HEIGHT, 2.0] {
+            let options = page_end().with_line_height(line_height * EM);
+            for mode in MODES {
+                let layout = lay_out_with(&options, &document, Frame::grid(mode, 12, 16));
+                assert_eq!(layout.page_count(), 1);
+                let sides = layout.images().map(|image| across(&layout, image.rect));
+                let sides: Vec<_> = sides.collect();
+                assert_eq!(sides.len(), 3);
+                for pair in sides.windows(2) {
+                    assert!(pair[0].1 <= pair[1].0, "{line_height} {sides:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn an_image_in_a_note_has_a_size_on_a_page_of_one_line() {
     let mut document = with_notes([lines_with_marks(1, &[0]).into()], &[]);
     document.push_note(Note::from_iter([Block::from(Image::new("image", None))]));

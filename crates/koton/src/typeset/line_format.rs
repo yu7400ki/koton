@@ -21,6 +21,17 @@ impl Alignment {
         }
     }
 
+    /// Returns the same alignment for lines that no mark hangs from.
+    pub(super) fn without_hanging(self) -> Self {
+        match self {
+            Self::Justify(justification) => Self::Justify(Justification {
+                hangs: false,
+                ..justification
+            }),
+            Self::Start | Self::Center | Self::End => self,
+        }
+    }
+
     /// Returns the part of the room that a short line leaves before its start.
     fn room_before(self) -> f32 {
         match self {
@@ -97,53 +108,120 @@ impl LineArea {
     }
 }
 
+/// The areas of the first line of a paragraph and of the others.
+#[derive(Debug, Clone, Copy)]
+struct ParagraphAreas {
+    first: LineArea,
+    rest: LineArea,
+}
+
+impl ParagraphAreas {
+    fn of_line(&self, index: usize) -> LineArea {
+        if index == 0 { self.first } else { self.rest }
+    }
+}
+
+/// The part before the first lines of a paragraph that something beside them takes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SpaceBeside {
+    /// The length along the lines.
+    pub(crate) length: f32,
+    /// The number of the lines, one at least.
+    pub(crate) line_count: usize,
+}
+
 /// The places of the lines of a paragraph.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LineFormat {
-    first: LineArea,
-    /// The area of every line but the first.
-    rest: LineArea,
+    areas: ParagraphAreas,
+    /// The number of lines beside something, and their areas.
+    beside: Option<(usize, ParagraphAreas)>,
+    /// The index in the paragraph of the next line.
+    next: usize,
     pub(super) alignment: Alignment,
 }
 
 impl LineFormat {
     /// Returns the places of the lines of a paragraph with `format` whose characters of `font_size`
-    /// have to fit in `measure`, which is that of the body.
+    /// have to fit in `measure`, which is that of the body. `beside` takes a part of the first lines.
     pub(crate) fn new(
         format: &ParagraphFormat,
         measure: Measure,
         font_size: f32,
         alignment: Alignment,
+        beside: Option<SpaceBeside>,
     ) -> Self {
-        let area = |own_indent| LineArea::new(format, own_indent, measure, font_size, alignment);
+        let areas_after = |space: f32| {
+            let measure = Measure {
+                length: measure.length - space,
+                ..measure
+            };
+            let area = |own_indent| {
+                let area = LineArea::new(format, own_indent, measure, font_size, alignment);
+                LineArea {
+                    start: area.start + space,
+                    ..area
+                }
+            };
+            ParagraphAreas {
+                first: area(format.first_indent),
+                rest: area(format.rest_indent),
+            }
+        };
         Self {
-            first: area(format.first_indent),
-            rest: area(format.rest_indent),
+            areas: areas_after(0.0),
+            beside: beside.map(|space| (space.line_count, areas_after(space.length))),
+            next: 0,
             alignment,
         }
     }
 
-    /// Returns the format of the lines after the first one.
-    pub(super) fn after_first(self) -> Self {
+    /// Returns the format of lines that have `length` for characters of `font_size` after `start`.
+    pub(super) fn of_length(start: f32, length: f32, font_size: f32, alignment: Alignment) -> Self {
+        let measure = Measure { length, font_size };
+        let area = LineArea { start, measure };
         Self {
-            first: self.rest,
+            areas: ParagraphAreas {
+                first: area,
+                rest: area,
+            },
+            beside: None,
+            next: 0,
+            alignment,
+        }
+    }
+
+    /// Returns the format of the lines after the first `count` ones.
+    pub(super) fn after(self, count: usize) -> Self {
+        Self {
+            next: self.next + count,
             ..self
         }
     }
 
     /// Returns the length of the shortest line that the characters can fill.
     pub(super) fn least_length(&self) -> f32 {
-        self.first.measure.length.min(self.rest.measure.length)
+        self.lengths().fold(f32::INFINITY, f32::min)
     }
 
     /// Returns the length of the longest line.
     pub(super) fn greatest_length(&self) -> f32 {
-        self.first.measure.length.max(self.rest.measure.length)
+        self.lengths().fold(0.0, f32::max)
     }
 
-    /// Returns the area of the line at `index`.
+    /// Returns the lengths of the next line, the one after it, and those that are beside nothing.
+    fn lengths(&self) -> impl Iterator<Item = f32> {
+        let areas = [self.area(0), self.area(1), self.areas.rest];
+        areas.into_iter().map(|area| area.measure.length)
+    }
+
+    /// Returns the area of the line at `index` in those from the next one.
     pub(super) fn area(&self, index: usize) -> LineArea {
-        if index == 0 { self.first } else { self.rest }
+        let index = self.next + index;
+        match &self.beside {
+            Some((count, beside)) if index < *count => beside.of_line(index),
+            _ => self.areas.of_line(index),
+        }
     }
 }
 
@@ -160,7 +238,7 @@ mod tests {
             length: ems * EM,
             font_size: EM,
         };
-        let format = LineFormat::new(&format, measure, EM, alignment);
+        let format = LineFormat::new(&format, measure, EM, alignment, None);
         [0, 1].map(|index| {
             let area = format.area(index);
             (area.start / EM, (area.start + area.measure.length) / EM)

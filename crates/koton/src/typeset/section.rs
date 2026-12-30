@@ -117,10 +117,11 @@ pub(crate) fn compose_paragraph(
             .filter_map(|bracket| bracket.checked_sub(section.start))
             .collect();
         let lines = break_paragraph(style, &section.paragraph, format, segmenter, &brackets);
+        let line_count = lines.lines.len();
         composed.append(lines, section.mark_count, |offset| {
             stand_ins.original_offset(section.start + offset)
         });
-        format = format.after_first();
+        format = format.after(line_count);
         if let (Some(line_end), Some(line)) = (section.line_end, composed.lines.last_mut()) {
             line.characters.push(LineCharacter {
                 start_byte: stand_ins.original_offset(line_end.start),

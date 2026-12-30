@@ -6,6 +6,7 @@
 mod annotation;
 mod character_class;
 mod cluster;
+mod cut_in;
 mod dash;
 mod fonts;
 mod line;
@@ -34,10 +35,11 @@ mod warichu;
 mod word;
 
 pub(crate) use annotation::{LineGlyph, UNDERLINE_THICKNESS};
+pub(crate) use cut_in::{CutInHeading, compose_cut_in_heading};
 pub(crate) use fonts::LayoutFonts;
-pub(crate) use line::{Justification, Measure, whole_ems};
-pub(crate) use line_break::{LineReach, LineRow, TextLine, line_segmenter};
-pub(crate) use line_format::{Alignment, LineFormat};
+pub(crate) use line::{Justification, Measure, ems_for, whole_ems};
+pub(crate) use line_break::{ComposedParagraph, LineReach, LineRow, TextLine, line_segmenter};
+pub(crate) use line_format::{Alignment, LineFormat, SpaceBeside};
 pub(crate) use measures::Measures;
 pub(crate) use orientation::GlyphPlacement;
 pub(crate) use section::compose_paragraph;

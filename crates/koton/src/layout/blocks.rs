@@ -4,7 +4,9 @@ use std::collections::VecDeque;
 use std::iter::{self, Peekable};
 use std::{slice, vec};
 
-use super::places::{CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places, Together};
+use super::places::{
+    Area, CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places, Together,
+};
 use crate::document::{Image, NoteMark, ParagraphFormat};
 use crate::options::{Metrics, WritingMode};
 use crate::position::TextPosition;
@@ -33,6 +35,43 @@ pub(super) struct ParagraphToPlace<'a> {
     pub(super) format: ParagraphFormat,
     pub(super) metrics: Metrics,
     pub(super) is_heading: bool,
+    pub(super) sides: SidesAlong,
+}
+
+/// The part of a page along the lines that is that of a line. Everything beside it is nearer to
+/// another line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct SidesAlong {
+    pub(super) start: f32,
+    pub(super) end: f32,
+}
+
+impl SidesAlong {
+    /// The whole page.
+    pub(super) const WHOLE: Self = Self {
+        start: f32::NEG_INFINITY,
+        end: f32::INFINITY,
+    };
+}
+
+/// A heading with the lines beside it.
+pub(super) struct CutInToPlace<'a> {
+    pub(super) heading: ParagraphToPlace<'a>,
+    /// The number of places that the heading takes.
+    pub(super) place_count: usize,
+    /// The paragraphs that start beside the heading.
+    pub(super) beside: Vec<ParagraphToPlace<'a>>,
+    /// The number of lines of the last one that are beside the heading.
+    pub(super) last_count: usize,
+    /// Whether the last one goes on after the heading.
+    pub(super) is_passed: bool,
+}
+
+/// Where the lines of a [`CutInToPlace`] stand.
+pub(super) struct CutInPlaces {
+    pub(super) heading: Vec<LinePlace>,
+    /// The places of the lines beside the heading.
+    pub(super) beside: Vec<LinePlace>,
 }
 
 /// An image with its captions.
@@ -54,6 +93,7 @@ pub(super) struct FigureToPlace<'a> {
 pub(super) enum BlockToPlace<'a> {
     Paragraph(ParagraphToPlace<'a>),
     Figure(FigureToPlace<'a>),
+    CutIn(CutInToPlace<'a>),
     /// The number of places for lines of the body to leave empty, as far as the page has them.
     EmptyLines(usize),
     /// The end of a page inside a figure.
@@ -71,7 +111,7 @@ impl BlockToPlace<'_> {
             Self::Paragraph(paragraph) => {
                 !paragraph.is_heading && paragraph.first_line_with_text().is_some()
             }
-            Self::Figure(_) => true,
+            Self::Figure(_) | Self::CutIn(_) => true,
             Self::EmptyLines(_) | Self::PageEnd => false,
         }
     }
@@ -81,6 +121,7 @@ impl BlockToPlace<'_> {
         match self {
             Self::Paragraph(paragraph) => BlockPlaces::Lines(paragraph.take_places(places)),
             Self::Figure(figure) => BlockPlaces::Figure(figure.take_places(places)),
+            Self::CutIn(cut_in) => BlockPlaces::CutIn(cut_in.take_places(places)),
             Self::EmptyLines(count) => {
                 places.leave_empty(*count);
                 BlockPlaces::Lines(Vec::new())
@@ -107,6 +148,10 @@ impl BlockToPlace<'_> {
             }
             (_, BlockPlaces::Lines(lines)) => (page_of(lines.first()), page_of(lines.last())),
             (_, BlockPlaces::Figure(figure)) => (figure.page, figure.page),
+            (_, BlockPlaces::CutIn(lines)) => (
+                page_of(lines.heading.first()),
+                page_of(lines.beside.first()),
+            ),
         }
     }
 }
@@ -116,6 +161,7 @@ pub(super) enum BlockPlaces {
     /// The places of the lines of a paragraph, or nothing for empty lines.
     Lines(Vec<LinePlace>),
     Figure(FigurePlaces),
+    CutIn(CutInPlaces),
 }
 
 impl BlockPlaces {
@@ -137,6 +183,10 @@ impl BlockPlaces {
                 }),
                 after: lines(places.after),
             }),
+            Self::CutIn(places) => Self::CutIn(CutInPlaces {
+                heading: lines(places.heading),
+                beside: lines(places.beside),
+            }),
         }
     }
 }
@@ -147,6 +197,7 @@ impl<'a> BlockToPlace<'a> {
         match self {
             Self::Paragraph(paragraph) => Some(paragraph),
             Self::Figure(figure) => figure.captions_after.last_mut(),
+            Self::CutIn(cut_in) => cut_in.beside.last_mut(),
             Self::EmptyLines(_) | Self::PageEnd => None,
         }
     }
@@ -159,6 +210,11 @@ impl<'a> BlockToPlace<'a> {
                 &mut [],
                 &mut figure.captions_before,
                 &mut figure.captions_after,
+            ],
+            Self::CutIn(cut_in) => [
+                slice::from_mut(&mut cut_in.heading),
+                &mut cut_in.beside,
+                &mut [],
             ],
             Self::EmptyLines(_) | Self::PageEnd => [&mut [], &mut [], &mut []],
         };
@@ -210,6 +266,15 @@ impl<'a> BlockToPlace<'a> {
             }
             rest.take()
         })
+    }
+
+    /// Divides the block into the parts that take places one after another on pages of `places`.
+    pub(super) fn into_parts(self, places: &Places) -> Vec<Self> {
+        match self {
+            Self::Figure(figure) => figure.into_parts(places),
+            Self::CutIn(cut_in) => cut_in.into_parts(),
+            Self::Paragraph(_) | Self::EmptyLines(_) | Self::PageEnd => vec![self],
+        }
     }
 
     /// Removes the empty lines after the block.
@@ -278,6 +343,53 @@ impl<'a> FigureToPlace<'a> {
     }
 }
 
+impl<'a> CutInToPlace<'a> {
+    /// Divides the last paragraph after the lines beside the heading.
+    fn into_parts(mut self) -> Vec<BlockToPlace<'a>> {
+        let whole = self.beside.split_last().map_or(&[][..], |(_, whole)| whole);
+        let count: usize = whole.iter().map(|paragraph| paragraph.lines().len()).sum();
+        let [beside, after] = divided(self.beside, count + self.last_count);
+        self.beside = beside;
+        let after = after.into_iter().map(|paragraph| {
+            BlockToPlace::Paragraph(ParagraphToPlace {
+                sides: SidesAlong::WHOLE,
+                ..paragraph
+            })
+        });
+        iter::once(BlockToPlace::CutIn(self)).chain(after).collect()
+    }
+}
+
+impl CutInToPlace<'_> {
+    /// Takes the places of the heading and the lines beside it, all of them on one page.
+    fn take_places(&self, places: &mut Places) -> CutInPlaces {
+        let start = places.clone();
+        let taken = self.take_next_places(places);
+        let page = taken.heading.first().map(|place| place.page);
+        let share_page = taken.beside.iter().all(|place| Some(place.page) == page);
+        if share_page {
+            return taken;
+        }
+        *places = start;
+        places.end_page();
+        self.take_next_places(places)
+    }
+
+    fn take_next_places(&self, places: &mut Places) -> CutInPlaces {
+        let area = self.heading.start_area(self.place_count, places);
+        let beside = self.beside.iter();
+        let beside = beside.flat_map(|paragraph| paragraph.take_places(places));
+        let beside = beside.collect();
+        if !self.is_passed {
+            places.end_area(&area);
+        }
+        CutInPlaces {
+            heading: area.heading,
+            beside,
+        }
+    }
+}
+
 fn caption_lines(captions: &[ParagraphToPlace<'_>]) -> Vec<CaptionLine> {
     let lines = captions.iter().flat_map(ParagraphToPlace::caption_lines);
     lines.collect()
@@ -339,15 +451,39 @@ impl ParagraphToPlace<'_> {
             },
             metrics: self.metrics,
             is_heading: self.is_heading,
+            sides: self.sides,
         }
     }
 
-    fn take_places(&self, places: &mut Places) -> Vec<LinePlace> {
-        let lines = self.lines().iter().map(|line| LineToPlace {
+    pub(super) fn take_places(&self, places: &mut Places) -> Vec<LinePlace> {
+        places.place_paragraph(&self.format, self.metrics, self.lines_to_place())
+    }
+
+    fn lines_to_place(&self) -> impl Iterator<Item = LineToPlace> + Clone {
+        self.lines().iter().map(|line| LineToPlace {
             reach: line.reach,
             is_continued: line.is_continued,
-        });
-        places.place_paragraph(&self.format, self.metrics, lines)
+        })
+    }
+
+    /// Returns the number of places of a page of `places` for the heading when other lines stand beside
+    /// it, `least` at least, or `None` when a page does not have them.
+    pub(super) fn count_of_area(&self, least: usize, places: &Places) -> Option<usize> {
+        places.count_of_area(least, self.metrics, self.lines_to_place())
+    }
+
+    /// Takes `count` places for the heading, which the next lines stand beside.
+    pub(super) fn start_area(&self, count: usize, places: &mut Places) -> Area {
+        let spaces = self.format.lines_before as usize;
+        places.start_area(count, spaces, self.metrics, self.lines_to_place())
+    }
+
+    /// Takes the places of the lines. Returns the number of those that stand beside the heading of
+    /// `area`.
+    pub(super) fn take_places_beside(&self, area: &Area, places: &mut Places) -> usize {
+        let taken = self.take_places(places);
+        let reaches = self.lines().iter().map(|line| line.reach);
+        places.count_beside(area, &self.metrics, reaches, &taken)
     }
 
     fn caption_lines(&self) -> impl Iterator<Item = CaptionLine> {

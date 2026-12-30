@@ -510,6 +510,9 @@ pub struct ParagraphFormat {
     pub rest_indent: f32,
     /// Where the lines end. With `None`, it is where the options of the layout say.
     pub alignment: Option<TextAlignment>,
+    /// Whether the paragraph stands at the start of the lines of the paragraphs that follow, which are
+    /// shorter beside it. Without a paragraph or enough length beside it, it stands on lines of its own.
+    pub is_cut_in: bool,
     /// The number of lines of the body that are left empty before the paragraph.
     pub lines_before: u32,
     /// The number of lines of the body that are left empty after the paragraph. None of them starts
@@ -529,6 +532,7 @@ impl Default for ParagraphFormat {
             first_indent: 0.0,
             rest_indent: 0.0,
             alignment: None,
+            is_cut_in: false,
             lines_before: 0,
             lines_after: 0,
         }
@@ -593,6 +597,12 @@ impl ParagraphFormat {
     /// Sets where the lines end.
     pub fn with_alignment(mut self, alignment: TextAlignment) -> Self {
         self.alignment = Some(alignment);
+        self
+    }
+
+    /// Makes the paragraph stand at the start of the lines of the paragraphs that follow.
+    pub fn with_cut_in(mut self) -> Self {
+        self.is_cut_in = true;
         self
     }
 

@@ -1,7 +1,8 @@
 //! The assembly of a layout from its blocks.
 
 use super::blocks::{
-    BlockPlaces, BlockToPlace, ComposedNotes, FigureToPlace, ParagraphToPlace, share_page,
+    BlockPlaces, BlockToPlace, ComposedNotes, FigureToPlace, ParagraphToPlace, SidesAlong,
+    share_page,
 };
 use super::page_notes::{PageNotes, Unit, units};
 use super::places::{FigurePlaces, LinePlace, Places};
@@ -95,6 +96,12 @@ impl<'a> LayoutBuilder<'a> {
             .max(self.strands.glyph_count())
     }
 
+    /// Returns the places of a page without a line, those for its notes if `is_for_notes`.
+    pub(super) fn empty_places(&self, is_for_notes: bool) -> &Places {
+        let page_notes = self.page_notes.as_ref().filter(|_| is_for_notes);
+        page_notes.map_or(&self.empty_page, PageNotes::empty_places)
+    }
+
     /// Notes that the next line is on `page`.
     fn enter_page(&mut self, page: usize) {
         if page == self.page_starts.len() {
@@ -107,8 +114,8 @@ impl<'a> LayoutBuilder<'a> {
     pub(super) fn push(&mut self, mut block: BlockToPlace<'a>) {
         self.take_annotations(&mut block);
         match block {
-            BlockToPlace::Figure(figure) => {
-                for part in figure.into_parts(&self.places) {
+            BlockToPlace::Figure(_) | BlockToPlace::CutIn(_) => {
+                for part in block.into_parts(&self.places) {
                     self.push_part(part);
                 }
             }
@@ -266,10 +273,8 @@ impl<'a> LayoutBuilder<'a> {
                 blocks
                     .iter_mut()
                     .for_each(|block| self.take_annotations(block));
-                let parts = blocks.into_iter().flat_map(|block| match block {
-                    BlockToPlace::Figure(figure) => figure.into_parts(page_notes.empty_places()),
-                    block => vec![block],
-                });
+                let empty = page_notes.empty_places();
+                let parts = blocks.into_iter().flat_map(|block| block.into_parts(empty));
                 units.extend(page_notes.units(parts.collect(), &self.empty_page));
             }
             units
@@ -316,23 +321,27 @@ impl<'a> LayoutBuilder<'a> {
             (BlockToPlace::Figure(figure), BlockPlaces::Figure(places)) => {
                 self.add_figure(figure, places);
             }
+            (BlockToPlace::CutIn(cut_in), BlockPlaces::CutIn(places)) => {
+                self.add_paragraph(cut_in.heading, places.heading);
+                self.add_paragraphs(cut_in.beside, places.beside);
+            }
             // Empty lines have nothing to add.
             _ => {}
         }
     }
 
     fn add_figure(&mut self, figure: FigureToPlace<'a>, places: FigurePlaces) {
-        self.add_captions(figure.captions_before, places.before);
+        self.add_paragraphs(figure.captions_before, places.before);
         self.add_image(figure.position, figure.image, places.page, places.image);
-        self.add_captions(figure.captions_after, places.after);
+        self.add_paragraphs(figure.captions_after, places.after);
     }
 
-    /// Adds `captions`, whose lines have `places`.
-    fn add_captions(&mut self, captions: Vec<ParagraphToPlace<'a>>, places: Vec<LinePlace>) {
+    /// Adds `paragraphs`, whose lines have `places`.
+    fn add_paragraphs(&mut self, paragraphs: Vec<ParagraphToPlace<'a>>, places: Vec<LinePlace>) {
         let mut places = places.into_iter();
-        for caption in captions {
-            let count = caption.lines().len();
-            self.add_paragraph(caption, places.by_ref().take(count));
+        for paragraph in paragraphs {
+            let count = paragraph.lines().len();
+            self.add_paragraph(paragraph, places.by_ref().take(count));
         }
     }
 
@@ -349,6 +358,7 @@ impl<'a> LayoutBuilder<'a> {
             annotation_start,
             missing_characters,
             metrics,
+            sides,
             ..
         } = paragraph;
         let missing = missing_characters.map(|(offset, character)| MissingCharacter {
@@ -413,6 +423,7 @@ impl<'a> LayoutBuilder<'a> {
                     across,
                 ),
                 characters: first_character..self.characters.len(),
+                sides,
             });
         }
     }
@@ -432,6 +443,7 @@ impl<'a> LayoutBuilder<'a> {
             start: position,
             rect,
             characters: self.characters.len()..self.characters.len(),
+            sides: SidesAlong::WHOLE,
         });
     }
 

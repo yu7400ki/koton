@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use super::character_class::{CharacterClass, is_digit};
 use super::cluster::{ClusterKind, ClusteredParagraph};
-use super::line::{FittedLine, Justification, Measure};
+use super::line::{FittedLine, Measure};
 use super::line_break::{
     BreakRank, LineCharacter, LineRow, TextLine, find_line, is_line_end_prohibited,
     is_line_head_prohibited,
@@ -392,23 +392,27 @@ impl Warichu {
         }
     }
 
-    /// Returns the greatest length of the rows. A bracket after them has the space after a comma, a full
-    /// stop, or a middle dot.
+    /// Returns the greatest length of the rows with the spaces after them.
     fn extent(&self) -> f32 {
-        let lengths = self.rows.iter().map(|row| {
-            let last = &self.content.clusters[row.visible_end() - 1];
-            let has_space = matches!(
-                last.class,
-                CharacterClass::Comma | CharacterClass::FullStop | CharacterClass::MiddleDot
-            );
-            let space = if self.is_closed && has_space {
-                last.spacing().line_end_space() * last.font_size
-            } else {
-                0.0
-            };
-            row.length() + space
-        });
+        let lengths = self
+            .rows
+            .iter()
+            .map(|row| row.length() + self.space_after(row));
         lengths.fold(0.0, f32::max)
+    }
+
+    /// Returns the space after a comma, a full stop, or a middle dot at the end of `row` before a bracket.
+    fn space_after(&self, row: &FittedLine) -> f32 {
+        let last = &self.content.clusters[row.visible_end() - 1];
+        let has_space = matches!(
+            last.class,
+            CharacterClass::Comma | CharacterClass::FullStop | CharacterClass::MiddleDot
+        );
+        if self.is_closed && has_space {
+            last.spacing().line_end_space() * last.font_size
+        } else {
+            0.0
+        }
     }
 
     /// Returns the end of the first of two rows from the start to `end`: the first break of `rank` or a
@@ -465,17 +469,6 @@ impl Warichu {
                 let rows = after_number.and_then(rows).or_else(|| rows(middle))?;
                 Some((rows, rest))
             })
-    }
-}
-
-/// Returns `alignment` for the rows of a note, in which no mark hangs.
-fn of_rows(alignment: Alignment) -> Alignment {
-    match alignment {
-        Alignment::Justify(justification) => Alignment::Justify(Justification {
-            hangs: false,
-            ..justification
-        }),
-        other => other,
     }
 }
 
@@ -567,7 +560,7 @@ impl ClusteredParagraph {
         let whole = std::mem::replace(&mut self.clusters[place].extent, 0.0);
         let room = measure.length - self.natural_length(start, place + 1, measure);
         let warichu = &mut self.warichu[index];
-        let divided = warichu.divide(rank, warichu.measure(room), of_rows(alignment));
+        let divided = warichu.divide(rank, warichu.measure(room), alignment.without_hanging());
         let Some((rows, rest)) = divided else {
             self.clusters[place].extent = whole;
             return None;
@@ -638,18 +631,26 @@ impl TextStyle<'_> {
 
 impl TextLine {
     /// Adds the rows of `warichu` to a line with `style`. They start at `position` and have `extent`
-    /// along the line.
+    /// along the line. `next` is where the next character of the line starts, if there is one.
     pub(super) fn add_warichu(
         &mut self,
         warichu: &Warichu,
         style: TextStyle<'_>,
         text: &str,
-        position: f32,
-        extent: f32,
+        (position, extent): (f32, f32),
+        next: Option<f32>,
         characters: &mut Vec<LineCharacter>,
     ) {
         let row_style = style.warichu();
-        let area = LineArea::of_measure(warichu.measure(extent));
+        let measure = warichu.measure(extent);
+        // The space between two characters belongs to the first one.
+        let spaces = warichu.rows.iter().map(|row| {
+            let space = warichu.space_after(row);
+            let is_longest = row.length() + space + measure.tolerance() >= extent;
+            (space, is_longest)
+        });
+        let spaces: Vec<(f32, bool)> = spaces.collect();
+        let area = LineArea::of_measure(measure);
         let rows = warichu.rows.iter().map(|row| {
             let row = row.clone();
             row.place(row_style, &warichu.content, text, area, Alignment::Start)
@@ -667,7 +668,7 @@ impl TextLine {
             .add_block(half, half + first.overhang(), half + second.underhang());
         let centers = [first.characters - half, half - second.characters];
         let (x, y) = row_style.offset_to_center(style);
-        for (row, center) in rows.into_iter().zip(centers) {
+        for ((row, center), (space, is_longest)) in rows.into_iter().zip(centers).zip(spaces) {
             let (along_x, along_y) = style.mode.advance(position + row.start);
             let (across_x, across_y) = match style.mode {
                 WritingMode::HorizontalTb => (0.0, center),
@@ -680,10 +681,15 @@ impl TextLine {
                 ..*character
             }));
             let index = self.rows.len();
+            let end = position + row.extent;
             self.rows.push(LineRow {
                 characters: first_character..characters.len(),
-                end: position + row.extent,
-                area_end: position + extent,
+                end: match next {
+                    Some(next) if is_longest => next,
+                    Some(_) => end + space,
+                    None => end,
+                },
+                area_end: next.unwrap_or(position + extent),
                 center,
                 half: row.reach.characters,
             });
