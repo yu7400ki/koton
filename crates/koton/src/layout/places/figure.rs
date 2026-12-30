@@ -74,9 +74,10 @@ impl Places {
     /// Takes places for an image and its captions, which stand together on a page between equal spaces.
     pub(in crate::layout) fn place_figure(&mut self, figure: &Figure) -> FigurePlaces {
         let Figure { before, after, .. } = figure;
-        // The space after an image in the notes of a page is that after the page.
-        let is_last = figure.is_last || self.note_room.is_some();
-        let (along, across) = self.extent_of_image(figure.size, is_last);
+        // An image can be as large as the room for the notes of a page, and another note can follow it.
+        let is_in_notes = self.note_room.is_some();
+        let is_last = figure.is_last && !is_in_notes;
+        let (along, across) = self.extent_of_image(figure.size, is_last || is_in_notes);
         let (along, across) = (along * figure.scale, across * figure.scale);
         let side_before = self.side_before(before);
         let side_after = self.side_after(after);
