@@ -40,6 +40,8 @@ import me.yu7400ki.koton.pager.TapZones
  * nothing covers the edges.
  * @param tapZones the parts of the width of a page that take taps. The default is [TapZones.Default].
  * @param labels what screen readers call the zones. The default is Japanese or English.
+ * @param contentLabels what screen readers call a blank page or an image without a description. The default is Japanese
+ * or English.
  * @param onCenterTap called for a tap in the middle of a page, or anywhere on scrolled text. Null, the default, leaves
  * these taps alone.
  * @param onTextLongPress called for a long press on a character. Null, the default, leaves long presses alone.
@@ -68,6 +70,7 @@ public fun DocumentReader(
     obscuredEdges: () -> ObscuredEdges = { ObscuredEdges.None },
     tapZones: TapZones = TapZones.Default,
     labels: ReaderPagerLabels = ReaderPagerLabels.Default,
+    contentLabels: ReaderContentLabels = ReaderContentLabels.Default,
     onCenterTap: (() -> Unit)? = null,
     onTextLongPress: ((TextHit) -> Unit)? = null,
     drawBehindText: DrawScope.(VisibleText) -> Unit = {},
@@ -80,7 +83,7 @@ public fun DocumentReader(
     pageOverlay: @Composable BoxScope.(page: Int) -> Unit = {},
     end: (@Composable EndScope.() -> Unit)? = null
 ) {
-    val look = TextLook(colors, obscuredEdges, drawBehindText, image, imageHasControls)
+    val look = TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls)
     LaidOutText(
         document = document,
         font = font,

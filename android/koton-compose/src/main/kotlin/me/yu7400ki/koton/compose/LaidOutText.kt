@@ -9,12 +9,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSource
 
 /** Lays out the text of the readers, or is null when plain text stands in for the layout. */
-internal val LocalTypesetter = staticCompositionLocalOf<Typesetter?> { Layouts.Shared }
+internal val LocalTypesetter = staticCompositionLocalOf<Typesetter?> { if (hasOnlySubstitute) null else Layouts.Shared }
 
 /**
  * Lays [document] out for the space that it is given, and lets [state] follow the result.
@@ -32,7 +33,8 @@ internal fun LaidOutText(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val typesetter = LocalTypesetter.current
+    // A preview does not even look for the native library.
+    val typesetter = if (LocalInspectionMode.current) null else LocalTypesetter.current
     val isSubstituted = typesetter == null
     LaunchedEffect(state, typesetter) { typesetter?.let { state.layOut(it) } }
     LaunchedEffect(state) { state.followText() }

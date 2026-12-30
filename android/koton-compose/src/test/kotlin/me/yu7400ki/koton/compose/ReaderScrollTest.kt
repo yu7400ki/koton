@@ -352,6 +352,31 @@ class ReaderScrollTest : ReaderTest() {
     }
 
     @Test
+    fun aTextWithNothingToMoveToHasNoStopOfTheUser() {
+        document = lines(3)
+        val state = show()
+        fling(300f)
+        drag(-300f)
+        assertEquals(MoveCause.Restore, stops.single().cause)
+        assertTrue(stops.single().isTextEndShown)
+        assertTrue(state.isEndVisible)
+        assertFalse(state.isAtEnd)
+    }
+
+    @Test
+    fun aLowEndBelowAShortTextIsVisibleButNotEnteredByAScroll() {
+        document = lines(3)
+        endContent = { Box(Modifier.fillMaxWidth().height(790.dp)) }
+        val state = show()
+        repeat(3) { drag(300f) }
+        assertEquals(MoveCause.User, stops.last().cause)
+        assertTrue(state.isEndVisible)
+        assertFalse(state.isAtEnd)
+        change { state.requestScrollToEnd() }
+        assertTrue(state.isAtEnd)
+    }
+
+    @Test
     fun movesByScreensOfWholeLinesInBothDirections() {
         edges = ObscuredEdges(top = 50.dp, bottom = 90.dp)
         val state = showReady()

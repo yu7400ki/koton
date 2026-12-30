@@ -5,6 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.roundToIntRect
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.WritingMode
@@ -34,6 +38,10 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
     /** The place of the origin of each page on the reader. */
     var origin: Offset by mutableStateOf(originOn(screen))
         private set
+
+    /** The area of the text of a page on the reader. */
+    val bounds: IntRect
+        get() = Rect(origin, layout?.run { Size(pageWidth, pageHeight) } ?: Size.Zero).roundToIntRect()
 
     val isVertical: Boolean get() = layout?.frame?.writingMode == WritingMode.VerticalRl
 

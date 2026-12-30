@@ -1,6 +1,6 @@
 public final class me/yu7400ki/koton/compose/DocumentReaderKt {
 	public static final fun DocumentReader (Ljava/lang/String;Lme/yu7400ki/koton/FontSource;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/runtime/Composer;II)V
-	public static final fun DocumentReader (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSource;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/DocumentReaderState;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Landroidx/compose/foundation/layout/WindowInsets;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/pager/TapZones;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
+	public static final fun DocumentReader (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSource;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/DocumentReaderState;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Landroidx/compose/foundation/layout/WindowInsets;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/pager/TapZones;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lme/yu7400ki/koton/compose/ReaderContentLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;IIII)V
 }
 
 public final class me/yu7400ki/koton/compose/DocumentReaderState {
@@ -37,6 +37,10 @@ public final class me/yu7400ki/koton/compose/DocumentReaderState$Companion {
 
 public final class me/yu7400ki/koton/compose/DocumentReaderStateKt {
 	public static final fun rememberDocumentReaderState (Ljava/lang/String;Lme/yu7400ki/koton/TextPosition;ZLandroidx/compose/runtime/Composer;II)Lme/yu7400ki/koton/compose/DocumentReaderState;
+}
+
+public final class me/yu7400ki/koton/compose/DocumentSampleKt {
+	public static final fun DocumentSample (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSource;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;II)V
 }
 
 public abstract interface class me/yu7400ki/koton/compose/EndScope : me/yu7400ki/koton/pager/ReaderPageScope {
@@ -80,6 +84,23 @@ public final class me/yu7400ki/koton/compose/ReaderColors {
 	public final fun getText-0d7_KjU ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderContentLabels {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/compose/ReaderContentLabels$Companion;
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBlankPage ()Ljava/lang/String;
+	public final fun getImage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderContentLabels$Companion {
+	public final fun getDefault ()Lme/yu7400ki/koton/compose/ReaderContentLabels;
 }
 
 public final class me/yu7400ki/koton/compose/ReaderDefaults {

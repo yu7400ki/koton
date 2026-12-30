@@ -37,6 +37,13 @@ public class VisibleText internal constructor(
         }
     }
 
+    /** Returns the area of [lines] of scrolled text on the reader. It is as wide as the longest line can be. */
+    internal fun bounds(): IntRect {
+        val top = layout.lines[lines.first].rect.top
+        val bottom = layout.lines[lines.last].rect.bottom
+        return Rect(0f, top, layout.pageWidth, bottom).translate(origin).roundToIntRect()
+    }
+
     /** Returns the images on [lines] with their places on the reader. */
     internal fun images(): List<ImagePlace> = layout.images.filter { it.line in lines }.map { it.placedFrom(origin) }
 

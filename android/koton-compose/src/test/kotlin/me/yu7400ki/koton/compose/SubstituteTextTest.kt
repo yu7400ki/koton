@@ -1,0 +1,123 @@
+package me.yu7400ki.koton.compose
+
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.width
+import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.buildDocument
+import me.yu7400ki.koton.pager.MoveCause
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Tests the plain text that stands in for a layout. */
+class SubstituteTextTest : ReaderTest() {
+    private var isPreview = false
+
+    @Composable
+    override fun Text(state: DocumentReaderState) {
+        CompositionLocalProvider(LocalInspectionMode provides isPreview) {
+            DocumentReader(
+                document = document,
+                font = font,
+                modifier = Modifier.requiredSize(size),
+                state = state,
+                style = style,
+                framePolicy = framePolicy,
+                image = { BasicText("slot of ${it.key}") },
+                pageOverlay = { BasicText("overlay $it") },
+                end = { BasicText("end") }
+            )
+        }
+    }
+
+    @Test
+    fun onlyAPreviewOrATestWithoutTheLibraryUsesPlainText() {
+        assertTrue(usesSubstitute(isPreview = true, "Dalvik") { error("A preview looks for the library") })
+        assertTrue(usesSubstitute(isPreview = false, "OpenJDK 64-Bit Server VM") { false })
+        assertTrue(usesSubstitute(isPreview = false, machine = null) { false })
+        assertFalse(usesSubstitute(isPreview = false, "OpenJDK 64-Bit Server VM") { true })
+        assertFalse(
+            usesSubstitute(isPreview = false, "Dalvik") {
+                error("The reader loads the library in the background")
+            }
+        )
+    }
+
+    @Test
+    fun aPreviewShowsPlainTextInEveryMode() {
+        isPreview = true
+        document = buildDocument {
+            paragraph {
+                text("少年は")
+                ruby("灯台", "とうだい")
+                text("を見た。\n霧が晴れた。")
+            }
+            image("map", 200f, 100f, "島の地図")
+            image("sign")
+            paragraph("船が来た。")
+        }
+        val state = show()
+        for (mode in ReaderMode.entries) {
+            change { style = ReaderStyle(mode = mode) }
+            assertEquals(ReaderStatus.Substituted, state.status)
+            composeRule.onNodeWithText("少年は灯台（とうだい）を見た。\n霧が晴れた。").assertIsDisplayed()
+            composeRule.onNodeWithText("slot of sign").assertIsDisplayed()
+            composeRule.onNodeWithText("overlay 0").assertIsDisplayed()
+        }
+        assertEquals(0, typesetter.requests.size)
+        assertEquals(1, state.progress?.stopCount)
+    }
+
+    @Test
+    fun startsWithTheParagraphOfThePosition() {
+        isSubstituted = true
+        document = Document.fromPlainText(List(500) { "第${it}段落" }.joinToString("\n"))
+        val state = show(newState(TextPosition(100, 2)))
+        composeRule.onNodeWithText("第100段落").assertIsDisplayed()
+        composeRule.onNodeWithText("第99段落").assertDoesNotExist()
+        change { state.requestScrollTo(TextPosition(300, 0)) }
+        composeRule.onNodeWithText("第300段落").assertIsDisplayed()
+        composeRule.onNodeWithText("第499段落").assertDoesNotExist()
+        assertStop(TextPosition(300, 0), MoveCause.Jump, isForward = true)
+    }
+
+    @Test
+    fun theEndFollowsTheOnlyPage() {
+        isSubstituted = true
+        val state = show()
+        composeRule.onNodeWithText("end").assertDoesNotExist()
+        change { state.requestScrollToEnd() }
+        composeRule.onNodeWithText("end").assertIsDisplayed()
+        assertStop(TextPosition.Start, MoveCause.Jump, isForward = true, isAtEnd = true)
+        change { state.requestScrollTo(TextPosition.Start) }
+        assertFalse(state.isAtEnd)
+    }
+
+    @Test
+    fun standsWhereThePolicyPlacesTheText() {
+        isSubstituted = true
+        document = Document.fromPlainText("あ".repeat(100))
+        framePolicy =
+            object : ReaderFramePolicy by ReaderFramePolicy.Default {
+                override fun Density.pageFrame(space: ReaderSpace) = PageFrame(10, 5, left = 90f, top = 150f)
+            }
+        style = ReaderStyle(mode = ReaderMode.HorizontalPages)
+        show()
+        val reader = composeRule.onNodeWithText("overlay 0").getBoundsInRoot()
+        val text = composeRule.onNodeWithText("あ".repeat(100)).getBoundsInRoot()
+        assertEquals(90f, (text.left - reader.left).value, 1f)
+        assertEquals(150f, (text.top - reader.top).value, 1f)
+        assertTrue("${text.width}", text.width.value <= 10 * 20f + 1)
+    }
+}

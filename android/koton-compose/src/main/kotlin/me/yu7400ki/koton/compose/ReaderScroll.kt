@@ -171,7 +171,16 @@ private class PartsOrigin {
 @Composable
 private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: TextLook, end: (@Composable () -> Unit)?) {
     val readable = rememberReadableText(text)
-    val spoken = remember(readable) { readable?.spokenParts().orEmpty() }
+    val paragraphs = remember(readable) { readable?.spokenParts().orEmpty() }
+    val readableImages = remember(readable) { readable?.images().orEmpty() }
+    // In the content after the text, that is what a screen reader goes on with.
+    val reading =
+        if (readable == null || text.isAtEnd) {
+            Reading(paragraphs)
+        } else {
+            readingOf(paragraphs, readableImages, look, readable.bounds(), readable.lines.first)
+        }
+    val spoken = reading.parts
     val origin = text.originAt(0)
     val images = text.visibleImages.map { it.placedFrom(origin) }
     val bounds = spoken.map { it.bounds } + images.map { it.bounds }
@@ -189,7 +198,13 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
                         key(placed.line) {
                             val semantics = if (isRead) Modifier else Modifier.clearAndSetSemantics { }
                             Box(semantics, propagateMinConstraints = true) {
-                                VisibleImage(placed.image, look, order(placed.line), Modifier)
+                                VisibleImage(
+                                    placed.image,
+                                    reading.nameOf(placed.image),
+                                    look,
+                                    order(placed.line),
+                                    Modifier
+                                )
                             }
                         }
                     }

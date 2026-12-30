@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import me.yu7400ki.koton.Document
@@ -66,18 +67,22 @@ internal class ReaderInput(
                 lineHeight = options.lineHeight
             )
 
-        fun request(frame: LayoutFrame, left: Float, top: Float) =
-            LayoutRequest(Conditions(document, font, style.mode, options, frame), fontSize, left, top)
+        fun request(frame: LayoutFrame, left: Float, top: Float, size: Size) =
+            LayoutRequest(Conditions(document, font, style.mode, options, frame), fontSize, left, top, size)
 
         return with(policy) {
             if (style.mode == ReaderMode.HorizontalScroll) {
                 val frame = density.scrollFrame(space)
                 val line = scrolledLine(frame.characters, options, space.width)
-                request(LayoutFrame.continuous(line.length), line.left, frame.top)
+                val textSize = Size(line.length, (space.height - frame.top).coerceAtLeast(0f))
+                request(LayoutFrame.continuous(line.length), line.left, frame.top, textSize)
             } else {
                 val frame = density.pageFrame(space)
                 val grid = LayoutFrame.grid(style.mode.writingMode, frame.characters, frame.lines)
-                request(grid, frame.left, frame.top)
+                val along = frame.characters * options.fontSize
+                val across = (frame.lines - 1) * options.lineHeight + options.fontSize
+                val textSize = if (style.mode == ReaderMode.VerticalPages) Size(across, along) else Size(along, across)
+                request(grid, frame.left, frame.top, textSize)
             }
         }
     }
@@ -108,9 +113,16 @@ private const val ROUNDING = 0.01f
 /**
  * The conditions of a layout, and where the layout stands on the reader.
  *
- * [left] and [top] are the distances from the reader to the characters of the leftmost and the uppermost place.
+ * [left] and [top] are the distances from the reader to the characters of the leftmost and the uppermost place, and
+ * [size] is that of a page, or of the space that scrolled text has at its beginning.
  */
-internal class LayoutRequest(val conditions: Conditions, val fontSize: TextUnit, val left: Float, val top: Float)
+internal class LayoutRequest(
+    val conditions: Conditions,
+    val fontSize: TextUnit,
+    val left: Float,
+    val top: Float,
+    val size: Size
+)
 
 private val ReaderMode.writingMode: WritingMode
     get() = if (this == ReaderMode.VerticalPages) WritingMode.VerticalRl else WritingMode.HorizontalTb

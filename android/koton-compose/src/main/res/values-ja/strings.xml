@@ -10,4 +10,6 @@
     <string name="koton_compose_native_library_missing">このアプリは、この端末で本文を表示できません</string>
     <string name="koton_compose_internal">本文を表示できません</string>
     <string name="koton_compose_center">操作の部品の表示を切り替える</string>
+    <string name="koton_compose_blank_page">空白のページ</string>
+    <string name="koton_compose_image">画像</string>
 </resources>

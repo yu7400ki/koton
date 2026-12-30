@@ -210,6 +210,10 @@ public class DocumentReaderState(
      */
     public fun rects(range: PositionRange): List<Rect> = shown?.text?.visibleText()?.rects(range).orEmpty()
 
+    /** What plain text stands in for, or null when it does not. */
+    internal val substituted: LayoutRequest?
+        get() = shown?.takeIf { it.layout == null }?.request
+
     /** The size of the reader and its content insets. It is empty before the reader is on the screen. */
     internal val area: ReaderArea
         get() = input?.area ?: ReaderArea(0, 0)

@@ -21,7 +21,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.Document
@@ -41,6 +43,7 @@ class ReaderAccessibilityTest : ReaderTest() {
     private val screenReader = ScreenReader(composeRule)
     private val buttons = listOf("Next page", "Show or hide the controls", "Previous page")
     private var hasControls by mutableStateOf(false)
+    private var contentLabels by mutableStateOf(ReaderContentLabels.Default)
     private var imageClicks = 0
     private var centerTaps = 0
     private var end: @Composable EndScope.() -> Unit by mutableStateOf({ BasicText("end") })
@@ -55,6 +58,7 @@ class ReaderAccessibilityTest : ReaderTest() {
             style = style,
             framePolicy = framePolicy,
             contentInsets = contentInsets,
+            contentLabels = contentLabels,
             onCenterTap = { centerTaps += 1 },
             image = {
                 Box(Modifier.fillMaxSize()) {
@@ -197,6 +201,76 @@ class ReaderAccessibilityTest : ReaderTest() {
         assertFalse(scroll(1f))
     }
 
+    /** Enough empty lines between two paragraphs to fill several pages. */
+    private val sparse = Document.fromPlainText("前" + "\n".repeat(150) + "後")
+
+    @Test
+    fun theTextScrollsOverBlankPagesToItsEnd() {
+        document = sparse
+        val state = show()
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)) {
+            change {
+                style = ReaderStyle(mode = mode)
+                state.requestScrollTo(TextPosition.Start)
+            }
+            val blank = List(state.lastPage - 1) { "Blank page" }
+            assertTrue(blank.size > 1)
+            val read = buildList {
+                while (!state.isAtEnd) {
+                    add(screenReader.read().order.first())
+                    assertTrue(scroll(1f))
+                }
+            }
+            assertEquals(listOf("前") + blank + "後", read)
+        }
+    }
+
+    @Test
+    fun aBlankPageLeavesItsMarginsToTheButtons() {
+        document = sparse
+        val state = showReady()
+        change { state.requestScrollTo(state.startOf(1)) }
+        val direction = if (style.mode == ReaderMode.VerticalPages) buttons else buttons.reversed()
+        assertEquals(listOf("Blank page") + direction, screenReader.read().order)
+        val origin = composeRule.onNodeWithContentDescription("Next page").fetchSemanticsNode().boundsInRoot.topLeft
+        assertEquals("Blank page", screenReader.touchExplored(Offset(200f, 300f) + origin))
+        assertEquals("Next page", screenReader.touchExplored(Offset(3f, 300f) + origin))
+        assertEquals("Previous page", screenReader.touchExplored(Offset(397f, 300f) + origin))
+    }
+
+    @Test
+    fun aDocumentWithNothingToDrawScrollsToItsEnd() {
+        document = Document.fromPlainText("\n\n")
+        val state = show()
+        assertEquals("Blank page", screenReader.read().order.first())
+        assertTrue(scroll(1f))
+        assertTrue(state.isAtEnd)
+    }
+
+    @Test
+    fun anImageWithoutADescriptionHasANameWhereNothingElseIsRead() {
+        document = buildDocument {
+            image("sign", 4_000f, 8_000f)
+            paragraph("船が来た。")
+        }
+        contentLabels = ReaderContentLabels(image = "挿絵")
+        val state = show()
+        assertEquals(listOf("挿絵", "button of sign") + buttons, screenReader.read().order)
+        change { hasControls = true }
+        assertEquals(listOf("button of sign") + buttons, screenReader.read().order)
+        assertTrue(scroll(1f))
+        assertEquals("船が来た。", screenReader.read().order.first())
+
+        change {
+            hasControls = false
+            size = DpSize(400.dp, 250.dp)
+            style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+            state.requestScrollTo(TextPosition.Start)
+        }
+        // The button is below the screen.
+        assertEquals(listOf("挿絵", center), screenReader.read().order)
+    }
+
     private val scrolledDown = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
         SemanticsMatcher.keyIsDefined(SemanticsActions.GetScrollViewportLength)
 
@@ -243,6 +317,47 @@ class ReaderAccessibilityTest : ReaderTest() {
         assertTrue(stops.all { it.cause == MoveCause.User && it.isForward })
         assertTrue(scrollDown(forward = false))
         assertFalse(stops.last().isForward)
+    }
+
+    @Test
+    fun aScreenOfBlankLinesIsReadAndScrolls() {
+        document = sparse
+        contentLabels = ReaderContentLabels(blankPage = "空白")
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        val state = showReady()
+        val read = mutableListOf<String>()
+        do read += screenReader.read().order.filter { it != center } while (!state.isAtEnd && scrollDown())
+        assertTrue(state.isAtEnd)
+        val blank = read.count { it == "空白" }
+        assertTrue("$read", blank > 1)
+        assertEquals(listOf("前") + List(blank) { "空白" } + "後", read.filter { it != "end" }.dropRepeatsOf("後"))
+    }
+
+    private fun List<String>.dropRepeatsOf(last: String) = filterIndexed { i, part ->
+        part != last || i == indexOf(last)
+    }
+
+    @Test
+    fun aDragOverBlankLinesKeepsWhatIsReadUntilItRests() {
+        document = sparse
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        showReady()
+        val before = screenReader.read().order
+        composeRule.onRoot().performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -30f)) }
+        }
+        composeRule.waitForIdle()
+        assertTrue("Blank page" !in screenReader.read().order)
+        composeRule.onRoot().performTouchInput { repeat(5) { moveBy(Offset(0f, 60f)) } }
+        assertEquals(before, screenReader.read().order)
+        composeRule.onRoot().performTouchInput {
+            repeat(5) { moveBy(Offset(0f, -60f)) }
+            advanceEventTime(500)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf("Blank page", center), screenReader.read().order)
     }
 
     @Test

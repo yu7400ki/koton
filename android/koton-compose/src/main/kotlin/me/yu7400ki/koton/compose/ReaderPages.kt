@@ -64,10 +64,12 @@ import me.yu7400ki.koton.pager.TapZones
 /** What a reader shows of a text apart from its characters. */
 internal class TextLook(
     val colors: ReaderColors,
-    val obscuredEdges: () -> ObscuredEdges,
-    val drawBehindText: DrawScope.(VisibleText) -> Unit,
+    val obscuredEdges: () -> ObscuredEdges = { ObscuredEdges.None },
+    val drawBehindText: DrawScope.(VisibleText) -> Unit = {},
+    /** How to name what has no words, or null to leave it without a name. */
+    val names: ContentNames? = null,
     val image: @Composable (Block.Image) -> Unit,
-    val imageHasControls: (Block.Image) -> Boolean
+    val imageHasControls: (Block.Image) -> Boolean = { false }
 )
 
 /** The pages of [pages], which [state] follows, and [end] after them. */
@@ -101,9 +103,20 @@ internal fun ReaderPages(
             }
         }
     ) { page ->
+        val scrolls = Modifier.scrollsPages(state, pages, hasEnd = end != null)
+        val substituted = state.substituted
         val origin = pages.origin
         val text = remember(pages, page, origin) { pages.textOn(page) }
-        TextPage(text, look, Modifier.scrollsPages(state, pages, hasEnd = end != null)) { overlay(page) }
+        Box(Modifier.fillMaxSize()) {
+            // Screen readers find what is placed last, so the text is above the buttons.
+            ScreenReaderButtons()
+            when {
+                substituted != null -> SubstituteText(substituted, state.position.block, look, scrolls)
+                text != null -> LaidOutPage(text, look, scrolls, pages.bounds)
+                else -> PageParts(null, look, scrolls, pages.bounds)
+            }
+            overlay(page)
+        }
     }
 }
 
@@ -202,26 +215,16 @@ private fun Modifier.scrollsPages(state: DocumentReaderState, pages: PagedText, 
     }
 }
 
-/**
- * The page that has [text], with [overlay] over it. A page without a [text] is empty. [modifier] is applied to what
- * screen readers read of the text.
- */
+/** Draws [text], and has the parts of [PageParts]. */
 @Composable
-internal fun ReaderPageScope.TextPage(
-    text: VisibleText?,
+internal fun LaidOutPage(
+    text: VisibleText,
     look: TextLook,
     modifier: Modifier = Modifier,
-    overlay: @Composable BoxScope.() -> Unit
+    pageBounds: IntRect? = null
 ) {
-    Box(Modifier.fillMaxSize()) {
-        // Screen readers find what is placed last, so the text is above the buttons.
-        ScreenReaderButtons()
-        if (text != null) {
-            PageDrawing(text, look)
-            TextParts(text, look, modifier)
-        }
-        overlay()
-    }
+    PageDrawing(text, look)
+    PageParts(text, look, modifier, pageBounds)
 }
 
 /** Draws the characters of [text] and what is behind them. */
@@ -260,28 +263,31 @@ internal inline fun DrawScope.drawText(text: VisibleText, draw: (Canvas) -> Unit
 }
 
 /**
- * The images of [text] and what screen readers read of it, in the order of the text. [modifier] is applied to the area
- * that has them all, which leaves the margins of the page to the buttons.
+ * The images of [text] and what screen readers read of the page, in the order of the text. A page without a part to read
+ * gets a name in [pageBounds], unless that is null. [modifier] is applied to the area that has them all, which leaves the
+ * margins of the page to the buttons.
  */
 @Composable
-private fun TextParts(text: VisibleText, look: TextLook, modifier: Modifier) {
-    val spoken = remember(text) { text.spokenParts() }
-    val images = remember(text) { text.images() }
-    val area = (spoken.map { it.bounds } + images.map { it.bounds }).reduceOrNull(IntRect::union) ?: return
+private fun PageParts(text: VisibleText?, look: TextLook, modifier: Modifier, pageBounds: IntRect?) {
+    val spoken = remember(text) { text?.spokenParts().orEmpty() }
+    val images = remember(text) { text?.images().orEmpty() }
+    val lines = text?.lines ?: 0..0
+    val reading = readingOf(spoken, images, look, pageBounds, lines.first)
+    val area = (reading.parts.map { it.bounds } + images.map { it.bounds }).reduceOrNull(IntRect::union) ?: return
     // The parts are read before the overlay and the buttons, which have an order of 0 and more.
-    val order = { line: Int -> (line - text.lines.last - 1).toFloat() }
+    val order = { line: Int -> (line - lines.last - 1).toFloat() }
     Box(
         Modifier.placedAt(area).then(modifier).semantics {
             isTraversalGroup = true
             traversalIndex = -1f
         }
     ) {
-        for (part in spoken) {
+        for (part in reading.parts) {
             SpokenText(part, order(part.firstLine), Modifier.placedAt(part.bounds.translate(-area.topLeft)))
         }
         for (placed in images) {
             val place = Modifier.placedAt(placed.bounds.translate(-area.topLeft))
-            VisibleImage(placed.image, look, order(placed.line), place)
+            VisibleImage(placed.image, reading.nameOf(placed.image), look, order(placed.line), place)
         }
     }
 }
@@ -291,31 +297,30 @@ private fun TextParts(text: VisibleText, look: TextLook, modifier: Modifier) {
 internal fun SpokenText(part: SpokenPart, order: Float, modifier: Modifier = Modifier) {
     Spacer(
         modifier.semantics {
-            text = AnnotatedString(part.text)
+            if (part.isName) contentDescription = part.text else text = AnnotatedString(part.text)
             traversalIndex = order
         }
     )
 }
 
 /**
- * Shows [image] and gives screen readers its description at the place [order]. The parts of the image follow, but only
- * when it has controls or no description.
+ * Shows [image] and gives screen readers its [name] at the place [order]. The parts of the image follow, but only when
+ * it has controls or no description.
  */
 @Composable
-internal fun VisibleImage(image: Block.Image, look: TextLook, order: Float, modifier: Modifier) {
-    val description = image.description
-    val hidesParts = description != null && !look.imageHasControls(image)
+internal fun VisibleImage(image: Block.Image, name: String?, look: TextLook, order: Float, modifier: Modifier) {
+    val hidesParts = image.description != null && !look.imageHasControls(image)
     val group =
         Modifier.semantics {
             isTraversalGroup = true
             traversalIndex = order
         }
     Box(modifier.then(group), propagateMinConstraints = true) {
-        if (description != null) {
-            // The description is beside the parts and below them. Around them, it would have no place in the order.
+        if (name != null) {
+            // The name is beside the parts and below them. Around them, it would have no place in the order.
             Spacer(
                 Modifier.semantics {
-                    contentDescription = description
+                    contentDescription = name
                     role = Role.Image
                     traversalIndex = -1f
                 }
@@ -333,7 +338,7 @@ internal fun IntRect.union(other: IntRect) =
 internal fun IntRect.toConstraints(): Constraints = Constraints.fixed(width.coerceAtLeast(0), height.coerceAtLeast(0))
 
 /** Gives a part of a reader the place and the size of [bounds]. */
-private fun Modifier.placedAt(bounds: IntRect): Modifier = layout { measurable, constraints ->
+internal fun Modifier.placedAt(bounds: IntRect): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(bounds.toConstraints())
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(bounds.topLeft) }
 }

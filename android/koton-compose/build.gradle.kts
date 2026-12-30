@@ -25,14 +25,29 @@ kotlin {
     explicitApi()
 }
 
-// The unit tests lay text out on the platform of the build.
+// The unit tests lay text out on the platform of the build, apart from those of the JVM without the native library.
 val hostLibraryDirectory = project(":koton-android").layout.buildDirectory.dir("generated/koton/host")
+val testsWithoutLibrary = "**/WithoutLibraryTest.class"
 
-tasks.withType<Test>().configureEach {
+tasks.withType<Test>().matching { it.name.endsWith("UnitTest") }.configureEach {
     dependsOn(":koton-android:buildHostLibrary")
     inputs.dir(hostLibraryDirectory).withPropertyName("hostLibrary").withPathSensitivity(PathSensitivity.NAME_ONLY)
     systemProperty("jna.library.path", hostLibraryDirectory.get().asFile.path)
+    exclude(testsWithoutLibrary)
 }
+
+val testWithoutLibrary = tasks.register<Test>("testWithoutLibrary") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Runs the tests of the JVM that cannot load the native library."
+    // A provider of the task would run the tests with the library first.
+    val unitTest = { tasks.named<Test>("testDebugUnitTest").get() }
+    dependsOn(provider { unitTest().taskDependencies })
+    testClassesDirs = files({ unitTest().testClassesDirs })
+    classpath = files({ unitTest().classpath })
+    include(testsWithoutLibrary)
+}
+
+tasks.named("check") { dependsOn(testWithoutLibrary) }
 
 dependencies {
     api(project(":koton-android"))
