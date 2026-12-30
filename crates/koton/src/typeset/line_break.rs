@@ -402,7 +402,8 @@ enum BreakRank {
     /// The break divides a word or the base of a ruby, but keeps the characters that may
     /// not start or end a line in their places.
     Permissible,
-    /// The break puts a character where the rules forbid it, or divides a dash.
+    /// The break puts a character where the rules forbid it, or divides a dash or a character and its
+    /// superscripts and subscripts.
     Forbidden,
     /// The break divides a character.
     Never,
@@ -481,14 +482,13 @@ fn break_ranks(
                     && !cluster.is_joined
             {
                 BreakRank::Rule
-            } else if in_dash || is_forbidden_break(text, offset) {
+            } else if in_dash || cluster.is_joined || is_forbidden_break(text, offset) {
                 BreakRank::Forbidden
             } else if rule_breaks.binary_search(&offset).is_ok()
                 && run_break.is_none()
                 && !in_ruby_base
                 && !in_full_width_word
                 && !cluster.is_unit_of_number
-                && !cluster.is_joined
             {
                 BreakRank::Rule
             } else {

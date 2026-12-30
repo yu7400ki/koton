@@ -421,7 +421,35 @@ fn a_line_keeps_a_script_with_its_base() {
         };
         let start = || Paragraph::from("abcd/");
         assert_eq!(word(start().text("efghijgh")), 5);
-        assert!(word(start().superscript("efghij").text("gh")) > 5);
+        assert_eq!(word(start().superscript("efghij").text("gh")), 4);
+    }
+}
+
+#[test]
+fn a_word_is_divided_beside_a_base_with_its_scripts() {
+    let numbers = ["3", "2", "2", "2", "2", "2", "3"];
+    let paragraph = numbers.iter().fold(Paragraph::new(), |paragraph, number| {
+        paragraph.text("CH").subscript(number)
+    });
+    let text = "CH3CH2CH2CH2CH2CH2CH3";
+    for mode in MODES {
+        for length in 2..=14 {
+            let layout = lines_of(paragraph.clone(), mode, length);
+            for line in layout.lines() {
+                let start = line.range().start().offset;
+                assert!(
+                    text[start..].starts_with(['C', 'H']),
+                    "{start} in lines of {length}"
+                );
+            }
+        }
+        // A line that is too short for the base and its scripts divides them.
+        let paragraph = Paragraph::from("山").subscript("12345").text("山");
+        let layout = lines_of(paragraph, mode, 2);
+        assert!(layout.lines().all(|line| {
+            let (start, end) = along(line.rect(), mode);
+            end - start < 2.01 * EM
+        }));
     }
 }
 
