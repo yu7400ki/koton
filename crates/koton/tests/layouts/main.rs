@@ -8,6 +8,7 @@ mod formats;
 mod frames;
 mod headings;
 mod invariants;
+mod note_marks;
 mod places;
 mod random;
 mod recorded;

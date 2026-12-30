@@ -243,12 +243,18 @@ impl Paragraph {
 
     /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
     /// empty `text`, the note belongs to this place and nothing is drawn.
-    pub fn note_mark(mut self, text: &str, note: usize) -> Self {
-        self.note_marks.push(NoteMark {
-            offset: self.text.len(),
+    pub fn note_mark(self, text: &str, note: usize) -> Self {
+        let offset = self.text.len();
+        self.with_note_mark(NoteMark {
+            offset,
             text: text.into(),
             note,
-        });
+        })
+    }
+
+    /// Adds `mark`, whose offset is in the text and not less than those of the other marks.
+    pub(crate) fn with_note_mark(mut self, mark: NoteMark) -> Self {
+        self.note_marks.push(mark);
         self
     }
 

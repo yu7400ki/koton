@@ -13,7 +13,7 @@ use super::cluster::{Cluster, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
 use super::line_format::LineFormat;
 use super::style::TextStyle;
-use crate::document::Paragraph;
+use crate::document::{NoteMark, Paragraph};
 use crate::drawing::Role;
 use crate::options::{LineAdjustment, WritingMode};
 
@@ -29,8 +29,9 @@ pub(crate) struct ComposedParagraph {
 }
 
 impl ComposedParagraph {
-    /// Adds the lines of `next`, whose text starts at `start`.
-    pub(super) fn append(&mut self, mut next: Self, start: usize) {
+    /// Adds the lines of `next`, whose text starts at `start`, and whose marks of notes follow
+    /// `mark_count` others.
+    pub(super) fn append(&mut self, mut next: Self, start: usize, mark_count: usize) {
         let annotation_start = self.annotation_text.len();
         for line in &mut next.lines {
             line.start_byte += start;
@@ -40,10 +41,13 @@ impl ComposedParagraph {
             for glyph in &mut line.glyphs {
                 let shift = match glyph.role {
                     Role::Body => start,
-                    Role::Ruby => annotation_start,
+                    Role::Ruby | Role::NoteMark => annotation_start,
                     Role::Emphasis | Role::Underline => 0,
                 };
                 glyph.text = glyph.text.start + shift..glyph.text.end + shift;
+            }
+            for note_mark in &mut line.note_marks {
+                note_mark.mark += mark_count;
             }
         }
         self.lines.append(&mut next.lines);
@@ -71,6 +75,8 @@ pub(crate) struct TextLine {
     /// The characters in the order of the text. Each of them ends where the next one starts,
     /// and the last one at the end of the line.
     pub(crate) characters: Vec<LineCharacter>,
+    /// The marks of notes in the order of the text.
+    pub(crate) note_marks: Vec<LineNoteMark>,
     /// The distance to the end of the last character, without the spaces that the line
     /// ends with.
     pub(crate) extent: f32,
@@ -89,6 +95,7 @@ impl TextLine {
             glyphs: Vec::new(),
             shapes: Vec::new(),
             characters: Vec::new(),
+            note_marks: Vec::new(),
             extent: 0.0,
             reach: LineReach::of_characters(characters),
         }
@@ -186,13 +193,23 @@ impl LineReach {
     }
 }
 
-/// The start of the box of a character.
+/// The start of the box of a character, or of a mark before the character at the same offset.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LineCharacter {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
     /// The distance from the start of the line.
     pub(crate) start: f32,
+}
+
+/// The mark of a note, or the part of it that is on a line.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineNoteMark {
+    /// The index in the marks of the paragraph.
+    pub(crate) mark: usize,
+    /// The distance from the start of the line.
+    pub(crate) start: f32,
+    pub(crate) end: f32,
 }
 
 const LINE_HEAD_PROHIBITED: &str = "、。，．・：；？！）］｝」』）〕】〉》”’｠｣｡､･ー〜～‐－ゝゞヽヾ々‼⁇⁈⁉゠〙〗〟ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
@@ -387,14 +404,37 @@ fn break_ranks(
         .map(|pair| pair[1].start)
         .collect();
     let run_breaks = run_breaks(text, &size_changes);
+    // The last cluster of the text before the current one.
+    let mut last_of_text: Option<&Cluster> = None;
     let mut ranks: Vec<BreakRank> = clusters
         .iter()
         .enumerate()
         .map(|(index, cluster)| {
-            let Some(previous) = index.checked_sub(1).map(|index| &clusters[index]) else {
-                return BreakRank::Rule;
-            };
             let offset = cluster.start;
+            let is_mark = cluster.note_mark().is_some();
+            let previous = last_of_text;
+            if !is_mark {
+                last_of_text = Some(cluster);
+            }
+            if index == 0 {
+                return BreakRank::Rule;
+            }
+            if is_mark {
+                let before = text[..offset].chars().next_back();
+                return if before.is_some_and(is_line_end_prohibited) {
+                    BreakRank::Forbidden
+                } else {
+                    BreakRank::Permissible
+                };
+            }
+            // A line does not end after the marks at the start of the text.
+            let Some(previous) = previous else {
+                return if misplaces_character(text, offset) {
+                    BreakRank::Forbidden
+                } else {
+                    BreakRank::Permissible
+                };
+            };
             let in_ruby_base = cluster.ruby.is_some() && cluster.ruby == previous.ruby;
             let in_full_width_word = previous.class == CharacterClass::FullWidthWestern
                 && cluster.class == CharacterClass::FullWidthWestern;
@@ -479,6 +519,33 @@ fn choose_line(
     }
 }
 
+/// Adds the marks of `paragraph` without a character to `lines`, each after the character before it.
+fn add_invisible_marks(lines: &mut [TextLine], paragraph: &Paragraph) {
+    for (index, mark) in paragraph.note_marks().iter().enumerate() {
+        if mark.is_visible() {
+            continue;
+        }
+        let next = lines.partition_point(|line| line.start_byte < mark.offset);
+        let Some(line) = lines.get_mut(next.saturating_sub(1)) else {
+            return;
+        };
+        let characters = &line.characters;
+        let next = characters.partition_point(|character| character.start_byte < mark.offset);
+        let place = characters
+            .get(next)
+            .map_or(line.extent, |character| character.start);
+        let before = line.note_marks.partition_point(|other| other.mark < index);
+        line.note_marks.insert(
+            before,
+            LineNoteMark {
+                mark: index,
+                start: place,
+                end: place,
+            },
+        );
+    }
+}
+
 /// Composes `paragraph`, which has no line end in its text, into lines at the places of `format`.
 pub(super) fn break_paragraph(
     style: TextStyle<'_>,
@@ -487,12 +554,14 @@ pub(super) fn break_paragraph(
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let text = paragraph.as_str();
-    if text.is_empty() {
+    if text.is_empty() && !paragraph.note_marks().iter().any(NoteMark::is_visible) {
+        let mut line = TextLine {
+            start: format.area(0).line_start(0.0, format.alignment),
+            ..TextLine::new(style)
+        };
+        add_invisible_marks(std::slice::from_mut(&mut line), paragraph);
         return ComposedParagraph {
-            lines: vec![TextLine {
-                start: format.area(0).line_start(0.0, format.alignment),
-                ..TextLine::new(style)
-            }],
+            lines: vec![line],
             annotation_text: String::new(),
             missing_characters: Vec::new(),
         };
@@ -542,6 +611,7 @@ pub(super) fn break_paragraph(
             ..line.place(style, &clustered, text, area, format.alignment)
         });
     }
+    add_invisible_marks(&mut lines, paragraph);
     ComposedParagraph {
         lines,
         annotation_text: clustered.annotation_text,

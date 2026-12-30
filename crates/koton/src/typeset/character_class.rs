@@ -39,6 +39,8 @@ pub(super) enum CharacterClass {
     /// Half-width marks that end a Western phrase, such as brackets and stops.
     WesternClosing,
     WesternSpace,
+    /// The mark of a note.
+    NoteMark,
 }
 
 const OPENING: &str = "「『（［｛〔【〈《〝〘〖｟";

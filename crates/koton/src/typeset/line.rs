@@ -6,7 +6,7 @@ use super::annotation::{LineGlyph, LineShape, place_emphasis};
 use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
 use super::dash::DashPart;
-use super::line_break::{LineCharacter, TextLine};
+use super::line_break::{LineCharacter, LineNoteMark, TextLine};
 use super::line_format::{Alignment, LineArea};
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
@@ -593,6 +593,10 @@ impl ComposedLine {
                     DashPart::Nothing => {}
                 }
             }
+            let role = match cluster.kind {
+                ClusterKind::NoteMark(_) => Role::NoteMark,
+                ClusterKind::Plain | ClusterKind::Dash(_) | ClusterKind::UprightGroup => Role::Body,
+            };
             line.glyphs.extend(
                 paragraph.glyphs[cluster.glyphs.clone()]
                     .iter()
@@ -601,7 +605,7 @@ impl ComposedLine {
                         glyph_id: glyph.glyph_id,
                         size: glyph.size,
                         placement: glyph.placement.shifted(dx, dy),
-                        role: Role::Body,
+                        role,
                         text: glyph.text.clone(),
                     }),
             );
@@ -639,6 +643,16 @@ impl ComposedLine {
                 }
                 for shape in &mut line.shapes[first_shape..] {
                     shape.rect = shape.rect.shifted((dx, dy));
+                }
+            }
+            if let Some(mark) = cluster.note_mark() {
+                let end = position + cluster.extent;
+                match line.note_marks.last_mut() {
+                    Some(last) if last.mark == mark => last.end = end,
+                    _ => {
+                        let start = add_character(cluster.start, position);
+                        line.note_marks.push(LineNoteMark { mark, start, end });
+                    }
                 }
             }
             let starts = paragraph.character_starts(cluster);

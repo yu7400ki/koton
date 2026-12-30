@@ -37,7 +37,7 @@ pub(crate) struct PlacedGlyph {
     pub(crate) x: f32,
     pub(crate) y: f32,
     /// The bytes that the glyph stands for: of the block for the body, and of the text of all
-    /// annotations for ruby.
+    /// annotations for ruby and the marks of notes.
     pub(crate) text_start: u32,
     pub(crate) text_end: u32,
 }
@@ -166,7 +166,7 @@ impl<'a> Glyph<'a> {
                 let line = self.strand.line_of_glyph(self.index);
                 self.layout.text_of_line(line)
             }
-            Role::Ruby => self.layout.annotation_text(),
+            Role::Ruby | Role::NoteMark => self.layout.annotation_text(),
             Role::Emphasis | Role::Underline => return None,
         };
         text.get(range).filter(|text| !text.is_empty())
@@ -185,6 +185,8 @@ pub enum Role {
     Emphasis,
     /// A line along the characters of a paragraph.
     Underline,
+    /// A character of the mark of a note.
+    NoteMark,
 }
 
 /// The direction of a glyph on the page.

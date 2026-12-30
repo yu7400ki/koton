@@ -2,8 +2,10 @@
 
 use super::places::{CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places};
 use super::strands::StrandsBuilder;
-use super::{LayoutError, LayoutInner, LineImage, MissingCharacter, PlacedCharacter, PlacedLine};
-use crate::document::{Document, Image, ParagraphFormat};
+use super::{
+    LayoutError, LayoutInner, LineImage, MarkOnLine, MissingCharacter, PlacedCharacter, PlacedLine,
+};
+use crate::document::{Document, Image, NoteMark, ParagraphFormat};
 use crate::drawing::{Role, Shape};
 use crate::font::Font;
 use crate::geometry::Rect;
@@ -25,9 +27,10 @@ pub(super) fn check_count(count: usize, limit: usize) -> Result<(), LayoutError>
 }
 
 /// A composed paragraph.
-pub(super) struct ParagraphToPlace {
+pub(super) struct ParagraphToPlace<'a> {
     /// The index in the document.
     pub(super) block: usize,
+    pub(super) note_marks: &'a [NoteMark],
     pub(super) composed: ComposedParagraph,
     pub(super) format: ParagraphFormat,
     pub(super) metrics: Metrics,
@@ -39,8 +42,8 @@ pub(super) struct FigureToPlace<'a> {
     /// The index of the image in the document.
     pub(super) block: usize,
     pub(super) image: &'a Image,
-    pub(super) captions_before: Vec<ParagraphToPlace>,
-    pub(super) captions_after: Vec<ParagraphToPlace>,
+    pub(super) captions_before: Vec<ParagraphToPlace<'a>>,
+    pub(super) captions_after: Vec<ParagraphToPlace<'a>>,
     /// Whether another image follows directly.
     pub(super) is_before_image: bool,
     /// Whether neither a line nor an image follows.
@@ -49,7 +52,7 @@ pub(super) struct FigureToPlace<'a> {
 
 /// A part of a document that needs a place.
 pub(super) enum BlockToPlace<'a> {
-    Paragraph(ParagraphToPlace),
+    Paragraph(ParagraphToPlace<'a>),
     Figure(FigureToPlace<'a>),
 }
 
@@ -102,7 +105,7 @@ impl BlockToPlace<'_> {
 
 impl FigureToPlace<'_> {
     fn take_places(&self, places: &mut Places) -> FigurePlaces {
-        let lines_of = |captions: &[ParagraphToPlace]| {
+        let lines_of = |captions: &[ParagraphToPlace<'_>]| {
             let lines = captions.iter().flat_map(ParagraphToPlace::caption_lines);
             lines.collect()
         };
@@ -116,7 +119,7 @@ impl FigureToPlace<'_> {
     }
 }
 
-impl ParagraphToPlace {
+impl ParagraphToPlace<'_> {
     fn take_places(&self, places: &mut Places) -> Vec<LinePlace> {
         let lines = self.composed.lines.iter().map(|line| LineToPlace {
             reach: line.reach,
@@ -163,6 +166,7 @@ pub(super) struct LayoutBuilder<'a> {
     page_starts: Vec<usize>,
     characters: Vec<PlacedCharacter>,
     images: Vec<LineImage>,
+    note_marks: Vec<MarkOnLine>,
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
     /// A heading and the blocks after it, up to the one whose page it shares.
@@ -182,6 +186,7 @@ impl<'a> LayoutBuilder<'a> {
             page_starts: Vec::new(),
             characters: Vec::new(),
             images: Vec::new(),
+            note_marks: Vec::new(),
             annotation_text: String::new(),
             missing_characters: Vec::new(),
             held: Vec::new(),
@@ -278,7 +283,7 @@ impl<'a> LayoutBuilder<'a> {
     }
 
     /// Adds `captions`, whose lines have `places`.
-    fn add_captions(&mut self, captions: Vec<ParagraphToPlace>, places: Vec<LinePlace>) {
+    fn add_captions(&mut self, captions: Vec<ParagraphToPlace<'a>>, places: Vec<LinePlace>) {
         let mut places = places.into_iter();
         for caption in captions {
             let count = caption.composed.lines.len();
@@ -289,11 +294,12 @@ impl<'a> LayoutBuilder<'a> {
     /// Adds the lines of `paragraph`, which have `places`.
     fn add_paragraph(
         &mut self,
-        paragraph: ParagraphToPlace,
+        paragraph: ParagraphToPlace<'a>,
         places: impl IntoIterator<Item = LinePlace>,
     ) {
         let ParagraphToPlace {
             block,
+            note_marks,
             composed: paragraph,
             metrics,
             ..
@@ -324,6 +330,13 @@ impl<'a> LayoutBuilder<'a> {
                 start: line.start + character.start,
             });
             self.characters.extend(characters);
+            let marks = line.note_marks.iter().map(|mark| MarkOnLine {
+                line: self.lines.len(),
+                mark: note_marks[mark.mark].clone(),
+                start: line.start + mark.start,
+                end: line.start + mark.end,
+            });
+            self.note_marks.extend(marks);
             self.lines.push(PlacedLine {
                 page,
                 start: TextPosition::new(block, line.start_byte),
@@ -380,6 +393,7 @@ impl<'a> LayoutBuilder<'a> {
             shapes: self.shapes,
             characters: self.characters,
             images: self.images,
+            note_marks: self.note_marks,
             annotation_text: self.annotation_text,
             missing_characters: self.missing_characters,
         }

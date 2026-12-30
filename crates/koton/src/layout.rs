@@ -13,7 +13,7 @@ use self::builder::{
 pub use self::query::{Hit, LineRect};
 pub(crate) use self::strands::Strand;
 use self::strands::Strands;
-use crate::document::{Block, Caption, Document, Image, Paragraph};
+use crate::document::{Block, Caption, Document, Image, NoteMark, Paragraph};
 use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
 use crate::font_set::FontSet;
@@ -43,6 +43,8 @@ struct LayoutInner {
     /// The shapes in the order of the lines.
     shapes: Vec<Shape>,
     images: Vec<LineImage>,
+    /// The marks of notes in the order of the lines.
+    note_marks: Vec<MarkOnLine>,
     /// The texts of all annotations, one after another.
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
@@ -64,8 +66,32 @@ struct LineImage {
     image: Image,
 }
 
+/// A mark of a note, or the part of it that is on a line.
+#[derive(Debug, Clone)]
+struct MarkOnLine {
+    line: usize,
+    mark: NoteMark,
+    /// The coordinates along the line.
+    start: f32,
+    end: f32,
+}
+
+/// The mark of a note and its place on the page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct PlacedNoteMark<'a> {
+    /// The mark of the document.
+    pub mark: &'a NoteMark,
+    /// The place of the mark in the text.
+    pub position: TextPosition,
+    /// The index of the line that has the mark.
+    pub line: usize,
+    /// The rectangle of the mark on the page. Across the line, it has the sides of [`Line::rect`].
+    pub rect: Rect,
+}
+
 /// The start of the box of a character. The box ends where the next one of the line starts, or
-/// at the end of the line.
+/// at the end of the line. The box of a mark has the offset of the character after it.
 #[derive(Debug, Clone, Copy)]
 struct PlacedCharacter {
     /// The byte in the block.
@@ -74,13 +100,14 @@ struct PlacedCharacter {
     start: f32,
 }
 
-/// A character of the body or of a ruby. One of a ruby is at the start of its base.
+/// A character of a paragraph, of a ruby, or of the mark of a note. One of a ruby is at the start of
+/// its base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MissingCharacter {
     /// The character that the font has no glyph for.
     pub character: char,
-    /// The start of the character, or of the base of its ruby.
+    /// The start of the character, or of the base of its ruby, or the place of the mark.
     pub position: TextPosition,
 }
 
@@ -164,8 +191,8 @@ impl Layout {
     }
 
     /// Lays `document` out unless it has more than `count_limit` bytes, lines, or glyphs.
-    fn with_count_limit(
-        document: &Document,
+    fn with_count_limit<'a>(
+        document: &'a Document,
         fonts: &FontSet,
         options: &LayoutOptions,
         frame: Frame,
@@ -197,7 +224,7 @@ impl Layout {
         let last_content = blocks
             .iter()
             .rposition(|block| !matches!(block, Block::PageBreak));
-        let compose = |index: usize, paragraph: &Paragraph, has_figure: bool| {
+        let compose = |index: usize, paragraph: &'a Paragraph, has_figure: bool| {
             let mut format = paragraph.format().clone();
             if has_figure {
                 format.line_span = None;
@@ -215,6 +242,7 @@ impl Layout {
             let line_format = LineFormat::new(&format, measure, font_size, alignment);
             ParagraphToPlace {
                 block: index,
+                note_marks: paragraph.note_marks(),
                 composed: compose_paragraph(style, paragraph, line_format, segmenter),
                 metrics: metrics.of_paragraph(fonts.body(), &format, font_size),
                 format,
@@ -385,6 +413,21 @@ impl Layout {
                 position: *start,
                 line: *line,
                 rect: *rect,
+            }
+        })
+    }
+
+    /// Returns the marks of notes in the order of the lines. A mark without characters has a rectangle
+    /// without an extent along the line.
+    pub fn note_marks(&self) -> impl ExactSizeIterator<Item = PlacedNoteMark<'_>> + '_ {
+        let mode = self.frame().writing_mode();
+        self.0.note_marks.iter().map(move |placed| {
+            let line = &self.0.lines[placed.line];
+            PlacedNoteMark {
+                mark: &placed.mark,
+                position: line.start.with_offset(placed.mark.offset),
+                line: placed.line,
+                rect: Rect::from_sides(mode, (placed.start, placed.end), line.rect.across(mode)),
             }
         })
     }

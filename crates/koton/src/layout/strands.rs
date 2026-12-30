@@ -146,7 +146,7 @@ impl StrandsBuilder {
                 GlyphPlacement::Sideways { x, y } => (GlyphOrientation::Sideways, x, y),
             };
             let text_start = match glyph.role {
-                Role::Ruby => annotation_start,
+                Role::Ruby | Role::NoteMark => annotation_start,
                 Role::Body | Role::Emphasis | Role::Underline => 0,
             };
             let index = self.strand(glyph, orientation);

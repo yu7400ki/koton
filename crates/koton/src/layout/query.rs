@@ -20,6 +20,8 @@ pub struct Hit {
     pub line: usize,
     /// Whether the point is on a character of the line or on its annotations.
     pub is_inside: bool,
+    /// The index of the note that the mark at the point refers to, or `None` away from a mark.
+    pub note_of_mark: Option<usize>,
 }
 
 /// A rectangle of a caret or of characters on one line.
@@ -88,16 +90,29 @@ impl Layout {
             .map_or(PositionRange::new(position, position), |character| {
                 PositionRange::new(at(character.start), at(character.end))
             });
+        let is_inside = part != LinePart::Outside && start < end && start <= along && along <= end;
         Some(Hit {
             position,
             character,
             line,
-            is_inside: part != LinePart::Outside && start < end && start <= along && along <= end,
+            is_inside,
+            note_of_mark: is_inside.then(|| self.note_of_mark(line, along)).flatten(),
         })
     }
 
+    /// Returns the note of the mark of `line` at the coordinate `along` it.
+    fn note_of_mark(&self, line: usize, along: f32) -> Option<usize> {
+        let marks = &self.0.note_marks;
+        let first = marks.partition_point(|mark| mark.line < line);
+        let mark = marks[first..]
+            .iter()
+            .take_while(|mark| mark.line == line)
+            .find(|mark| mark.start < mark.end && mark.start <= along && along <= mark.end);
+        mark.map(|mark| mark.mark.note)
+    }
+
     /// Returns the bytes of the character of `line` that is nearest to the coordinate `along` it.
-    /// Characters without a width are left out.
+    /// Characters without a width and the marks of notes are left out.
     fn character_at(&self, line: usize, along: f32) -> Option<Range<usize>> {
         let placed = &self.0.lines[line];
         let (_, line_end) = placed.rect.along(self.frame().writing_mode());
@@ -105,16 +120,20 @@ impl Layout {
         let starts = characters.iter().map(|character| character.start);
         let ends = starts.clone().skip(1).chain([line_end]);
         let mut found = None;
+        let line_end_offset = self.line_end(line).offset;
+        let next_offset = |index: usize| {
+            characters
+                .get(index + 1)
+                .map_or(line_end_offset, PlacedCharacter::offset)
+        };
         for (index, (start, end)) in starts.zip(ends).enumerate() {
-            if start < end && (found.is_none() || start <= along) {
+            let is_mark = characters[index].offset() == next_offset(index);
+            if start < end && !is_mark && (found.is_none() || start <= along) {
                 found = Some(index);
             }
         }
         let index = found?;
-        let end = characters
-            .get(index + 1)
-            .map_or(self.line_end(line).offset, PlacedCharacter::offset);
-        Some(characters[index].offset()..end)
+        Some(characters[index].offset()..next_offset(index))
     }
 
     /// Returns the part of `line` at the coordinate `across` the lines, and the distance to the

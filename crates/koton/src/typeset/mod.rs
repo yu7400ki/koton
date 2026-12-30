@@ -12,6 +12,7 @@ mod line;
 mod line_break;
 mod line_format;
 mod measures;
+mod note_mark;
 mod orientation;
 mod outline;
 #[cfg(test)]

@@ -8,12 +8,14 @@ use icu_segmenter::LineSegmenterBorrowed;
 use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph};
 use super::line_format::LineFormat;
 use super::style::TextStyle;
-use crate::document::{Paragraph, find_line_end};
+use crate::document::{NoteMark, Paragraph, find_line_end};
 
 /// The text up to a line end or to the end of the paragraph.
 struct Section<'a> {
     start: usize,
     paragraph: Cow<'a, Paragraph>,
+    /// The number of the marks of notes in the sections before.
+    mark_count: usize,
     /// The bytes of the line end after the text, which the last section does not have.
     line_end: Option<Range<usize>>,
 }
@@ -27,6 +29,8 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
     let runs = paragraph.runs();
     // The end of the characters of each run in the sections before the current one, from its start.
     let mut ends_before = vec![0; runs.len()];
+    let mut marks = paragraph.note_marks().iter().peekable();
+    let mut mark_count = 0;
     let mut start = 0;
     loop {
         let line_end = find_line_end(&text[start..])
@@ -36,6 +40,7 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
             return vec![Section {
                 start,
                 paragraph,
+                mark_count: 0,
                 line_end,
             }];
         }
@@ -62,9 +67,22 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
             *end_before = in_run.end;
             section = section.decorated(&text[part], decoration);
         }
+        let marks_before = mark_count;
+        // A mark within a line end is before it.
+        let next_start = line_end
+            .as_ref()
+            .map_or(usize::MAX, |line_end| line_end.end);
+        while let Some(mark) = marks.next_if(|mark| mark.offset < next_start) {
+            section = section.with_note_mark(NoteMark {
+                offset: mark.offset.min(end) - start,
+                ..mark.clone()
+            });
+            mark_count += 1;
+        }
         sections.push(Section {
             start,
             paragraph: Cow::Owned(section),
+            mark_count: marks_before,
             line_end: line_end.clone(),
         });
         match line_end {
@@ -84,7 +102,7 @@ pub(crate) fn compose_paragraph(
     let mut composed = ComposedParagraph::default();
     for section in sections(paragraph) {
         let lines = break_paragraph(style, &section.paragraph, format, segmenter);
-        composed.append(lines, section.start);
+        composed.append(lines, section.start, section.mark_count);
         format = format.after_first();
         if let (Some(line_end), Some(line)) = (section.line_end, composed.lines.last_mut()) {
             line.characters.push(LineCharacter {

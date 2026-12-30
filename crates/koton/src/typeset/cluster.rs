@@ -18,7 +18,7 @@ use super::script::ShapingScript;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
-use crate::document::{Decoration, Emphasis, Paragraph, TextOrientation};
+use crate::document::{Decoration, Emphasis, NoteMark, Paragraph, TextOrientation};
 use crate::options::WritingMode;
 
 /// The glyphs of characters that a line never divides or spaces apart.
@@ -52,6 +52,8 @@ pub(super) enum ClusterKind {
     Dash(usize),
     /// Characters set side by side in one em of a vertical line.
     UprightGroup,
+    /// A part of the mark with this index in those of the paragraph. It has none of the text.
+    NoteMark(usize),
 }
 
 /// A glyph and its place from the start of the extent of its cluster.
@@ -62,7 +64,8 @@ pub(super) struct ClusterGlyph {
     pub(super) glyph_id: u32,
     pub(super) size: f32,
     pub(super) placement: GlyphPlacement,
-    /// The bytes of the paragraph that the glyph stands for.
+    /// The bytes that the glyph stands for: of the paragraph, or of
+    /// [`ClusteredParagraph::annotation_text`] for the mark of a note.
     pub(super) text: Range<usize>,
 }
 
@@ -95,6 +98,14 @@ pub(super) struct ClusteredParagraph {
 }
 
 impl Cluster {
+    /// Returns the index of the mark that the cluster is a part of.
+    pub(super) fn note_mark(&self) -> Option<usize> {
+        match self.kind {
+            ClusterKind::NoteMark(mark) => Some(mark),
+            ClusterKind::Plain | ClusterKind::Dash(_) | ClusterKind::UprightGroup => None,
+        }
+    }
+
     /// Returns whether the cluster is one em of a Japanese dash.
     pub(super) fn is_dash(&self) -> bool {
         matches!(self.kind, ClusterKind::Dash(_))
@@ -202,7 +213,8 @@ fn in_text_order(missing: impl Iterator<Item = (usize, char)>) -> Vec<(usize, ch
     missing
 }
 
-/// A run, or a part of one that has a ruby of its own.
+/// A run, or a part of one that has a ruby of its own or is beside a mark.
+#[derive(Clone)]
 struct RunPart<'a> {
     bytes: Range<usize>,
     decoration: &'a Decoration,
@@ -212,8 +224,40 @@ struct RunPart<'a> {
     ends_word: bool,
 }
 
-/// Divides the runs of `paragraph` at the ends of the parts that have rubies.
+/// Divides the runs of `paragraph` at the ends of the parts that have rubies and at the marks of
+/// notes.
 fn run_parts(paragraph: &Paragraph) -> Vec<RunPart<'_>> {
+    let run_parts = ruby_parts(paragraph);
+    if paragraph.note_marks().is_empty() {
+        return run_parts;
+    }
+    let marks = paragraph.note_marks().iter();
+    let mut offsets = marks
+        .filter(|mark| mark.is_visible())
+        .map(|mark| mark.offset)
+        .peekable();
+    let mut divided = Vec::with_capacity(run_parts.len());
+    for part in run_parts {
+        let Range { mut start, end } = part.bytes;
+        while let Some(offset) = offsets.next_if(|&offset| offset < end) {
+            if start < offset {
+                divided.push(RunPart {
+                    bytes: start..offset,
+                    ..part.clone()
+                });
+                start = offset;
+            }
+        }
+        divided.push(RunPart {
+            bytes: start..end,
+            ..part
+        });
+    }
+    divided
+}
+
+/// Divides the runs of `paragraph` at the ends of the parts that have rubies.
+fn ruby_parts(paragraph: &Paragraph) -> Vec<RunPart<'_>> {
     let mut run_parts: Vec<RunPart<'_>> = Vec::with_capacity(paragraph.runs().len());
     for run in paragraph.runs() {
         let decoration = &run.decoration;
@@ -378,9 +422,70 @@ struct ClusterBuilder<'a> {
     longest_ligature: f32,
     missing_characters: Vec<(usize, char)>,
     dashes: Vec<DashGlyphs>,
+    annotation_text: String,
 }
 
-impl ClusterBuilder<'_> {
+impl<'a> ClusterBuilder<'a> {
+    fn new(style: TextStyle<'a>, text: &'a str, piece_count: usize) -> Self {
+        Self {
+            style,
+            text,
+            clusters: Vec::with_capacity(piece_count),
+            glyphs: Vec::with_capacity(piece_count),
+            longest_ligature: 0.0,
+            missing_characters: Vec::new(),
+            dashes: Vec::new(),
+            annotation_text: String::new(),
+        }
+    }
+
+    /// Adds the clusters of `mark`, which is at `index` in those of its paragraph. It is beside the
+    /// last cluster, or beside a character with the style `first` when there is none.
+    fn push_note_mark(&mut self, index: usize, mark: &NoteMark, first: TextStyle<'_>) {
+        let size = self.clusters.last().map(|cluster| cluster.font_size);
+        let base = first.with_size(size.unwrap_or(first.font_size));
+        let style = base.note_mark();
+        let text = mark.characters();
+        let paragraph = Paragraph::from(text.as_str());
+        let mut pieces = split_pieces(style.fonts, &paragraph, &run_parts(&paragraph), style.mode);
+        for piece in &mut pieces {
+            if piece.setting == Setting::Dash {
+                piece.setting = match style.mode {
+                    WritingMode::HorizontalTb => Setting::Horizontal,
+                    WritingMode::VerticalRl => Setting::Upright,
+                };
+            }
+        }
+        let mut parts = ClusterBuilder::new(style, &text, pieces.len());
+        parts.push_pieces(&mut pieces);
+
+        let text_start = self.annotation_text.len();
+        self.annotation_text.push_str(&text);
+        let (dx, dy) = style.offset_to_annotation_side(base);
+        let first_glyph = self.glyphs.len();
+        let glyphs = parts.glyphs.into_iter().map(|glyph| ClusterGlyph {
+            placement: glyph.placement.shifted(dx, dy),
+            text: text_start + glyph.text.start..text_start + glyph.text.end,
+            ..glyph
+        });
+        self.glyphs.extend(glyphs);
+        let clusters = parts.clusters.into_iter().map(|cluster| Cluster {
+            start: mark.offset,
+            end: mark.offset,
+            class: CharacterClass::NoteMark,
+            font_size: base.font_size,
+            has_own_space: false,
+            is_unit_of_number: false,
+            glyphs: first_glyph + cluster.glyphs.start..first_glyph + cluster.glyphs.end,
+            kind: ClusterKind::NoteMark(index),
+            ..cluster
+        });
+        self.clusters.extend(clusters);
+        let missing = parts.missing_characters.into_iter();
+        self.missing_characters
+            .extend(missing.map(|(_, character)| (mark.offset, character)));
+    }
+
     /// Adds a cluster for `piece`. `glyphs` are relative to the start of its extent.
     fn push(
         &mut self,
@@ -578,26 +683,26 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
     let text = paragraph.as_str();
     let runs = run_parts(paragraph);
     let mut pieces = split_pieces(style.fonts, paragraph, &runs, style.mode);
-    let mut builder = ClusterBuilder {
-        style,
-        text,
-        clusters: Vec::with_capacity(pieces.len()),
-        glyphs: Vec::with_capacity(pieces.len()),
-        longest_ligature: 0.0,
-        missing_characters: Vec::new(),
-        dashes: Vec::new(),
-    };
+    let mut builder = ClusterBuilder::new(style, text, pieces.len());
     let character_starts = pieces.iter().map(|piece| piece.start).collect();
-    let mut annotation_text = String::new();
     let mut rubies: Vec<Ruby> = Vec::new();
     let mut words: Vec<Range<usize>> = Vec::new();
     // The start of the current word and its first ruby.
     let mut word_start: Option<(usize, usize)> = None;
+    let marks = paragraph.note_marks().iter().enumerate();
+    let mut marks = marks.filter(|(_, mark)| mark.is_visible()).peekable();
+    let size_of = |run: &RunPart<'_>| style.sizes.scaled(style.font_size, run.decoration.scale);
+    // The marks at the start of a paragraph are beside the character after them.
+    let first_run = runs.iter().find(|run| !run.bytes.is_empty());
+    let first_style = style.with_size(first_run.map_or(style.font_size, size_of));
     let mut remaining = pieces.as_mut_slice();
     for run in &runs {
+        while let Some((index, mark)) = marks.next_if(|(_, mark)| mark.offset <= run.bytes.start) {
+            builder.push_note_mark(index, mark, first_style);
+        }
         let style = style
             .with_font_name(run.decoration.font.as_deref())
-            .with_size(style.sizes.scaled(style.font_size, run.decoration.scale));
+            .with_size(size_of(run));
         builder.style = style;
         let first_cluster = builder.clusters.len();
         let end = remaining.partition_point(|piece| piece.start < run.bytes.end);
@@ -631,9 +736,9 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 cluster.ruby = Some(rubies.len());
             }
             let clusters = first_cluster + indent..end_cluster;
-            let start = annotation_text.len();
-            annotation_text.extend(ruby.split(['\r', '\n']));
-            let ruby = Ruby::shape(style, &annotation_text, start, clusters);
+            let start = builder.annotation_text.len();
+            builder.annotation_text.extend(ruby.split(['\r', '\n']));
+            let ruby = Ruby::shape(style, &builder.annotation_text, start, clusters);
             let missing = in_text_order(ruby.glyphs.iter().filter_map(|glyph| glyph.missing));
             builder.missing_characters.extend(
                 missing
@@ -657,6 +762,9 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             words.push(start..clusters.len());
         }
     }
+    for (index, mark) in marks {
+        builder.push_note_mark(index, mark, first_style);
+    }
     let clusters = builder.clusters;
     let heading_end = paragraph.run_in_heading_end();
     let mut gaps: Vec<Gap> = clusters
@@ -666,6 +774,14 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             let Some(previous) = index.checked_sub(1).map(|index| &clusters[index]) else {
                 return Gap::default();
             };
+            if let Some(mark) = cluster.note_mark() {
+                return match previous.note_mark() {
+                    Some(previous) if previous != mark => {
+                        Gap::fixed(style.with_size(cluster.font_size).space_between_marks())
+                    }
+                    _ => Gap::default(),
+                };
+            }
             if Some(cluster.start) == heading_end && !cluster.class.is_space() {
                 return Gap::fixed(style.font_size);
             }
@@ -693,7 +809,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         character_starts,
         rubies,
         words,
-        annotation_text,
+        annotation_text: builder.annotation_text,
         missing_characters,
         dashes: builder.dashes,
         heading_end,
