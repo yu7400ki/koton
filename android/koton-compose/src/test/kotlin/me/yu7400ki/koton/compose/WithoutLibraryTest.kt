@@ -59,6 +59,7 @@ class WithoutLibraryTest {
 
     @Test
     fun aSampleShowsItsText() {
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent { DocumentSample(document, TestFont(), Modifier.size(200.dp)) }
         composeRule.onNodeWithText("港の朝は早い。").assertIsDisplayed()
     }

@@ -87,6 +87,19 @@ class SubstituteTextTest : ReaderTest() {
     }
 
     @Test
+    fun theFirstFrameHasTheText() {
+        isPreview = true
+        document = Document.fromPlainText("港の朝は早い。")
+        composeRule.mainClock.autoAdvance = false
+        val state = newState()
+        composeRule.setContent { Text(state) }
+        composeRule.onNodeWithText("港の朝は早い。").assertExists()
+        composeRule.onNodeWithText("overlay 0").assertExists()
+        assertEquals(ReaderStatus.Substituted, state.status)
+        assertEquals(emptyList<String>(), unexpected)
+    }
+
+    @Test
     fun startsWithTheParagraphOfThePosition() {
         isSubstituted = true
         document = Document.fromPlainText(List(500) { "第${it}段落" }.joinToString("\n"))

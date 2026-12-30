@@ -20,8 +20,7 @@ internal val LocalTypesetter = staticCompositionLocalOf<Typesetter?> { if (hasOn
 /**
  * Lays [document] out for the space that it is given, and lets [state] follow the result.
  *
- * It fills the space. While that is empty, it lays nothing out. [content] shows the state, and is told whether plain
- * text stands in for the layout. The state has that text after the first composition.
+ * It fills the space. While that is empty, it lays nothing out. [content] shows the state.
  */
 @Composable
 internal fun LaidOutText(
@@ -32,7 +31,7 @@ internal fun LaidOutText(
     framePolicy: ReaderFramePolicy,
     contentInsets: WindowInsets,
     modifier: Modifier = Modifier,
-    content: @Composable (isSubstituted: Boolean) -> Unit
+    content: @Composable () -> Unit
 ) {
     // A preview does not even look for the native library.
     val typesetter = if (LocalInspectionMode.current) null else LocalTypesetter.current
@@ -59,8 +58,13 @@ internal fun LaidOutText(
                 remember(document, font, style, framePolicy, area, density, isSubstituted) {
                     ReaderInput(document, font, style, framePolicy, area, density, isSubstituted)
                 }
-            SideEffect { state.update(input) }
+            if (isSubstituted) {
+                // A preview can be a picture of the first frame, which has the text only when it is set before the content.
+                state.update(input)
+            } else {
+                SideEffect { state.update(input) }
+            }
         }
-        content(isSubstituted)
+        content()
     }
 }
