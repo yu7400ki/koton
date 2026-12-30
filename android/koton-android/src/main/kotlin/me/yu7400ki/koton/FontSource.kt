@@ -48,6 +48,8 @@ class FontSet(
 /**
  * Where a font comes from. Two sources are equal when they name the same font,
  * and an equal source is not opened again.
+ *
+ * A font in use reads its file or its buffer in place, so neither may be written to.
  */
 abstract class FontSource : FontSpec() {
     @WorkerThread
