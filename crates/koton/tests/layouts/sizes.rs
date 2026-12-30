@@ -1,8 +1,8 @@
 //! Where characters and lines of different sizes stand.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, Item, Layout, LayoutError, Line, Paragraph,
-    ParagraphFormat, Point, PositionRange, Role, TextPosition, WritingMode,
+    Block, Decoration, Document, Emphasis, Frame, Image, Item, Layout, LayoutError, Line,
+    Paragraph, ParagraphFormat, Point, PositionRange, Role, Size, TextPosition, WritingMode,
 };
 
 use crate::fixtures::{fonts, serif};
@@ -198,6 +198,36 @@ fn a_line_with_a_large_character_moves_only_when_it_overlaps_another() {
         let next = Paragraph::new().decorated("川", next.clone());
         let expected = [around(0.0, 1.0), around(1.0, size), around(place, 1.0)];
         assert_places([body(), line, next], 10, &expected);
+    }
+}
+
+#[test]
+fn text_and_images_leave_a_page_that_ends_with_an_empty_place() {
+    let format = |lines| ParagraphFormat::new().with_lines_after(lines);
+    let large = |lines| {
+        Paragraph::new()
+            .decorated("山", scale(4.0))
+            .with_format(format(lines))
+    };
+    let size = Some(Size {
+        width: EM,
+        height: EM,
+    });
+    for mode in MODES {
+        for (lines, height) in [(1000, 2.0), (1000, LINE_HEIGHT), (3, 2.0)] {
+            let page_of_last = |last: Block| {
+                let lines_before = Paragraph::from("山\n山\n山\n山");
+                let blocks = [lines_before.into(), large(lines).into(), last];
+                let options = options().with_line_height(height * EM);
+                let frame = Frame::grid(mode, 7, 8);
+                let layout = Layout::new(&Document::from_iter(blocks), serif(), &options, frame);
+                let layout = layout.expect("a layout");
+                let line = layout.lines().last().expect("a line");
+                line.page()
+            };
+            assert_eq!(page_of_last(body().into()), 1);
+            assert_eq!(page_of_last(Image::new("image", size).into()), 1);
+        }
     }
 }
 

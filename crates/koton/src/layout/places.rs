@@ -318,8 +318,7 @@ impl Places {
 
     /// Leaves the places after the last line empty.
     fn take_left_after(&mut self) {
-        let rest = self.per_page.map_or(usize::MAX, |count| count - self.taken);
-        let count = std::mem::take(&mut self.left_after).min(rest);
+        let count = std::mem::take(&mut self.left_after);
         if count > 0 {
             self.taken = self.place_after_space(count);
             self.previous = None;
