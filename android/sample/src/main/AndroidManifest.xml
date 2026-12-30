@@ -5,6 +5,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/launcher"
         android:label="koton"
+        android:roundIcon="@mipmap/launcher_round"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
             android:name=".MainActivity"
