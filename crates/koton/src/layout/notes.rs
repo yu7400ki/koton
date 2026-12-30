@@ -5,6 +5,7 @@ use std::ops::Range;
 use super::composer::figures;
 use crate::document::{Block, Document, NoteMark};
 use crate::options::NotePlacement;
+use crate::position::{PositionRange, TextPosition};
 
 /// The number of empty lines between the body and the notes after it.
 const LINES_BEFORE_NOTES: u32 = 1;
@@ -22,6 +23,8 @@ pub(super) enum Part {
     BodyBeforeNotes(Range<usize>),
     /// All blocks of the note with this index.
     Note(usize),
+    /// The block of the body or of `note` with this index.
+    Block { note: Option<usize>, block: usize },
     /// Empty lines of the body.
     EmptyLines(u32),
     /// The end of the body. What follows does not change the places before it.
@@ -31,9 +34,9 @@ pub(super) enum Part {
 /// The notes of a mark that are not those of a mark before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct NotesOfMark {
-    /// The index of the block of the body with the mark.
-    pub(super) block: usize,
-    /// The index of the mark in the block.
+    /// The block of the body with the mark, and the offset in it of the paragraph or the cell.
+    pub(super) paragraph: (usize, usize),
+    /// The index of the mark in the paragraph.
     pub(super) mark: usize,
     /// The note of the mark, and those that its text refers to.
     pub(super) notes: Vec<usize>,
@@ -49,12 +52,36 @@ impl Part {
     pub(super) fn note(&self) -> Option<usize> {
         match self {
             Self::Note(note) => Some(*note),
+            Self::Block { note, .. } => *note,
             Self::Body(_)
             | Self::BodyWithPageNotes(..)
             | Self::BodyBeforeNotes(_)
             | Self::EmptyLines(_)
             | Self::EndOfBody => None,
         }
+    }
+
+    /// Returns the text of a part that is laid out alone, or `None` for the parts of the body.
+    pub(super) fn range_alone(&self, document: &Document) -> Option<PositionRange> {
+        let (note, block) = match self {
+            Self::Note(note) => (Some(*note), None),
+            Self::Block { note, block } => (*note, Some(*block)),
+            Self::Body(_)
+            | Self::BodyWithPageNotes(..)
+            | Self::BodyBeforeNotes(_)
+            | Self::EmptyLines(_)
+            | Self::EndOfBody => return None,
+        };
+        let start = TextPosition {
+            note,
+            block: block.unwrap_or(0),
+            offset: 0,
+        };
+        let end = match block {
+            Some(_) => document.resolve(start.with_offset(usize::MAX)),
+            None => document.end_of(note),
+        };
+        Some(PositionRange::new(start, end))
     }
 }
 
@@ -98,17 +125,15 @@ pub(super) fn parts(document: &Document, placement: NotePlacement) -> Vec<Part> 
     parts
 }
 
-fn marks_of(block: &Block) -> &[NoteMark] {
-    match block {
-        Block::Paragraph(paragraph) => paragraph.note_marks(),
-        Block::Image(_) | Block::PageBreak => &[],
-    }
+fn marks_of(block: &Block) -> impl DoubleEndedIterator<Item = &NoteMark> {
+    let paragraphs = block.paragraphs();
+    paragraphs.flat_map(|(_, paragraph)| paragraph.note_marks())
 }
 
 /// Returns the marks in `blocks`, each with the index of the block that its note follows, in the order
 /// of these blocks and then in that of the marks.
 ///
-/// The notes of a caption follow the figure. Those of a heading follow the first text after it, or the
+/// The notes of a caption follow the image or the table. Those of a heading follow the first text after it, or the
 /// heading when no text is before the end of its page.
 fn places_after_paragraphs(blocks: &[Block]) -> Vec<(usize, &NoteMark)> {
     let mut last_blocks: Vec<usize> = (0..blocks.len()).collect();
@@ -128,13 +153,17 @@ fn places_after_paragraphs(blocks: &[Block]) -> Vec<(usize, &NoteMark)> {
                 }
                 last_blocks[index]
             }
+            Block::Table(_) => {
+                next_text = Some(last_blocks[index]);
+                last_blocks[index]
+            }
             Block::Image(_) => index,
             Block::PageBreak => {
                 next_text = None;
                 index
             }
         };
-        places.extend(marks_of(block).iter().rev().map(|mark| (place, mark)));
+        places.extend(marks_of(block).rev().map(|mark| (place, mark)));
     }
     places.reverse();
     places.sort_by_key(|&(place, _)| place);
@@ -170,11 +199,13 @@ impl<'a> NoteOrder<'a> {
     /// Takes the notes of each mark in `blocks`, except those of the marks before it.
     fn take_each(&mut self, blocks: &'a [Block]) -> Vec<NotesOfMark> {
         let marks = blocks.iter().enumerate().flat_map(|(block, content)| {
-            let marks = marks_of(content).iter().enumerate();
-            marks.map(move |(index, mark)| (block, index, mark))
+            content.paragraphs().flat_map(move |(start, paragraph)| {
+                let marks = paragraph.note_marks().iter().enumerate();
+                marks.map(move |(index, mark)| ((block, start), index, mark))
+            })
         });
-        let notes = marks.map(|(block, mark, note)| NotesOfMark {
-            block,
+        let notes = marks.map(|(paragraph, mark, note)| NotesOfMark {
+            paragraph,
             mark,
             notes: self.take([note]),
         });

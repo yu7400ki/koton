@@ -1,10 +1,15 @@
-# koton
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="/assets/logo/logo-dark.svg">
+    <img src="/assets/logo/logo.svg" alt="koton" height="48">
+  </picture>
+</h1>
 
 koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library.
 
 ## Usage
 
-The example [`minimal`](crates/koton/examples/minimal.rs) lays two paragraphs out and prints the first page as an SVG image:
+The example [`minimal`](/crates/koton/examples/minimal.rs) lays two paragraphs out and prints the first page as an SVG image:
 
 ```sh
 cargo run --example minimal -- font.otf > page.svg
@@ -54,6 +59,6 @@ On Windows, `PATH` needs the directory of `clang_rt.asan_dynamic-x86_64.dll`, wh
 
 ## License
 
-koton is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT License](LICENSE-MIT) at your option.
+koton is licensed under either of the [Apache License, Version 2.0](/LICENSE-APACHE) or the [MIT License](/LICENSE-MIT) at your option.
 
-The fonts in `fixtures/fonts` are only for the tests and are not a part of the published package. [Their README](fixtures/fonts/README.md) states their licenses.
+The fonts in `fixtures/fonts` are only for the tests and are not a part of the published package. [Their README](/fixtures/fonts/README.md) states their licenses.

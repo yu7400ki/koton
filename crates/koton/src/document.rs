@@ -1,7 +1,10 @@
+mod table;
+
 use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::Arc;
 
+pub use self::table::{Table, TableCell, TableRules};
 use crate::geometry::Size;
 use crate::options::TextAlignment;
 use crate::options::is_positive;
@@ -73,16 +76,40 @@ impl Document {
     /// Returns the text of `range` without ruby and the marks of notes. `\n` stands between two
     /// paragraphs. Blocks that are images and page breaks have no text.
     pub fn text(&self, range: PositionRange) -> String {
+        let mut text = String::new();
+        self.push_text(range, &mut text, |block, bytes, text| {
+            text.push_str(&block.as_str().unwrap_or_default()[bytes]);
+        });
+        text
+    }
+
+    /// Returns the text of `range` in the form that spreadsheets paste. It is that of
+    /// [`Document::text`], and where the range has more than one cell of a table, a cell with `\t`,
+    /// `\n`, `\r`, or `"` stands in `"`, with each `"` in it doubled.
+    pub fn text_for_copy(&self, range: PositionRange) -> String {
+        let mut text = String::new();
+        self.push_text(range, &mut text, |block, bytes, text| match block {
+            Block::Table(table) => table.push_for_copy(bytes, text),
+            block => text.push_str(&block.as_str().unwrap_or_default()[bytes]),
+        });
+        text
+    }
+
+    /// Appends the text of `range` to `text`. `push` appends the bytes of a block that has a text.
+    fn push_text(
+        &self,
+        range: PositionRange,
+        text: &mut String,
+        push: impl Fn(&Block, Range<usize>, &mut String),
+    ) {
         let start = self.resolve(range.start());
         let end = self.resolve(range.end());
-        let mut text = String::new();
         let mut is_first = true;
         let blocks = self.blocks_of(start.note).iter().enumerate();
         for (index, block) in blocks.skip(start.block).take(end.block - start.block + 1) {
-            let Block::Paragraph(paragraph) = block else {
+            let Some(of_block) = block.as_str() else {
                 continue;
             };
-            let paragraph = paragraph.as_str();
             let from = if index == start.block {
                 start.offset
             } else {
@@ -91,15 +118,14 @@ impl Document {
             let to = if index == end.block {
                 end.offset
             } else {
-                paragraph.len()
+                of_block.len()
             };
             if !is_first {
                 text.push('\n');
             }
             is_first = false;
-            text.push_str(&paragraph[from..to]);
+            push(block, from..to, text);
         }
-        text
     }
 
     /// Returns the position after the last character of the last block of the body.
@@ -113,10 +139,7 @@ impl Document {
         TextPosition {
             note,
             block: blocks.len().saturating_sub(1),
-            offset: match blocks.last() {
-                Some(Block::Paragraph(paragraph)) => paragraph.as_str().len(),
-                Some(Block::Image(_) | Block::PageBreak) | None => 0,
-            },
+            offset: blocks.last().and_then(Block::as_str).map_or(0, str::len),
         }
     }
 }
@@ -184,8 +207,35 @@ pub enum Block {
     Paragraph(Paragraph),
     /// An image in place of lines.
     Image(Image),
+    /// Text in rows and columns.
+    Table(Table),
     /// Ends the page that has a line or an image. The next block starts a page.
     PageBreak,
+}
+
+impl Block {
+    /// Returns the text of the block, or `None` for a block that cannot have any.
+    pub(crate) fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Paragraph(paragraph) => Some(paragraph.as_str()),
+            Self::Table(table) => Some(table.as_str()),
+            Self::Image(_) | Self::PageBreak => None,
+        }
+    }
+
+    /// Returns the texts of the block, each with its place in that of the block.
+    pub(crate) fn paragraphs(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (usize, &Paragraph)> + Clone {
+        let (paragraph, table) = match self {
+            Self::Paragraph(paragraph) => (Some((0, paragraph)), None),
+            Self::Table(table) => (None, Some(table)),
+            Self::Image(_) | Self::PageBreak => (None, None),
+        };
+        let cells = table.into_iter().flat_map(Table::cells);
+        let cells = cells.map(|cell| (cell.bytes.start, cell.paragraph));
+        paragraph.into_iter().chain(cells)
+    }
 }
 
 impl From<Paragraph> for Block {
@@ -197,6 +247,12 @@ impl From<Paragraph> for Block {
 impl From<Image> for Block {
     fn from(image: Image) -> Self {
         Self::Image(image)
+    }
+}
+
+impl From<Table> for Block {
+    fn from(table: Table) -> Self {
+        Self::Table(table)
     }
 }
 
@@ -358,8 +414,8 @@ impl Paragraph {
         self
     }
 
-    /// Makes the paragraph the caption of an image beside it. Without one there, it is set like
-    /// others. A paragraph is a heading or a caption, whichever is given last.
+    /// Makes the paragraph the caption of an image or a table beside it. Without one there, it is set
+    /// like others. A paragraph is a heading or a caption, whichever is given last.
     pub fn with_caption(mut self, caption: Caption) -> Self {
         self.role = ParagraphRole::Caption(caption);
         self
@@ -649,7 +705,7 @@ enum ParagraphRole {
     Caption(Caption),
 }
 
-/// The image that a [`Paragraph`] is the caption of. The two share a page when they fit.
+/// The image or the table that a [`Paragraph`] is the caption of. The two share a page when they fit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Caption {
@@ -1265,6 +1321,37 @@ mod tests {
             .map(|run| run.bytes.clone())
             .collect();
         assert_eq!(bytes, [0..3, 3..3, 3..6]);
+    }
+
+    #[test]
+    fn a_copied_cell_with_a_separator_is_in_quotes() {
+        let table = Table::new().row(["一\n二", "a\tb"]).row(["\"三\"", "四"]);
+        let document = Document::from_iter([
+            Block::from(Paragraph::from("前\"")),
+            table.clone().into(),
+            Block::from(Paragraph::from("後")),
+        ]);
+        let copy = |start: (usize, usize), end: (usize, usize)| {
+            let at = |(block, offset)| TextPosition::new(block, offset);
+            document.text_for_copy(PositionRange::new(at(start), at(end)))
+        };
+        let end = table.as_str().len();
+        assert_eq!(table.as_str(), "一\n二\ta\tb\n\"三\"\t四");
+        assert_eq!(
+            document.text(whole(&document)),
+            format!("前\"\n{}\n後", table.as_str())
+        );
+        assert_eq!(
+            document.text_for_copy(whole(&document)),
+            "前\"\n\"一\n二\"\t\"a\tb\"\n\"\"\"三\"\"\"\t四\n後"
+        );
+        // The parts of the cells at both ends.
+        assert_eq!(copy((1, 4), (1, 9)), "二\ta");
+        assert_eq!(copy((1, 3), (1, 9)), "\"\n二\"\ta");
+        assert_eq!(copy((1, 7), (1, end)), "\t\"a\tb\"\n\"\"\"三\"\"\"\t四");
+        // One cell is as it is.
+        assert_eq!(copy((1, 0), (1, 7)), "一\n二");
+        assert_eq!(copy((1, end - 9), (1, end - 4)), "\"三\"");
     }
 
     #[test]

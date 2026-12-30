@@ -10,7 +10,7 @@ use super::annotation::{LineGlyph, LineShape};
 use super::character_class::{
     CharacterClass, is_dash_character, is_ellipsis, is_japanese_width, is_western,
 };
-use super::cluster::{Cluster, ClusteredParagraph, cluster_paragraph};
+use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
 use super::line_format::{Alignment, LineFormat};
 use super::script_position::{script_groups, with_letters};
@@ -58,7 +58,9 @@ impl ComposedParagraph {
                 glyph.text = match glyph.role {
                     Role::Body => offset_of(start)..offset_of(end),
                     Role::Ruby | Role::NoteMark => annotation_start + start..annotation_start + end,
-                    Role::Emphasis | Role::Underline | Role::NoteSeparator => start..end,
+                    Role::Emphasis | Role::Underline | Role::NoteSeparator | Role::TableRule => {
+                        start..end
+                    }
                 };
             }
             for note_mark in &mut line.note_marks {
@@ -74,7 +76,7 @@ impl ComposedParagraph {
 }
 
 /// A line of a paragraph.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct TextLine {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
@@ -170,7 +172,7 @@ impl LineReach {
     }
 
     /// Returns how far the underlines are after the characters.
-    pub(super) fn underhang(self) -> f32 {
+    pub(crate) fn underhang(self) -> f32 {
         (self.underline - self.characters).max(0.0)
     }
 
@@ -713,6 +715,68 @@ fn cluster_for_lines(
     clustered
 }
 
+/// Shapes `paragraph` for lines whose lengths are from `shortest` to `longest`. `brackets` are the
+/// offsets of those that enclose its notes. Returns it with the ranks of its breaks.
+fn cluster_with_ranks(
+    style: TextStyle<'_>,
+    paragraph: &Paragraph,
+    (shortest, longest): (f32, f32),
+    segmenter: LineSegmenterBorrowed<'static>,
+    brackets: &[usize],
+) -> (ClusteredParagraph, Vec<BreakRank>) {
+    let cluster = |style: TextStyle<'_>, paragraph: &Paragraph| {
+        let clustered = cluster_for_lines(style, paragraph, shortest);
+        let ranks = break_ranks(paragraph, &clustered, segmenter);
+        (clustered, ranks)
+    };
+    let apart = NotesApart::new(paragraph, brackets);
+    let (mut clustered, mut ranks) = cluster(style, &apart.paragraph);
+    apart.add_to(&mut clustered, &mut ranks, style, longest, cluster);
+    (clustered, ranks)
+}
+
+/// Returns the length of `paragraph`, which has no line end in its text, on one line, and that of its
+/// longest part that no line divides by the rules. A note in two small lines counts for nothing in
+/// the second one. `brackets` are the offsets of those that enclose the notes.
+pub(super) fn measure_text(
+    style: TextStyle<'_>,
+    paragraph: &Paragraph,
+    alignment: Alignment,
+    segmenter: LineSegmenterBorrowed<'static>,
+    brackets: &[usize],
+) -> (f32, f32) {
+    let lengths = (f32::INFINITY, f32::INFINITY);
+    let (clustered, ranks) = cluster_with_ranks(style, paragraph, lengths, segmenter, brackets);
+    let measure = Measure {
+        length: f32::INFINITY,
+        font_size: style.font_size,
+    };
+    let clusters = &clustered.clusters;
+    let length_of = |bytes: Range<usize>| {
+        let Range { start, end } = bytes;
+        let line = clustered.unadjusted_line(start, end, measure, alignment);
+        line.length()
+    };
+    let mut undivided = 0.0_f32;
+    let mut start = 0;
+    for end in 1..=clusters.len() {
+        if ranks[end] == BreakRank::Rule {
+            let part = &clusters[start..end];
+            let is_note = |cluster: &&Cluster| matches!(cluster.kind, ClusterKind::Warichu(_));
+            let notes = part.iter().filter(is_note);
+            let of_notes: f32 = notes.map(|cluster| cluster.extent).sum();
+            undivided = undivided.max(length_of(start..end) - of_notes);
+            start = end;
+        }
+    }
+    let whole = if clusters.is_empty() {
+        0.0
+    } else {
+        length_of(0..clusters.len())
+    };
+    (whole, undivided)
+}
+
 /// Composes `paragraph`, which has no line end in its text, into lines at the places of `format`.
 /// `brackets` are the offsets of those that enclose its notes.
 pub(super) fn break_paragraph(
@@ -736,15 +800,9 @@ pub(super) fn break_paragraph(
             breaks_rules: false,
         };
     }
-    let cluster = |style: TextStyle<'_>, paragraph: &Paragraph| {
-        let clustered = cluster_for_lines(style, paragraph, format.least_length());
-        let ranks = break_ranks(paragraph, &clustered, segmenter);
-        (clustered, ranks)
-    };
     let longest = format.greatest_length();
-    let apart = NotesApart::new(paragraph, brackets);
-    let (mut clustered, mut ranks) = cluster(style, &apart.paragraph);
-    apart.add_to(&mut clustered, &mut ranks, style, longest, cluster);
+    let lengths = (format.least_length(), longest);
+    let (mut clustered, ranks) = cluster_with_ranks(style, paragraph, lengths, segmenter, brackets);
 
     let mut lines = Vec::new();
     let mut breaks_rules = false;

@@ -1,15 +1,19 @@
 //! The blocks of the body and the notes one after another.
 
+use std::collections::VecDeque;
 use std::iter;
 
 use super::LayoutError;
-use super::blocks::{BlockToPlace, ComposedNotes};
+use super::blocks::{BlockToPlace, ComposedNotes, FigureToPlace};
 use super::builder::{LayoutBuilder, check_count};
-use super::composer::{Composer, IndexedBlock, figures};
+use super::composer::{Composer, Figure, IndexedBlock, figures};
 use super::notes::{NotesOfMark, Part};
 use super::places::Places;
 use crate::document::{Block, Document};
 use crate::position::TextPosition;
+
+/// The number of empty lines between the parts of a table whose columns do not fit beside each other.
+const LINES_BETWEEN_TABLES: usize = 1;
 
 /// Composes and places `parts` of `document` until `builder` has more than `count_limit` bytes, lines,
 /// or glyphs.
@@ -27,7 +31,8 @@ pub(super) fn place_parts<'d>(
             Part::Body(_)
             | Part::BodyWithPageNotes(..)
             | Part::BodyBeforeNotes(_)
-            | Part::Note(_) => {
+            | Part::Note(_)
+            | Part::Block { .. } => {
                 let page_notes = match part {
                     Part::BodyWithPageNotes(_, notes) => notes.as_slice(),
                     _ => &[],
@@ -39,7 +44,7 @@ pub(super) fn place_parts<'d>(
                     keeps_space_after: !matches!(part, Part::BodyBeforeNotes(_)),
                 };
                 run.place(document, page_notes, composer, builder, count_limit)?;
-                if run.note.is_some() {
+                if matches!(part, Part::Note(_) | Part::Block { .. }) {
                     builder.end_text();
                 }
             }
@@ -60,6 +65,11 @@ fn blocks_of<'d>(document: &'d Document, part: &Part) -> Vec<IndexedBlock<'d>> {
             range.clone().zip(&blocks[range.clone()]).collect()
         }
         Part::Note(_) => without_page_breaks(blocks),
+        Part::Block { block, .. } => blocks
+            .get(*block)
+            .map(|of_part| (*block, of_part))
+            .into_iter()
+            .collect(),
         Part::EmptyLines(_) | Part::EndOfBody => Vec::new(),
     }
 }
@@ -118,12 +128,11 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         count_limit: usize,
     ) -> Result<(), LayoutError> {
         let empty_page = builder.empty_places(false).clone();
-        let page_of_notes = builder.empty_places(true).clone();
         for block in self.compose(composer, &empty_page) {
             match block {
                 Some(mut block) => {
                     if !page_notes.is_empty() {
-                        add_page_notes(document, page_notes, composer, &page_of_notes, &mut block);
+                        add_page_notes(document, page_notes, composer, builder, &mut block);
                     }
                     builder.push(block);
                 }
@@ -147,41 +156,88 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         let last_content = last_content(self.blocks).filter(|_| !self.is_followed);
         let mut figures = figures(self.blocks).peekable();
         let mut next = 0;
+        // The composed blocks before the next one.
+        let mut composed = VecDeque::new();
         iter::from_fn(move || {
-            let &(index, block) = self.blocks.get(next)?;
-            let figure = figures.next_if(|figure| figure.range.start == next);
-            let next_figure = figures.peek().map(|figure| figure.range.start);
-            let text = next..next_figure.unwrap_or(self.blocks.len());
-            let mut end = next + 1;
-            let mut block = if let Some(figure) = figure {
-                end = figure.range.end;
-                let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
-                let figure = composer.figure(self.note, self.blocks, figure, is_last);
-                Some(BlockToPlace::Figure(figure))
-            } else if let Some(cut_in) = composer.cut_in(self.note, &self.blocks[text], empty_page)
-            {
-                end += cut_in.beside.len();
-                Some(BlockToPlace::CutIn(cut_in))
-            } else {
-                match block {
-                    Block::Paragraph(paragraph) => {
-                        let start = TextPosition::start_of_block(self.note, index);
-                        let paragraph = composer.paragraph(start, paragraph, false);
-                        Some(BlockToPlace::Paragraph(paragraph))
-                    }
-                    // An image is a figure.
-                    Block::Image(_) | Block::PageBreak => None,
+            while composed.is_empty() {
+                let &(index, block) = self.blocks.get(next)?;
+                let figure = figures.next_if(|figure| figure.range.start == next);
+                let next_figure = figures.peek().map(|figure| figure.range.start);
+                let text = next..next_figure.unwrap_or(self.blocks.len());
+                let mut end = next + 1;
+                if let Some(figure) = figure {
+                    end = figure.range.end;
+                    let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
+                    composed.extend(self.compose_figure(composer, &figure, is_last));
+                } else if let Some(cut_in) =
+                    composer.cut_in(self.note, &self.blocks[text], empty_page)
+                {
+                    end += cut_in.beside.len();
+                    composed.push_back(BlockToPlace::CutIn(cut_in));
+                } else if let Block::Paragraph(paragraph) = block {
+                    let start = TextPosition::start_of_block(self.note, index);
+                    let paragraph = composer.paragraph(start, paragraph, false);
+                    composed.push_back(BlockToPlace::Paragraph(paragraph));
                 }
-            };
-            if let Some(block) = &mut block
-                && end == self.blocks.len()
-                && !self.keeps_space_after
-            {
-                block.remove_space_after();
+                if let Some(last) = composed.back_mut()
+                    && end == self.blocks.len()
+                    && !self.keeps_space_after
+                {
+                    last.remove_space_after();
+                }
+                next = end;
+                if matches!(block, Block::PageBreak) {
+                    return Some(None);
+                }
             }
-            next = end;
-            Some(block)
+            composed.pop_front().map(Some)
         })
+    }
+
+    /// Composes `figure`. `is_last` states whether neither a line nor an image follows it.
+    fn compose_figure(
+        &self,
+        composer: &Composer<'_>,
+        figure: &Figure,
+        is_last: bool,
+    ) -> Vec<BlockToPlace<'d>> {
+        let (index, block) = self.blocks[figure.index];
+        let position = TextPosition::start_of_block(self.note, index);
+        let [captions_before, captions_after] = composer.captions(self.note, self.blocks, figure);
+        let mut tables = match block {
+            Block::Image(image) => {
+                let next = self.blocks.get(figure.range.end);
+                return vec![BlockToPlace::Figure(FigureToPlace {
+                    position,
+                    image,
+                    captions_before,
+                    captions_after,
+                    scale: 1.0,
+                    is_before_image: matches!(next, Some((_, Block::Image(_)))),
+                    is_last,
+                })];
+            }
+            Block::Table(table) => composer.table(position, table),
+            Block::Paragraph(_) | Block::PageBreak => Vec::new(),
+        };
+        if tables.is_empty() {
+            let captions = captions_before.into_iter().chain(captions_after);
+            return captions.map(BlockToPlace::Paragraph).collect();
+        }
+        if let Some(first) = tables.first_mut() {
+            first.captions_before = captions_before;
+        }
+        if let Some(last) = tables.last_mut() {
+            last.captions_after = captions_after;
+        }
+        let mut blocks = Vec::new();
+        for table in tables {
+            if !blocks.is_empty() {
+                blocks.push(BlockToPlace::EmptyLines(LINES_BETWEEN_TABLES));
+            }
+            blocks.push(BlockToPlace::Table(table));
+        }
+        blocks
     }
 }
 
@@ -190,27 +246,32 @@ fn add_page_notes<'d>(
     document: &'d Document,
     page_notes: &[NotesOfMark],
     composer: &Composer<'_>,
-    page_of_notes: &Places,
+    builder: &mut LayoutBuilder<'d>,
     block: &mut BlockToPlace<'d>,
 ) {
-    let compose = |note: usize| {
+    let page_of_notes = builder.empty_places(true).clone();
+    let mut compose = |note: usize| {
         let run = BlockRun {
             note: Some(note),
             blocks: &without_page_breaks(document.blocks_of(Some(note))),
             is_followed: false,
             keeps_space_after: true,
         };
-        run.compose(composer, page_of_notes).flatten().collect()
+        let blocks = run.compose(composer, &page_of_notes).flatten().collect();
+        builder.units_of_note(blocks)
     };
     for paragraph in block.paragraphs_mut() {
-        let index = paragraph.start.block;
-        let first = page_notes.partition_point(|notes| notes.block < index);
+        if paragraph.is_repeated {
+            continue;
+        }
+        let start = (paragraph.start.block, paragraph.start.offset);
+        let first = page_notes.partition_point(|notes| notes.paragraph < start);
         let of_paragraph = page_notes[first..].iter();
-        let of_paragraph = of_paragraph.take_while(|notes| notes.block == index);
+        let of_paragraph = of_paragraph.take_while(|notes| notes.paragraph == start);
         paragraph.page_notes = of_paragraph
             .map(|notes| ComposedNotes {
                 mark: notes.mark,
-                notes: notes.notes.iter().copied().map(compose).collect(),
+                units: notes.notes.iter().copied().flat_map(&mut compose).collect(),
             })
             .collect();
     }

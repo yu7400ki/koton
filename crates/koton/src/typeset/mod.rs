@@ -38,10 +38,12 @@ pub(crate) use annotation::{LineGlyph, UNDERLINE_THICKNESS};
 pub(crate) use cut_in::{CutInHeading, compose_cut_in_heading};
 pub(crate) use fonts::LayoutFonts;
 pub(crate) use line::{Justification, Measure, ems_for, whole_ems};
-pub(crate) use line_break::{ComposedParagraph, LineReach, LineRow, TextLine, line_segmenter};
+pub(crate) use line_break::{
+    ComposedParagraph, LineCharacter, LineReach, LineRow, TextLine, line_segmenter,
+};
 pub(crate) use line_format::{Alignment, LineFormat, SpaceBeside};
 pub(crate) use measures::Measures;
 pub(crate) use orientation::GlyphPlacement;
-pub(crate) use section::compose_paragraph;
+pub(crate) use section::{compose_paragraph, measure_paragraph};
 pub(crate) use shape::ShapingFont;
 pub(crate) use style::{FontSizes, TextStyle};

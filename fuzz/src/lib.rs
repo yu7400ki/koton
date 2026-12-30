@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Font, FontSet, GlyphRun, Image, Layout,
     LayoutOptions, LineAdjustment, Note, NotePlacement, Painter, Paragraph, ParagraphFormat,
-    PlacedImage, Point, PositionRange, ScriptPosition, Shape, Size, TextAlignment, TextOrientation,
-    TextPosition, Underline,
+    PlacedImage, Point, PositionRange, ScriptPosition, Shape, Size, Table, TableRules,
+    TextAlignment, TextOrientation, TextPosition, Underline,
 };
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 
@@ -288,13 +288,57 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
     Ok(paragraph)
 }
 
+const TABLE_RULES: [TableRules; 4] = [
+    TableRules::Rows,
+    TableRules::Header,
+    TableRules::Grid,
+    TableRules::None,
+];
+
+/// Returns the cells of a row, most of which have only a text.
+fn cells(u: &mut Unstructured<'_>, count: usize) -> Result<Vec<Paragraph>> {
+    let mut cell = || {
+        if u.ratio(1, 6)? {
+            paragraph(u)
+        } else {
+            Ok(Paragraph::from(&*text(u)?))
+        }
+    };
+    (0..count).map(|_| cell()).collect()
+}
+
+fn table(u: &mut Unstructured<'_>) -> Result<Table> {
+    let mut table = Table::new()
+        .with_header_columns(u.int_in_range(0..=3)?)
+        .with_rules(*u.choose(&TABLE_RULES)?);
+    if u.arbitrary()? {
+        table = table.with_scale(scale(u)?);
+    }
+    for _ in 0..u.int_in_range(0..=2)? {
+        let alignments = [*u.choose(&ALIGNMENTS)?, *u.choose(&ALIGNMENTS)?];
+        table = table.with_alignments(alignments);
+    }
+    let columns = u.int_in_range(0..=6)?;
+    for _ in 0..u.int_in_range(0..=6)? {
+        let count = u.int_in_range(0..=columns)?;
+        let cells = cells(u, count)?;
+        table = if u.ratio(1, 4)? {
+            table.header_row(cells)
+        } else {
+            table.row(cells)
+        };
+    }
+    Ok(table)
+}
+
 /// Returns the blocks of a body or of a note.
 fn blocks(u: &mut Unstructured<'_>) -> Result<Vec<Block>> {
     let mut blocks = Vec::new();
     for _ in 0..u.int_in_range(0..=6)? {
-        let block = match u.int_in_range(0..=7)? {
+        let block = match u.int_in_range(0..=9)? {
             0 => Block::PageBreak,
             1..=2 => image(u)?.into(),
+            3..=4 => table(u)?.into(),
             _ => paragraph(u)?.into(),
         };
         blocks.push(block);
@@ -384,7 +428,8 @@ pub fn read(layout: &Layout, u: &mut Unstructured<'_>) -> Result<()> {
         assert!(line.items().count() <= glyphs + reader.others);
         document.text(range);
         // The text after a mark that has the whole line is on another line.
-        if !range.is_empty() || marks.binary_search(&line.index()).is_err() {
+        let is_mark = range.is_empty() && marks.binary_search(&line.index()).is_ok();
+        if !is_mark && !line.is_repeated() {
             assert_eq!(layout.line_of(range.start()), Some(line.index()));
             assert_eq!(layout.page_of(range.start()), Some(line.page()));
         }
@@ -404,6 +449,7 @@ pub fn read(layout: &Layout, u: &mut Unstructured<'_>) -> Result<()> {
     layout.caret(start);
     layout.rects(PositionRange::new(start, end));
     document.text(PositionRange::new(start, end));
+    document.text_for_copy(PositionRange::new(start, end));
     let size = layout.page_size();
     for page in 0..layout.page_count().min(4) {
         for point in [

@@ -1,13 +1,13 @@
 //! The assembly of a layout from its blocks.
 
 use super::blocks::{
-    BlockPlaces, BlockToPlace, ComposedNotes, FigureToPlace, ParagraphToPlace, SidesAlong,
-    share_page,
+    BlockPlaces, BlockToPlace, FigureToPlace, ParagraphToPlace, SidesAlong, share_page,
 };
 use super::page_notes::{PageNotes, Unit, units};
 use super::places::{FigurePlaces, LinePlace, Places};
 use super::reading_order::ReadingOrder;
 use super::strands::StrandsBuilder;
+use super::table::{RowPlaces, RowToPlace, TablePlaces, TableToPlace};
 use super::{
     ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter, PlacedCharacter,
     PlacedLine, RowOnLine,
@@ -17,7 +17,7 @@ use crate::drawing::{Role, Shape, ShapeKind};
 use crate::font::Font;
 use crate::geometry::Rect;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics, WritingMode};
-use crate::position::TextPosition;
+use crate::position::{PositionRange, TextPosition};
 use crate::typeset::{LineReach, LineRow};
 
 /// The greatest number of bytes, lines, or glyphs of a layout.
@@ -114,7 +114,7 @@ impl<'a> LayoutBuilder<'a> {
     pub(super) fn push(&mut self, mut block: BlockToPlace<'a>) {
         self.take_annotations(&mut block);
         match block {
-            BlockToPlace::Figure(_) | BlockToPlace::CutIn(_) => {
+            BlockToPlace::Figure(_) | BlockToPlace::CutIn(_) | BlockToPlace::Table(_) => {
                 for part in block.into_parts(&self.places) {
                     self.push_part(part);
                 }
@@ -200,7 +200,9 @@ impl<'a> LayoutBuilder<'a> {
             }
             return;
         };
-        let units = units(blocks, |blocks| {
+        let blocks = blocks.into_iter();
+        let blocks = blocks.flat_map(|block| self.divide_table_with_notes(block, &page_notes));
+        let units = units(blocks.collect(), |blocks| {
             let mut places = self.empty_page.clone();
             blocks.iter().all(|block| {
                 block.take_places(&mut places);
@@ -211,6 +213,30 @@ impl<'a> LayoutBuilder<'a> {
             self.place_unit(unit, &mut page_notes);
         }
         self.page_notes = Some(page_notes);
+    }
+
+    /// Divides a table between its rows if no page has room for it and its notes.
+    fn divide_table_with_notes(
+        &self,
+        block: BlockToPlace<'a>,
+        page_notes: &PageNotes<'a>,
+    ) -> Vec<BlockToPlace<'a>> {
+        let table = match block {
+            BlockToPlace::Table(table) if table.is_whole() => table,
+            block => return vec![block],
+        };
+        let cells = table.rows.iter().flat_map(|row| &row.cells);
+        let paragraphs = table.captions_before.iter().chain(cells);
+        let paragraphs = paragraphs.chain(&table.captions_after);
+        let notes = paragraphs.flat_map(|paragraph| &paragraph.page_notes);
+        let notes: Vec<&[Unit<'a>]> = notes.map(|notes| &*notes.units).collect();
+        let mut places = self.empty_page.clone();
+        places.place_table(&table);
+        if page_notes.holds(&places, &notes) {
+            vec![BlockToPlace::Table(table)]
+        } else {
+            table.into_rows(&self.empty_page)
+        }
     }
 
     /// Places `unit` on a page with room for its notes, and as many of them as fit.
@@ -226,7 +252,9 @@ impl<'a> LayoutBuilder<'a> {
             }
             _ => {}
         }
-        let notes = self.notes_of(&mut unit, page_notes);
+        let paragraphs = unit.iter_mut().flat_map(BlockToPlace::paragraphs_mut);
+        let notes = paragraphs.flat_map(|paragraph| std::mem::take(&mut paragraph.page_notes));
+        let notes: Vec<_> = notes.map(|notes| notes.units).collect();
         while !self.has_room_for(&unit, &notes, page_notes) {
             self.turn_page(page_notes);
         }
@@ -261,25 +289,17 @@ impl<'a> LayoutBuilder<'a> {
         stays && page_notes.has_room_for(&places, notes, is_first)
     }
 
-    /// Takes the notes of the marks in `unit`, each of them divided into units.
-    fn notes_of(&mut self, unit: &mut Unit<'a>, page_notes: &PageNotes<'a>) -> Vec<Vec<Unit<'a>>> {
-        let paragraphs = unit.iter_mut().flat_map(BlockToPlace::paragraphs_mut);
-        let notes: Vec<_> = paragraphs
-            .flat_map(|paragraph| std::mem::take(&mut paragraph.page_notes))
-            .collect();
-        let units_of = |notes: ComposedNotes<'a>| {
-            let mut units = Vec::new();
-            for mut blocks in notes.notes {
-                blocks
-                    .iter_mut()
-                    .for_each(|block| self.take_annotations(block));
-                let empty = page_notes.empty_places();
-                let parts = blocks.into_iter().flat_map(|block| block.into_parts(empty));
-                units.extend(page_notes.units(parts.collect(), &self.empty_page));
-            }
-            units
+    /// Divides the blocks of a note for the ends of the pages into units.
+    pub(super) fn units_of_note(&mut self, mut blocks: Vec<BlockToPlace<'a>>) -> Vec<Unit<'a>> {
+        for block in &mut blocks {
+            self.take_annotations(block);
+        }
+        let Some(page_notes) = &self.page_notes else {
+            return vec![blocks];
         };
-        notes.into_iter().map(units_of).collect()
+        let empty = page_notes.empty_places();
+        let parts = blocks.into_iter().flat_map(|block| block.into_parts(empty));
+        page_notes.units(parts.collect(), &self.empty_page)
     }
 
     /// Ends the page, and starts the next one with the notes that wait.
@@ -325,6 +345,9 @@ impl<'a> LayoutBuilder<'a> {
                 self.add_paragraph(cut_in.heading, places.heading);
                 self.add_paragraphs(cut_in.beside, places.beside);
             }
+            (BlockToPlace::Table(table), BlockPlaces::Table(places)) => {
+                self.add_table(table, places);
+            }
             // Empty lines have nothing to add.
             _ => {}
         }
@@ -334,6 +357,28 @@ impl<'a> LayoutBuilder<'a> {
         self.add_paragraphs(figure.captions_before, places.before);
         self.add_image(figure.position, figure.image, places.page, places.image);
         self.add_paragraphs(figure.captions_after, places.after);
+    }
+
+    fn add_table(&mut self, table: TableToPlace<'a>, places: TablePlaces) {
+        for (row, places) in table.header().iter().zip(places.header) {
+            self.add_row(row.repeated(), places);
+        }
+        self.add_paragraphs(table.captions_before, places.before);
+        for (row, places) in table.rows.into_iter().zip(places.rows) {
+            self.add_row(row, places);
+        }
+        self.add_paragraphs(table.captions_after, places.after);
+    }
+
+    fn add_row(&mut self, row: RowToPlace<'a>, places: RowPlaces) {
+        let rules = places.rules.into_iter().map(|rect| Shape {
+            kind: ShapeKind::Rectangle,
+            role: Role::TableRule,
+            line: self.lines.len(),
+            rect,
+        });
+        self.shapes.extend(rules);
+        self.add_paragraphs(row.cells, places.lines);
     }
 
     /// Adds `paragraphs`, whose lines have `places`.
@@ -359,20 +404,28 @@ impl<'a> LayoutBuilder<'a> {
             missing_characters,
             metrics,
             sides,
+            end,
+            is_repeated,
             ..
         } = paragraph;
+        let position_at = |offset: usize| start.with_offset(start.offset + offset);
         let missing = missing_characters.map(|(offset, character)| MissingCharacter {
             character,
-            position: start.with_offset(offset),
+            position: position_at(offset),
         });
         self.missing_characters.extend(missing);
-        for (line, LinePlace { page, distance }) in lines.zip(places) {
+        let mut lines = lines.peekable();
+        for LinePlace { page, distance } in places {
+            let Some(line) = lines.next() else {
+                break;
+            };
+            let next_start = lines.peek().map(|line| line.start_byte);
             self.enter_page(page);
             let origin = self
                 .frame
                 .line_origin(&self.metrics, &metrics, distance, line.start);
             self.strands
-                .push_line(origin, &line.glyphs, annotation_start);
+                .push_line(origin, &line.glyphs, start.offset, annotation_start);
             let shapes = line.shapes.iter().map(|shape| Shape {
                 kind: shape.kind,
                 role: shape.role,
@@ -382,14 +435,14 @@ impl<'a> LayoutBuilder<'a> {
             self.shapes.extend(shapes);
             let images = line.images.into_iter().map(|image| ImageOnLine {
                 line: self.lines.len(),
-                position: start.with_offset(image.start_byte),
+                position: position_at(image.start_byte),
                 image: image.image,
                 rect: image.rect.shifted(origin),
             });
             self.images.extend(images);
             let first_character = self.characters.len();
             let characters = line.characters.iter().map(|character| PlacedCharacter {
-                offset: character.start_byte as u32,
+                offset: (start.offset + character.start_byte) as u32,
                 start: line.start + character.start,
             });
             self.characters.extend(characters);
@@ -408,6 +461,7 @@ impl<'a> LayoutBuilder<'a> {
             let rows = &self.rows[first_row..];
             let marks = line.note_marks.iter().map(|mark| MarkOnLine {
                 line: self.lines.len(),
+                position: position_at(note_marks[mark.mark].offset),
                 mark: note_marks[mark.mark].clone(),
                 start: line.start + mark.start,
                 end: line.start + mark.end,
@@ -416,7 +470,9 @@ impl<'a> LayoutBuilder<'a> {
             self.note_marks.extend(marks);
             self.lines.push(PlacedLine {
                 page,
-                start: start.with_offset(line.start_byte),
+                start: position_at(line.start_byte),
+                repeated_to: is_repeated
+                    .then(|| next_start.map_or(end, |next| start.offset + next)),
                 rect: Rect::from_sides(
                     self.frame.writing_mode(),
                     (line.start, line.start + line.extent),
@@ -437,10 +493,11 @@ impl<'a> LayoutBuilder<'a> {
             image: image.clone(),
             rect,
         });
-        self.strands.push_line((0.0, 0.0), &[], 0);
+        self.strands.push_line((0.0, 0.0), &[], 0, 0);
         self.lines.push(PlacedLine {
             page,
             start: position,
+            repeated_to: None,
             rect,
             characters: self.characters.len()..self.characters.len(),
             sides: SidesAlong::WHOLE,
@@ -462,22 +519,26 @@ impl<'a> LayoutBuilder<'a> {
     pub(super) fn finish(
         mut self,
         document: &Document,
-        note_alone: Option<usize>,
+        alone: Option<PositionRange>,
         fonts: Vec<Font>,
         options: &LayoutOptions,
     ) -> LayoutInner {
         self.page_starts.push(self.lines.len());
         let content = self.places.extent();
         self.keep_underlines_on_pages(self.frame.extent_across(&self.metrics, content));
+        let reading_order = ReadingOrder::new(&self.lines);
+        let note = alone.and_then(|alone| alone.start().note);
+        let ranks_of_pages = reading_order.ranks_of_pages(&self.lines, &self.page_starts, note);
         LayoutInner {
             document: document.clone(),
-            note_alone,
+            alone,
             options: options.clone(),
             frame: self.frame,
             metrics: self.metrics,
             fonts,
             page_size: self.frame.page_size(self.room, &self.metrics, content),
-            reading_order: ReadingOrder::new(&self.lines),
+            reading_order,
+            ranks_of_pages,
             lines: self.lines,
             page_starts: self.page_starts,
             strands: self.strands.finish(),
