@@ -234,8 +234,19 @@ class LoadedFontTest {
         assertNamed("lineHeight") { font.metrics(LayoutOptions(20f, lineHeight = 0f)) }
         assertNamed("noteScale") { font.layOut(document, LayoutOptions(20f, noteScale = 0f), frame) }
         assertNamed("noteIndent") { font.layOut(document, LayoutOptions(20f, noteIndent = -1f), frame) }
-        assertNamed("count") { font.layOut(document, options, frame.withColumns(0)) }
         assertNamed("gap") { font.layOut(document, options, frame.withColumns(1, -1f)) }
+        for (count in listOf(0, -1, Int.MIN_VALUE)) {
+            val mode = WritingMode.VerticalRl
+            for ((name, invalid) in listOf(
+                "characters" to LayoutFrame.grid(mode, count, 1),
+                "lines" to LayoutFrame.grid(mode, 1, count),
+                "count" to LayoutFrame.grid(mode, 1, 1).withColumns(count),
+                "count" to frame.withColumns(count),
+            )) {
+                val exception = assertFails(Reason.InvalidOption) { font.layOut(document, options, invalid) }
+                assertEquals("`$name` cannot be $count", exception.message)
+            }
+        }
         assertNamed("lineLength") { font.layOut(document, options, LayoutFrame.continuous(0f)) }
         assertNamed("latinScale") {
             LoadedFont.load(FontSet(latin, latin, latinScale = 0f)).layOut(document, options, frame)

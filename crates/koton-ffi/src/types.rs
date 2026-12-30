@@ -64,14 +64,14 @@ pub enum FfiFrame {
         mode: FfiWritingMode,
         width: f32,
         height: f32,
-        columns: u32,
+        columns: i32,
         column_gap: f32,
     },
     Grid {
         mode: FfiWritingMode,
-        characters: u32,
-        lines: u32,
-        columns: u32,
+        characters: i32,
+        lines: i32,
+        columns: i32,
         column_gap: f32,
     },
     Continuous {
@@ -433,7 +433,7 @@ impl From<koton::FontError> for FfiError {
 }
 
 /// Returns the message for the `value` of a parameter, which has its `name` in Kotlin there.
-fn invalid_value(name: &str, value: f32) -> String {
+fn invalid_value(name: &str, value: impl fmt::Display) -> String {
     let mut words = name.split('_');
     let first = words.next().unwrap_or_default();
     let others = words.map(|word| word[..1].to_uppercase() + &word[1..]);
@@ -609,25 +609,41 @@ impl From<FfiWritingMode> for WritingMode {
     }
 }
 
-impl From<FfiFrame> for Frame {
-    fn from(frame: FfiFrame) -> Self {
-        match frame {
+/// Returns `value`, which has its `name` in Kotlin there, as a count.
+fn count_of(name: &str, value: i32) -> Result<u32, FfiError> {
+    u32::try_from(value).map_err(|_| FfiError::InvalidOption {
+        detail: invalid_value(name, value),
+    })
+}
+
+/// A frame with a negative count is an error.
+impl TryFrom<FfiFrame> for Frame {
+    type Error = FfiError;
+
+    fn try_from(frame: FfiFrame) -> Result<Self, FfiError> {
+        Ok(match frame {
             FfiFrame::Page {
                 mode,
                 width,
                 height,
                 columns,
                 column_gap,
-            } => Self::page(mode.into(), width, height).with_columns(columns, column_gap),
+            } => Self::page(mode.into(), width, height)
+                .with_columns(count_of("count", columns)?, column_gap),
             FfiFrame::Grid {
                 mode,
                 characters,
                 lines,
                 columns,
                 column_gap,
-            } => Self::grid(mode.into(), characters, lines).with_columns(columns, column_gap),
+            } => Self::grid(
+                mode.into(),
+                count_of("characters", characters)?,
+                count_of("lines", lines)?,
+            )
+            .with_columns(count_of("count", columns)?, column_gap),
             FfiFrame::Continuous { line_length } => Self::continuous(line_length),
-        }
+        })
     }
 }
 

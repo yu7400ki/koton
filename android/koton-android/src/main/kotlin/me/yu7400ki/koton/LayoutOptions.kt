@@ -109,8 +109,8 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
      * characters of [grid] are then those of a column. A continuous frame stays the same.
      */
     fun withColumns(count: Int, gap: Float = 2f): LayoutFrame = when (native) {
-        is FfiFrame.Page -> LayoutFrame(writingMode, native.copy(columns = count.toCount(), columnGap = gap))
-        is FfiFrame.Grid -> LayoutFrame(writingMode, native.copy(columns = count.toCount(), columnGap = gap))
+        is FfiFrame.Page -> LayoutFrame(writingMode, native.copy(columns = count, columnGap = gap))
+        is FfiFrame.Grid -> LayoutFrame(writingMode, native.copy(columns = count, columnGap = gap))
         is FfiFrame.Continuous -> this
     }
 
@@ -122,12 +122,12 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
          * the last half of an em of the length of the lines is the place for it.
          */
         fun page(mode: WritingMode, width: Float, height: Float): LayoutFrame =
-            LayoutFrame(mode, FfiFrame.Page(mode.toFfi(), width, height, columns = 1u, columnGap = 0f))
+            LayoutFrame(mode, FfiFrame.Page(mode.toFfi(), width, height, columns = 1, columnGap = 0f))
 
         /** Pages of exactly [lines] lines of [characters] full-width characters. */
         fun grid(mode: WritingMode, characters: Int, lines: Int): LayoutFrame = LayoutFrame(
             mode,
-            FfiFrame.Grid(mode.toFfi(), characters.toCount(), lines.toCount(), columns = 1u, columnGap = 0f)
+            FfiFrame.Grid(mode.toFfi(), characters, lines, columns = 1, columnGap = 0f)
         )
 
         /**
@@ -136,8 +136,5 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
          */
         fun continuous(lineLength: Float): LayoutFrame =
             LayoutFrame(WritingMode.HorizontalTb, FfiFrame.Continuous(lineLength))
-
-        /** Turns a negative count into 0, which is as invalid. */
-        private fun Int.toCount(): UInt = coerceAtLeast(0).toUInt()
     }
 }

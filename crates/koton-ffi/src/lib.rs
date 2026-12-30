@@ -112,7 +112,7 @@ impl FfiLayout {
         frame: FfiFrame,
     ) -> Result<Arc<Self>, FfiError> {
         let document = Document::from(document);
-        let (fonts, options, frame) = (&fonts.0, options.into(), frame.into());
+        let (fonts, options, frame) = (&fonts.0, options.into(), frame.try_into()?);
         let layout = match part {
             FfiPart::Whole => Layout::new(&document, fonts, &options, frame),
             FfiPart::Note { index } => {

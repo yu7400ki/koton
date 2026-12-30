@@ -545,7 +545,7 @@ fn layouts(data: &[u8]) -> Vec<(Arc<FfiLayout>, Layout)> {
         FRAMES.into_iter().map(move |frame| {
             let (ffi_document, document) = documents();
             let options_of_koton = options.clone().into();
-            let frame_of_koton = Frame::from(frame.clone());
+            let frame_of_koton = Frame::try_from(frame.clone()).expect("a frame");
             let expected = match part {
                 FfiPart::Whole => {
                     Layout::new(&document, of_koton, &options_of_koton, frame_of_koton)
@@ -1154,8 +1154,8 @@ fn the_frames_have_their_columns() {
         Frame::grid(mode, 5, 4).with_columns(3, 0.25),
         Frame::continuous(170.0),
     ];
-    let actual = [0, 4, 5, 6].map(|index| Frame::from(FRAMES[index].clone()));
-    assert_eq!(actual, expected);
+    let actual = [0, 4, 5, 6].map(|index| Frame::try_from(FRAMES[index].clone()));
+    assert_eq!(actual, expected.map(Ok));
 }
 
 #[test]
@@ -1170,6 +1170,39 @@ fn an_error_of_an_option_has_its_name_in_kotlin() {
         result.expect_err("an invalid value"),
         FfiError::InvalidOption { detail }
     );
+}
+
+#[test]
+fn an_error_of_a_count_has_its_value() {
+    let grid = |characters, lines, columns| FfiFrame::Grid {
+        mode: FfiWritingMode::VerticalRl,
+        characters,
+        lines,
+        columns,
+        column_gap: 0.0,
+    };
+    let page = FfiFrame::Page {
+        mode: FfiWritingMode::VerticalRl,
+        width: 100.0,
+        height: 100.0,
+        columns: i32::MIN,
+        column_gap: 0.0,
+    };
+    for (frame, detail) in [
+        (grid(-1, 1, 1), "`characters` cannot be -1"),
+        (grid(0, 1, 1), "`characters` cannot be 0"),
+        (grid(1, -2, 1), "`lines` cannot be -2"),
+        (grid(1, 1, -3), "`count` cannot be -3"),
+        (grid(1, 1, 0), "`count` cannot be 0"),
+        (page, "`count` cannot be -2147483648"),
+    ] {
+        let detail = detail.to_owned();
+        let result = layout_of(Vec::new(), &only(SERIF), OPTIONS, frame);
+        assert_eq!(
+            result.expect_err("an invalid value"),
+            FfiError::InvalidOption { detail }
+        );
+    }
 }
 
 #[test]
@@ -1278,7 +1311,12 @@ fn a_set_has_its_fonts_in_their_places() {
     let (fonts, expected) = font_sets(SERIF);
     let fonts_of = |fonts: &FontSet| -> Vec<Vec<u8>> {
         let options = OPTIONS.into();
-        let layout = Layout::new(&Document::new(), fonts, &options, FRAMES[0].clone().into());
+        let layout = Layout::new(
+            &Document::new(),
+            fonts,
+            &options,
+            Frame::page(WritingMode::VerticalRl, 150.0, 210.0),
+        );
         let layout = layout.expect("a layout");
         layout
             .fonts()
