@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import android.graphics.fonts.Font
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -25,6 +26,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.FontSet
+import me.yu7400ki.koton.FontSource
 import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.LineAdjustment
 import me.yu7400ki.koton.PositionRange
@@ -931,5 +934,27 @@ class DocumentReaderStateTest : ReaderTest() {
         composeRule.waitForIdle()
         assertEquals("second", state.key)
         assertPlace(state, TextPosition(1, 0))
+    }
+
+    @Test
+    fun aFontOfASetThatMayNotBeReadIsAFailureUntilItMay() {
+        var refusal: SecurityException? = SecurityException("no permission")
+        val source =
+            object : FontSource() {
+                override fun open(): Font = refusal?.let { throw it } ?: TestFont().open()
+
+                override fun equals(other: Any?) = other === this
+
+                override fun hashCode() = 0
+            }
+        font = FontSet(TestFont(), fallbacks = listOf(source))
+        val state = show()
+        assertEquals(ReaderStatus.Failed, state.status)
+        assertEquals(KotonException.Reason.FontNotFound, state.failure?.reason)
+        assertSame(refusal, state.failure?.cause)
+        refusal = null
+        change { state.retry() }
+        assertEquals(ReaderStatus.Ready, state.status)
+        assertEquals(2, state.layout?.font?.faces?.size)
     }
 }

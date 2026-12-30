@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.ParagraphFormat
 import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.buildDocument
@@ -104,7 +105,9 @@ class ReaderScrollTest : ReaderTest() {
         val layout = checkNotNull(layout)
         val line = checkNotNull(layout.lineOf(line(index)))
         val before = if (line == 0) Float.NEGATIVE_INFINITY else layout.lines[line - 1].rect.bottom
-        return origin.y + maxOf(before, layout.lines[line].rect.top - layout.metrics.annotationBand)
+        val rect = layout.lines[line].rect
+        return origin.y +
+            maxOf(before, rect.top - rect.height() * layout.metrics.run { annotationBand / characterBand })
     }
 
     private fun DocumentReaderState.assertRead(index: Int, edge: Float = GAP) {
@@ -810,5 +813,19 @@ class ReaderScrollTest : ReaderTest() {
         assertEquals(0f, state.endTop, 0f)
         assertTrue(content.value > 100)
         assertEquals(3, stops.size)
+    }
+
+    @Test
+    fun aLineWithLargerCharactersIsReadFromItsOwnBandOn() {
+        document = buildDocument {
+            repeat(60) {
+                if (it == 20) heading(1, "あい", ParagraphFormat(scale = 2f, linesBefore = 3)) else paragraph("あいう")
+            }
+        }
+        val state = showReady(newState(line(20)))
+        val rect = checkNotNull(state.layout).lines[20].rect
+        assertEquals(40f, rect.height(), 0.01f)
+        state.assertRead(20)
+        assertTrue(rect.top + state.origin.y > GAP + 15)
     }
 }

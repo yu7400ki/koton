@@ -6,6 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
@@ -66,6 +69,7 @@ class SubstituteTextTest : ReaderTest() {
                 text("少年は")
                 ruby("灯台", "とうだい")
                 text("を見た。\n霧が晴れた。")
+                ruby("漁" to "ぎょ", "船" to "せん")
             }
             image("map", 200f, 100f, "島の地図")
             image("sign")
@@ -75,7 +79,7 @@ class SubstituteTextTest : ReaderTest() {
         for (mode in ReaderMode.entries) {
             change { style = ReaderStyle(mode = mode) }
             assertEquals(ReaderStatus.Substituted, state.status)
-            composeRule.onNodeWithText("少年は灯台（とうだい）を見た。\n霧が晴れた。").assertIsDisplayed()
+            composeRule.onNodeWithText("少年は灯台（とうだい）を見た。\n霧が晴れた。漁（ぎょ）船（せん）").assertIsDisplayed()
             composeRule.onNodeWithText("slot of sign").assertIsDisplayed()
             composeRule.onNodeWithText("overlay 0").assertIsDisplayed()
         }
@@ -139,5 +143,18 @@ class SubstituteTextTest : ReaderTest() {
         assertEquals(90f, (text.left - reader.left).value, 1f)
         assertEquals(150f, (text.top - reader.top).value, 1f)
         assertTrue("${text.width}", text.width.value <= 10 * 20f + 1)
+    }
+
+    @Test
+    fun aHeadingIsOneInPlainTextAsWell() {
+        isSubstituted = true
+        document = buildDocument {
+            heading(1, "第一章")
+            paragraph("港の朝は早い。")
+        }
+        show()
+        val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        composeRule.onNodeWithText("第一章").assert(isHeading)
+        composeRule.onNodeWithText("港の朝は早い。").assert(isHeading.not())
     }
 }

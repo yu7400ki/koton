@@ -1,16 +1,32 @@
 package me.yu7400ki.koton.compose
 
+import android.graphics.RectF
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.roundToIntRect
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TextPosition
 
 /**
  * What screen readers read at once: the characters on the lines from [firstLine] on within [bounds], or a name for the
- * lack of them when it [isName].
+ * lack of them when it [isName]. The text of a paragraph that starts with a heading [followsHeading], which can be on
+ * the same line.
  */
-internal class SpokenPart(val text: String, val bounds: IntRect, val firstLine: Int, val isName: Boolean = false)
+internal class SpokenPart(
+    val text: String,
+    val bounds: IntRect,
+    val firstLine: Int,
+    val isName: Boolean = false,
+    val isHeading: Boolean = false,
+    val followsHeading: Boolean = false
+) {
+    /** What tells this part from the others of a page or a screen. */
+    val key: Any get() = firstLine to followsHeading
+
+    /** The place among the parts that start on the same line, from 0 to less than 1. */
+    val orderOnLine: Float get() = if (followsHeading) 0.5f else 0f
+}
 
 /** What screen readers read of a page or a screen: [parts], and the images under their names. */
 internal class Reading(val parts: List<SpokenPart>, private val defaultImageName: String? = null) {
@@ -41,18 +57,45 @@ internal fun readingOf(
     }
 }
 
-/** Returns what screen readers read of the characters of this text: a part for each paragraph with a visible character. */
-internal fun VisibleText.spokenParts(): List<SpokenPart> {
-    val paragraphs = lines.groupBy {
-        layout.lines[it].block
-    }.filterKeys { layout.document.blocks[it] is Block.Paragraph }
-    return paragraphs.values.mapNotNull { lines ->
-        val range = PositionRange(layout.lines[lines.first()].range.start, layout.lines[lines.last()].range.end)
-        // The last line of a paragraph ends where the next paragraph starts.
-        val text = layout.document.text(range).removeSuffix("\n")
-        val rects = lines.map { layout.lines[it].rect }
-        val bounds =
-            Rect(rects.minOf { it.left }, rects.minOf { it.top }, rects.maxOf { it.right }, rects.maxOf { it.bottom })
-        if (text.isBlank()) null else SpokenPart(text, bounds.translate(origin).roundToIntRect(), lines.first())
+/**
+ * Returns what screen readers read of the characters of this text: a part for each paragraph with a visible character,
+ * and one more for the heading that the paragraph starts with.
+ */
+internal fun VisibleText.spokenParts(): List<SpokenPart> = lines.groupBy { layout.lines[it].block }.flatMap {
+    val paragraph = layout.document.blocks[it.key] as? Block.Paragraph ?: return@flatMap emptyList()
+    val range = PositionRange(layout.lines[it.value.first()].range.start, layout.lines[it.value.last()].range.end)
+    val headingEnd = TextPosition(it.key, paragraph.heading?.end ?: 0)
+    val hasText = headingEnd < range.end && headingEnd.offset < paragraph.text.length
+    val isHeading = headingEnd > range.start
+    if (isHeading && hasText) {
+        val heading = PositionRange(range.start, headingEnd)
+        val text = PositionRange(headingEnd, range.end)
+        // Of parts that lie over each other, a touch finds the last one, and one that is wholly covered is never read.
+        listOfNotNull(
+            partOf(text, layout.rects(text).map { part -> part.rect }, followsHeading = true),
+            partOf(heading, layout.rects(heading).map { part -> part.rect }, isHeading = true)
+        ).sortedByDescending { part -> part.bounds.width.toLong() * part.bounds.height }
+    } else {
+        listOfNotNull(partOf(range, it.value.map { line -> layout.lines[line].rect }, isHeading))
     }
+}
+
+private fun VisibleText.partOf(
+    range: PositionRange,
+    rects: List<RectF>,
+    isHeading: Boolean = false,
+    followsHeading: Boolean = false
+): SpokenPart? {
+    // The last line of a paragraph ends where the next paragraph starts.
+    val text = layout.document.text(range).removeSuffix("\n")
+    if (text.isBlank() || rects.isEmpty()) return null
+    val bounds =
+        Rect(rects.minOf { it.left }, rects.minOf { it.top }, rects.maxOf { it.right }, rects.maxOf { it.bottom })
+    return SpokenPart(
+        text = text,
+        bounds = bounds.translate(origin).roundToIntRect(),
+        firstLine = layout.lineOf(range.start) ?: 0,
+        isHeading = isHeading,
+        followsHeading = followsHeading
+    )
 }

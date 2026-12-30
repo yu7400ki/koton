@@ -18,16 +18,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
@@ -61,7 +64,7 @@ class ReaderAccessibilityTest : ReaderTest() {
         DocumentReader(
             document = document,
             font = font,
-            modifier = Modifier.requiredSize(size),
+            modifier = Modifier.requiredSize(size).testTag("reader"),
             state = state,
             style = style,
             framePolicy = framePolicy,
@@ -559,5 +562,60 @@ class ReaderAccessibilityTest : ReaderTest() {
         composeRule.waitForIdle()
         for (distance in listOf(1f, 1f, -1f, -1f)) assertTrue(scroll(distance))
         composeRule.onNodeWithText("button of map0, pressed").assertIsDisplayed()
+    }
+
+    @Test
+    fun aHeadingIsAPartOfItsOwn() {
+        document = buildDocument {
+            heading(1, "第一章")
+            paragraph("港の朝は早い。")
+            paragraph {
+                text("一　船")
+                runInHeading(2)
+                text("霧が晴れた。".repeat(20))
+            }
+            heading(3, "")
+        }
+        val state = show()
+        val body = "霧が晴れた。".repeat(20)
+        for (mode in ReaderMode.entries) {
+            change { style = ReaderStyle(mode = mode) }
+            assertEquals(listOf("第一章", "港の朝は早い。", "一　船", body), screenReader.read().order.take(4))
+            val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+            composeRule.onAllNodes(isHeading).assertCountEquals(2)
+            for (heading in listOf("第一章", "一　船")) composeRule.onNodeWithText(heading).assert(isHeading)
+
+            val origin = composeRule.onNodeWithTag("reader").fetchSemanticsNode().boundsInRoot.topLeft
+            // A part is only selected again after another one.
+            for ((offset, text) in listOf(0 to "一　船", 3 to body, 2 to "一　船", 60 to body)) {
+                val character = PositionRange(TextPosition(2, offset), TextPosition(2, offset + 1))
+                assertEquals(
+                    "$mode $offset",
+                    text,
+                    screenReader.touchExplored(state.rects(character).single().center + origin)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun aHeadingOnTwoPagesIsAHeadingOnBoth() {
+        document = buildDocument {
+            paragraph {
+                text("あいうえお".repeat(90))
+                runInHeading(1)
+                text("霧が晴れた。")
+            }
+        }
+        val state = show()
+        assertEquals(1, state.lastPage)
+        val headings = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        val text = document.text(PositionRange(TextPosition.Start, document.end))
+        val end = state.startOf(1).offset
+        assertEquals(text.substring(0, end), screenReader.read().order.first())
+        composeRule.onAllNodes(headings).assertCountEquals(1)
+        change { state.requestScrollTo(state.startOf(1)) }
+        assertEquals(listOf(text.substring(end, 450), "霧が晴れた。"), screenReader.read().order.take(2))
+        composeRule.onAllNodes(headings).assertCountEquals(1)
     }
 }

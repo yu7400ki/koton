@@ -191,7 +191,7 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
         contents =
             listOf(
                 {
-                    for (part in spoken) key(part.firstLine) { SpokenText(part, order(part.firstLine)) }
+                    for (part in spoken) key(part.key) { SpokenText(part, order(part.firstLine)) }
                     for (placed in images) {
                         // An image that is cut is read when it is whole.
                         val isRead = readable != null && placed.line in readable.lines

@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.role
@@ -342,7 +343,7 @@ private fun PartsArea(parts: PageParts, modifier: Modifier = Modifier, content: 
 private fun SpokenParts(parts: PageParts) {
     for (part in parts.reading.parts) {
         // A screen reader that finds the part that it has read on another page would go on after it.
-        key(part.firstLine) { SpokenText(part, parts.orderOf(part.firstLine), parts.placeOf(part.bounds)) }
+        key(part.key) { SpokenText(part, parts.orderOf(part.firstLine), parts.placeOf(part.bounds)) }
     }
 }
 
@@ -366,13 +367,14 @@ private fun PageImages(
     }
 }
 
-/** What screen readers read of [part] at the place [order]. */
+/** What screen readers read of [part]. Its line has the place [order]. */
 @Composable
 internal fun SpokenText(part: SpokenPart, order: Float, modifier: Modifier = Modifier) {
     Spacer(
         modifier.semantics {
             if (part.isName) contentDescription = part.text else text = AnnotatedString(part.text)
-            traversalIndex = order
+            if (part.isHeading) heading()
+            traversalIndex = order + part.orderOnLine
         }
     )
 }

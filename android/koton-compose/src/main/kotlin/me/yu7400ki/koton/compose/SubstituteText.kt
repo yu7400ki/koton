@@ -3,6 +3,7 @@ package me.yu7400ki.koton.compose
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -11,6 +12,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -49,8 +51,7 @@ internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextL
             TextStyle(
                 color = look.colors.text,
                 fontSize = options.fontSize.toSp(),
-                lineHeight = options.lineHeight.toSp(),
-                textAlign = if (options.alignment == TextAlignment.Justify) TextAlign.Justify else TextAlign.Start
+                lineHeight = options.lineHeight.toSp()
             )
         }
     val blocks =
@@ -67,7 +68,14 @@ internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextL
     ) {
         for (block in blocks) {
             when (block) {
-                is Block.Paragraph -> BasicText(remember(block) { block.textWithRuby() }, style = style)
+                is Block.Paragraph -> {
+                    val isHeading = block.heading?.end == block.text.length
+                    BasicText(
+                        remember(block) { block.textWithRuby() },
+                        if (isHeading) Modifier.fillMaxWidth().semantics { heading() } else Modifier.fillMaxWidth(),
+                        style.copy(textAlign = (block.format.alignment ?: options.alignment).toTextAlign())
+                    )
+                }
 
                 is Block.Image ->
                     Box(Modifier.aspectRatio(block.aspectRatio)) {
@@ -78,11 +86,27 @@ internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextL
     }
 }
 
-/** The text with each ruby in parentheses after its characters. */
+private fun TextAlignment.toTextAlign(): TextAlign = when (this) {
+    TextAlignment.Justify -> TextAlign.Justify
+    TextAlignment.Start -> TextAlign.Start
+    TextAlignment.Center -> TextAlign.Center
+    TextAlignment.End -> TextAlign.End
+}
+
+/** The text with each ruby in parentheses after the characters that it belongs to. */
 private fun Block.Paragraph.textWithRuby(): String = buildString {
     for (run in runs) {
-        append(text, run.start, run.end)
-        run.ruby?.let { append("（${it.text}）") }
+        val ruby = run.ruby
+        when {
+            ruby == null -> append(text, run.start, run.end)
+
+            ruby.parts.isEmpty() -> append(text, run.start, run.end).append("（${ruby.text}）")
+
+            else -> for (part in ruby.parts) {
+                append(part.base)
+                if (part.start < part.end) append("（").append(ruby.text, part.start, part.end).append("）")
+            }
+        }
     }
 }
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentPainter
 import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.Underline
 import me.yu7400ki.koton.buildDocument
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -321,5 +322,21 @@ class ScrolledDrawingTest : ReaderTest() {
         assertNull(pixels().boundsOf { it != paper && it != Color.Red })
         change { state.requestScrollTo(TextPosition(40, 0)) }
         composeRule.onNodeWithTag("end").assertDoesNotExist()
+    }
+
+    @Test
+    fun theUnderlineOfTheLastWholeLineIsNotCovered() {
+        style = style.copy(fontSize = 40.sp)
+        document = buildDocument { repeat(100) { paragraph { decorated(underline = Underline.Solid) { text("あ") } } } }
+        edges = ObscuredEdges(bottom = 80.dp)
+        val state = showReady(newState(TextPosition(40, 0)))
+        val end = { line: Int -> state.rectOf(line).bottom + 4 }
+        val line = (40 until 100).first { end(it) > 725 }
+        drag(end(line) - 719)
+        assertEquals(719f, end(line), 1f)
+        val rows = (end(line) - 10).toInt()..(end(line) - 1).toInt()
+        val image = pixels()
+        assertTrue(rows.any { it > end(line) - 4 && image[state.rectOf(line).center.x.toInt(), it] != paper })
+        image.assertRows(state.uncovered(), rows)
     }
 }

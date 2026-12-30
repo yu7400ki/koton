@@ -24,8 +24,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.DocumentLayout
+import me.yu7400ki.koton.LayoutLine
 import me.yu7400ki.koton.PlacedImage
 import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.TextRun
 import me.yu7400ki.koton.pager.MoveCause
 
 /** The distance from the part that covers the top of the screen to the line that is read. */
@@ -431,18 +433,24 @@ private class LaidOutLines(val layout: DocumentLayout) {
 
     private fun stripOf(layout: DocumentLayout): StripLines {
         val lines = layout.lines
-        val withOuterAnnotations = layout.linesWithOuterAnnotations()
+        val withOuterAnnotations = layout.linesWith { it.ruby != null && it.emphasis != null }
+        val underlined = layout.linesWith { it.underline != null }
         return StripLines(
             count = lines.size,
             startOf = { lines[it].range.start },
             lineOf = { layout.lineOf(it) ?: 0 },
             bands =
                 DoubleArray(lines.size) {
-                    val isImage = layout.document.blocks[lines[it].block] is Block.Image
-                    lines[it].rect.top - start - (if (isImage) 0.0 else layout.metrics.annotationBand.toDouble())
+                    (lines[it].rect.top - start).toDouble() - layout.annotationBandOf(lines[it])
                 },
             tops = DoubleArray(lines.size) { (lines[it].rect.top - start).toDouble() },
-            bottoms = DoubleArray(lines.size) { (lines[it].rect.bottom - start).toDouble() },
+            bottoms =
+                DoubleArray(lines.size) {
+                    val bottom = (lines[it].rect.bottom - start).toDouble()
+                    // The underline of the last line is inside of the layout.
+                    val hasSpace = it in underlined && it < lines.lastIndex
+                    if (hasSpace) bottom + lines[it].rect.height() * UNDERLINE_SPACE else bottom
+                },
             hasOuterAnnotations = { it in withOuterAnnotations }
         )
     }
@@ -454,12 +462,21 @@ private class LaidOutLines(val layout: DocumentLayout) {
     }
 }
 
-/** Returns the lines with a character that has both a ruby and an emphasis mark, which fill the annotation band. */
-private fun DocumentLayout.linesWithOuterAnnotations(): Set<Int> = buildSet {
+/** The height of the space for an underline below a line, in relation to that of its characters. */
+private const val UNDERLINE_SPACE = 0.1
+
+/** Returns the height of the annotations above [line], which is in proportion to its largest character. */
+private fun DocumentLayout.annotationBandOf(line: LayoutLine): Double = when {
+    document.blocks[line.block] is Block.Image -> 0.0
+    else -> line.rect.height().toDouble() * metrics.annotationBand / metrics.characterBand
+}
+
+/** Returns the lines with a character of a run that [matches]. A ruby with an emphasis mark fills the band of its line. */
+private fun DocumentLayout.linesWith(matches: (TextRun) -> Boolean): Set<Int> = buildSet {
     document.blocks.forEachIndexed { block, content ->
         if (content !is Block.Paragraph) return@forEachIndexed
         for (run in content.runs) {
-            if (run.ruby == null || run.emphasis == null || run.start == run.end) continue
+            if (!matches(run) || run.start == run.end) continue
             val first = lineOf(TextPosition(block, run.start)) ?: continue
             val last = lineOf(TextPosition(block, run.end - 1)) ?: continue
             addAll(first..last)
