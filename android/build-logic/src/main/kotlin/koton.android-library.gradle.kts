@@ -1,6 +1,7 @@
 import me.yu7400ki.koton.gradle.CheckDependencies
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+import org.w3c.dom.Element
 
 plugins {
     id("com.android.library")
@@ -88,6 +89,18 @@ androidComponents {
     }
 }
 
+// The libraries use parts of each other that change with every version, so an app has to have one version of them all.
+configurations.named("api") {
+    dependencies.withType<ProjectDependency>().all {
+        dependencyConstraints.add(
+            project.dependencies.constraints.create("$group:$name") {
+                version { strictly(project.version.toString()) }
+                because("the libraries of koton work only with the same version of each other")
+            }
+        )
+    }
+}
+
 publishing {
     repositories {
         // `tools/consumer` takes the libraries from here.
@@ -102,6 +115,17 @@ publishing {
                 from(components["release"])
             }
             pom {
+                // Maven reads the version of a dependency as a wish, unless it is a range.
+                withXml {
+                    val dependencies = asElement().getElementsByTagName("dependency")
+                    for (index in 0..<dependencies.length) {
+                        val dependency = dependencies.item(index) as Element
+                        val child = { tag: String -> dependency.getElementsByTagName(tag).item(0) }
+                        if (child("groupId").textContent == project.group) {
+                            child("version").textContent = "[${project.version}]"
+                        }
+                    }
+                }
                 name = project.name
                 description = provider { project.description }
                 url = "https://github.com/yu7400ki/koton"
