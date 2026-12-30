@@ -33,13 +33,16 @@ pub static FONTS: LazyLock<Vec<Font>> = LazyLock::new(|| {
 /// The names of the fonts that [`fonts`] returns and [`document`] uses.
 const FONT_NAMES: [&str; 2] = ["first", "second"];
 
+/// A scale of the font for Western characters that no font size of the tests makes too large.
+const GREATEST_LATIN_SCALE: f32 = 1e20;
+
 fn unnamed_fonts(u: &mut Unstructured<'_>) -> Result<FontSet> {
     let mut fonts = FontSet::from(u.choose(&FONTS)?);
     if u.arbitrary()? {
         fonts = fonts.with_latin(u.choose(&FONTS)?.clone());
     }
     if u.arbitrary()? {
-        fonts = fonts.with_latin_scale(scale(u)?);
+        fonts = fonts.with_latin_scale(scale(u)?.min(GREATEST_LATIN_SCALE));
     }
     for _ in 0..u.int_in_range(0..=2)? {
         fonts = fonts.with_fallback(u.choose(&FONTS)?.clone());
