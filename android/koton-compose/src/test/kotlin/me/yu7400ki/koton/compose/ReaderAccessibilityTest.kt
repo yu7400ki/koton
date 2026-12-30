@@ -333,6 +333,17 @@ class ReaderAccessibilityTest : ReaderTest() {
         assertEquals(listOf("前") + List(blank) { "空白" } + "後", read.filter { it != "end" }.dropRepeatsOf("後"))
     }
 
+    @Test
+    fun blankLinesAboveTheEndAreNotReadAtTheEnd() {
+        document = Document.fromPlainText("前" + "\n".repeat(150))
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        val state = showReady()
+        change { state.requestScrollToEnd() }
+        assertTrue(state.isAtEnd)
+        val order = screenReader.read().order
+        assertTrue("$order", "end" in order && "Blank page" !in order)
+    }
+
     private fun List<String>.dropRepeatsOf(last: String) = filterIndexed { i, part ->
         part != last || i == indexOf(last)
     }

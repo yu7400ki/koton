@@ -25,7 +25,10 @@ import me.yu7400ki.koton.pager.TapZones
  * Equal arguments do not lay the text out again.
  *
  * Screen readers read each paragraph of a page without its ruby, and each image that has a description. When they go on
- * from the last one, the page turns or the text scrolls.
+ * from the last one, the page turns or the text scrolls. A page or a screen with nothing else to read has a name, which
+ * [contentLabels] gives.
+ *
+ * In a preview, and in a test on the JVM without the native library, plain text stands in for the layout.
  *
  * @param document the text and its images.
  * @param font the font of all characters.
