@@ -2,6 +2,7 @@
 
 use koton::{
     Decoration, Document, Emphasis, Frame, Layout, LayoutOptions, Paragraph, ParagraphFormat,
+    Underline, WritingMode::HorizontalTb,
 };
 
 use crate::fixtures::serif;
@@ -229,6 +230,35 @@ fn a_larger_character_makes_room_in_the_middle_of_the_lines() {
         10,
         &[(0, 0.0, 1.0), (0, 2.6, 3.6), (0, 3.6, 5.2), (0, 6.8, 7.8)],
     );
+}
+
+#[test]
+fn a_wrapped_underline_makes_room_beside_the_lines() {
+    let underlined = |scale| {
+        Decoration::new()
+            .with_scale(scale)
+            .with_underline(Underline::Solid)
+    };
+    let scaled = |scale| Decoration::new().with_scale(scale);
+    // The first 8 characters are two lines, and the underline is in the second one.
+    for (second, third) in [
+        (underlined(2.0), scaled(1.0)),
+        (underlined(1.0), scaled(1.65)),
+    ] {
+        let paragraph = Paragraph::from("山山山山山山山")
+            .decorated("山\n", second.clone())
+            .decorated("山", third)
+            .with_format(
+                ParagraphFormat::new()
+                    .with_line_height_ratio(1.0)
+                    .with_line_span(1),
+            );
+        let layout = lay_out([paragraph, body()], Frame::grid(HorizontalTb, 7, 10));
+        let last = layout.lines().last().expect("a line").rect();
+        let place = (last.top - layout.metrics().annotation_band) / (LINE_HEIGHT * EM);
+        // Without the break, the lines take 3 places and leave the same space beside them.
+        assert!(is_near(place, 4.0), "{second:?}: {place}");
+    }
 }
 
 #[test]

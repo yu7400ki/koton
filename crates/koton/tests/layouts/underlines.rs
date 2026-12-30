@@ -6,7 +6,7 @@ use koton::{
     WritingMode,
 };
 
-use crate::fixtures::serif;
+use crate::fixtures::{minimal_fonts, serif};
 use crate::random::Random;
 use crate::support::*;
 use WritingMode::{HorizontalTb, VerticalRl};
@@ -104,6 +104,11 @@ fn an_underline_reaches_from_the_first_character_to_the_last_one() {
                 vec![(0.0, 2.0), (3.0, 4.0)],
             ),
             (vec![("", underlined()), ("山", plain())], vec![]),
+            // The size of a space at the end does not count.
+            (
+                vec![("山", underlined()), ("　", underlined().with_scale(2.0))],
+                vec![(0.0, 1.0)],
+            ),
         ] {
             let layout = lay_out_parts(&parts, mode);
             let expected: Vec<_> = expected
@@ -262,6 +267,25 @@ fn an_underline_does_not_leave_the_page() {
             assert!(sides.1 <= page_extent(&layout), "{sides:?}");
         }
     }
+}
+
+#[test]
+fn a_dash_stays_in_the_middle_of_a_line_that_leaves_its_page() {
+    let fonts = minimal_fonts();
+    let (_, font) = fonts
+        .iter()
+        .find(|(name, _)| *name == "no-dash-characters.ttf")
+        .expect("the font without dashes");
+    let document = Document::from_iter([Paragraph::from("――").into()]);
+    let options = LayoutOptions::new(EM).with_line_height(LINE_HEIGHT * EM);
+    let distance = |height: f32| {
+        let frame = Frame::page(HorizontalTb, 10.0 * EM, height * EM);
+        let layout = Layout::new(&document, font, &options, frame).expect("a layout");
+        let shape = layout.shapes().next().expect("a dash");
+        assert_eq!(shape.role, Role::Body);
+        shape.rect.top - layout.line(0).expect("a line").rect().top
+    };
+    assert!((distance(1.0) - distance(10.0)).abs() < 0.001);
 }
 
 /// Checks the places of three lines, one with each of `decorations`.
