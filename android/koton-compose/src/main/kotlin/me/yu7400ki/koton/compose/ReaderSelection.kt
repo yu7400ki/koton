@@ -1,0 +1,92 @@
+package me.yu7400ki.koton.compose
+
+import android.icu.text.BreakIterator
+import android.icu.util.ULocale
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import me.yu7400ki.koton.Block
+import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TextPosition
+
+/** Remembers a selection that is restored with the activity. One reader at a time can use it. */
+@Composable
+public fun rememberReaderSelection(): ReaderSelection =
+    rememberSaveable(saver = ReaderSelection.Saver) { ReaderSelection() }
+
+/** The part of a text that the user selects. It stays the same when the page or the layout changes. */
+@Stable
+public class ReaderSelection {
+    /** The document that [range] is in, or null before a reader shows one. */
+    private var document: Document? = null
+
+    /** The [Document.contentKey] of the document that [range] is in, or null while [range] can be in any. */
+    private var contentKey: String? = null
+
+    /** The selected characters, or null while nothing is selected. */
+    public var range: PositionRange? by mutableStateOf(null)
+        private set
+
+    /** The characters of [range], or null while nothing is selected or no reader shows the document. */
+    internal val text: String?
+        get() = range?.let { document?.text(it) }
+
+    /** Selects the characters of [range]. An empty [range] ends the selection. */
+    public fun select(range: PositionRange) {
+        val inDocument = document?.run { PositionRange(nearest(range.start), nearest(range.end)) } ?: range
+        this.range = inDocument.takeUnless { it.isEmpty }
+    }
+
+    /** Ends the selection. */
+    public fun clear() {
+        range = null
+    }
+
+    /** Follows a change of the document on the reader. One with another content ends the selection. */
+    internal fun moveTo(document: Document) {
+        if (document === this.document) return
+        if (contentKey != null && contentKey != document.contentKey) clear()
+        this.document = document
+        contentKey = document.contentKey
+        range?.let(::select)
+    }
+
+    /** Functions that make a [ReaderSelection]. */
+    public companion object {
+        /** Saves the range of a [ReaderSelection] and the content that it is in. */
+        public val Saver: Saver<ReaderSelection, Any> = listSaver(
+            save = { selection ->
+                val ends = selection.range?.run { listOf(start.block, start.offset, end.block, end.offset) }
+                ends?.let { listOf<Any?>(selection.contentKey) + it }.orEmpty()
+            },
+            restore = { saved ->
+                ReaderSelection().apply {
+                    if (saved.isNotEmpty()) {
+                        val (startBlock, startOffset, endBlock, endOffset) = saved.drop(1).map { it as Int }
+                        contentKey = saved.first() as String?
+                        range = PositionRange(TextPosition(startBlock, startOffset), TextPosition(endBlock, endOffset))
+                    }
+                }
+            }
+        )
+    }
+}
+
+/** Returns the word that [character] of a paragraph is in, or [character] when it is a space or a punctuation mark. */
+internal fun Document.wordOf(character: PositionRange): PositionRange {
+    val block = character.start.block
+    val words = BreakIterator.getWordInstance(ULocale.JAPANESE)
+    words.setText((blocks[block] as Block.Paragraph).text)
+    val end = words.following(character.start.offset)
+    if (words.ruleStatus < BreakIterator.WORD_NONE_LIMIT) return character
+    return PositionRange(
+        TextPosition(block, words.previous()),
+        TextPosition(block, maxOf(end, character.end.offset))
+    )
+}

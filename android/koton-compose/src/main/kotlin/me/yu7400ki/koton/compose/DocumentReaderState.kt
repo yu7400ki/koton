@@ -439,7 +439,7 @@ private fun Document.hasSameContentAs(other: Document): Boolean = this === other
 private fun Place.within(document: Document): Place = copy(position = document.nearest(position))
 
 /** Returns the position in this document that [position] stands for. */
-private fun Document.nearest(position: TextPosition): TextPosition {
+internal fun Document.nearest(position: TextPosition): TextPosition {
     if (position.block !in blocks.indices) return end
     val start = TextPosition(position.block, 0)
     return TextPosition(position.block, text(PositionRange(start, position)).length)

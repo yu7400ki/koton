@@ -796,7 +796,7 @@ class DocumentReaderStateTest : ReaderTest() {
                             font,
                             Modifier.requiredSize(size),
                             state,
-                            ReaderStyle(mode = shown),
+                            style = ReaderStyle(mode = shown),
                             framePolicy = object : ReaderFramePolicy by ReaderFramePolicy.Default {}
                         )
                     }

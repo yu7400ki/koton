@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -34,6 +35,7 @@ import me.yu7400ki.koton.pager.TapZones
  * @param font the font of all characters.
  * @param modifier applied to the whole reader.
  * @param state the place in the text. By default, the reader keeps one for the contents of [document].
+ * @param selection what the user selects. With null, the default, the text cannot be selected.
  * @param style the direction, the size, and the distances of the text. The default is [ReaderStyle.Default].
  * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].
  * @param framePolicy decides how many characters and lines a page holds, and where they stand. The default is
@@ -66,6 +68,7 @@ public fun DocumentReader(
     font: FontSpec,
     modifier: Modifier = Modifier,
     state: DocumentReaderState = rememberDocumentReaderState(document.contentKey),
+    selection: ReaderSelection? = null,
     style: ReaderStyle = ReaderStyle.Default,
     colors: ReaderColors = ReaderDefaults.colors(),
     framePolicy: ReaderFramePolicy = ReaderFramePolicy.Default,
@@ -87,6 +90,7 @@ public fun DocumentReader(
     end: (@Composable EndScope.() -> Unit)? = null
 ) {
     val look = TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls)
+    if (selection != null) SideEffect { selection.moveTo(document) }
     LaidOutText(
         document = document,
         font = font,
