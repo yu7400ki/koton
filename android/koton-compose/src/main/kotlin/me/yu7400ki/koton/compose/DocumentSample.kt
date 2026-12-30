@@ -9,7 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import me.yu7400ki.koton.Document
-import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
 
 /**
@@ -31,7 +31,7 @@ import me.yu7400ki.koton.KotonException
 @Composable
 public fun DocumentSample(
     document: Document,
-    font: FontSource,
+    font: FontSpec,
     modifier: Modifier = Modifier,
     style: ReaderStyle = ReaderStyle.Default,
     colors: ReaderColors = ReaderDefaults.colors(),

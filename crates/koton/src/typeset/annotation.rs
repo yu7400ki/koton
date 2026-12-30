@@ -18,6 +18,8 @@ use crate::options::WritingMode;
 /// A glyph and its place from the start of a line.
 #[derive(Debug)]
 pub(crate) struct LineGlyph {
+    /// The index of the font in those of the layout.
+    pub(crate) font: usize,
     pub(crate) glyph_id: u32,
     pub(crate) size: f32,
     pub(crate) placement: GlyphPlacement,
@@ -37,8 +39,11 @@ pub(crate) struct LineShape {
     pub(crate) rect: Rect,
 }
 
-/// The diameter in ems of an emphasis mark in a font without a glyph for one.
-const DOT_DIAMETER: f32 = 0.22;
+/// The extent in ems of the place of an underline, which touches the boxes of its characters.
+const UNDERLINE_PLACE: f32 = 0.1;
+
+/// The thickness in ems of an underline, which is in the middle of its place.
+const UNDERLINE_THICKNESS: f32 = 0.04;
 
 fn is_punctuation(character: char) -> bool {
     let category = CodePointMapData::<GeneralCategory>::new().get(character);
@@ -73,26 +78,65 @@ impl WritingMode {
 }
 
 impl TextStyle<'_> {
-    /// Returns the center of the band for annotations next to the body, or of the one beyond it
-    /// when `outer`.
-    fn band_center(self, outer: bool) -> (f32, f32) {
+    /// Returns the distance from the center of the characters to the far side of the place of their
+    /// underline.
+    pub(super) fn underline_reach(self) -> f32 {
+        self.font.character_band(self.font_size) / 2.0 + UNDERLINE_PLACE * self.font_size
+    }
+
+    /// Returns the sides across a line with the style `line` of the underline of characters with this
+    /// style.
+    pub(super) fn underline_sides(self, line: Self) -> (f32, f32) {
+        let distance = self.underline_reach() - UNDERLINE_PLACE * self.font_size / 2.0;
+        let middle = match self.mode {
+            WritingMode::HorizontalTb => distance - line.font.character_center(line.font_size),
+            WritingMode::VerticalRl => distance,
+        };
+        let half = UNDERLINE_THICKNESS * self.font_size / 2.0;
+        (middle - half, middle + half)
+    }
+
+    /// Returns the distance from the characters to their annotations, between which a vertical line
+    /// has the place of the underline. The largest character with it has the style `underline`.
+    pub(super) fn distance_to_annotations(self, underline: Option<Self>) -> f32 {
+        match (underline, self.mode) {
+            (Some(underline), WritingMode::VerticalRl) => {
+                underline.underline_reach() - self.font.character_band(self.font_size) / 2.0
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Returns the center of the band for annotations at `distance` from the body, or of the one
+    /// beyond it when `outer`.
+    pub(super) fn band_center(self, distance: f32, outer: bool) -> (f32, f32) {
         let Self {
             font, font_size, ..
         } = self;
         let bands = if outer { 1.5 } else { 0.5 };
-        let distance = font.annotation_extent(font_size) * bands;
+        let distance = distance + font.annotation_extent(font_size) * bands;
         match self.mode {
-            WritingMode::HorizontalTb => (0.0, -font.column_ascent(font_size) - distance),
-            WritingMode::VerticalRl => (font.column_width(font_size) / 2.0 + distance, 0.0),
+            WritingMode::HorizontalTb => (0.0, -font.character_ascent(font_size) - distance),
+            WritingMode::VerticalRl => (font.character_band(font_size) / 2.0 + distance, 0.0),
         }
     }
 
-    /// Returns the offset of ruby glyphs, which are next to the body.
-    pub(super) fn ruby_offset(self) -> (f32, f32) {
-        let (x, y) = self.band_center(false);
+    /// Returns the offset that puts the boxes of characters with this style in the center of a line
+    /// with the style `line`.
+    pub(super) fn offset_to_center(self, line: Self) -> (f32, f32) {
+        let center = |style: Self| style.font.character_center(style.font_size);
+        match self.mode {
+            WritingMode::HorizontalTb => (0.0, center(self) - center(line)),
+            WritingMode::VerticalRl => (0.0, 0.0),
+        }
+    }
+
+    /// Returns the offset of ruby glyphs, which are at `distance` from the body.
+    pub(super) fn ruby_offset(self, distance: f32) -> (f32, f32) {
+        let (x, y) = self.band_center(distance, false);
         match self.mode {
             WritingMode::HorizontalTb => {
-                let baseline = self.font.column_center(self.annotation().font_size);
+                let baseline = self.font.character_center(self.annotation().font_size);
                 (x, y + baseline)
             }
             WritingMode::VerticalRl => (x, y),
@@ -105,7 +149,7 @@ impl TextStyle<'_> {
 fn emphasis_bounds(kind: ClusterKind, text: &str) -> Vec<usize> {
     match kind {
         ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
-        ClusterKind::Dash | ClusterKind::UprightGroup => vec![0, text.len()],
+        ClusterKind::Dash(_) | ClusterKind::UprightGroup => vec![0, text.len()],
     }
 }
 
@@ -116,27 +160,28 @@ pub(super) fn takes_emphasis(kind: ClusterKind, text: &str) -> bool {
     parts.any(|bounds| is_emphasis_target(&text[bounds[0]..bounds[1]]))
 }
 
-/// Adds an emphasis mark to `line` at the center of each character of `cluster`, which
-/// starts at `position` and has the characters of `text`. The marks of characters with ruby are
-/// beyond the ruby.
+/// Adds `mark` to `line` at the center of each character of `cluster`, which
+/// starts at `position` and has the characters of `text`. `band` is the center of the band of the
+/// marks.
 pub(super) fn place_emphasis(
     style: TextStyle<'_>,
+    mark: EmphasisMark,
     cluster: &Cluster,
     text: &str,
-    has_ruby: bool,
+    band: (f32, f32),
     position: f32,
     line: &mut TextLine,
 ) {
     let font_size = style.font_size;
     let boundaries = emphasis_bounds(cluster.kind, text);
-    let (band_x, band_y) = style.band_center(has_ruby);
+    let (band_x, band_y) = band;
     let step = cluster.extent / (boundaries.len() - 1) as f32;
     for (index, bounds) in boundaries.windows(2).enumerate() {
         if !is_emphasis_target(&text[bounds[0]..bounds[1]]) {
             continue;
         }
         let (dx, dy) = style.mode.advance(position + step * (index as f32 + 0.5));
-        match style.font.emphasis_mark(style.mode) {
+        match mark {
             EmphasisMark::Glyph {
                 glyph_id,
                 center: (center_x, center_y),
@@ -145,6 +190,7 @@ pub(super) fn place_emphasis(
                 let size = scale * font_size;
                 let units = style.font.font_scale(size);
                 line.glyphs.push(LineGlyph {
+                    font: 0,
                     glyph_id,
                     size,
                     placement: GlyphPlacement::Upright {
@@ -155,9 +201,9 @@ pub(super) fn place_emphasis(
                     text: 0..0,
                 });
             }
-            EmphasisMark::Dot => {
+            EmphasisMark::Dot { diameter } => {
                 let (x, y) = (band_x + dx, band_y + dy);
-                let radius = DOT_DIAMETER * font_size / 2.0;
+                let radius = diameter * font_size / 2.0;
                 line.shapes.push(LineShape {
                     kind: ShapeKind::Ellipse,
                     role: Role::Emphasis,
@@ -461,7 +507,7 @@ mod tests {
         let page = &vertical[0];
         let body = &page.body.upright[0];
         let ruby = &page.ruby.upright[0];
-        let body_right = body.x + TEST_COLUMN_WIDTH;
+        let body_right = body.x + TEST_CHARACTER_BAND;
         assert!(
             (body_right - ruby.x).abs() < 0.01,
             "vertical body em right edge {body_right} != annotation band left edge {}",

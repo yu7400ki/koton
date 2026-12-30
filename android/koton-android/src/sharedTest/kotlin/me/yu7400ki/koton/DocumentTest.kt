@@ -62,7 +62,7 @@ class DocumentTest {
 
     @Test
     fun eachDecoratedTextIsARun() {
-        val mark = EmphasisMark.Standard
+        val mark = Emphasis.Standard
         val runs =
             runsOf {
                 text("一")
@@ -78,12 +78,12 @@ class DocumentTest {
         val expected =
             listOf(
                 run(0, 1),
-                run(1, 2, Ruby("に")),
-                run(2, 3, Ruby("に")),
+                run(1, 2, ruby("に")),
+                run(2, 3, ruby("に")),
                 run(3, 3, emphasis = mark),
                 run(3, 4, emphasis = mark),
                 run(4, 5, emphasis = mark),
-                run(5, 5, Ruby("ろく")),
+                run(5, 5, ruby("ろく")),
                 run(5, 6),
             )
         assertEquals(expected, runs)
@@ -91,7 +91,7 @@ class DocumentTest {
 
     @Test
     fun aDecorationReachesWhatTheBlockAppends() {
-        val mark = EmphasisMark.Standard
+        val mark = Emphasis.Standard
         val runs =
             runsOf {
                 decorated(emphasis = mark) {
@@ -107,7 +107,7 @@ class DocumentTest {
         val expected =
             listOf(
                 run(0, 1, emphasis = mark),
-                run(1, 2, Ruby("に"), mark),
+                run(1, 2, ruby("に"), mark),
                 run(2, 3, emphasis = mark),
                 run(3, 4, emphasis = mark),
                 run(4, 5, emphasis = mark),
@@ -118,7 +118,7 @@ class DocumentTest {
 
     @Test
     fun theDecorationInsideComesFirstAndTheOthersStay() {
-        val mark = EmphasisMark.Standard
+        val mark = Emphasis.Standard
         val runs =
             runsOf {
                 decorated(orientation = TextOrientation.Upright) {
@@ -138,7 +138,7 @@ class DocumentTest {
         val expected =
             listOf(
                 run(0, 1, orientation = TextOrientation.Upright),
-                run(1, 2, Ruby("に"), mark, TextOrientation.Upright),
+                run(1, 2, ruby("に"), mark, TextOrientation.Upright),
                 run(2, 3, emphasis = mark, orientation = TextOrientation.Sideways),
                 run(3, 4, emphasis = mark, orientation = TextOrientation.Upright),
                 run(4, 5, emphasis = mark, orientation = TextOrientation.Upright),
@@ -152,7 +152,7 @@ class DocumentTest {
     @Test
     fun aSurrogatePairInTwoCallsHasTheDecorationOfTheFirst() {
         val (high, low) = "𠮷".map { it.toString() }
-        val mark = EmphasisMark.Standard
+        val mark = Emphasis.Standard
 
         val divided =
             runsOf {
@@ -166,8 +166,8 @@ class DocumentTest {
             listOf(
                 run(0, 3),
                 run(3, 6, emphasis = mark),
-                run(6, 6, Ruby("に")),
-                run(6, 6, Ruby("は")),
+                run(6, 6, ruby("に")),
+                run(6, 6, ruby("は")),
                 run(6, 7),
             ),
             divided,
@@ -179,7 +179,7 @@ class DocumentTest {
                 text(low)
                 emphasis("一")
             }
-        assertEquals(listOf(run(0, 2, Ruby("に")), run(2, 3, emphasis = mark)), onlyHalf)
+        assertEquals(listOf(run(0, 2, ruby("に")), run(2, 3, emphasis = mark)), onlyHalf)
     }
 
     @Test
@@ -187,7 +187,7 @@ class DocumentTest {
         val runs =
             runsOf {
                 assertThrows(IllegalStateException::class.java) {
-                    decorated(emphasis = EmphasisMark.Standard) { error("a defect of the app") }
+                    decorated(emphasis = Emphasis.Standard) { error("a defect of the app") }
                 }
                 text("一")
             }
@@ -292,7 +292,7 @@ class DocumentTest {
                 buildDocument { paragraph { ruby("一二", "に") } },
                 buildDocument { paragraph { ruby("一二", "は") } },
                 buildDocument { paragraph { emphasis("一二") } },
-                buildDocument { paragraph { decorated(EmphasisMark.Standard) { ruby("一二", "に") } } },
+                buildDocument { paragraph { decorated(emphasis = Emphasis.Standard) { ruby("一二", "に") } } },
                 buildDocument { paragraph { decorated(orientation = TextOrientation.Upright) { text("一二") } } },
                 buildDocument { paragraph { decorated(orientation = TextOrientation.Sideways) { text("一二") } } },
                 buildDocument {
@@ -317,14 +317,224 @@ class DocumentTest {
         }
     }
 
+    @Test
+    fun everyValueOfAParagraphIsAPartOfItsContent() {
+        fun document(build: BlocksBuilder.() -> Unit) = buildDocument(build)
+
+        fun decorated(
+            font: String? = null,
+            scale: Float? = null,
+            emphasis: Emphasis? = null,
+            underline: Underline? = null,
+            orientation: TextOrientation? = null,
+        ) = document { paragraph { decorated(font, scale, emphasis, underline, orientation) { text("山川") } } }
+
+        val formats =
+            listOf(
+                ParagraphFormat(font = "bold"),
+                ParagraphFormat(scale = 2f),
+                ParagraphFormat(lineHeightRatio = 2f),
+                ParagraphFormat(lineSpan = 2),
+                ParagraphFormat(indent = 2f),
+                ParagraphFormat(endIndent = 2f),
+                ParagraphFormat(firstIndent = 2f),
+                ParagraphFormat(restIndent = 2f),
+                ParagraphFormat(linesBefore = 2),
+                ParagraphFormat(linesAfter = 2),
+            ) + TextAlignment.entries.map { ParagraphFormat(alignment = it) }
+        val documents =
+            formats.map { document { paragraph("山川", it) } } +
+                Emphasis.entries.map { decorated(emphasis = it) } +
+                Caption.entries.map { document { caption(it, "山川") } } +
+                TextOrientation.entries.map { decorated(orientation = it) } +
+                listOf(
+                    document { paragraph("山川") },
+                    decorated(font = "bold"),
+                    decorated(font = "gothic"),
+                    decorated(scale = 2f),
+                    decorated(underline = Underline.Solid),
+                    document { paragraph { ruby("山川", "やまかわ") } },
+                    document { paragraph { ruby("山" to "やま", "川" to "かわ") } },
+                    document { paragraph { ruby("山" to "やまか", "川" to "わ") } },
+                    document { heading(1, "山川") },
+                    document { heading(2, "山川") },
+                    document {
+                        paragraph {
+                            text("山")
+                            runInHeading(1)
+                            text("川")
+                        }
+                    },
+                )
+
+        assertEquals(documents.size, documents.toSet().size)
+        assertEquals(documents.size, documents.map { it.contentKey }.toSet().size)
+        for ((format, other) in formats.zip(formats.drop(1))) {
+            assertNotEquals(format, other)
+        }
+        assertEquals(ParagraphFormat.Default, ParagraphFormat())
+        assertEquals(ParagraphFormat.Default.hashCode(), ParagraphFormat().hashCode())
+    }
+
+    @Test
+    fun aBlockHasTheHeadingTheCaptionAndTheFormatOfItsFunction() {
+        val format = ParagraphFormat(scale = 1.5f)
+        val document =
+            buildDocument {
+                assertEquals(0, heading(2, "山川", format))
+                assertEquals(1, heading(0) { ruby("山", "やま") })
+                assertEquals(2, caption(Caption.OfNext, "川", format))
+                assertEquals(3, caption(Caption.OfPrevious) { runInHeading(1) })
+                assertEquals(4, paragraph("終"))
+                assertEquals(5, heading(1, ""))
+            }
+        val paragraphs = document.blocks.map { it as Block.Paragraph }
+
+        assertEquals(listOf(Heading(2, 0, 2), Heading(1, 0, 1), null, null, null, null), paragraphs.map { it.heading })
+        assertEquals(listOf(null, null, Caption.OfNext, Caption.OfPrevious, null, null), paragraphs.map { it.caption })
+        val default = ParagraphFormat.Default
+        assertEquals(listOf(format, default, format, default, default, default), paragraphs.map { it.format })
+        assertEquals(listOf(run(0, 1, ruby("やま"))), paragraphs[1].runs)
+    }
+
+    @Test
+    fun aHeadingInAParagraphIsTheTextBeforeIt() {
+        val (high, low) = "𠮷".map { it.toString() }
+        val paragraph =
+            buildDocument {
+                paragraph {
+                    text("山")
+                    runInHeading(1)
+                    text(high)
+                    runInHeading(2)
+                    text("${low}川")
+                    text("山")
+                }
+            }.blocks.single() as Block.Paragraph
+
+        assertEquals(Heading(2, 0, 3), paragraph.heading)
+        assertEquals(listOf(run(0, 1), run(1, 3), run(3, 5)), paragraph.runs)
+    }
+
+    @Test
+    fun scalesAndUnderlinesReachWhatTheBlockAppends() {
+        val runs =
+            runsOf {
+                decorated(scale = 2f, underline = Underline.Solid) {
+                    ruby("山", "やま")
+                    decorated(scale = 0.5f, emphasis = Emphasis.Fisheye) { text("川") }
+                    decorated(scale = 1f) { text("終") }
+                }
+            }
+
+        val line = Underline.Solid
+        val expected =
+            listOf(
+                Decoration(scale = 2f, ruby = ruby("やま"), underline = line),
+                Decoration(scale = 0.5f, emphasis = Emphasis.Fisheye, underline = line),
+                Decoration(scale = 1f, underline = line),
+            )
+        assertEquals(expected.mapIndexed { index, decoration -> TextRun(index, index + 1, decoration) }, runs)
+    }
+
+    @Test
+    fun theNameOfAFontReachesWhatTheBlockAppends() {
+        val runs =
+            runsOf {
+                decorated(font = "bold", scale = 2f) {
+                    text("山")
+                    decorated(font = "gothic") { ruby("川", "かわ") }
+                    decorated(underline = Underline.Solid) { text("海") }
+                }
+                text("終")
+            }
+
+        assertEquals(listOf("bold", "gothic", "bold", null), runs.map { it.font })
+        assertEquals(listOf(2f, 2f, 2f, 1f), runs.map { it.scale })
+    }
+
+    @Test
+    fun aWordHasTheRubyOfEachPart() {
+        val run = runsOf { ruby("取" to "と", "り" to "", "扱" to "あつか", "い" to "") }.single()
+        val ruby = checkNotNull(run.ruby)
+
+        assertEquals(0 to 4, run.start to run.end)
+        assertEquals("とあつか", ruby.text)
+        assertEquals(listOf("取", "り", "扱", "い"), ruby.parts.map { it.base })
+        assertEquals(listOf(0 to 1, 1 to 1, 1 to 4, 4 to 4), ruby.parts.map { it.start to it.end })
+        assertEquals(emptyList<RubyPart>(), runsOf { ruby("取", "と") }.single().ruby?.parts)
+    }
+
+    @Test
+    fun aRubyWithoutABaseBelongsToThePartBeforeIt() {
+        val cases =
+            listOf<Pair<Array<Pair<String, String>>, Ruby?>>(
+                arrayOf<Pair<String, String>>() to null,
+                arrayOf("山" to "", "川" to "") to null,
+                arrayOf("山" to "やま") to ruby("やま"),
+                arrayOf("山" to "や", "" to "ま") to ruby("やま"),
+                arrayOf("" to "や", "山" to "ま") to ruby("やま"),
+                arrayOf("山" to "や", "" to "ま", "川" to "かわ") to Ruby.of(listOf("山" to "やま", "川" to "かわ")),
+                arrayOf("" to "や", "山" to "ま", "川" to "かわ") to Ruby.of(listOf("山" to "やま", "川" to "かわ")),
+            )
+        for ((parts, expected) in cases) {
+            val runs = runsOf { ruby(*parts) }
+            assertEquals(expected, runs.singleOrNull()?.ruby)
+        }
+    }
+
+    @Test
+    fun aSurrogatePairInTwoPartsBelongsToTheFirst() {
+        val (high, low) = "𠮷".map { it.toString() }
+
+        val inOneWord = runsOf { ruby("山$high" to "やま", "${low}川" to "かわ") }.single()
+        assertEquals(listOf("山𠮷", "川"), inOneWord.ruby?.parts?.map { it.base })
+
+        val acrossCalls =
+            runsOf {
+                text("山$high")
+                ruby("${low}川" to "かわ", "山$high" to "やま")
+                text("${low}終")
+            }
+        assertEquals(listOf(0 to 3, 3 to 7, 7 to 8), acrossCalls.map { it.start to it.end })
+        assertEquals(listOf("川", "山𠮷"), acrossCalls[1].ruby?.parts?.map { it.base })
+
+        val onlyHalf =
+            runsOf {
+                text(high)
+                ruby(low to "に", "川" to "かわ")
+            }
+        assertEquals(ruby("にかわ"), onlyHalf[1].ruby)
+    }
+
+    @Test
+    fun theTextIsWithoutRubies() {
+        val plain = buildDocument { paragraph("東京の川") }
+        val withRubies =
+            buildDocument {
+                paragraph {
+                    ruby("東" to "とう", "京" to "きょう")
+                    text("の川")
+                }
+            }
+
+        val all = PositionRange(TextPosition.Start, plain.end)
+        assertEquals(plain.end, withRubies.end)
+        assertEquals(plain.text(all), withRubies.text(all))
+        val part = PositionRange(TextPosition(0, 1), TextPosition(0, 3))
+        assertEquals("京の", withRubies.text(part))
+    }
+
+    private fun ruby(text: String): Ruby? = Ruby.of(listOf("" to text))
+
     private fun run(
         start: Int,
         end: Int,
         ruby: Ruby? = null,
-        emphasis: EmphasisMark? = null,
+        emphasis: Emphasis? = null,
         orientation: TextOrientation? = null,
-    ) = TextRun(start, end, ruby, emphasis, orientation)
+    ) = TextRun(start, end, Decoration(ruby = ruby, emphasis = emphasis, orientation = orientation))
 
     private fun runsOf(build: ParagraphBuilder.() -> Unit): List<TextRun> =
-        (buildDocument { paragraph(build) }.blocks.single() as Block.Paragraph).runs
+        (buildDocument { paragraph(build = build) }.blocks.single() as Block.Paragraph).runs
 }

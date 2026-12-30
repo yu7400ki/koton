@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import me.yu7400ki.koton.Document
-import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.FontSpec
 
 /** Lays out the text of the readers, or is null when plain text stands in for the layout. */
 internal val LocalTypesetter = staticCompositionLocalOf<Typesetter?> { if (hasOnlySubstitute) null else Layouts.Shared }
@@ -31,7 +31,7 @@ internal val LocalTypesetter = staticCompositionLocalOf<Typesetter?> { if (hasOn
 @Composable
 internal fun LaidOutText(
     document: Document,
-    font: FontSource,
+    font: FontSpec,
     state: DocumentReaderState,
     style: ReaderStyle,
     framePolicy: ReaderFramePolicy,

@@ -9,13 +9,13 @@ use super::annotation::{LineGlyph, LineShape};
 use super::character_class::{
     CharacterClass, is_dash_character, is_ellipsis, is_japanese_width, is_western,
 };
-use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
+use super::cluster::{Cluster, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
 use super::line_format::LineFormat;
 use super::style::TextStyle;
 use crate::document::Paragraph;
 use crate::drawing::Role;
-use crate::options::LineAdjustment;
+use crate::options::{LineAdjustment, WritingMode};
 
 /// A paragraph that is divided into lines.
 #[derive(Debug, Default)]
@@ -41,7 +41,7 @@ impl ComposedParagraph {
                 let shift = match glyph.role {
                     Role::Body => start,
                     Role::Ruby => ruby_start,
-                    Role::Emphasis => 0,
+                    Role::Emphasis | Role::Underline => 0,
                 };
                 glyph.text = glyph.text.start + shift..glyph.text.end + shift;
             }
@@ -55,10 +55,14 @@ impl ComposedParagraph {
 }
 
 /// A line of a paragraph.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct TextLine {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
+    /// Whether the line is not the first one of the text between two line ends.
+    pub(crate) is_continued: bool,
+    /// Whether the line has a character other than a space.
+    pub(crate) has_text: bool,
     /// The distance from the edge of the page to the start of the line, from which the glyphs, the
     /// shapes, and the characters are measured.
     pub(crate) start: f32,
@@ -70,6 +74,116 @@ pub(crate) struct TextLine {
     /// The distance to the end of the last character, without the spaces that the line
     /// ends with.
     pub(crate) extent: f32,
+    pub(crate) reach: LineReach,
+}
+
+impl TextLine {
+    /// Returns a line without characters in a paragraph with `style`.
+    pub(super) fn new(style: TextStyle<'_>) -> Self {
+        let characters = style.font.character_band(style.font_size) / 2.0;
+        Self {
+            start_byte: 0,
+            is_continued: false,
+            has_text: false,
+            start: 0.0,
+            glyphs: Vec::new(),
+            shapes: Vec::new(),
+            characters: Vec::new(),
+            extent: 0.0,
+            reach: LineReach::of_characters(characters),
+        }
+    }
+}
+
+/// The distances from the center of a line to what stands across it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LineReach {
+    /// The distance to both sides of the largest character, which is as large as those of the
+    /// paragraph at least.
+    pub(crate) characters: f32,
+    /// The distance to the start of the characters that are larger than those of the paragraph, with
+    /// their annotations. It is 0 without such characters.
+    pub(crate) large: f32,
+    /// The distance to the end of the same characters, with the underline below them.
+    pub(crate) large_end: f32,
+    /// The distance to the start of the annotations, or 0 without annotations.
+    pub(crate) annotations: f32,
+    /// The distance to the end of the place of the underlines below the characters, or 0 without
+    /// them.
+    pub(crate) underline: f32,
+}
+
+impl LineReach {
+    /// Returns the reach of characters of one size without anything beside them.
+    pub(crate) fn of_characters(characters: f32) -> Self {
+        Self {
+            characters,
+            large: 0.0,
+            large_end: 0.0,
+            annotations: 0.0,
+            underline: 0.0,
+        }
+    }
+
+    /// Returns the reach of a line with the characters of two lines of one paragraph.
+    pub(crate) fn union(self, other: Self) -> Self {
+        Self {
+            characters: self.characters.max(other.characters),
+            large: self.large.max(other.large),
+            large_end: self.large_end.max(other.large_end),
+            annotations: self.annotations.max(other.annotations),
+            underline: self.underline.max(other.underline),
+        }
+    }
+
+    /// Returns how far the annotations are before the characters.
+    pub(crate) fn overhang(self) -> f32 {
+        (self.annotations - self.characters).max(0.0)
+    }
+
+    /// Adds a character with `style` in a line with the style `line`. `underline` is the style of the
+    /// largest character with the same underline.
+    pub(super) fn add(
+        &mut self,
+        style: TextStyle<'_>,
+        line: TextStyle<'_>,
+        has_mark: bool,
+        has_ruby: bool,
+        underline: Option<TextStyle<'_>>,
+    ) {
+        // All characters with an underline are as far from other lines as the largest of them.
+        let is_large = underline.unwrap_or(style).font_size > line.font_size;
+        if !is_large && !has_mark && !has_ruby && underline.is_none() {
+            return;
+        }
+        let characters = style.font.character_band(style.font_size) / 2.0;
+        let annotation = style.font.annotation_extent(style.font_size);
+        let annotations = f32::from(u8::from(has_mark) + u8::from(has_ruby)) * annotation;
+        let (start, after) = match (underline, style.mode) {
+            (Some(largest), WritingMode::VerticalRl) => {
+                // The marks do not leave the annotation band, though the underline moves them.
+                let band = largest.font.annotation_band(largest.font_size);
+                let limit = largest.font.character_band(largest.font_size) / 2.0 + band;
+                let start = largest.underline_reach() + annotations;
+                (start.min(limit), characters)
+            }
+            (Some(largest), WritingMode::HorizontalTb) => {
+                (characters + annotations, largest.underline_reach())
+            }
+            (None, _) => (characters + annotations, characters),
+        };
+        if start > characters {
+            self.annotations = self.annotations.max(start);
+        }
+        if after > characters {
+            self.underline = self.underline.max(after);
+        }
+        if is_large {
+            self.characters = self.characters.max(characters);
+            self.large = self.large.max(start);
+            self.large_end = self.large_end.max(after);
+        }
+    }
 }
 
 /// The start of the box of a character.
@@ -97,17 +211,23 @@ fn is_inseparable(character: char) -> bool {
     INSEPARABLE.contains(character)
 }
 
+/// Returns whether a break at `byte_offset` puts a character at the end or the start of a line where it
+/// may not stand.
+fn misplaces_character(text: &str, byte_offset: usize) -> bool {
+    let before = text[..byte_offset].chars().next_back();
+    let after = text[byte_offset..].chars().next();
+    before.is_some_and(is_line_end_prohibited) || after.is_some_and(is_line_head_prohibited)
+}
+
 /// Returns whether a rule for the start or the end of a line forbids a break at `byte_offset`.
 fn is_forbidden_break(text: &str, byte_offset: usize) -> bool {
     let before = text[..byte_offset].chars().next_back();
     let after = text[byte_offset..].chars().next();
-    let ends_with_open = before.is_some_and(is_line_end_prohibited);
-    let starts_with_close = after.is_some_and(is_line_head_prohibited);
     let between_inseparable = matches!(
         (before, after),
         (Some(left), Some(right)) if left == right && is_inseparable(left)
     );
-    ends_with_open || starts_with_close || between_inseparable
+    misplaces_character(text, byte_offset) || between_inseparable
 }
 
 /// Returns the segmenter to pass to [`break_paragraph`].
@@ -191,8 +311,9 @@ fn divides_western(run: &[char], index: usize) -> bool {
 /// or a run of equal dashes or ellipses.
 ///
 /// Long Western words break after marks such as slashes, and long runs of
-/// dashes or ellipses break between pairs.
-fn run_breaks(text: &str) -> HashMap<usize, bool> {
+/// dashes or ellipses break between pairs. Where the font size changes, which is
+/// at the offsets of `size_changes`, such a run ends and the next one starts.
+fn run_breaks(text: &str, size_changes: &[usize]) -> HashMap<usize, bool> {
     let characters: Vec<(usize, char, bool)> = text
         .char_indices()
         .map(|(offset, character)| {
@@ -201,10 +322,20 @@ fn run_breaks(text: &str) -> HashMap<usize, bool> {
         })
         .collect();
     let mut breaks = HashMap::new();
-    let same_run = |left: &(usize, char, bool), right: &(usize, char, bool)| {
-        (left.2 && right.2)
-            || (left.1 == right.1 && (is_ellipsis(left.1) || is_dash_character(left.1)))
+    let changes_size = |offset: usize| size_changes.binary_search(&offset).is_ok();
+    let are_equal_marks = |left: &(usize, char, bool), right: &(usize, char, bool)| {
+        left.1 == right.1 && (is_ellipsis(left.1) || is_dash_character(left.1))
     };
+    let are_western = |left: &(usize, char, bool), right: &(usize, char, bool)| left.2 && right.2;
+    let same_run = |left: &(usize, char, bool), right: &(usize, char, bool)| {
+        are_western(left, right) || (are_equal_marks(left, right) && !changes_size(right.0))
+    };
+    for pair in characters.windows(2) {
+        let (left, right) = (&pair[0], &pair[1]);
+        if are_equal_marks(left, right) && !same_run(left, right) {
+            breaks.insert(right.0, true);
+        }
+    }
     for run in characters.chunk_by(same_run) {
         if run.len() == 1 {
             continue;
@@ -239,14 +370,23 @@ enum BreakRank {
 /// Returns the rank of the break before each cluster and of the one after the last.
 fn break_ranks(
     text: &str,
-    clusters: &[Cluster],
+    ClusteredParagraph {
+        clusters,
+        heading_end,
+        ..
+    }: &ClusteredParagraph,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> Vec<BreakRank> {
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
     rule_breaks.extend(japanese_breaks(text));
     rule_breaks.sort_unstable();
     let grapheme_breaks: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
-    let run_breaks = run_breaks(text);
+    let size_changes: Vec<usize> = clusters
+        .windows(2)
+        .filter(|pair| pair[0].font_size != pair[1].font_size)
+        .map(|pair| pair[1].start)
+        .collect();
+    let run_breaks = run_breaks(text, &size_changes);
     let mut ranks: Vec<BreakRank> = clusters
         .iter()
         .enumerate()
@@ -263,11 +403,15 @@ fn break_ranks(
                     && text[cluster.start..].starts_with(|first: char| first.is_ascii_digit())
             };
             let in_upright_number = is_upright_digit(previous) && is_upright_digit(cluster);
-            let in_dash = previous.kind == ClusterKind::Dash && cluster.kind == ClusterKind::Dash;
+            let in_dash = cluster.is_dash() && previous.kind == cluster.kind;
             let run_break = run_breaks.get(&offset).copied();
+            let starts_text_of_heading =
+                Some(offset) == *heading_end && !misplaces_character(text, offset);
             if grapheme_breaks.binary_search(&offset).is_err() {
                 BreakRank::Never
-            } else if (run_break == Some(true) || in_upright_number) && !in_ruby_base {
+            } else if starts_text_of_heading
+                || (run_break == Some(true) || in_upright_number) && !in_ruby_base
+            {
                 BreakRank::Rule
             } else if in_dash || is_forbidden_break(text, offset) {
                 BreakRank::Forbidden
@@ -347,7 +491,7 @@ pub(super) fn break_paragraph(
         return ComposedParagraph {
             lines: vec![TextLine {
                 start: format.area(0).line_start(0.0, format.alignment),
-                ..TextLine::default()
+                ..TextLine::new(style)
             }],
             ruby_text: String::new(),
             missing_characters: Vec::new(),
@@ -357,7 +501,7 @@ pub(super) fn break_paragraph(
     if clustered.longest_ligature > format.least_length() {
         clustered = cluster_paragraph(style.without_ligatures(), paragraph);
     }
-    let ranks = break_ranks(text, &clustered.clusters, segmenter);
+    let ranks = break_ranks(text, &clustered, segmenter);
 
     let justification = format.alignment.justification();
     let mut lines = Vec::new();
@@ -392,7 +536,11 @@ pub(super) fn break_paragraph(
         });
         let line = clustered.with_aligned_ruby(line, format.alignment, measure);
         start = line.end();
-        lines.push(line.place(style, &clustered, text, area, format.alignment));
+        let is_continued = !lines.is_empty();
+        lines.push(TextLine {
+            is_continued,
+            ..line.place(style, &clustered, text, area, format.alignment)
+        });
     }
     ComposedParagraph {
         lines,
@@ -533,7 +681,7 @@ mod tests {
         let text = paragraph.as_str();
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
         let clustered = cluster_paragraph(style, paragraph);
-        let ranks = break_ranks(text, &clustered.clusters, line_segmenter());
+        let ranks = break_ranks(text, &clustered, line_segmenter());
         let measure = Measure::of_characters(characters, TEST_FONT_SIZE);
         let length = f64::from(measure.length);
         let lines = lines_of(paragraph, measure, Some(Justification::default()));
@@ -648,7 +796,7 @@ mod tests {
                 .with_rest_indent(rest_indent);
             let measure = Measure::of_characters(6, TEST_FONT_SIZE);
             let alignment = Alignment::Justify(Justification::default());
-            let format = LineFormat::new(&format, measure, alignment);
+            let format = LineFormat::new(&format, measure, measure.font_size, alignment);
             let lines = break_paragraph(style, &paragraph, format, line_segmenter()).lines;
             let glyphs: usize = lines.iter().map(|line| line.glyphs.len()).sum();
             assert_eq!(glyphs, 6, "{first_indent} {rest_indent}");
@@ -1021,7 +1169,7 @@ mod tests {
     }
 
     fn allowed_run_breaks(text: &str) -> Vec<&str> {
-        let mut offsets: Vec<usize> = run_breaks(text)
+        let mut offsets: Vec<usize> = run_breaks(text, &[])
             .into_iter()
             .filter_map(|(offset, allowed)| allowed.then_some(offset))
             .collect();
@@ -1096,7 +1244,7 @@ mod tests {
         let text = paragraph.as_str();
         let font = test_font();
         let clustered = cluster_paragraph(text_style(&font, TEST_FONT_SIZE, mode), paragraph);
-        let ranks = break_ranks(text, &clustered.clusters, line_segmenter());
+        let ranks = break_ranks(text, &clustered, line_segmenter());
         let clusters = clustered.clusters.iter().zip(&ranks).enumerate();
         clusters
             .map(|(index, (cluster, &rank))| {

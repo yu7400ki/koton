@@ -3,7 +3,7 @@
 #![no_main]
 
 use koton::{Frame, Layout, LayoutOptions, Metrics, WritingMode};
-use koton_fuzz::{FONTS, document, read, with_settings};
+use koton_fuzz::{document, fonts, read, with_settings};
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 use libfuzzer_sys::fuzz_target;
 
@@ -19,7 +19,7 @@ fn length(u: &mut Unstructured<'_>) -> Result<f32> {
 }
 
 fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
-    let font = u.choose(&FONTS)?;
+    let fonts = fonts(u)?;
     let mut options = LayoutOptions::new(length(u)?);
     if u.arbitrary()? {
         options = options.with_line_height(length(u)?);
@@ -31,8 +31,8 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
         1 => Frame::page(mode, length(u)?, length(u)?),
         _ => Frame::continuous(length(u)?),
     };
-    let metrics = Metrics::new(font, &options);
-    match Layout::new(&document(u)?, font, &options, frame) {
+    let metrics = Metrics::new(&fonts, &options);
+    match Layout::new(&document(u)?, &fonts, &options, frame) {
         Ok(layout) => {
             assert_eq!(metrics, Ok(layout.metrics()));
             read(&layout, u)

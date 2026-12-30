@@ -1,4 +1,6 @@
+use crate::document::ParagraphFormat;
 use crate::font::Font;
+use crate::font_set::FontSet;
 use crate::geometry::Size;
 use crate::layout::LayoutError;
 use crate::typeset::{Alignment, Justification, Measure, whole_ems};
@@ -57,7 +59,8 @@ impl LayoutOptions {
     }
 
     /// Sets whether a comma or a full stop may stand beyond the end of a line of
-    /// [`TextAlignment::Justify`]. By default, it may.
+    /// [`TextAlignment::Justify`]. By default, it may. None does when these options have another
+    /// alignment, not even in a paragraph that is justified.
     pub fn with_hanging_punctuation(mut self, hangs: bool) -> Self {
         self.hanging_punctuation = hangs;
         self
@@ -168,7 +171,9 @@ enum FrameKind {
 }
 
 impl Frame {
-    /// Pages of `width` by `height` that hold as many lines and characters as fit.
+    /// Pages of `width` by `height` that hold as many lines and characters as fit. When punctuation
+    /// may hang, as by default, the last half of an em of the length of the lines is the place for it,
+    /// so that a length of 20 em has lines of 19 characters.
     pub fn page(mode: WritingMode, width: f32, height: f32) -> Self {
         Self(FrameKind::Page {
             mode,
@@ -186,7 +191,8 @@ impl Frame {
         })
     }
 
-    /// One surface of horizontal lines of `line_length`.
+    /// One surface of horizontal lines of `line_length`. When punctuation may hang, as by default, the
+    /// last half of an em is the place for it, so that a length of 20 em has lines of 19 characters.
     pub fn continuous(line_length: f32) -> Self {
         Self(FrameKind::Continuous { line_length })
     }
@@ -266,6 +272,19 @@ impl Frame {
         }
     }
 
+    /// Returns the largest font size of which a character fits a line of `measure`, and a line with
+    /// its annotations fits a page.
+    pub(crate) fn largest_size(&self, measure: Measure, metrics: &Metrics) -> f32 {
+        let line = measure.length();
+        match self.places_per_page(metrics) {
+            Some(count) => {
+                let lines = metrics.extent_of_places(count) / metrics.line_extent();
+                line.min(lines * metrics.font_size)
+            }
+            None => line,
+        }
+    }
+
     /// Returns the number of places for lines on a page, or `None` for one page with all lines.
     pub(crate) fn places_per_page(&self, metrics: &Metrics) -> Option<usize> {
         match self.0 {
@@ -283,7 +302,7 @@ impl Frame {
                 width,
                 ..
             } => {
-                let available = width - metrics.annotation_band - metrics.column_width;
+                let available = width - metrics.annotation_band - metrics.character_band;
                 Some(if available < 0.0 {
                     1
                 } else {
@@ -295,27 +314,32 @@ impl Frame {
         }
     }
 
-    /// Returns the origin of the line at `place` on its page, which starts at the distance `start`
-    /// from the edge. The origin is on the baseline of a horizontal line and in the center of a
-    /// vertical one.
-    pub(crate) fn line_origin(&self, metrics: &Metrics, place: usize, start: f32) -> (f32, f32) {
-        let distance = place as f32 * metrics.line_height;
+    /// Returns the origin of the line at `distance` from the first place of its page, which starts
+    /// at the distance `start` from the edge. The origin is on the baseline of a horizontal line and
+    /// in the center of a vertical one. The line has the measures `line` in a layout with `metrics`.
+    pub(crate) fn line_origin(
+        &self,
+        metrics: &Metrics,
+        line: &Metrics,
+        distance: f32,
+        start: f32,
+    ) -> (f32, f32) {
         match self.writing_mode() {
             WritingMode::HorizontalTb => (
                 start,
-                metrics.annotation_band + distance + metrics.column_ascent,
+                metrics.annotation_band + distance + line.character_ascent,
             ),
             WritingMode::VerticalRl => {
-                let width = self.extent_across(metrics, 0);
+                let width = self.extent_across(metrics, 0.0);
                 let band = metrics.annotation_band;
-                (width - band - metrics.column_width / 2.0 - distance, start)
+                (width - band - line.character_band / 2.0 - distance, start)
             }
         }
     }
 
-    /// Returns the extent across the lines of a page of a layout whose last page has `place_count`
-    /// places with a line or an image. The count matters only to a continuous surface.
-    pub(crate) fn extent_across(&self, metrics: &Metrics, place_count: usize) -> f32 {
+    /// Returns the extent of a page across the lines. It is that of the `content` for a continuous
+    /// surface.
+    pub(crate) fn extent_across(&self, metrics: &Metrics, content: f32) -> f32 {
         match self.0 {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
@@ -328,14 +352,14 @@ impl Frame {
                 ..
             } => width,
             FrameKind::Grid { lines, .. } => metrics.extent_of_places(lines as usize),
-            FrameKind::Continuous { .. } => metrics.extent_of_places(place_count),
+            FrameKind::Continuous { .. } => content,
         }
     }
 
     /// Returns the size of a page of a layout whose lines have `room`, and whose last page has
-    /// `place_count` places with a line or an image.
-    pub(crate) fn page_size(&self, room: LineRoom, metrics: &Metrics, place_count: usize) -> Size {
-        let across = self.extent_across(metrics, place_count);
+    /// `content` with this extent across the lines.
+    pub(crate) fn page_size(&self, room: LineRoom, metrics: &Metrics, content: f32) -> Size {
+        let across = self.extent_across(metrics, content);
         match self.0 {
             FrameKind::Page { width, height, .. } => Size { width, height },
             FrameKind::Grid { mode, .. } => {
@@ -363,7 +387,10 @@ pub(crate) struct LineRoom {
     pub(crate) hanging: f32,
 }
 
-/// The measures of the lines, in layout units.
+/// The part of an em by which line heights can differ that are the same.
+const SAME_LINE_HEIGHT: f32 = 0.001;
+
+/// The measures of the lines with the font size and the line height of the options, in layout units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Metrics {
@@ -374,15 +401,20 @@ pub struct Metrics {
     /// The space for ruby and emphasis marks beside a line: above a horizontal one, at the right of a vertical one.
     pub annotation_band: f32,
     /// The size of the characters of a line across the line.
-    pub column_width: f32,
+    pub character_band: f32,
     /// The distance from the top of a horizontal line without its annotation band to its baseline.
-    pub column_ascent: f32,
+    pub character_ascent: f32,
 }
 
 impl Metrics {
-    /// Returns the measures that a layout with `font` and `options` has. A length of `options` that
+    /// Returns the measures that a layout with `fonts` and `options` has. A length of `options` that
     /// is not a finite positive number is an error.
-    pub fn new(font: &Font, options: &LayoutOptions) -> Result<Self, LayoutError> {
+    pub fn new(fonts: impl Into<FontSet>, options: &LayoutOptions) -> Result<Self, LayoutError> {
+        Self::of_body(fonts.into().body(), options)
+    }
+
+    /// Returns the measures that a layout with the font `font` of the body has.
+    pub(crate) fn of_body(font: &Font, options: &LayoutOptions) -> Result<Self, LayoutError> {
         let font_size = options.font_size();
         let line_height = options.line_height();
         validate_length("font_size", font_size)?;
@@ -391,14 +423,45 @@ impl Metrics {
             font_size,
             line_height,
             annotation_band: font.annotation_band(font_size),
-            column_width: font.column_width(font_size),
-            column_ascent: font.column_ascent(font_size),
+            character_band: font.character_band(font_size),
+            character_ascent: font.character_ascent(font_size),
         })
+    }
+
+    /// Returns the measures of the lines of a paragraph with `format` and characters of `font_size` in
+    /// a layout with these measures.
+    pub(crate) fn of_paragraph(
+        &self,
+        font: &Font,
+        format: &ParagraphFormat,
+        font_size: f32,
+    ) -> Self {
+        let has_body_size = font_size == self.font_size;
+        let line_height = match format.line_height_ratio {
+            Some(ratio) => {
+                let line_height = (ratio * font_size).min(f32::MAX);
+                let difference = (line_height - self.line_height).abs();
+                if has_body_size && difference <= SAME_LINE_HEIGHT * font_size {
+                    self.line_height
+                } else {
+                    line_height
+                }
+            }
+            None if has_body_size && format.line_span.is_none() => self.line_height,
+            None => font.character_band(font_size) + font_size / 2.0,
+        };
+        Self {
+            font_size,
+            line_height,
+            annotation_band: font.annotation_band(font_size),
+            character_band: font.character_band(font_size),
+            character_ascent: font.character_ascent(font_size),
+        }
     }
 
     /// Returns the extent of a line with its annotation band.
     pub(crate) fn line_extent(&self) -> f32 {
-        self.annotation_band + self.column_width
+        self.annotation_band + self.character_band
     }
 
     /// Returns the distance from the annotation band of the first of `count` lines to the end
@@ -414,16 +477,21 @@ fn validate_count(name: &'static str, count: u32) -> Result<(), LayoutError> {
     if count > 0 {
         Ok(())
     } else {
-        Err(LayoutError::InvalidCount { name })
+        Err(LayoutError::InvalidOption { name, value: 0.0 })
     }
 }
 
-fn validate_length(name: &'static str, value: f32) -> Result<(), LayoutError> {
-    if value.is_finite() && value > 0.0 {
+pub(crate) fn validate_length(name: &'static str, value: f32) -> Result<(), LayoutError> {
+    if is_positive(value) {
         Ok(())
     } else {
-        Err(LayoutError::InvalidLength { name, value })
+        Err(LayoutError::InvalidOption { name, value })
     }
+}
+
+/// Returns whether `value` is a length or a scale of something that has an extent.
+pub(crate) fn is_positive(value: f32) -> bool {
+    value.is_finite() && value > 0.0
 }
 
 #[cfg(test)]
@@ -459,13 +527,13 @@ mod tests {
     #[test]
     fn metrics_are_those_of_the_font() {
         let options = LayoutOptions::new(TEST_FONT_SIZE);
-        let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
+        let metrics = Metrics::new(test_font(), &options).expect("the lengths are valid");
         for (actual, expected) in [
             (metrics.font_size, TEST_FONT_SIZE),
             (metrics.line_height, TEST_FONT_SIZE * 1.7),
             (metrics.annotation_band, TEST_ANNOTATION_BAND),
-            (metrics.column_width, TEST_COLUMN_WIDTH),
-            (metrics.column_ascent, TEST_BODY_ASCENDER),
+            (metrics.character_band, TEST_CHARACTER_BAND),
+            (metrics.character_ascent, TEST_BODY_ASCENDER),
         ] {
             assert!((actual - expected).abs() < 1e-3, "{actual} != {expected}");
         }
@@ -475,13 +543,13 @@ mod tests {
     fn a_grid_has_lines_of_the_given_length() {
         for font_size in [0.1, 7.3, 16.0, 23.7] {
             let options = LayoutOptions::new(font_size);
-            let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
+            let metrics = Metrics::new(test_font(), &options).expect("the lengths are valid");
             for characters in (1..100).chain(335_800..335_900) {
                 let frame = Frame::grid(WritingMode::VerticalRl, characters, 1);
                 let room = frame.line_room(&options);
                 let length = characters as f32 * font_size;
                 assert!(frame.measure(room, &metrics).holds(length));
-                let height = frame.page_size(room, &metrics, 1).height;
+                let height = frame.page_size(room, &metrics, 0.0).height;
                 assert_eq!(height, length + font_size / 2.0);
             }
         }
@@ -538,7 +606,7 @@ mod tests {
     #[test]
     fn a_page_has_a_line_however_small_it_is() {
         let options = LayoutOptions::new(TEST_FONT_SIZE);
-        let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
+        let metrics = Metrics::new(test_font(), &options).expect("the lengths are valid");
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             for (size, expected) in [(0.1, 1), (f32::MAX, usize::MAX)] {
                 let lines = Frame::page(mode, size, size).places_per_page(&metrics);

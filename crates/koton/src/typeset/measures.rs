@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use harfrust::Direction;
+use harfrust::{Direction, ShaperFont};
 use icu_properties::CodePointMapData;
 use icu_properties::props::VerticalOrientation;
 use read_fonts::TableProvider;
@@ -12,7 +12,9 @@ use read_fonts::types::{GlyphId, Tag};
 use super::character_class::{is_comma_or_full_stop, is_small_kana};
 use super::dash::{DashForm, DashMeasures};
 use super::outline::Bounds;
+use super::script::ShapingScript;
 use super::shape::{Shaping, ShapingFont, shape_group, shape_run};
+use crate::document::Emphasis;
 use crate::font::{Font, Substitution};
 use crate::options::WritingMode;
 
@@ -27,13 +29,16 @@ pub(crate) struct Measures {
     substitutions: Vec<Substitution>,
     vert_substituted_glyphs: HashSet<u32>,
     has_vertical_forms: bool,
-    column_width: f32,
-    column_center: f32,
-    emphasis_marks: EmphasisMarks,
+    character_band: f32,
+    character_center: f32,
+    /// The marks of [`EMPHASIS_KINDS`].
+    emphasis_marks: [EmphasisMark; EMPHASIS_KINDS.len()],
     pub(super) dash: DashMeasures,
-    /// The size of the groups of characters that are wider than one em, as a part of the font
-    /// size.
-    group_scale: f32,
+    /// The widths of the widest groups of characters that stand in one em of a vertical line, with
+    /// Japanese forms and with Latin ones.
+    widest_groups: [f32; 2],
+    /// The height of `H` as a part of the font size.
+    capital_height: Option<f32>,
 }
 
 impl Measures {
@@ -43,17 +48,18 @@ impl Measures {
         let (line, has_line) = line_box(&font);
         let (ascender, descender) = line;
         let face = ShapingFont::new(font, ascender);
-        let emphasis_marks = EmphasisMarks {
-            horizontal: EmphasisMark::find(&face, WritingMode::HorizontalTb),
-            vertical: EmphasisMark::find(&face, WritingMode::VerticalRl),
-        };
+        let emphasis_marks = EMPHASIS_KINDS.map(|kind| EmphasisMark::find(&face, kind));
+        let has_standard_marks = [Emphasis::Bullet, Emphasis::Sesame]
+            .into_iter()
+            .all(|kind| matches!(emphasis_marks[kind as usize], EmphasisMark::Glyph { .. }));
         let dash = DashMeasures::of(&face, (ascender + descender) / 2.0);
         let has_vertical_forms = has_vertical_forms(&face);
-        let widest_group = widest_group(&face);
-        let has_narrow_groups = widest_group <= em * (1.0 + EM_TOLERANCE);
+        let widest_groups = [ShapingScript::Japanese, ShapingScript::LATIN]
+            .map(|script| widest_group(&face, script));
+        let has_narrow_groups = widest_groups[0] <= em * (1.0 + EM_TOLERANCE);
 
         let substitutions = [
-            (Substitution::EmphasisMark, !emphasis_marks.are_glyphs()),
+            (Substitution::EmphasisMark, !has_standard_marks),
             (Substitution::Dash, dash.form.replaces_dashes()),
             (Substitution::LongDash, dash.form == DashForm::JoinedPairs),
             (Substitution::VerticalForms, !has_vertical_forms),
@@ -69,15 +75,15 @@ impl Measures {
                 .collect(),
             vert_substituted_glyphs: collect_vert_substituted_glyphs(&face),
             has_vertical_forms,
-            column_width: ascender - descender,
-            column_center: (ascender + descender) / 2.0,
+            character_band: ascender - descender,
+            character_center: (ascender + descender) / 2.0,
             emphasis_marks,
             dash,
-            group_scale: if has_narrow_groups {
-                1.0
-            } else {
-                em / widest_group
-            },
+            widest_groups,
+            capital_height: face
+                .ink_of('H')
+                .map(|(_, ink)| ink.top / em)
+                .filter(|&height| height > 0.0),
         };
         (face, measures)
     }
@@ -117,14 +123,20 @@ fn has_vertical_forms(face: &ShapingFont) -> bool {
 }
 
 /// Returns the width in font units of the widest group of characters that stand in one em of a
-/// vertical line.
-fn widest_group(face: &ShapingFont) -> f32 {
+/// vertical line in the forms of `script`, or 0 when the font has none.
+fn widest_group(face: &ShapingFont, script: ShapingScript) -> f32 {
     let numbers = (0..100).map(|number| format!("{number:02}"));
     let marks = ["!!", "!?", "?!", "??"].map(str::to_owned);
     let em = f32::from(face.units_per_em());
+    let charmap = face.charmap();
+    let has_glyphs = |text: &String| {
+        let mut characters = text.chars();
+        characters.all(|character| charmap.map_unicode(character).is_some())
+    };
     numbers
         .chain(marks)
-        .map(|text| shape_group(face, &text, em).0)
+        .filter(has_glyphs)
+        .map(|text| shape_group(face, &text, em, script).0)
         .fold(0.0, f32::max)
 }
 
@@ -184,16 +196,16 @@ impl Font {
         font_size / f32::from(self.face().units_per_em())
     }
 
-    pub(crate) fn column_width(&self, font_size: f32) -> f32 {
-        self.measures().column_width * self.font_scale(font_size)
+    pub(crate) fn character_band(&self, font_size: f32) -> f32 {
+        self.measures().character_band * self.font_scale(font_size)
     }
 
-    pub(super) fn column_center(&self, font_size: f32) -> f32 {
-        self.measures().column_center * self.font_scale(font_size)
+    pub(super) fn character_center(&self, font_size: f32) -> f32 {
+        self.measures().character_center * self.font_scale(font_size)
     }
 
-    pub(crate) fn column_ascent(&self, font_size: f32) -> f32 {
-        self.column_center(font_size) + self.column_width(font_size) / 2.0
+    pub(crate) fn character_ascent(&self, font_size: f32) -> f32 {
+        self.character_center(font_size) + self.character_band(font_size) / 2.0
     }
 
     pub(crate) fn annotation_font_size(font_size: f32) -> f32 {
@@ -201,24 +213,65 @@ impl Font {
     }
 
     pub(crate) fn annotation_extent(&self, font_size: f32) -> f32 {
-        self.column_width(Self::annotation_font_size(font_size))
+        self.character_band(Self::annotation_font_size(font_size))
     }
 
     pub(crate) fn annotation_band(&self, font_size: f32) -> f32 {
         2.0 * self.annotation_extent(font_size)
     }
 
-    pub(super) fn emphasis_mark(&self, mode: WritingMode) -> EmphasisMark {
-        let marks = &self.measures().emphasis_marks;
-        match mode {
-            WritingMode::HorizontalTb => marks.horizontal,
-            WritingMode::VerticalRl => marks.vertical,
+    pub(super) fn emphasis_mark(&self, emphasis: Emphasis, mode: WritingMode) -> EmphasisMark {
+        let kind = match (emphasis, mode) {
+            (Emphasis::Standard, WritingMode::VerticalRl) => Emphasis::Sesame,
+            _ => emphasis,
+        };
+        match (emphasis, self.measures().emphasis_marks[kind as usize]) {
+            (Emphasis::Standard, EmphasisMark::Dot { .. }) => EmphasisMark::Dot {
+                diameter: STANDARD_DOT_DIAMETER,
+            },
+            (_, mark) => mark,
         }
     }
 
-    /// Returns the size of a group of characters that is wider than one em of `font_size`.
-    pub(super) fn group_font_size(&self, font_size: f32) -> f32 {
-        self.measures().group_scale * font_size
+    /// Returns the size as a multiple of the font size, which is `scale` for others, of a group of
+    /// characters in the forms of `script` that is wider than one em.
+    pub(super) fn group_scale(&self, scale: f32, script: ShapingScript) -> f32 {
+        let em = f32::from(self.face().units_per_em());
+        let [japanese, latin] = self.measures().widest_groups;
+        let widest = if script == ShapingScript::Japanese {
+            japanese
+        } else {
+            latin
+        };
+        if scale * widest <= em * (1.0 + EM_TOLERANCE) {
+            scale
+        } else {
+            em / widest
+        }
+    }
+
+    /// Returns the height of `H` as a part of the font size, or `None` when the font lacks it.
+    pub(super) fn capital_height(&self) -> Option<f32> {
+        self.measures().capital_height
+    }
+
+    /// Returns whether `character` has the advance of one em in a horizontal line.
+    pub(super) fn is_full_width(&self, character: char) -> bool {
+        let em = f32::from(self.face().units_per_em());
+        let glyph = self.face().charmap().map_unicode(character);
+        glyph.is_some_and(|glyph| {
+            let advance = ShaperFont::new(self.face()).default_glyph_h_advance(glyph);
+            is_full_advance(advance as f32, em)
+        })
+    }
+
+    /// Returns whether the font has another glyph for `character` in vertical lines.
+    pub(super) fn has_vertical_form(&self, character: char) -> bool {
+        let glyph = self.face().charmap().map_unicode(character);
+        glyph.is_some_and(|glyph| {
+            let substituted = &self.measures().vert_substituted_glyphs;
+            substituted.contains(&glyph.to_u32())
+        })
     }
 
     /// Returns the start and the end of the ink of a glyph in a horizontal line,
@@ -257,50 +310,35 @@ impl Font {
         };
         // The margins at the left and the bottom become those at the right and the top.
         let scale = self.font_scale(font_size);
-        let descender = self.column_center(font_size) - self.column_width(font_size) / 2.0;
+        let descender = self.character_center(font_size) - self.character_band(font_size) / 2.0;
         let right = font_size / 2.0 - ink.left * scale;
         let top = ink.bottom * scale - descender;
         (right - (x + ink.right * scale), top - (y - ink.top * scale))
-    }
-
-    pub(super) fn is_sideways_cluster(&self, cluster: &str) -> bool {
-        let Some(first) = cluster.chars().next() else {
-            return false;
-        };
-        let orientation = CodePointMapData::<VerticalOrientation>::new().get(first);
-        if orientation == VerticalOrientation::Rotated {
-            return true;
-        }
-        if orientation != VerticalOrientation::TransformedRotated {
-            return false;
-        }
-        let glyph = self.face().charmap().map_unicode(first as u32);
-        let substituted = glyph.is_some_and(|glyph| {
-            self.measures()
-                .vert_substituted_glyphs
-                .contains(&glyph.to_u32())
-        });
-        !substituted
     }
 }
 
 /// The part of an em by which small kana move up and to the right in a vertical line.
 const SMALL_KANA_SHIFT: f32 = 0.1;
 
-/// The emphasis marks of the writing modes.
-#[derive(Debug)]
-struct EmphasisMarks {
-    horizontal: EmphasisMark,
-    vertical: EmphasisMark,
-}
+/// The diameter in ems of the usual mark of a writing mode in a font without a glyph for it.
+const STANDARD_DOT_DIAMETER: f32 = 0.22;
 
-impl EmphasisMarks {
-    fn are_glyphs(&self) -> bool {
-        self.horizontal.is_glyph() && self.vertical.is_glyph()
-    }
-}
+/// The kinds of emphasis marks in the order of their values.
+const EMPHASIS_KINDS: [Emphasis; 11] = [
+    Emphasis::Standard,
+    Emphasis::Sesame,
+    Emphasis::WhiteSesame,
+    Emphasis::Bullet,
+    Emphasis::WhiteBullet,
+    Emphasis::BlackCircle,
+    Emphasis::WhiteCircle,
+    Emphasis::Bullseye,
+    Emphasis::Fisheye,
+    Emphasis::BlackTriangle,
+    Emphasis::WhiteTriangle,
+];
 
-/// What marks the characters with emphasis in one writing mode.
+/// What marks a character with emphasis.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum EmphasisMark {
     Glyph {
@@ -310,20 +348,33 @@ pub(super) enum EmphasisMark {
         /// The size of the glyph as a part of the font size of the characters.
         scale: f32,
     },
-    /// An ellipse in place of a glyph.
-    Dot,
+    /// An ellipse in place of a glyph. The diameter is in ems of the characters.
+    Dot { diameter: f32 },
 }
 
 impl EmphasisMark {
-    /// Finds the mark of `mode`, whose ink has the same size in every font.
-    fn find(face: &ShapingFont, mode: WritingMode) -> Self {
+    /// Finds the mark of `kind`, whose ink has the same size in every font.
+    fn find(face: &ShapingFont, kind: Emphasis) -> Self {
         // The character and the length in ems of the longer side of its ink.
-        let (character, extent) = match mode {
-            WritingMode::HorizontalTb => ('•', 0.22),
-            WritingMode::VerticalRl => ('﹅', 0.25),
+        let (character, extent) = match kind {
+            Emphasis::Sesame => ('﹅', 0.25),
+            Emphasis::WhiteSesame => ('﹆', 0.25),
+            Emphasis::Standard | Emphasis::Bullet => ('•', 0.22),
+            Emphasis::WhiteBullet => ('◦', 0.22),
+            Emphasis::BlackCircle => ('●', 0.3),
+            Emphasis::WhiteCircle => ('○', 0.3),
+            Emphasis::Bullseye => ('◎', 0.3),
+            Emphasis::Fisheye => ('◉', 0.3),
+            Emphasis::BlackTriangle => ('▲', 0.3),
+            Emphasis::WhiteTriangle => ('△', 0.3),
         };
-        let Some((glyph_id, ink)) = face.ink_of(character) else {
-            return Self::Dot;
+        // A hollow mark stays hollow in a font without its glyph.
+        let is_hollow = matches!(character, '﹆' | '◦' | '△' | '◎');
+        let found = face
+            .ink_of(character)
+            .or_else(|| is_hollow.then(|| face.ink_of('○')).flatten());
+        let Some((glyph_id, ink)) = found else {
+            return Self::Dot { diameter: extent };
         };
         let (width, height) = (ink.right - ink.left, ink.top - ink.bottom);
         Self::Glyph {
@@ -331,10 +382,6 @@ impl EmphasisMark {
             center: (ink.left + width / 2.0, ink.top - height / 2.0),
             scale: extent * f32::from(face.units_per_em()) / width.max(height),
         }
-    }
-
-    fn is_glyph(&self) -> bool {
-        matches!(self, Self::Glyph { .. })
     }
 }
 
@@ -367,6 +414,13 @@ fn collect_vert_substituted_glyphs(face: &ShapingFont) -> HashSet<u32> {
 mod tests {
     use super::super::test_support::*;
     use super::*;
+
+    #[test]
+    fn the_kinds_of_marks_are_in_the_order_of_their_values() {
+        for (index, kind) in EMPHASIS_KINDS.into_iter().enumerate() {
+            assert_eq!(kind as usize, index);
+        }
+    }
 
     #[test]
     fn vertical_tr_clusters_rotate_only_without_a_vert_glyph() {

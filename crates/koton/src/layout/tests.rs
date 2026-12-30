@@ -2,8 +2,9 @@ use harfrust::ShaperFont;
 use read_fonts::types::GlyphId;
 
 use super::*;
-use crate::document::Paragraph;
-use crate::drawing::{Orientation, Role};
+use crate::document::{Decoration, Paragraph, ParagraphFormat};
+use crate::drawing::{GlyphOrientation, Role};
+use crate::font_set::FontSet;
 use crate::options::WritingMode;
 use crate::typeset::test_support::*;
 use crate::typeset::{Measure, compose_paragraph, line_segmenter};
@@ -96,7 +97,7 @@ fn annotations_do_not_overlap_the_line_before_with_the_narrowest_spacing() {
                 // The marks and the ruby beside a line take half a character.
                 assert!(
                     options.line_height
-                        >= font.column_width(font_size) + font.annotation_extent(font_size)
+                        >= font.character_band(font_size) + font.annotation_extent(font_size)
                 );
                 let page = |paragraphs: &[&Paragraph]| {
                     let blocks = paragraphs.iter().map(|&paragraph| paragraph.clone().into());
@@ -159,8 +160,8 @@ fn vertical_upright_glyph_positions_match_font_metrics() {
         .typo_line
         .or(metrics.hhea_line)
         .expect("line metrics");
-    let column_width = (line.ascender.to_f32() - line.descender.to_f32()) * scale;
-    let line_origin_x = page_width - font_size - column_width / 2.0;
+    let character_band = (line.ascender.to_f32() - line.descender.to_f32()) * scale;
+    let line_origin_x = page_width - font_size - character_band / 2.0;
     let mut pen_y = 0.0_f32;
     for (index, placed) in glyphs.iter().enumerate() {
         let glyph = GlyphId::new(placed.glyph_id);
@@ -452,7 +453,7 @@ fn flow_layout_reports_body_offset_line_extent_and_height() {
     let layout = layout_continuous(&font, &document, TEST_FONT_SIZE * 2.0);
     let metrics = layout.metrics();
     let annotation_band = font.annotation_band(TEST_FONT_SIZE);
-    let line_extent = annotation_band + font.column_width(TEST_FONT_SIZE);
+    let line_extent = annotation_band + font.character_band(TEST_FONT_SIZE);
 
     assert!(
         (metrics.annotation_band - annotation_band).abs() < 0.001,
@@ -460,9 +461,9 @@ fn flow_layout_reports_body_offset_line_extent_and_height() {
         metrics.annotation_band
     );
     assert!(
-        (metrics.annotation_band + metrics.column_width - line_extent).abs() < 0.001,
+        (metrics.annotation_band + metrics.character_band - line_extent).abs() < 0.001,
         "line extent {} != {line_extent}",
-        metrics.annotation_band + metrics.column_width
+        metrics.annotation_band + metrics.character_band
     );
     let last_top = (layout.line_count() - 1) as f32 * TEST_LINE_HEIGHT;
     let size = layout.page_size();
@@ -511,7 +512,7 @@ fn horizontal_flow_matches_page_line_breaks_and_glyphs() {
     );
     assert_eq!(flow.glyph_runs().len(), 3, "body, ruby, and emphasis marks");
     for run in flow.glyph_runs() {
-        assert_eq!(run.orientation(), Orientation::Upright);
+        assert_eq!(run.orientation(), GlyphOrientation::Upright);
     }
 
     for (index, (flow_line, page_line)) in flow.lines().zip(paged.lines()).enumerate() {
@@ -563,7 +564,7 @@ fn page_reserves_annotation_band_without_annotations() {
 
     let vertical = layout_runs(&font, Paragraph::from("あ"), vertical_options(200.0, 300.0));
     let vertical_glyph = &vertical[0].body.upright[0];
-    let expected_x = 200.0 - band - TEST_COLUMN_WIDTH;
+    let expected_x = 200.0 - band - TEST_CHARACTER_BAND;
     assert!(
         (vertical_glyph.x - expected_x).abs() < 0.01,
         "vertical first column origin {} != {expected_x}",
@@ -607,7 +608,7 @@ fn layout_document_validates_layout_options() {
             let frame = Frame::page(mode, width, height);
             let result = Layout::new(&document, &font, &options, frame);
             assert!(
-                matches!(result, Err(LayoutError::InvalidLength { name, .. }) if name == expected),
+                matches!(result, Err(LayoutError::InvalidOption { name, .. }) if name == expected),
                 "expected an invalid {expected} for {options:?} in {frame:?}, got {result:?}"
             );
         }
@@ -639,12 +640,51 @@ fn layout_document_flow_validates_flow_layout_options() {
     ] {
         let result = layout(line_length, font_size, line_height);
         assert!(
-            matches!(result, Err(LayoutError::InvalidLength { name, .. }) if name == expected),
+            matches!(result, Err(LayoutError::InvalidOption { name, .. }) if name == expected),
             "expected an invalid {expected} for line length {line_length}, font size {font_size}, line height {line_height}, got {result:?}"
         );
     }
     let valid = layout(100.0, TEST_FONT_SIZE, TEST_LINE_HEIGHT);
     assert!(valid.is_ok(), "valid options must succeed, got {valid:?}");
+}
+
+#[test]
+fn an_error_says_which_value_is_wrong() {
+    let font = test_font();
+    let error = |document: &Document, frame| {
+        let options = LayoutOptions::new(TEST_FONT_SIZE);
+        Layout::new(document, &font, &options, frame).expect_err("a value is wrong")
+    };
+    let scale = |scale| Decoration::new().with_scale(scale);
+    let indented = Paragraph::from("山").with_format(ParagraphFormat::new().with_indent(-1.0));
+    let document = Document::from_iter([
+        Image::new("image", None).into(),
+        Paragraph::from("山")
+            .decorated("川", scale(0.0))
+            .decorated("田", scale(-1.0))
+            .into(),
+        indented.into(),
+    ]);
+
+    let grid = Frame::grid(WritingMode::VerticalRl, 10, 0);
+    let expected = LayoutError::InvalidOption {
+        name: "lines",
+        value: 0.0,
+    };
+    // The error of the frame is before those of the document.
+    assert_eq!(error(&document, grid), expected);
+    assert_eq!(expected.to_string(), "`lines` cannot be 0");
+
+    let expected = LayoutError::InvalidDocument {
+        position: TextPosition::new(1, 3),
+        name: "scale",
+        value: 0.0,
+    };
+    assert_eq!(error(&document, Frame::continuous(100.0)), expected);
+    assert_eq!(
+        expected.to_string(),
+        "`scale` cannot be 0 at byte 3 of block 1"
+    );
 }
 
 #[test]
@@ -706,10 +746,10 @@ fn a_line_ends_with_its_last_character() {
             let rect = line.rect();
             let across = TEST_ANNOTATION_BAND + line_offset(&layout, index);
             let expected = match mode {
-                WritingMode::HorizontalTb => [0.0, across, end, across + TEST_COLUMN_WIDTH],
+                WritingMode::HorizontalTb => [0.0, across, end, across + TEST_CHARACTER_BAND],
                 WritingMode::VerticalRl => {
                     let right = options.page_width - across;
-                    [right - TEST_COLUMN_WIDTH, 0.0, right, end]
+                    [right - TEST_CHARACTER_BAND, 0.0, right, end]
                 }
             };
             for (actual, expected) in [rect.left, rect.top, rect.right, rect.bottom]
@@ -736,7 +776,7 @@ fn line_offset(layout: &Layout, index: usize) -> f32 {
 fn a_page_passes_its_items_to_the_painter() {
     #[derive(Debug, PartialEq)]
     enum Drawn {
-        Glyphs(Role, Orientation, usize),
+        Glyphs(Role, GlyphOrientation, usize),
         Rectangle(Role),
         Ellipse(Role),
         Image(String),
@@ -772,8 +812,8 @@ fn a_page_passes_its_items_to_the_painter() {
     let no_dashes = minimal(include_bytes!(
         "../../../../fixtures/fonts/minimal/no-dash-characters.ttf"
     ));
-    let upright = |role, glyphs| Drawn::Glyphs(role, Orientation::Upright, glyphs);
-    let sideways = |role, glyphs| Drawn::Glyphs(role, Orientation::Sideways, glyphs);
+    let upright = |role, glyphs| Drawn::Glyphs(role, GlyphOrientation::Upright, glyphs);
+    let sideways = |role, glyphs| Drawn::Glyphs(role, GlyphOrientation::Sideways, glyphs);
     let mark = || Drawn::Ellipse(Role::Emphasis);
     for (font, expected) in [
         (
@@ -831,11 +871,11 @@ fn a_page_passes_its_items_to_the_painter() {
 
 #[test]
 fn a_document_with_too_many_bytes_lines_or_glyphs_is_an_error() {
-    let font = test_font();
+    let fonts = FontSet::new(test_font());
     let options = LayoutOptions::new(TEST_FONT_SIZE);
     let layout = |document: Document, limit: usize| {
         let frame = Frame::continuous(TEST_FONT_SIZE * 10.0);
-        Layout::with_count_limit(&document, &font, &options, frame, limit)
+        Layout::with_count_limit(&document, &fonts, &options, frame, limit)
     };
     let one = |paragraph: Paragraph| Document::from_iter([paragraph.into()]);
     for (name, document, count) in [

@@ -5,7 +5,9 @@
     <string name="koton_compose_font_not_found">フォントが見つかりません</string>
     <string name="koton_compose_font_unreadable">フォントを読み込めません</string>
     <string name="koton_compose_font_unsupported">このフォントでは本文を表示できません</string>
-    <string name="koton_compose_invalid_options">この設定では本文を表示できません</string>
+    <string name="koton_compose_invalid_option">この設定では本文を表示できません</string>
+    <string name="koton_compose_invalid_document">本文のデータに誤りがあるため表示できません</string>
+    <string name="koton_compose_unknown_font_name">本文に必要なフォントがありません</string>
     <string name="koton_compose_too_large">本文が長すぎるため表示できません</string>
     <string name="koton_compose_native_library_missing">このアプリは、この端末で本文を表示できません</string>
     <string name="koton_compose_internal">本文を表示できません</string>

@@ -905,7 +905,7 @@ class DocumentReaderStateTest : ReaderTest() {
         for (size in listOf(0.sp, 1.em, TextUnit.Unspecified)) {
             change { style = ReaderStyle(fontSize = size) }
             assertEquals("$size", ReaderStatus.Failed, state.status)
-            assertEquals(KotonException.Reason.InvalidOptions, state.failure?.reason)
+            assertEquals(KotonException.Reason.InvalidOption, state.failure?.reason)
             change { style = ReaderStyle() }
             assertEquals(ReaderStatus.Ready, state.status)
         }

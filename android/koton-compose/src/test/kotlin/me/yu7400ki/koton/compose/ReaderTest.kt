@@ -47,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
@@ -119,7 +120,7 @@ abstract class ReaderTest {
         Document.fromPlainText(List(paragraphs) { name.repeat(100) }.joinToString("\n"))
 
     protected var document by mutableStateOf(document())
-    protected var font: FontSource by mutableStateOf(TestFont())
+    protected var font: FontSpec by mutableStateOf(TestFont())
     protected var style by mutableStateOf(ReaderStyle())
     protected var framePolicy: ReaderFramePolicy by mutableStateOf(ReaderFramePolicy.Default)
     protected var contentInsets by mutableStateOf(WindowInsets(0, 0, 0, 0))

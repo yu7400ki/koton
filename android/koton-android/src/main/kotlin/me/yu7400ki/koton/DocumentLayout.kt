@@ -10,9 +10,9 @@ class LayoutMetrics internal constructor(
     /** The space for ruby and emphasis marks beside a line: above a horizontal one, at the right of a vertical one. */
     val annotationBand: Float,
     /** The size of the characters of a line across the line. */
-    val columnWidth: Float,
+    val characterBand: Float,
     /** The distance from the top of a horizontal line without its annotation band to its baseline. */
-    val columnAscent: Float
+    val characterAscent: Float
 )
 
 /** A document that is laid out. It does not change, and any thread can use it. Lengths are in pixels. */
@@ -41,7 +41,7 @@ class DocumentLayout internal constructor(
     val images: List<PlacedImage>
 
     /**
-     * The visible characters without a glyph in the font, in the order of the text. Control characters, format
+     * The visible characters without a glyph in any of their fonts, in the order of the lines. Control characters, format
      * characters, line and paragraph separators, and the characters with the Unicode property
      * `Default_Ignorable_Code_Point` count as invisible.
      */
@@ -56,29 +56,48 @@ class DocumentLayout internal constructor(
     /** The first line of each page, and the number of lines at the end. */
     private val pageStarts: IntArray
 
+    /** The least top of what each line and those after it draw. */
+    private val topsFrom: FloatArray
+
+    /** The greatest bottom of what each line and those before it draw. */
+    private val bottomsUntil: FloatArray
+
     init {
-        val tables = native.tables()
-        metrics = tables.metrics.toPublic()
-        pageWidth = tables.pageWidth
-        pageHeight = tables.pageHeight
-        pageStarts = IntArray(tables.pageStarts.size) { tables.pageStarts[it].toInt() }
-        val starts = tables.lines.map { TextPosition(it.block.toInt(), it.start.toInt()) } + document.end
+        val lists = native.lists()
+        metrics = lists.metrics.toPublic()
+        pageWidth = lists.pageWidth
+        pageHeight = lists.pageHeight
+        pageStarts = IntArray(lists.pageStarts.size) { lists.pageStarts[it].toInt() }
+        val starts = lists.lines.map { it.start.toPublic() } + document.end
         lines =
             (0 until pageStarts.lastIndex).flatMap { page ->
                 (pageStarts[page] until pageStarts[page + 1]).map {
                     val range = PositionRange(starts[it], starts[it + 1])
-                    LayoutLine(page, starts[it].block, range, tables.lines[it].rect.toPublic())
+                    LayoutLine(page, starts[it].block, range, lists.lines[it].rect.toPublic())
                 }
             }
         images =
-            tables.images.map {
-                val image = document.blocks[it.block.toInt()] as Block.Image
-                PlacedImage(image, it.block.toInt(), it.line.toInt(), it.rect.toPublic())
+            lists.images.map {
+                val image = document.blocks[it.id.toInt()] as Block.Image
+                PlacedImage(image, it.position.toPublic(), it.line.toInt(), it.rect.toPublic())
             }
-        missingCharacters = tables.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
-        isBlank = tables.isBlank
-        drawing = Drawing.of(native, tables, font.androidFont)
-        drawing.runs.forEach { font.ink.reserve(it.glyphs.ids) }
+        missingCharacters = lists.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
+        isBlank = lists.isBlank
+        drawing = Drawing.of(native, lists, font.faces)
+        drawing.runs.forEach { it.face.ink.reserve(it.glyphs.ids) }
+
+        val tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
+        val bottoms = FloatArray(lines.size) { lines[it].rect.bottom }
+        for (shape in drawing.shapes) {
+            tops[shape.line] = minOf(tops[shape.line], shape.rect.top)
+            bottoms[shape.line] = maxOf(bottoms[shape.line], shape.rect.bottom)
+        }
+        for (line in 1 until lines.size) {
+            bottoms[line] = maxOf(bottoms[line], bottoms[line - 1])
+            tops[lines.size - 1 - line] = minOf(tops[lines.size - 1 - line], tops[lines.size - line])
+        }
+        topsFrom = tops
+        bottomsUntil = bottoms
     }
 
     /** The number of pages, which is 1 for a continuous frame with a line and 0 without lines. */
@@ -96,19 +115,23 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns the lines of a continuous frame of which a part is between [top] and [bottom], or an empty range for
-     * pages. The annotation band is a part of its line. A line that only touches [top] or [bottom] is outside.
+     * pages. The annotation band and the underlines are parts of their line. A line that only touches [top] or
+     * [bottom] is outside.
      */
     fun linesBetween(top: Float, bottom: Float): IntRange {
         if (!frame.isContinuous || !(top < bottom)) {
             return IntRange.EMPTY
         }
-        val first = countOfFirstLines { it.rect.bottom <= top }
-        val end = countOfFirstLines { it.rect.top - annotationBandOf(it) < bottom }
+        val first = countOfFirstLines { bottomsUntil[it] <= top }
+        val end = countOfFirstLines { topsFrom[it] < bottom }
         return if (first < end) first until end else IntRange.EMPTY
     }
 
-    private fun annotationBandOf(line: LayoutLine) =
-        if (document.blocks[line.block] is Block.Image) 0f else metrics.annotationBand
+    /** Returns the size of the annotation band of [line], which is that of its largest character. */
+    private fun annotationBandOf(line: LayoutLine): Float = when {
+        document.blocks[line.block] is Block.Image -> 0f
+        else -> line.rect.height() * (metrics.annotationBand / metrics.characterBand)
+    }
 
     /**
      * Returns the last page that starts at [position] or before it, or the first page for a position before all
@@ -125,12 +148,19 @@ class DocumentLayout internal constructor(
             return null
         }
         val resolved = document.resolve(position)
-        return (countOfFirstLines { it.range.start <= resolved } - 1).coerceAtLeast(0)
+        return (countOfFirstLines { lines[it].range.start <= resolved } - 1).coerceAtLeast(0)
     }
 
     /** Returns the number of lines that match [predicate], which no line after another that does not match can do. */
-    private inline fun countOfFirstLines(crossinline predicate: (LayoutLine) -> Boolean): Int =
-        -lines.binarySearch { if (predicate(it)) -1 else 1 } - 1
+    private inline fun countOfFirstLines(predicate: (Int) -> Boolean): Int {
+        var count = 0
+        var end = lines.size
+        while (count < end) {
+            val middle = (count + end) ushr 1
+            if (predicate(middle)) count = middle + 1 else end = middle
+        }
+        return count
+    }
 
     /** Returns the position nearest to ([x], [y]) on [page], or null without such a page. */
     fun hitTest(page: Int, x: Float, y: Float): TextHit? {
@@ -139,7 +169,7 @@ class DocumentLayout internal constructor(
         }
         val hit = callNative { native.hitTest(page.toUInt(), x, y) } ?: return null
         val character = PositionRange(hit.characterStart.toPublic(), hit.characterEnd.toPublic())
-        return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.inside)
+        return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.isInside)
     }
 
     /** Returns a rectangle without an extent along the line at [position], or null without lines. */
@@ -163,11 +193,20 @@ class LayoutLine internal constructor(
     val page: Int,
     val block: Int,
     val range: PositionRange,
-    /** The rectangle of the characters or the image, without annotations. */
+    /**
+     * The rectangle of the characters or the image, without annotations. Across the line, it holds the largest character
+     * and one of the font size of the paragraph.
+     */
     val rect: RectF
 )
 
-class PlacedImage internal constructor(val image: Block.Image, val block: Int, val line: Int, val rect: RectF)
+class PlacedImage internal constructor(
+    val image: Block.Image,
+    /** The start of the block that is the image. */
+    val position: TextPosition,
+    val line: Int,
+    val rect: RectF
+)
 
 /** A character of the body or of a ruby. One of a ruby is at the start of its base. */
 class MissingCharacter internal constructor(val codePoint: Int, val position: TextPosition)

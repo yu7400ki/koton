@@ -1,20 +1,28 @@
 mod builder;
 mod places;
 mod query;
+mod strands;
 
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use self::builder::{COUNT_LIMIT, LayoutBuilder, check_count};
+use self::builder::{
+    BlockToPlace, COUNT_LIMIT, FigureToPlace, LayoutBuilder, ParagraphToPlace, check_count,
+};
 pub use self::query::{Hit, LineRect};
-use crate::document::{Block, Document, Image};
-use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind, Strand};
+pub(crate) use self::strands::Strand;
+use self::strands::Strands;
+use crate::document::{Block, Caption, Document, Image, Paragraph};
+use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
+use crate::font_set::FontSet;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, LayoutOptions, Metrics};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{LineFormat, TextStyle, compose_paragraph, line_segmenter};
+use crate::typeset::{
+    FontSizes, LayoutFonts, LineFormat, TextStyle, compose_paragraph, line_segmenter,
+};
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -30,8 +38,7 @@ struct LayoutInner {
     lines: Vec<PlacedLine>,
     /// The first line of each page, and the number of lines at the end.
     page_starts: Vec<usize>,
-    /// The strands that have a glyph.
-    strands: Vec<Strand>,
+    strands: Strands,
     characters: Vec<PlacedCharacter>,
     /// The shapes in the order of the lines.
     shapes: Vec<Shape>,
@@ -77,6 +84,56 @@ pub struct MissingCharacter {
     pub position: TextPosition,
 }
 
+fn is_caption(block: &Block, caption: Caption) -> bool {
+    matches!(block, Block::Paragraph(paragraph) if paragraph.caption() == Some(caption))
+}
+
+/// Returns the images of `blocks` with their indexes, each after the range of itself and its captions.
+fn figures(blocks: &[Block]) -> impl Iterator<Item = (Range<usize>, usize, &Image)> {
+    blocks.iter().enumerate().filter_map(|(index, block)| {
+        let Block::Image(image) = block else {
+            return None;
+        };
+        let before = blocks[..index].iter().rev();
+        let count_before = before
+            .take_while(|block| is_caption(block, Caption::OfNext))
+            .count();
+        let after = blocks[index + 1..].iter();
+        let count_after = after
+            .take_while(|block| is_caption(block, Caption::OfPrevious))
+            .count();
+        Some((index - count_before..index + 1 + count_after, index, image))
+    })
+}
+
+/// Returns the first error in the values of `paragraph`, which is the block at `index`, and in its
+/// names of `fonts`.
+fn check_paragraph(
+    paragraph: &Paragraph,
+    index: usize,
+    fonts: &LayoutFonts,
+) -> Result<(), LayoutError> {
+    let invalid_value = paragraph.invalid_value();
+    let mut names = paragraph.font_names();
+    let unknown_name = names.find(|(_, name)| !fonts.have_name(name));
+    match (invalid_value, unknown_name) {
+        (Some((offset, name, value)), unknown)
+            if unknown.is_none_or(|(unknown, _)| offset <= unknown) =>
+        {
+            Err(LayoutError::InvalidDocument {
+                position: TextPosition::new(index, offset),
+                name,
+                value,
+            })
+        }
+        (_, Some((offset, name))) => Err(LayoutError::UnknownFontName {
+            position: TextPosition::new(index, offset),
+            name: Arc::clone(name),
+        }),
+        _ => Ok(()),
+    }
+}
+
 impl fmt::Debug for Layout {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Layout")
@@ -91,34 +148,37 @@ impl fmt::Debug for Layout {
 impl Layout {
     /// Lays `document` out in `frame`.
     ///
-    /// Returns an error when a length of `options` or `frame` is not a finite positive number, when an
-    /// indent of a [`ParagraphFormat`] is not finite or less than 0, when a count of `frame` is 0, or
-    /// when the text or the result is [too large](LayoutError::TooLarge).
+    /// Returns an error when a length of `options` or `frame`, a `scale`, a `line_height_ratio`, or the
+    /// scale of a Latin font is not a finite positive number, when an indent of a [`ParagraphFormat`] is
+    /// not finite or less than 0, when a count of `frame` is 0, when `fonts` do not have the name of a
+    /// font in the document, or when the text or the result is [too large](LayoutError::TooLarge).
     ///
     /// [`ParagraphFormat`]: crate::ParagraphFormat
     pub fn new(
         document: &Document,
-        font: &Font,
+        fonts: impl Into<FontSet>,
         options: &LayoutOptions,
         frame: Frame,
     ) -> Result<Self, LayoutError> {
-        Self::with_count_limit(document, font, options, frame, COUNT_LIMIT)
+        Self::with_count_limit(document, &fonts.into(), options, frame, COUNT_LIMIT)
     }
 
     /// Lays `document` out unless it has more than `count_limit` bytes, lines, or glyphs.
     fn with_count_limit(
         document: &Document,
-        font: &Font,
+        fonts: &FontSet,
         options: &LayoutOptions,
         frame: Frame,
         count_limit: usize,
     ) -> Result<Self, LayoutError> {
-        let metrics = Metrics::new(font, options)?;
+        let metrics = Metrics::of_body(fonts.body(), options)?;
         frame.validate()?;
+        fonts.validate()?;
+        let layout_fonts = LayoutFonts::new(fonts);
         let mut byte_count = 0usize;
-        for block in document.blocks() {
+        for (index, block) in document.blocks().iter().enumerate() {
             if let Block::Paragraph(paragraph) = block {
-                paragraph.format().validate()?;
+                check_paragraph(paragraph, index, &layout_fonts)?;
                 byte_count = byte_count.saturating_add(paragraph.as_str().len());
                 for run in paragraph.runs() {
                     let ruby = run.decoration.ruby.as_ref();
@@ -131,35 +191,81 @@ impl Layout {
 
         let room = frame.line_room(options);
         let measure = frame.measure(room, &metrics);
-        let style = TextStyle {
-            font,
-            font_size: metrics.font_size,
-            mode: frame.writing_mode(),
-            has_ligatures: true,
-        };
+        let sizes = FontSizes::new(metrics.font_size, frame.largest_size(measure, &metrics));
         let segmenter = line_segmenter();
         let blocks = document.blocks();
         let last_content = blocks
             .iter()
             .rposition(|block| !matches!(block, Block::PageBreak));
+        let compose = |index: usize, paragraph: &Paragraph, has_figure: bool| {
+            let mut format = paragraph.format().clone();
+            if has_figure {
+                format.line_span = None;
+            }
+            let alignment = options.line_alignment(format.alignment, room);
+            let font_size = sizes.scaled(sizes.body, format.scale);
+            let style = TextStyle {
+                font: fonts.body(),
+                fonts: layout_fonts.unnamed().with_name(format.font.as_deref()),
+                sizes,
+                font_size,
+                mode: frame.writing_mode(),
+                has_ligatures: true,
+            };
+            let line_format = LineFormat::new(&format, measure, font_size, alignment);
+            ParagraphToPlace {
+                block: index,
+                composed: compose_paragraph(style, paragraph, line_format, segmenter),
+                metrics: metrics.of_paragraph(fonts.body(), &format, font_size),
+                format,
+                is_heading: paragraph.heading().is_some()
+                    && paragraph.run_in_heading_end().is_none(),
+            }
+        };
+        let compose_captions = |indexes: Range<usize>| {
+            let captions = indexes.filter_map(|index| match &blocks[index] {
+                Block::Paragraph(paragraph) => Some(compose(index, paragraph, true)),
+                Block::Image(_) | Block::PageBreak => None,
+            });
+            captions.collect()
+        };
         let mut builder = LayoutBuilder::new(frame, metrics, room);
-        for (index, block) in blocks.iter().enumerate() {
+        let mut next = 0;
+        let mut figures = figures(blocks).peekable();
+        while let Some(block) = blocks.get(next) {
+            if let Some((range, index, image)) = figures.next_if(|(range, ..)| range.start == next)
+            {
+                next = range.end;
+                builder.push(BlockToPlace::Figure(FigureToPlace {
+                    block: index,
+                    image,
+                    captions_before: compose_captions(range.start..index),
+                    captions_after: compose_captions(index + 1..range.end),
+                    is_before_image: matches!(blocks.get(range.end), Some(Block::Image(_))),
+                    is_last: last_content.is_some_and(|last| range.contains(&last)),
+                }));
+                check_count(builder.count(), count_limit)?;
+                continue;
+            }
             match block {
                 Block::Paragraph(paragraph) => {
-                    let format = paragraph.format();
-                    let alignment = options.line_alignment(format.alignment, room);
-                    let line_format = LineFormat::new(format, measure, alignment);
-                    let composed = compose_paragraph(style, paragraph, line_format, segmenter);
-                    builder.push_paragraph(index, composed, format);
+                    builder.push(BlockToPlace::Paragraph(compose(next, paragraph, false)));
                 }
-                Block::Image(image) => {
-                    builder.push_image(index, image, last_content == Some(index));
+                // An image is a figure.
+                Block::Image(_) => {}
+                Block::PageBreak => {
+                    builder.end_text();
+                    check_count(builder.count(), count_limit)?;
+                    builder.end_page();
                 }
-                Block::PageBreak => builder.end_page(),
             }
+            next += 1;
             check_count(builder.count(), count_limit)?;
         }
-        Ok(Self(Arc::new(builder.finish(document, font, options))))
+        builder.end_text();
+        check_count(builder.count(), count_limit)?;
+        let fonts = layout_fonts.into_fonts();
+        Ok(Self(Arc::new(builder.finish(document, fonts, options))))
     }
 
     /// Returns the document that is laid out.
@@ -182,7 +288,8 @@ impl Layout {
         self.0.metrics
     }
 
-    /// Returns the fonts that [`GlyphRun::font_index`] refers to.
+    /// Returns the fonts that [`GlyphRun::font_index`] refers to: the body, the Latin font, and the
+    /// fallbacks of the [`FontSet`], and those of each name in the order of the names.
     pub fn fonts(&self) -> &[Font] {
         &self.0.fonts
     }
@@ -195,7 +302,7 @@ impl Layout {
 
     /// Returns whether there is no glyph, shape, or image to draw.
     pub fn is_blank(&self) -> bool {
-        self.0.strands.is_empty() && self.0.shapes.is_empty() && self.0.images.is_empty()
+        self.0.strands.all().is_empty() && self.0.shapes.is_empty() && self.0.images.is_empty()
     }
 
     /// Returns the number of pages, which is 1 for a continuous frame with a line and 0 without lines.
@@ -244,11 +351,12 @@ impl Layout {
     pub fn glyph_runs(&self) -> impl ExactSizeIterator<Item = GlyphRun<'_>> + '_ {
         self.0
             .strands
+            .all()
             .iter()
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
     }
 
-    /// Returns the shapes that stand in for glyphs, in the order of the lines.
+    /// Returns the underlines and the shapes that stand in for glyphs, in the order of the lines.
     pub fn shapes(&self) -> impl ExactSizeIterator<Item = Shape> + '_ {
         self.0.shapes.iter().copied()
     }
@@ -319,9 +427,8 @@ impl Layout {
         let glyph_lines = lines.clone();
         self.0
             .strands
-            .iter()
+            .of_lines(lines.clone())
             .map(move |strand| GlyphRun::new(self, strand, glyph_lines.clone()))
-            .filter(|run| !run.glyph_range().is_empty())
             .map(Item::Glyphs)
             .chain(self.shapes_of_lines(lines.clone()).map(Item::Shape))
             .chain(self.images_of_lines(lines).map(Item::Image))
@@ -406,7 +513,8 @@ impl<'a> Line<'a> {
         self.layout.range_of_lines(self.index..self.index + 1)
     }
 
-    /// Returns the rectangle of the characters or the image, without annotations.
+    /// Returns the rectangle of the characters or the image, without annotations. Across the line, it
+    /// holds the largest character and one of the font size of the paragraph.
     pub fn rect(&self) -> Rect {
         self.placed().rect
     }
@@ -421,29 +529,55 @@ impl<'a> Line<'a> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LayoutError {
-    /// The length is not finite, is negative, or is 0 where a length has to be positive.
-    InvalidLength {
-        /// The name of the argument or the field, such as `font_size`.
+    /// A length, a scale, or a count of the options, the frame, or the fonts is not finite, is negative,
+    /// or is 0 where it has to be positive.
+    InvalidOption {
+        /// The name of the argument, such as `font_size`.
         name: &'static str,
-        /// The length that was given.
+        /// The value that was given.
         value: f32,
     },
-    /// The count is 0.
-    InvalidCount {
-        /// The name of the argument, such as `characters`.
+    /// A length or a scale in the document is not finite, is negative, or is 0 where it has to be
+    /// positive.
+    InvalidDocument {
+        /// The start of the text or the block that has the value.
+        position: TextPosition,
+        /// The name of the field, such as `first_indent`.
         name: &'static str,
+        /// The value that was given.
+        value: f32,
     },
-    /// The text or the result has more than `i32::MAX` bytes, lines, or glyphs.
+    /// The document names a font that the fonts do not have.
+    UnknownFontName {
+        /// The start of the text that has the name.
+        position: TextPosition,
+        /// The name in the document.
+        name: Arc<str>,
+    },
+    /// The text or the result has more than `i32::MAX` bytes, lines, or glyphs. The places of lines that
+    /// are left empty count as well.
     TooLarge,
 }
 
 impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidLength { name, value } => {
-                write!(f, "`{name}` cannot be {value}")
-            }
-            Self::InvalidCount { name } => write!(f, "`{name}` is 0"),
+            Self::InvalidOption { name, value } => write!(f, "`{name}` cannot be {value}"),
+            Self::InvalidDocument {
+                position: TextPosition { block, offset },
+                name,
+                value,
+            } => write!(
+                f,
+                "`{name}` cannot be {value} at byte {offset} of block {block}"
+            ),
+            Self::UnknownFontName {
+                position: TextPosition { block, offset },
+                name,
+            } => write!(
+                f,
+                "the font {name:?} at byte {offset} of block {block} is unknown"
+            ),
             Self::TooLarge => f.write_str("the document is too large"),
         }
     }

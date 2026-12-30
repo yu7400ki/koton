@@ -155,7 +155,9 @@ private val KotonException.Reason.message: Int
         KotonException.Reason.FontNotFound -> R.string.koton_compose_font_not_found
         KotonException.Reason.FontUnreadable -> R.string.koton_compose_font_unreadable
         KotonException.Reason.FontUnsupported -> R.string.koton_compose_font_unsupported
-        KotonException.Reason.InvalidOptions -> R.string.koton_compose_invalid_options
+        KotonException.Reason.InvalidOption -> R.string.koton_compose_invalid_option
+        KotonException.Reason.InvalidDocument -> R.string.koton_compose_invalid_document
+        KotonException.Reason.UnknownFontName -> R.string.koton_compose_unknown_font_name
         KotonException.Reason.TooLarge -> R.string.koton_compose_too_large
         KotonException.Reason.NativeLibraryMissing -> R.string.koton_compose_native_library_missing
         KotonException.Reason.Internal -> R.string.koton_compose_internal

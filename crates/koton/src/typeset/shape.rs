@@ -251,15 +251,23 @@ pub(super) fn shape_run(
     shape_with_features(font, text, font_size, shaping, &features)
 }
 
-/// Shapes `text`, whose characters share one em of a vertical line, and returns its width. Digits
-/// have their narrow glyphs.
-pub(super) fn shape_group(font: &ShapingFont, text: &str, font_size: f32) -> (f32, Vec<RunGlyph>) {
+/// Shapes `text`, whose characters share one em of a vertical line, in the forms of `script`, and
+/// returns its width. Digits have their narrow glyphs.
+pub(super) fn shape_group(
+    font: &ShapingFont,
+    text: &str,
+    font_size: f32,
+    script: ShapingScript,
+) -> (f32, Vec<RunGlyph>) {
     let features = if text.chars().all(|character| character.is_ascii_digit()) {
         vec![Feature::new(Tag::new(b"hwid"), 1, ..)]
     } else {
         Vec::new()
     };
-    let shaping = Shaping::japanese(Direction::LeftToRight);
+    let shaping = Shaping {
+        script,
+        ..Shaping::japanese(Direction::LeftToRight)
+    };
     let glyphs = shape_with_features(font, text, font_size, shaping, &features);
     (glyphs.iter().map(|glyph| glyph.advance).sum(), glyphs)
 }

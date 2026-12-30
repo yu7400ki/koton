@@ -5,7 +5,9 @@
     <string name="koton_compose_font_not_found">The font was not found.</string>
     <string name="koton_compose_font_unreadable">The font cannot be read.</string>
     <string name="koton_compose_font_unsupported">The text cannot be shown in this font.</string>
-    <string name="koton_compose_invalid_options">The text cannot be shown with these settings.</string>
+    <string name="koton_compose_invalid_option">The text cannot be shown with these settings.</string>
+    <string name="koton_compose_invalid_document">The text has an error and cannot be shown.</string>
+    <string name="koton_compose_unknown_font_name">A font that the text needs is missing.</string>
     <string name="koton_compose_too_large">The text is too long to be shown.</string>
     <string name="koton_compose_native_library_missing">This app cannot show the text on this device.</string>
     <string name="koton_compose_internal">The text cannot be shown.</string>

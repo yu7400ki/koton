@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,10 +17,32 @@ class PlacesTest {
     private val options = LayoutOptions(fontSize = 20f, lineHeight = 34f)
 
     /** The layouts of the document that the tests of Rust have recorded, with the recorded places. */
-    private val recorded: List<Pair<DocumentLayout, JSONObject>> by lazy {
-        val table = JSONObject(testTable("places.json"))
+    private val recorded: List<Pair<DocumentLayout, JSONObject>> by lazy { layoutsOf(table) }
+
+    /** The same of a document with headings, captions, formats, and all decorations. */
+    private val formatted by lazy { layoutsOf(table.getJSONObject("formats")) }
+
+    private val table get() = JSONObject(testTable("places.json"))
+
+    /** The same of a document with several fonts, for which a set has a font in each place. */
+    private val inFonts by lazy {
+        val fonts = table.getJSONObject("fonts")
+        layoutsOf(fonts.getJSONObject("document"), LoadedFont.load(fontsOf(fonts.getJSONObject("set"))))
+    }
+
+    private fun fontsOf(set: JSONObject): FontSet = FontSet(
+        body = sourceOf(set.getString("body")),
+        latin = if (set.isNull("latin")) null else sourceOf(set.getString("latin")),
+        latinScale = if (set.isNull("latinScale")) null else set.getDouble("latinScale").toFloat(),
+        fallbacks = set.getJSONArray("fallbacks").let { names -> List(names.length()) { sourceOf(names.getString(it)) } },
+        named = set.getJSONArray("named").arrays().associate { it.getString(0) to fontsOf(it.getJSONObject(1)) },
+    )
+
+    private fun sourceOf(name: String) = FontSource.of(testFont(name))
+
+    private fun layoutsOf(table: JSONObject, font: LoadedFont = this.font): List<Pair<DocumentLayout, JSONObject>> {
         val document = documentOf(table.getJSONArray("blocks").objects())
-        table.getJSONArray("layouts").objects().map {
+        return table.getJSONArray("layouts").objects().map {
             font.layOut(document, options, frameOf(it.getJSONArray("frame"))) to it
         }
     }
@@ -34,7 +57,7 @@ class PlacesTest {
                 paragraph {
                     for ((index, run) in runs.withIndex()) {
                         val base = paragraph.text.substring(if (index == 0) 0 else ends[index - 1], ends[index])
-                        decorated(run.emphasis) { ruby(base, run.ruby?.text.orEmpty()) }
+                        decorated(emphasis = run.emphasis) { ruby(base, run.ruby?.text.orEmpty()) }
                     }
                 }
             }
@@ -122,17 +145,33 @@ class PlacesTest {
             val layout = font.layOut(document, options, LayoutFrame.grid(WritingMode.VerticalRl, 7, 20))
 
             assertEquals("$values", case.getJSONArray("lines").numbers(), layout.lines.map { it.range.start.offset.toFloat() })
-            assertSameNumbers(case.rows("glyphs"), layout.drawing.runs.flatMap { it.origins() })
+            assertSameNumbers(case.rows("glyphs"), layout.origins())
         }
     }
 
-    /** Returns the id, whether it is sideways, and the place on the page of each glyph. */
-    private fun GlyphRun.origins(): List<List<Number>> =
+    @Test
+    fun formattedParagraphsAndSeveralFontsAreThoseOfRust() {
+        for ((layout, places) in formatted + inFonts) {
+            val lines = layout.lines.map { listOf<Number>(it.page) + it.range.start.numbers() + it.rect.numbers() }
+            val shapes = layout.drawing.shapes.map { listOf<Number>(it.line) + it.rect.numbers() }
+
+            assertSameNumbers(places.rows("lines"), lines)
+            assertSameNumbers(places.rows("shapes"), shapes)
+            assertSameNumbers(places.rows("glyphs"), layout.origins())
+        }
+    }
+
+    /** Returns the id, whether it is sideways, the size, the place on the page, and the index of the font of each glyph. */
+    private fun DocumentLayout.origins(): List<List<Number>> = drawing.runs.flatMap { run ->
+        val glyphs = run.glyphs
+        val face = font.faces.indexOf(run.face)
         glyphs.ids.indices.map {
             val x = glyphs.positions[it * 2]
             val y = glyphs.positions[it * 2 + 1]
-            if (isSideways) listOf(glyphs.ids[it], 1, 0f - y, x) else listOf(glyphs.ids[it], 0, x, y)
+            val place = if (run.isSideways) listOf(1, run.size, 0f - y, x) else listOf(0, run.size, x, y)
+            listOf(glyphs.ids[it]) + place + face
         }
+    }
 
     @Test
     fun positionsBeforeAndAfterTheDocumentHaveCarets() {
@@ -163,6 +202,19 @@ class PlacesTest {
     }
 
     @Test
+    fun anImageIsPlacedAtItsBlock() {
+        for ((layout, _) in recorded) {
+            val placed = layout.images.single()
+            val line = layout.lines[placed.line]
+
+            assertEquals(TextPosition(1, 0), placed.position)
+            assertSame(layout.document.blocks[1], placed.image)
+            assertEquals(placed.position, line.range.start)
+            assertEquals(line.rect, placed.rect)
+        }
+    }
+
+    @Test
     fun onlyTheLinesOfAContinuousFrameAreBetweenTwoHeights() {
         for ((layout, _) in recorded) {
             val expected = if (layout.pageCount == 1) layout.lines.indices else IntRange.EMPTY
@@ -172,25 +224,28 @@ class PlacesTest {
 
     @Test
     fun linesBetweenHaveAPartThere() {
-        val layout = recorded.map { it.first }.single { it.pageCount == 1 }
-        // The recorded image takes the place of a line without annotations.
-        val tops =
-            layout.lines.map {
-                val isImage = layout.document.blocks[it.block] is Block.Image
-                it.rect.top - if (isImage) 0f else layout.metrics.annotationBand
-            }
-        val bottoms = layout.lines.map { it.rect.bottom }
-        val places = (tops + bottoms).flatMap { listOf(it - 0.5f, it, it + 0.5f) }.sorted()
+        for (layout in (recorded + formatted + inFonts).map { it.first }.filter { it.pageCount == 1 }) {
+            // The recorded image takes the place of a line without annotations.
+            val tops =
+                layout.lines.map {
+                    val isImage = layout.document.blocks[it.block] is Block.Image
+                    val scale = it.rect.height() / layout.metrics.characterBand
+                    it.rect.top - if (isImage) 0f else layout.metrics.annotationBand * scale
+                }
+            val underlines = layout.drawing.shapes.filter { it.isUnderline }.associate { it.line to it.rect.bottom }
+            val bottoms = layout.lines.mapIndexed { line, it -> underlines[line] ?: it.rect.bottom }
+            val places = (tops + bottoms).flatMap { listOf(it - 0.25f, it, it + 0.25f) }.sorted()
 
-        for (top in places) {
-            for (bottom in places) {
-                val expected = layout.lines.indices.filter { top < bottom && tops[it] < bottom && bottoms[it] > top }
-                assertEquals("$top to $bottom", expected, layout.linesBetween(top, bottom).toList())
+            for (top in places) {
+                for (bottom in places) {
+                    val expected = layout.lines.indices.filter { top < bottom && tops[it] < bottom && bottoms[it] > top }
+                    assertEquals("$top to $bottom", expected, layout.linesBetween(top, bottom).toList())
+                }
             }
+            assertTrue(layout.linesBetween(Float.NaN, 100f).isEmpty())
+            assertTrue(layout.linesBetween(0f, Float.NaN).isEmpty())
+            assertTrue(layout.linesBetween(layout.pageHeight, Float.POSITIVE_INFINITY).isEmpty())
         }
-        assertTrue(layout.linesBetween(Float.NaN, 100f).isEmpty())
-        assertTrue(layout.linesBetween(0f, Float.NaN).isEmpty())
-        assertTrue(layout.linesBetween(layout.pageHeight, Float.POSITIVE_INFINITY).isEmpty())
     }
 
     @Test
@@ -211,17 +266,68 @@ class PlacesTest {
         buildDocument {
             for (block in blocks) {
                 when {
-                    block.has("runs") -> paragraph { block.getJSONArray("runs").arrays().forEach { append(it) } }
+                    block.has("runs") -> paragraphOf(block)
                     block.has("image") -> block.getJSONArray("image").numbers().let { (x, y) -> image("a", x, y) }
                     else -> pageBreak()
                 }
             }
         }
 
-    private fun ParagraphBuilder.append(run: JSONArray) {
-        val emphasis = if (run.getBoolean(2)) EmphasisMark.Standard else null
-        decorated(emphasis) { ruby(run.getString(0), if (run.isNull(1)) "" else run.getString(1)) }
+    /** Appends the paragraph that Rust has written, whose heading and caption are null when it has none. */
+    private fun BlocksBuilder.paragraphOf(block: JSONObject) {
+        val values = block.getJSONArray("format")
+        val format =
+            ParagraphFormat(
+                font = values.name(10),
+                scale = values.float(0) ?: 1f,
+                lineHeightRatio = values.float(1),
+                lineSpan = values.float(2)?.toInt(),
+                indent = values.float(3) ?: 0f,
+                endIndent = values.float(4) ?: 0f,
+                firstIndent = values.float(5) ?: 0f,
+                restIndent = values.float(6) ?: 0f,
+                alignment = values.name(7)?.let(TextAlignment::valueOf),
+                linesBefore = values.getInt(8),
+                linesAfter = values.getInt(9),
+            )
+        val heading = block.optJSONArray("heading")
+        val runs = block.getJSONArray("runs").arrays()
+        val isWholeHeading = heading != null && heading.getInt(1) == runs.sumOf { it.getString(0).length }
+        val build: ParagraphBuilder.() -> Unit = {
+            var units = 0
+            for (run in runs) {
+                append(run)
+                units += run.getString(0).length
+                if (!isWholeHeading && units == heading?.getInt(1)) {
+                    runInHeading(heading.getInt(0))
+                }
+            }
+        }
+        when {
+            isWholeHeading -> heading(heading.getInt(0), format, build)
+            block.isNull("caption") -> paragraph(format, build)
+            else -> caption(Caption.valueOf(block.getString("caption")), format, build)
+        }
     }
+
+    private fun ParagraphBuilder.append(run: JSONArray) = decorated(
+        font = run.name(6),
+        scale = run.float(2),
+        emphasis = run.name(3)?.let(Emphasis::valueOf),
+        underline = run.name(4)?.let(Underline::valueOf),
+        orientation = run.name(5)?.let(TextOrientation::valueOf),
+    ) {
+        val parts = run.optJSONArray(1)
+        if (parts == null) {
+            ruby(run.getString(0), run.name(1).orEmpty())
+        } else {
+            ruby(*parts.arrays().map { it.getString(0) to it.getString(1) }.toTypedArray())
+        }
+    }
+
+    private fun JSONArray.float(index: Int): Float? = if (isNull(index)) null else getDouble(index).toFloat()
+
+    private fun JSONArray.name(index: Int): String? = if (isNull(index)) null else getString(index)
 
     private fun frameOf(frame: JSONArray): LayoutFrame {
         val characters = frame.getInt(1)

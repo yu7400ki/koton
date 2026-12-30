@@ -11,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
-import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.pager.ReaderPageScope
@@ -64,7 +64,7 @@ import me.yu7400ki.koton.pager.TapZones
 @Composable
 public fun DocumentReader(
     document: Document,
-    font: FontSource,
+    font: FontSpec,
     modifier: Modifier = Modifier,
     state: DocumentReaderState = rememberDocumentReaderState(document.contentKey),
     style: ReaderStyle = ReaderStyle.Default,
@@ -144,7 +144,7 @@ public fun DocumentReader(
 @Composable
 public fun DocumentReader(
     text: String,
-    font: FontSource,
+    font: FontSpec,
     modifier: Modifier = Modifier,
     style: ReaderStyle = ReaderStyle.Default,
     colors: ReaderColors = ReaderDefaults.colors()

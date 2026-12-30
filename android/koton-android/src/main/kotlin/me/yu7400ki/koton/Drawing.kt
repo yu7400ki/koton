@@ -1,39 +1,51 @@
 package me.yu7400ki.koton
 
 import android.graphics.RectF
-import android.graphics.fonts.Font
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import me.yu7400ki.koton.ffi.FfiGlyphOrientation
 import me.yu7400ki.koton.ffi.FfiLayout
-import me.yu7400ki.koton.ffi.FfiOrientation
+import me.yu7400ki.koton.ffi.FfiLists
 import me.yu7400ki.koton.ffi.FfiRole
-import me.yu7400ki.koton.ffi.FfiTables
 
 /** The glyphs and shapes of a layout in the form in which a canvas draws them. */
 internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
     companion object {
-        fun of(layout: FfiLayout, tables: FfiTables, font: Font): Drawing {
-            val lineCount = tables.lines.size
+        fun of(layout: FfiLayout, lists: FfiLists, faces: List<FontFace>): Drawing {
+            val lineCount = lists.lines.size
             return Drawing(
                 runs =
-                    Array(tables.runs.size) {
-                        val run = tables.runs[it]
+                    Array(lists.runs.size) {
+                        val run = lists.runs[it]
                         GlyphRun(
-                            font = font,
+                            face = faces[run.fontIndex.toInt()],
                             size = run.size,
-                            isAnnotation = run.role != FfiRole.BODY,
-                            isSideways = run.orientation == FfiOrientation.SIDEWAYS,
+                            isAnnotation = run.role.isAnnotation,
+                            isSideways = run.orientation == FfiGlyphOrientation.SIDEWAYS,
                             glyphs =
                                 layout.copyGlyphs(it, run.glyphCount.toInt(), lineCount).withoutThoseBeyondCanvas()
                         )
                     },
                 shapes =
-                    Array(tables.shapes.size) {
-                        val shape = tables.shapes[it]
-                        Shape(shape.isEllipse, shape.role != FfiRole.BODY, shape.line.toInt(), shape.rect.toPublic())
+                    Array(lists.shapes.size) {
+                        val shape = lists.shapes[it]
+                        Shape(
+                            isEllipse = shape.isEllipse,
+                            isAnnotation = shape.role.isAnnotation,
+                            isUnderline = shape.role == FfiRole.UNDERLINE,
+                            line = shape.line.toInt(),
+                            rect = shape.rect.toPublic()
+                        )
                     }
             )
         }
+
+        private val FfiRole.isAnnotation: Boolean
+            get() =
+                when (this) {
+                    FfiRole.RUBY, FfiRole.EMPHASIS -> true
+                    FfiRole.BODY, FfiRole.UNDERLINE -> false
+                }
 
         private fun FfiLayout.copyGlyphs(run: Int, count: Int, lineCount: Int): Glyphs {
             val ids = allocate(count * Int.SIZE_BYTES)
@@ -53,7 +65,7 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
 
 /** Glyphs that a canvas can draw at once. */
 internal class GlyphRun(
-    val font: Font,
+    val face: FontFace,
     val size: Float,
     val isAnnotation: Boolean,
     val isSideways: Boolean,
@@ -86,5 +98,11 @@ internal class Glyphs(val ids: IntArray, val positions: FloatArray, val lineStar
     private fun isDrawable(id: Int) = id ushr 16 == 0
 }
 
-/** A filled rectangle or ellipse in place of a glyph. */
-internal class Shape(val isEllipse: Boolean, val isAnnotation: Boolean, val line: Int, val rect: RectF)
+/** A filled rectangle or ellipse, which is an underline or in place of a glyph. */
+internal class Shape(
+    val isEllipse: Boolean,
+    val isAnnotation: Boolean,
+    val isUnderline: Boolean,
+    val line: Int,
+    val rect: RectF
+)

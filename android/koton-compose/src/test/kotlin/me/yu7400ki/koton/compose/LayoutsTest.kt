@@ -6,7 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import me.yu7400ki.koton.Document
-import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.LayoutFrame
 import me.yu7400ki.koton.LayoutOptions
@@ -22,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LayoutsTest {
     private val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val loaded = mutableListOf<FontSource>()
+    private val loaded = mutableListOf<FontSpec>()
     private val layouts =
         Layouts(dispatcher) {
             loaded += it

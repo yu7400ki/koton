@@ -211,6 +211,15 @@ HALF_WIDTH_DIGITS = (
     + "".join(f"sub digit{digit} by digit{digit}.half;" for digit in range(10))
     + "} hwid;"
 )
+# In Japanese text, `3` has the glyph of `0`.
+JAPANESE_DIGIT = """
+languagesystem latn dflt;
+languagesystem kana dflt;
+feature ccmp {
+    script kana;
+    sub digit3 by digit0;
+} ccmp;
+"""
 NEGATIVE_ADVANCE = "feature kern { pos A <0 0 -1200 0>; } kern;"
 BOX_SUBSTITUTION = """
 feature ccmp {
@@ -480,6 +489,55 @@ def build_all_minimal() -> None:
         ),
         "wide-ids": build_wide_ids(),
         "hinted": build_hinted(),
+        # The fonts of a set. The capitals of each have another height, and its line another center.
+        "capitals": build_minimal(
+            "capitals",
+            added={0x0048: "H", 0x00E9: "eacute"},
+            changed={"H": (700, (50, 0, 650, 700)), "eacute": (500, (50, 0, 450, 700))},
+        ),
+        "latin": build_minimal(
+            "latin",
+            without=tuple(code for code in CHARACTERS if code > 0x7E),
+            added={0x0048: "H"},
+            changed={
+                "H": (600, (50, 0, 550, 600)),
+                "A": (640, (20, 0, 620, 600)),
+                "a": (400, (50, 0, 350, 400)),
+                "space": (200, None),
+            },
+            features=(),
+            vertical_metrics=False,
+            line=(750, -250),
+        ),
+        "symbols": build_minimal(
+            "symbols",
+            without=tuple(CHARACTERS),
+            added={
+                0x0048: "H",
+                0x00E9: "eacute",
+                0x266A: "note",
+                0x338F: "kilogram",
+                0x6D77: "umi.kan",
+            },
+            changed={
+                "H": (500, (50, 0, 450, 500)),
+                "eacute": (440, (50, 0, 390, 500)),
+                "note": (EM, (300, 0, 700, 600)),
+                "kilogram": (EM, (50, 0, 950, 600)),
+                "umi.kan": (EM, (50, -150, 950, 750)),
+            },
+            features=(),
+            line=(800, -200),
+        ),
+        "narrow-digits": build_minimal(
+            "narrow-digits",
+            without=(0x0032,),
+            changed={f"digit{digit}": (400, (50, 0, 350, 600)) for digit in range(10)},
+            features=(JAPANESE_DIGIT,),
+        ),
+        "no-digit-one": build_minimal("no-digit-one", without=(0x0031,), features=()),
+        "no-question": build_minimal("no-question", without=(0x003F,)),
+        "no-exclamation": build_minimal("no-exclamation", without=(0x0021,)),
         "variable": build_weights(),
         "cff": with_cff(build_minimal("cff"), "cff"),
         "no-origins": with_cff(build_minimal("no-origins"), "no-origins", vertical_origins=False),

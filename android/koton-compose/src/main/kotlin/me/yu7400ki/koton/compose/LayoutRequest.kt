@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
-import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.LayoutFrame
 import me.yu7400ki.koton.LayoutOptions
 import me.yu7400ki.koton.TextAlignment
@@ -14,7 +14,7 @@ import me.yu7400ki.koton.WritingMode
 /** What a layout depends on. Equal conditions have the same layout. */
 internal data class Conditions(
     val document: Document,
-    val font: FontSource,
+    val font: FontSpec,
     val mode: ReaderMode,
     val options: LayoutOptions,
     val frame: LayoutFrame
@@ -33,7 +33,7 @@ internal data class ReaderArea(
 /** What the app and the screen ask a reader to show. */
 internal class ReaderInput(
     val document: Document,
-    private val font: FontSource,
+    private val font: FontSpec,
     private val style: ReaderStyle,
     private val policy: ReaderFramePolicy,
     val area: ReaderArea,

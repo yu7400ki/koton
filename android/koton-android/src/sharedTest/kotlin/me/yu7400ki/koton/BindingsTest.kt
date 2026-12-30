@@ -3,17 +3,22 @@ package me.yu7400ki.koton
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import me.yu7400ki.koton.ffi.FfiAdjustment
+import me.yu7400ki.koton.ffi.FfiLineAdjustment
 import me.yu7400ki.koton.ffi.FfiAlignment
 import me.yu7400ki.koton.ffi.FfiBlock
+import me.yu7400ki.koton.ffi.FfiCaption
 import me.yu7400ki.koton.ffi.FfiEmphasis
 import me.yu7400ki.koton.ffi.FfiFont
+import me.yu7400ki.koton.ffi.FfiFonts
 import me.yu7400ki.koton.ffi.FfiFrame
 import me.yu7400ki.koton.ffi.FfiLayout
 import me.yu7400ki.koton.ffi.FfiOptions
+import me.yu7400ki.koton.ffi.FfiParagraph
+import me.yu7400ki.koton.ffi.FfiParagraphFormat
 import me.yu7400ki.koton.ffi.FfiRun
 import me.yu7400ki.koton.ffi.FfiSubstitution
 import me.yu7400ki.koton.ffi.FfiTextOrientation
+import me.yu7400ki.koton.ffi.FfiUnderline
 import me.yu7400ki.koton.ffi.FfiWritingMode
 import me.yu7400ki.koton.ffi.InternalException
 import org.junit.Assert.assertEquals
@@ -25,19 +30,22 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BindingsTest {
     private val layout by lazy {
-        val block = FfiBlock.Paragraph(listOf(FfiRun("一一一", null, null, null)))
+        val run = FfiRun("一一一", null, 1f, emptyList(), null, null, null)
+        val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, 0u, 0u)
+        val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), null, null, format))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
-        val options = FfiOptions(20f, 34f, FfiAlignment.JUSTIFY, FfiAdjustment.LEAST_CHANGE, true)
-        FfiLayout(FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList()), listOf(block), options, frame)
+        val options = FfiOptions(20f, 34f, FfiAlignment.JUSTIFY, FfiLineAdjustment.LEAST_CHANGE, true)
+        val font = FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList())
+        FfiLayout(listOf(block), FfiFonts(font, null, null, emptyList(), emptyList()), options, frame)
     }
 
     @Test
     fun copiesGlyphsIntoTheBuffers() {
-        val run = layout.tables().runs.single()
+        val run = layout.lists().runs.single()
         val count = run.glyphCount.toInt()
         val ids = direct(count * 4)
         val positions = direct(count * 8)
-        val lineStarts = direct((layout.tables().lines.size + 1) * 4)
+        val lineStarts = direct((layout.lists().lines.size + 1) * 4)
 
         layout.copyGlyphs(0u, ids, positions, lineStarts)
 
@@ -60,9 +68,11 @@ class BindingsTest {
     fun theValuesHaveTheNamesOfThoseOfRust() {
         assertSameNames(FfiWritingMode.entries, WritingMode.entries, WritingMode::toFfi)
         assertSameNames(FfiAlignment.entries, TextAlignment.entries, TextAlignment::toFfi)
-        assertSameNames(FfiAdjustment.entries, LineAdjustment.entries, LineAdjustment::toFfi)
+        assertSameNames(FfiLineAdjustment.entries, LineAdjustment.entries, LineAdjustment::toFfi)
         assertSameNames(FfiTextOrientation.entries, TextOrientation.entries, TextOrientation::toFfi)
-        assertSameNames(FfiEmphasis.entries, EmphasisMark.entries, EmphasisMark::toFfi)
+        assertSameNames(FfiEmphasis.entries, Emphasis.entries, Emphasis::toFfi)
+        assertSameNames(FfiUnderline.entries, Underline.entries, Underline::toFfi)
+        assertSameNames(FfiCaption.entries, Caption.entries, Caption::toFfi)
         assertSameNames(FontSubstitution.entries, FfiSubstitution.entries, FfiSubstitution::toPublic)
     }
 

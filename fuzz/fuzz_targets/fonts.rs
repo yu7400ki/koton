@@ -5,9 +5,9 @@
 use std::sync::LazyLock;
 
 use koton::{
-    Axis, Document, Font, Frame, Layout, LayoutOptions, Paragraph, Variation, WritingMode,
+    Axis, Document, Font, FontSet, Frame, Layout, LayoutOptions, Paragraph, Variation, WritingMode,
 };
-use koton_fuzz::with_settings;
+use koton_fuzz::{FONTS, with_settings};
 use libfuzzer_sys::arbitrary::Unstructured;
 use libfuzzer_sys::{Corpus, fuzz_target};
 
@@ -29,8 +29,13 @@ fn read(font: &Font, data: &[u8]) {
         let Ok(options) = with_settings(LayoutOptions::new(16.0), &mut end) else {
             continue;
         };
-        if let Ok(layout) = Layout::new(&DOCUMENT, font, &options, frame) {
-            let _ = koton_fuzz::read(&layout, &mut end);
+        let other = &FONTS[0];
+        let as_latin = FontSet::from(other).with_latin(font.clone());
+        let as_fallback = FontSet::from(other).with_fallback(font.clone());
+        for fonts in [FontSet::from(font), as_latin, as_fallback] {
+            if let Ok(layout) = Layout::new(&DOCUMENT, fonts, &options, frame) {
+                let _ = koton_fuzz::read(&layout, &mut end);
+            }
         }
     }
 }

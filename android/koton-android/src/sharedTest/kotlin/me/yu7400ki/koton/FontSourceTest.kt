@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -73,6 +74,53 @@ class FontSourceTest {
 
         assertEquals(1, collection.ttcIndex)
         assertEquals(axes(700f), variable.axes.orEmpty().toList())
+    }
+
+    @Test
+    fun setsWithEqualValuesAreEqual() {
+        val (a, b, c) = listOf("a", "b", "c").map { FontSource.file(File(it)) }
+        val sets = {
+            listOf(
+                FontSet(a),
+                FontSet(b),
+                FontSet(a, latin = b),
+                FontSet(a, latin = b, latinScale = 0.9f),
+                FontSet(a, fallbacks = listOf(b)),
+                FontSet(a, fallbacks = listOf(b, c)),
+                FontSet(a, fallbacks = listOf(c, b)),
+                FontSet(a, named = mapOf("b" to b)),
+                FontSet(a, named = mapOf("c" to b)),
+                FontSet(a, named = mapOf("b" to FontSet(b, latin = c))),
+            )
+        }
+
+        assertEquals(sets(), sets())
+        assertEquals(sets().map { it.hashCode() }, sets().map { it.hashCode() })
+        assertEquals(sets().size, sets().toSet().size)
+        assertNotEquals(FontSet(a), a)
+    }
+
+    @Test
+    fun laterChangesOfTheValuesOfASetMakeNoDifference() {
+        val (a, b) = listOf("a", "b").map { FontSource.file(File(it)) }
+        val fallbacks = mutableListOf(b)
+        val named = mutableMapOf<String, FontSpec>("b" to b)
+        val set = FontSet(a, fallbacks = fallbacks, named = named)
+
+        fallbacks.clear()
+        named.clear()
+
+        assertEquals(FontSet(a, fallbacks = listOf(b), named = mapOf("b" to b)), set)
+    }
+
+    @Test
+    fun sourcesOfTheSystemHaveAFamilyAndAWeight() {
+        assertEquals(FontSource.system("serif"), FontSource.system("serif", 400))
+        assertNotEquals(FontSource.system("serif"), FontSource.system("serif", 700))
+        assertNotEquals(FontSource.system("serif"), FontSource.system("sans-serif"))
+        for (weight in listOf(0, 1001)) {
+            assertThrows(IllegalArgumentException::class.java) { FontSource.system("serif", weight) }
+        }
     }
 
     private fun axes(weight: Float) = listOf(FontVariationAxis("wght", weight))

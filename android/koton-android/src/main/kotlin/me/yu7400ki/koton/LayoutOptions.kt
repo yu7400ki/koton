@@ -38,7 +38,13 @@ enum class TextAlignment {
     Justify,
 
     /** Wherever the characters end that have their natural spaces. */
-    Start
+    Start,
+
+    /** As far from the end as the line starts from the start. The characters have their natural spaces. */
+    Center,
+
+    /** At the same place. The characters have their natural spaces, and a line starts wherever they start. */
+    End
 }
 
 /** How a line changes the spaces between its characters to reach its end. */

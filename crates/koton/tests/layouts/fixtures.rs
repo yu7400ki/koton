@@ -1,8 +1,9 @@
 //! The fonts and the documents of `fixtures`.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
-    LineAdjustment, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, WritingMode,
+    Block, Caption, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
+    LineAdjustment, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, Underline,
+    WritingMode,
 };
 use serde_json::Value;
 
@@ -49,6 +50,13 @@ pub fn minimal_fonts() -> [(&'static str, Font); 22] {
         "variable.ttf"
     ];
     fonts.map(|(name, data)| (name, Font::from_data(data, 0).expect("the font loads")))
+}
+
+/// Returns the font of boxes in the file `name`.
+pub fn minimal_font(name: &str) -> Font {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/fonts/minimal");
+    let data = std::fs::read(format!("{directory}/{name}")).expect("the font exists");
+    Font::from_data(data, 0).expect("the font loads")
 }
 
 pub fn serif() -> Font {
@@ -217,6 +225,31 @@ fn document_of_rubies() -> Document {
     Document::from_iter([paragraph.into()])
 }
 
+/// Returns a document of words whose parts have rubies.
+fn document_of_ruby_parts() -> Document {
+    let paragraph = Paragraph::new()
+        .ruby_parts([("山", "かき"), ("川", "かきか")])
+        .text("か")
+        .ruby_parts([("川", "かき"), ("山", "かきか")])
+        .text("山")
+        .ruby_parts([("山", "かきか"), ("川", "かきか")])
+        .ruby("山", "かきか")
+        .text("か")
+        .ruby_parts([("山", "か"), ("か", ""), ("川山", "かき")])
+        .text("山か。")
+        .ruby_parts([
+            ("山", "かきかきか"),
+            ("か", ""),
+            ("川", "かきか"),
+            ("か", ""),
+        ])
+        .text("、山")
+        .ruby_parts([("12", "かき"), ("山", "info")])
+        .text("か")
+        .ruby_parts([("川", "か"), ("山", "かきか")]);
+    Document::from_iter([paragraph.into()])
+}
+
 /// Returns a document of paragraphs that have a format.
 fn document_of_formats() -> Document {
     let format = ParagraphFormat::new;
@@ -250,6 +283,130 @@ fn document_of_formats() -> Document {
     ])
 }
 
+/// Returns a document with characters and lines of different sizes.
+fn document_of_sizes() -> Document {
+    let format = ParagraphFormat::new;
+    let scale = |scale| Decoration::new().with_scale(scale);
+    Document::from_iter([
+        Paragraph::from("山か「川か」、山かきか。").into(),
+        Paragraph::from("山か、川かきか。")
+            .with_format(format().with_scale(1.6))
+            .into(),
+        Paragraph::new()
+            .ruby("山", "かきか")
+            .text("か――川か、山か川かきか。")
+            .with_format(format().with_scale(0.8).with_lines_after(1))
+            .into(),
+        Paragraph::new()
+            .text("か")
+            .decorated("山川", scale(1.5).with_ruby("かきかき"))
+            .text("か、―")
+            .decorated("――か」", scale(0.75))
+            .text("「山")
+            .decorated("か。", scale(1.5).with_emphasis(Emphasis::Standard))
+            .text("か川か")
+            .into(),
+        Paragraph::from("山か川か、山かきか。")
+            .with_format(format().with_line_height_ratio(2.0))
+            .into(),
+        Paragraph::from("山か川か。").into(),
+    ])
+}
+
+/// Returns a document with headings that wrap, follow each other, and start a page.
+fn document_of_headings() -> Document {
+    let format = |scale, lines| {
+        ParagraphFormat::new()
+            .with_scale(scale)
+            .with_line_span(lines)
+    };
+    let title = |text: &str, level: u8, format: ParagraphFormat| {
+        Paragraph::from(text)
+            .with_heading(level)
+            .with_format(format)
+            .into()
+    };
+    Document::from_iter([
+        title("山川かき", 1, format(1.6, 3)),
+        title("山か", 2, format(1.2, 2)),
+        Paragraph::from("山か「川か」、山かきか。").into(),
+        title("山川かきか、山か", 1, format(1.6, 3)),
+        Paragraph::from("山か川か、山かきか。山か").into(),
+        title("山か", 3, ParagraphFormat::new()),
+        Paragraph::new()
+            .decorated("山川", Decoration::new().with_scale(1.25))
+            .with_run_in_heading(4)
+            .text("「山か」川か、山かきか。")
+            .into(),
+    ])
+}
+
+/// Returns a document with underlines beside ruby, marks, larger characters, and an image, and in the
+/// last line.
+fn document_of_underlines() -> Document {
+    let underlined = || Decoration::new().with_underline(Underline::Solid);
+    let image = Image::new(
+        "image",
+        Some(Size {
+            width: 60.0,
+            height: 30.0,
+        }),
+    );
+    Document::from_iter([
+        Paragraph::new()
+            .text("山か「")
+            .decorated("川か」、山　か", underlined())
+            .decorated("山川", underlined().with_ruby("かきかきかき"))
+            .decorated("か12", underlined().with_emphasis(Emphasis::Fisheye))
+            .ruby("山", "かきか")
+            .text("か。")
+            .into(),
+        Paragraph::new()
+            .decorated("山か", underlined())
+            .decorated("川", underlined().with_scale(2.0).with_ruby("か"))
+            .text("か、")
+            .decorated("山", Decoration::new().with_scale(2.5))
+            .into(),
+        Paragraph::new()
+            .decorated("か――川か、山か。", underlined())
+            .into(),
+        image.into(),
+        Paragraph::new()
+            .decorated("山か川か、山かきか。", underlined())
+            .into(),
+    ])
+}
+
+/// Returns a document with images that have captions on either side, share the page with a heading, and
+/// are too large for all lines of their captions.
+fn document_of_captions() -> Document {
+    let caption = |text: &str, caption: Caption| {
+        let format = ParagraphFormat::new()
+            .with_scale(0.8)
+            .with_alignment(TextAlignment::Center);
+        let paragraph = Paragraph::from(text).with_caption(caption);
+        paragraph.with_format(format).into()
+    };
+    let image = |width, height| Image::new("image", Some(Size { width, height })).into();
+    Document::from_iter([
+        Paragraph::from("山か「川か」、山かきか。").into(),
+        Paragraph::from("山か").with_heading(1).into(),
+        image(60.0, 30.0),
+        caption("山川かきか、山か川か。", Caption::OfPrevious),
+        caption("川", Caption::OfNext),
+        image(40.0, 200.0),
+        caption("山川か", Caption::OfPrevious),
+        Paragraph::from("山か川か、山かきか。").into(),
+        image(120.0, 130.0),
+        caption(
+            "山川かきか、山か川か。山か川か、山かきか。山か",
+            Caption::OfPrevious,
+        ),
+        caption("山か川か、山かきか。", Caption::OfPrevious),
+        Paragraph::from("山か").into(),
+    ])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -258,7 +415,12 @@ fn written_cases() -> Vec<Case> {
             "blocks" => document_of_all_blocks(),
             "words" => document_of_words(),
             "rubies" => document_of_rubies(),
+            "ruby parts" => document_of_ruby_parts(),
             "formats" => document_of_formats(),
+            "sizes" => document_of_sizes(),
+            "headings" => document_of_headings(),
+            "captions" => document_of_captions(),
+            "underlines" => document_of_underlines(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -275,7 +437,22 @@ fn written_cases() -> Vec<Case> {
         [("serif", serif()), ("sans", sans())].map(|font| case("words", font, frame))
     });
     let rubies = grids.map(|frame| case("rubies", ("serif", serif()), frame));
-    let formats = frames.map(|frame| case("formats", ("serif", serif()), frame));
+    let ruby_parts = frames
+        .clone()
+        .map(|frame| case("ruby parts", ("serif", serif()), frame));
+    let formats = frames
+        .clone()
+        .map(|frame| case("formats", ("serif", serif()), frame));
+    let sizes = frames
+        .clone()
+        .map(|frame| case("sizes", ("serif", serif()), frame));
+    let headings = frames
+        .clone()
+        .map(|frame| case("headings", ("serif", serif()), frame));
+    let captions = frames
+        .clone()
+        .map(|frame| case("captions", ("serif", serif()), frame));
+    let underlines = frames.map(|frame| case("underlines", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
@@ -284,6 +461,11 @@ fn written_cases() -> Vec<Case> {
         .chain(words)
         .chain(rubies)
         .chain(formats)
+        .chain(sizes)
+        .chain(headings)
+        .chain(captions)
+        .chain(underlines)
+        .chain(ruby_parts)
         .collect()
 }
 

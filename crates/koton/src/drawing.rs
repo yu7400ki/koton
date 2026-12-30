@@ -3,7 +3,7 @@ use std::ops::Range;
 use crate::document::Image;
 use crate::font::Font;
 use crate::geometry::{Point, Rect};
-use crate::layout::Layout;
+use crate::layout::{Layout, Strand};
 
 /// Receives what a page consists of.
 pub trait Painter {
@@ -23,22 +23,10 @@ pub trait Painter {
 pub enum Item<'a> {
     /// Glyphs of the font.
     Glyphs(GlyphRun<'a>),
-    /// A figure that stands in for glyphs.
+    /// A line, or a figure that stands in for glyphs.
     Shape(Shape),
     /// An image of the document.
     Image(PlacedImage<'a>),
-}
-
-/// The glyphs of a layout with one font, size, role, and orientation.
-#[derive(Debug)]
-pub(crate) struct Strand {
-    pub(crate) font_index: usize,
-    pub(crate) size: f32,
-    pub(crate) role: Role,
-    pub(crate) orientation: Orientation,
-    pub(crate) glyphs: Vec<PlacedGlyph>,
-    /// The first glyph of each line, and the number of glyphs at the end.
-    pub(crate) line_starts: Vec<usize>,
 }
 
 /// A glyph and its origin on the page.
@@ -92,7 +80,7 @@ impl<'a> GlyphRun<'a> {
     }
 
     /// Returns whether the glyphs are turned.
-    pub fn orientation(&self) -> Orientation {
+    pub fn orientation(&self) -> GlyphOrientation {
         self.strand.orientation
     }
 
@@ -117,14 +105,13 @@ impl<'a> GlyphRun<'a> {
             return 0..0;
         }
         let first = self.glyph_range().start;
-        let starts = &self.strand.line_starts;
-        starts[line] - first..starts[line + 1] - first
+        let glyphs = self.strand.glyphs_of_lines(line..line + 1);
+        glyphs.start - first..glyphs.end - first
     }
 
     /// Returns the glyphs of the run, counted from the first glyph of the layout.
-    pub(crate) fn glyph_range(&self) -> Range<usize> {
-        let starts = &self.strand.line_starts;
-        starts[self.lines.start]..starts[self.lines.end]
+    fn glyph_range(&self) -> Range<usize> {
+        self.strand.glyphs_of_lines(self.lines.clone())
     }
 }
 
@@ -158,8 +145,8 @@ impl<'a> Glyph<'a> {
     pub fn transform(&self) -> [f32; 6] {
         let Point { x, y } = self.origin();
         match self.strand.orientation {
-            Orientation::Upright => [1.0, 0.0, 0.0, 1.0, x, y],
-            Orientation::Sideways => [0.0, 1.0, -1.0, 0.0, x, y],
+            GlyphOrientation::Upright => [1.0, 0.0, 0.0, 1.0, x, y],
+            GlyphOrientation::Sideways => [0.0, 1.0, -1.0, 0.0, x, y],
         }
     }
 
@@ -175,13 +162,11 @@ impl<'a> Glyph<'a> {
         let range = glyph.text_start as usize..glyph.text_end as usize;
         let text = match self.strand.role {
             Role::Body => {
-                // The last line that starts at the glyph or before it has the glyph.
-                let starts = &self.strand.line_starts;
-                let line = starts.partition_point(|&start| start <= self.index) - 1;
+                let line = self.strand.line_of_glyph(self.index);
                 self.layout.text_of_line(line)
             }
             Role::Ruby => self.layout.ruby_text(),
-            Role::Emphasis => return None,
+            Role::Emphasis | Role::Underline => return None,
         };
         text.get(range).filter(|text| !text.is_empty())
     }
@@ -197,18 +182,20 @@ pub enum Role {
     Ruby,
     /// A mark that emphasizes a character.
     Emphasis,
+    /// A line along the characters of a paragraph.
+    Underline,
 }
 
 /// The direction of a glyph on the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Orientation {
+pub enum GlyphOrientation {
     /// As in the font.
     Upright,
     /// Turned clockwise by 90 degrees.
     Sideways,
 }
 
-/// A figure that stands in for glyphs.
+/// A line, or a figure that stands in for glyphs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Shape {
@@ -226,7 +213,7 @@ pub struct Shape {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShapeKind {
-    /// The rectangle of the shape, which stands in for a dash.
+    /// The rectangle of the shape, which is a line or stands in for a dash.
     Rectangle,
     /// The ellipse that touches the four sides of the rectangle. It stands in for an emphasis mark.
     Ellipse,

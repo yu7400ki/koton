@@ -5,7 +5,7 @@ use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
 use read_fonts::types::GlyphId;
 
 use crate::document::{Document, Paragraph, ParagraphFormat};
-use crate::drawing::{GlyphRun, Item, Orientation, Role};
+use crate::drawing::{GlyphOrientation, GlyphRun, Item, Role};
 use crate::font::Font;
 use crate::layout::{Layout, Page};
 use crate::options::{Frame, LayoutOptions, WritingMode};
@@ -17,7 +17,7 @@ use super::line_break::TextLine;
 use super::line_format::{Alignment, LineFormat};
 use super::script::ShapingScript;
 use super::shape::{RunGlyph, Shaping, ShapingFont, shape_run};
-use super::style::TextStyle;
+use super::style::{FontSizes, TextStyle};
 
 const SERIF: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSerif-Regular.otf");
 const SANS: &[u8] = include_bytes!("../../../../fixtures/fonts/KotonTestSans-Regular.otf");
@@ -26,7 +26,7 @@ pub(crate) const TEST_FONT_SIZE: f32 = 16.0;
 pub(crate) const TEST_LINE_HEIGHT: f32 = 24.0;
 pub(crate) const TEST_ANNOTATION_EXTENT: f32 = 8.0;
 pub(crate) const TEST_ANNOTATION_BAND: f32 = 16.0;
-pub(crate) const TEST_COLUMN_WIDTH: f32 = 16.0;
+pub(crate) const TEST_CHARACTER_BAND: f32 = 16.0;
 pub(crate) const TEST_BODY_ASCENDER: f32 = 14.08;
 pub(crate) const TEST_BODY_DESCENDER: f32 = -1.92;
 pub(crate) const TEST_ANNOTATION_ASCENDER: f32 = 7.04;
@@ -122,6 +122,8 @@ pub(crate) fn glyph_h_advance(font: &Font, glyph_id: u32, font_size: f32) -> f32
 pub(crate) fn text_style(font: &Font, font_size: f32, mode: WritingMode) -> TextStyle<'_> {
     TextStyle {
         font,
+        fonts: font.into(),
+        sizes: FontSizes::new(font_size, f32::MAX),
         font_size,
         mode,
         has_ligatures: true,
@@ -132,7 +134,12 @@ pub(crate) fn text_style(font: &Font, font_size: f32, mode: WritingMode) -> Text
 /// `justification`.
 pub(crate) fn line_format(measure: Measure, justification: Option<Justification>) -> LineFormat {
     let alignment = justification.map_or(Alignment::Start, Alignment::Justify);
-    LineFormat::new(&ParagraphFormat::default(), measure, alignment)
+    LineFormat::new(
+        &ParagraphFormat::default(),
+        measure,
+        measure.font_size,
+        alignment,
+    )
 }
 
 /// Returns the format of lines that fill `measure` with the default options.
@@ -241,11 +248,12 @@ pub(crate) fn page_glyphs(page: Page<'_>) -> PageGlyphs {
             Role::Body => &mut glyphs.body,
             Role::Ruby => &mut glyphs.ruby,
             Role::Emphasis => &mut glyphs.emphasis,
+            Role::Underline => panic!("{run:?} is not a line"),
         };
         role.font_size = run.size();
         match run.orientation() {
-            Orientation::Upright => role.upright = placed_glyphs(&run),
-            Orientation::Sideways => role.sideways = placed_glyphs(&run),
+            GlyphOrientation::Upright => role.upright = placed_glyphs(&run),
+            GlyphOrientation::Sideways => role.sideways = placed_glyphs(&run),
         }
     }
     glyphs
@@ -319,4 +327,23 @@ pub(super) fn shape_letters(
         has_ligatures: true,
     };
     shape_run(font, text, font_size, shaping)
+}
+
+/// A fixed sequence that looks random.
+pub(crate) struct Random(pub(crate) u64);
+
+impl Random {
+    /// Returns a number below `limit`.
+    pub(crate) fn below(&mut self, limit: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % limit
+    }
+
+    /// Returns one of `items`.
+    pub(crate) fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+        items[self.below(items.len())]
+    }
 }

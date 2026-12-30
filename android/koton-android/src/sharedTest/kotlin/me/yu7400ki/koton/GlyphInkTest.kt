@@ -16,19 +16,19 @@ class GlyphInkTest {
         val id = font.idsOf("山").single()
 
         // Each glyph has ink from 5 to 95 % of its width, and from 7 % below the baseline to 83 % above it.
-        assertEquals(0.05f, font.ink.leftOf(id), 1f / 256)
-        assertEquals(-0.83f, font.ink.topOf(id), 1f / 256)
+        assertEquals(0.05f, font.faces.single().ink.leftOf(id), 1f / 256)
+        assertEquals(-0.83f, font.faces.single().ink.topOf(id), 1f / 256)
     }
 
     @Test
     fun threadsThatMeasureAtOnceGetTheSameValues() {
         val text = "山川「」、。Aa12あ"
-        val expected = loadTestFont().let { font -> font.idsOf(text).map { font.ink.leftOf(it) to font.ink.topOf(it) } }
+        val expected = loadTestFont().let { font -> font.idsOf(text).map { font.faces.single().ink.leftOf(it) to font.faces.single().ink.topOf(it) } }
         val threads = Executors.newFixedThreadPool(4)
         try {
             repeat(20) {
                 val font = loadTestFont()
-                val task = Callable { font.idsOf(text).map { font.ink.leftOf(it) to font.ink.topOf(it) } }
+                val task = Callable { font.idsOf(text).map { font.faces.single().ink.leftOf(it) to font.faces.single().ink.topOf(it) } }
                 assertTrue(threads.invokeAll(List(8) { task }).all { it.get() == expected })
             }
         } finally {
