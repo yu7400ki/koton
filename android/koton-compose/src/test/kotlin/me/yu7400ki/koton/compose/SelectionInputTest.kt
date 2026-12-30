@@ -25,6 +25,7 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.yu7400ki.koton.Block
@@ -93,6 +94,7 @@ class SelectionInputTest : ReaderTest() {
         }
 
     init {
+        hasEnd = false
         document = sentences()
     }
 
@@ -120,7 +122,8 @@ class SelectionInputTest : ReaderTest() {
                 obscuredEdges = { edges },
                 onCenterTap = { centerTaps += 1 },
                 onTextLongPress = { longPresses += 1 },
-                image = image
+                image = image,
+                end = if (hasEnd) ({ Box(Modifier.fillMaxSize()) }) else null
             )
         }
     }
@@ -153,7 +156,7 @@ class SelectionInputTest : ReaderTest() {
         val isVertical = style.mode == ReaderMode.VerticalPages
         val rect = if (isStart) rects.first() else rects.last()
         return when {
-            isVertical && isStart -> rect.topRight + Offset(12f, 12f)
+            isVertical && isStart -> rect.topRight + Offset(12f, if (rect.top >= 36) -12f else 12f)
             isVertical || isStart -> rect.bottomLeft + Offset(-12f, 12f)
             else -> rect.bottomRight + Offset(12f, 12f)
         }
@@ -221,6 +224,92 @@ class SelectionInputTest : ReaderTest() {
             assertEquals(TextPosition.Start, state.position)
             assertEquals(0, centerTaps)
         }
+    }
+
+    @Test
+    fun aTouchBetweenTwoHandlesMovesTheNearerOne() {
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            for (isStart in listOf(true, false)) {
+                change { selection?.select(range(5, 6)) }
+                val step = state.centerOf(6) - state.centerOf(5)
+                val (near, far) = listOf(isStart, !isStart).map { state.handleOf(it) }
+                touch {
+                    // The areas of the two have only a few pixels in common.
+                    down(near + (far - near) * 0.47f)
+                    moveBy(if (isStart) -step * 2f else step * 2f)
+                    up()
+                }
+                assertEquals("$mode $isStart", if (isStart) range(3, 6) else range(5, 8), range)
+            }
+        }
+    }
+
+    @Test
+    fun theHandlesOfAPageStayClearOfTheBars() {
+        val state = showReady()
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)) {
+            change { style = style.copy(mode = mode) }
+            val layout = checkNotNull(state.layout)
+            val last = if (mode == ReaderMode.VerticalPages) 0 else layout.linesOf(0).last
+            change { selection?.select(PositionRange(TextPosition.Start, layout.lines[last].range.end)) }
+            change { edges = ObscuredEdges(EdgeBar(100.dp), EdgeBar(120.dp)) }
+            val handles = checkNotNull(pixels().boundsOf { it == handle })
+            assertEquals("$mode", 100f, handles.top, 1f)
+            assertEquals("$mode", 680f, handles.bottom, 1f)
+            val step = state.centerOf(1) - state.centerOf(0)
+            val start = checkNotNull(state.layoutOrigin) + layout.rects(character(0, 0)).single().rect.run {
+                if (mode == ReaderMode.VerticalPages) Offset(right + 12, 0f) else Offset(left - 12, 0f)
+            }
+            touch {
+                down(Offset(start.x, 115f))
+                moveBy(step * 8f)
+                up()
+            }
+            assertEquals("$mode", TextPosition(0, 8), range?.start)
+            change {
+                edges = ObscuredEdges.None
+                selection?.clear()
+            }
+        }
+    }
+
+    @Test
+    fun aSelectionOfTheAppEndsTheDrag() {
+        val state = showReady()
+        touch { press(state.centerOf(3)) }
+        change { selection?.select(range(20, 25)) }
+        touch {
+            moveTo(state.centerOf(9))
+            up()
+        }
+        assertEquals(range(20, 25), range)
+    }
+
+    @Test
+    fun theMagnifierFollowsAnotherStateAndAnotherDensity() {
+        size = DpSize(260.dp, 460.dp)
+        var state by mutableStateOf(newState())
+        composeRule.setContent { Reader(state) }
+        composeRule.waitForIdle()
+        fun assertMagnifies(message: String) {
+            change { selection?.clear() }
+            NoMagnifier.places.clear()
+            touch { press(state.centerOf(3)) }
+            assertEquals(message, state.centerOf(3), NoMagnifier.places.last().first)
+            touch { moveTo(state.centerOf(6)) }
+            assertEquals(message, state.centerOf(6), NoMagnifier.places.last().first)
+            touch { up() }
+        }
+        assertMagnifies("first")
+        change {
+            state = newState()
+            document = sentences("港は船で来る人を待つ。")
+        }
+        assertMagnifies("another state")
+        change { density = Density(1.5f) }
+        assertMagnifies("another density")
     }
 
     @Test
@@ -378,17 +467,20 @@ class SelectionInputTest : ReaderTest() {
     @Test
     fun scrollingAtTheEdgeEndsWithTheLastLine() {
         style = style.copy(mode = ReaderMode.HorizontalScroll)
-        val state = showReady(newState(TextPosition(58, 0)))
+        edges = ObscuredEdges(bottom = EdgeBar(100.dp))
+        hasEnd = true
+        val state = showReady(newState(TextPosition(50, 0)))
         withPausedClock {
-            val start = state.centerOf(3, block = 58)
+            val start = state.centerOf(3, block = 50)
             touch { press(start) }
             composeRule.mainClock.advanceTimeBy(50)
-            touch { moveTo(Offset(395f, 795f)) }
+            touch { moveTo(Offset(395f, 695f)) }
             composeRule.mainClock.advanceTimeBy(5_000)
             touch { up() }
         }
         assertEquals(document.end, range?.end)
         assertEquals(false, state.isAtEnd)
+        assertEquals(700f, state.rects(character(59, document.end.offset - 1)).single().bottom, 1f)
     }
 
     @Test

@@ -14,4 +14,5 @@
     <string name="koton_compose_center">Show or hide the controls</string>
     <string name="koton_compose_blank_page">Blank page</string>
     <string name="koton_compose_image">Image</string>
+    <string name="koton_compose_copy_failed">The text is too long to be copied</string>
 </resources>

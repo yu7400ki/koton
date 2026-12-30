@@ -1,18 +1,22 @@
 package me.yu7400ki.koton.compose
 
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -27,6 +31,11 @@ import kotlinx.coroutines.launch
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
+
+private fun Rect.expandedTo(other: Rect) =
+    Rect(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))
+
+private fun Rect.widenedBy(x: Float, y: Float) = Rect(left - x, top - y, right + x, bottom + y)
 
 /** The diameter of the circle of a handle, and the side of the square around it that takes touches. */
 internal val handleDiameter = 24.dp
@@ -43,13 +52,25 @@ private val scrollingSpeed = 400.dp
 
 /** Makes the [SelectionControl] of the reader of [state]. */
 @Composable
-internal fun rememberSelectionControl(state: DocumentReaderState, selection: ReaderSelection): SelectionControl {
+internal fun rememberSelectionControl(
+    state: DocumentReaderState,
+    selection: ReaderSelection,
+    names: SelectionNames,
+    obscuredEdges: () -> ObscuredEdges
+): SelectionControl {
+    val context = LocalContext.current
+    val currentEdges by rememberUpdatedState(obscuredEdges)
+    val currentNames by rememberUpdatedState(names)
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val control =
-        remember(state, selection, density, haptics, touchSlop) {
-            SelectionControl(state, selection, density, haptics, touchSlop)
+        remember(state, selection, density, haptics, touchSlop, context) {
+            SelectionControl(state, selection, density, haptics, touchSlop, { currentEdges() }) { text ->
+                val isCopied = context.copyText(text)
+                if (!isCopied) Toast.makeText(context, currentNames.copyFailed, Toast.LENGTH_LONG).show()
+                isCopied
+            }
         }
     LaunchedEffect(control) { control.moveTextAtEdges() }
     return control
@@ -62,15 +83,19 @@ internal class SelectionControl(
     val selection: ReaderSelection,
     private val density: Density,
     private val haptics: HapticFeedback,
-    private val touchSlop: Float
+    private val touchSlop: Float,
+    private val obscuredEdges: () -> ObscuredEdges,
+    /** Puts a text on the clipboard. It returns false after a message to the user when the text is too long. */
+    val putOnClipboard: (String) -> Boolean
 ) {
     /**
-     * A drag that selects the text of [layout] from [kept] to the finger. The place in the text is that of the finger
-     * moved by [grip].
+     * A drag that selects the text of [layout] from [kept] to the finger, which is [selected] now. The place in the text
+     * is that of the finger moved by [grip].
      */
     private class Drag(
         val layout: DocumentLayout,
         val kept: PositionRange,
+        var selected: PositionRange?,
         val isOfHandle: Boolean,
         val grip: Offset,
         val start: Offset,
@@ -93,10 +118,16 @@ internal class SelectionControl(
 
     private var drag: Drag? by mutableStateOf(null)
 
-    /** The drag that goes on. One ends when another layout is shown. */
-    private val activeDrag: Drag? get() = drag?.takeIf { it.layout === state.layout && selection.range != null }
+    /** The drag that goes on. One ends when another layout is shown, and when the app changes the selection. */
+    private val activeDrag: Drag? get() = drag?.takeIf { it.layout === state.layout && selection.range == it.selected }
 
     private val layout: DocumentLayout? get() = state.layout?.takeUnless { it.isBlank }
+
+    /** The range whose menu the user closed. A range that is selected later is another instance. */
+    private var withoutMenu: PositionRange? by mutableStateOf(null, referentialEqualityPolicy())
+
+    /** The range whose start handle, and not its end handle, moved last. It is compared as an instance as well. */
+    private var movedAtStart: PositionRange? by mutableStateOf(null, referentialEqualityPolicy())
 
     val isVertical: Boolean get() = layout?.isVertical == true
 
@@ -111,31 +142,92 @@ internal class SelectionControl(
         if (layout == null || ends == null) emptyList() else SelectionHandle.of(ends, layout.isVertical, ::roomAbove)
     }
 
+    /** Whether a part of the text that the reader shows is selected, on any page. */
+    val isTextSelected: Boolean get() = layout != null && selection.range != null
+
+    private val selected: SelectedText? by derivedStateOf {
+        val layout = layout
+        selection.range?.let { range -> layout?.let { SelectedText(range, it.document, this) } }
+    }
+
+    /** The text to show the menu for, or null while there is no menu. */
+    val openMenu: SelectedText? by derivedStateOf {
+        selected?.takeIf {
+            it.range !== withoutMenu && activeDrag == null && !state.isMoving && boundsOf(it.range) != null
+        }
+    }
+
+    /** Returns the area of the characters of [range] that nothing covers at rest, or null when there is none. */
+    fun boundsOf(range: PositionRange): Rect? {
+        val area = state.clearArea ?: return null
+        return state.rects(range).filter(area::overlaps).map(area::intersect).reduceOrNull(Rect::expandedTo)
+    }
+
+    /**
+     * Returns the area on the reader that a menu stays clear of. It has the selected characters and the handles, or only
+     * the handle that the user moved last when no menu [fitsBeside] all of them.
+     */
+    fun menuAnchor(fitsBeside: (Rect) -> Boolean): Rect {
+        val range = selection.range ?: return Rect.Zero
+        val bounds = boundsOf(range) ?: return Rect.Zero
+        val shown = shownHandles()
+        val all = shown.fold(bounds) { area, handle -> area.expandedTo(touchAreaOf(handle)) }
+        if (shown.isEmpty() || fitsBeside(all)) return all
+        return touchAreaOf(shown.find { it.isStart == (range === movedAtStart) } ?: shown.first())
+    }
+
+    /** Closes the menu for [text] until the user opens it again. */
+    fun closeMenu(text: SelectedText) {
+        withoutMenu = text.range
+    }
+
+    fun selectAll(range: PositionRange) {
+        withoutMenu = null
+        movedAtStart = null
+        selection.select(range)
+    }
+
     /** Returns the least distance from the top of the layout to a corner that has a handle above it. */
     private fun roomAbove(): Float = with(density) {
-        // The system takes the touches that start on the status bar.
-        state.area.insetTop + (handleDiameter + handleTouchSize).toPx() / 2 - (state.layoutOrigin?.y ?: 0f)
+        topCover + (handleDiameter + handleTouchSize).toPx() / 2 - (state.layoutOrigin?.y ?: 0f)
     }
+
+    /** The height at the top in which the status bar or a bar of the app takes the touches. */
+    private val topCover: Float
+        get() = maxOf(state.area.insetTop.toFloat(), with(density) { obscuredEdges().top.restingHeight.toPx() })
 
     private val radius = with(density) { handleDiameter.toPx() / 2 }
 
-    /** Returns the middle of the circle of [handle] on the reader. */
-    fun centerOf(handle: SelectionHandle): Offset = handle.center(radius) + (state.layoutOrigin ?: Offset.Zero)
+    /**
+     * Returns the middle of the circle of [handle] on the reader. On a page, which the user cannot scroll, the handle of
+     * a character below a bar is beside the bar.
+     */
+    fun centerOf(handle: SelectionHandle): Offset {
+        val center = handle.center(radius) + (state.layoutOrigin ?: Offset.Zero)
+        if (isScrolled) return center
+        val top = topCover + radius
+        val bottom = with(density) { state.area.height - obscuredEdges().bottom.restingHeight.toPx() } - radius
+        return if (top < bottom) center.copy(y = center.y.coerceIn(top, bottom)) else center
+    }
 
     /** Returns the handle that takes a touch at [point] of the reader, or null when the text takes it. */
     fun handleAt(point: Offset): SelectionHandle? {
         if (state.isMoving) return null
-        val page = state.shownPage ?: return null
-        val height = state.area.height.toFloat()
-        val reach = with(density) { handleTouchSize.toPx() / 2 }
-        val isInReach = { handle: SelectionHandle ->
-            val distance = point - centerOf(handle)
-            abs(distance.x) <= reach && abs(distance.y) <= reach
-        }
-        return handles
-            .filter { it.page == page && (it.corner.y + (state.layoutOrigin?.y ?: 0f)) in 0f..height && isInReach(it) }
+        return shownHandles()
+            .filter { point in touchAreaOf(it) }
             .minByOrNull { (point - centerOf(it)).getDistanceSquared() }
     }
+
+    private fun shownHandles(): List<SelectionHandle> {
+        val page = state.shownPage
+        val top = state.layoutOrigin?.y ?: 0f
+        val height = state.area.height.toFloat()
+        return handles.filter { it.page == page && it.corner.y + top in 0f..height }
+    }
+
+    /** Returns the area on the reader in which touches are for [handle]. */
+    private fun touchAreaOf(handle: SelectionHandle): Rect =
+        Rect(centerOf(handle), with(density) { handleTouchSize.toPx() / 2 })
 
     /** Lets a finger at [point] drag [handle]. */
     fun dragHandle(handle: SelectionHandle, point: Offset) {
@@ -143,10 +235,13 @@ internal class SelectionControl(
         val range = selection.range ?: return
         val end = if (handle.isStart) range.end else range.start
         val origin = state.layoutOrigin ?: return
+        withoutMenu = null
+        movedAtStart = range.takeIf { handle.isStart }
         drag =
             Drag(
                 layout,
                 kept = PositionRange(end, end),
+                selected = range,
                 isOfHandle = true,
                 grip = handle.point + origin - point,
                 start = point,
@@ -160,9 +255,11 @@ internal class SelectionControl(
         val layout = layout ?: return false
         val hit = state.hitTest(point)?.takeIf { it.isInside && !it.character.isEmpty } ?: return false
         val word = layout.document.wordOf(hit.character)
+        withoutMenu = null
+        movedAtStart = null
         selection.selectByUser(word)
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        drag = Drag(layout, word, isOfHandle = false, Offset.Zero, start = point, movesStart = false)
+        drag = Drag(layout, word, selection.range, isOfHandle = false, Offset.Zero, start = point, movesStart = false)
         return true
     }
 
@@ -183,13 +280,21 @@ internal class SelectionControl(
     }
 
     /**
-     * Takes a tap at [point], which ends the selection unless it is on a selected character. Returns false when
-     * nothing is selected.
+     * Takes a tap at [point], which opens or closes the menu on the selected text and ends the selection elsewhere. The
+     * space between two lines belongs to them. Returns false when nothing is selected.
      */
     fun takesTap(point: Offset): Boolean {
         val range = selection.range ?: return false
-        if (layout == null) return false
-        if (state.rects(range).none { point in it }) selection.clear()
+        val metrics = layout?.metrics ?: return false
+        val space = (metrics.lineHeight - metrics.fontSize).coerceAtLeast(0f) / 2
+        val isOnText = state.rects(range).any { rect ->
+            point in if (isVertical) rect.widenedBy(space, 0f) else rect.widenedBy(0f, space)
+        }
+        when {
+            !isOnText -> selection.clear()
+            range === withoutMenu -> withoutMenu = null
+            else -> withoutMenu = range
+        }
         return true
     }
 
@@ -204,8 +309,12 @@ internal class SelectionControl(
         val range = drag.layout.extend(drag.kept, position, drag.movesStart) ?: return
         if (range == selection.range) return
         selection.selectByUser(range)
+        drag.selected = selection.range
         drag.movesStart = range.start < drag.kept.start
-        if (drag.isOfHandle) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (drag.isOfHandle) {
+            if (drag.movesStart) movedAtStart = selection.range
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
     }
 
     /** Turns pages and scrolls while the finger of a drag is at an edge, until it is cancelled. */

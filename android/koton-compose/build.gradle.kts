@@ -53,6 +53,7 @@ dependencies {
     api(project(":koton-android"))
     api(project(":koton-pager"))
     api(libs.androidx.compose.foundation)
+    implementation(libs.androidx.activity.compose)
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(libs.androidx.compose.ui.test.junit4)

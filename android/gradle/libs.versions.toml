@@ -16,6 +16,7 @@ robolectric = "4.18.1"
 compileSdk = "35"
 kotlinLanguage = "2.1"
 kotlinStdlib = "2.1.21"
+activity = "1.7.0"
 annotation = "1.9.1"
 compose = "1.8.3"
 jna = "5.17.0"
@@ -26,7 +27,8 @@ sampleCompileSdk = "37.1"
 sampleCompose = "1.13.1"
 
 [libraries]
-androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-activity-sampleCompose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
 androidx-compose-sampleFoundation = { module = "androidx.compose.foundation:foundation", version.ref = "sampleCompose" }

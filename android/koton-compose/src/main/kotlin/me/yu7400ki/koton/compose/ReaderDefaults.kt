@@ -113,6 +113,15 @@ public object ReaderDefaults {
         }
     }
 
+    /**
+     * The menu of the device for selected text, beside [SelectedText.bounds]. It has the actions to copy the text and to
+     * select all of it, [items] between the two, and the actions of other apps that process text.
+     */
+    @Composable
+    public fun SelectionMenu(selected: SelectedText, items: List<SelectionMenuItem> = emptyList()) {
+        FloatingSelectionMenu(selected, items)
+    }
+
     /** A message for the reason of [error] and a button that calls [retry]. */
     @Composable
     public fun Failure(error: KotonException, retry: () -> Unit, colors: ReaderColors, modifier: Modifier = Modifier) {

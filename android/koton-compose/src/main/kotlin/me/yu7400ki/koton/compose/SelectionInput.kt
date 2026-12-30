@@ -9,8 +9,11 @@ import androidx.compose.foundation.magnifier
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -114,14 +117,23 @@ private val magnifierGap = 16.dp
 
 /** Magnifies the line in which a drag of [control] selects. */
 @Composable
-private fun Modifier.magnifies(control: SelectionControl): Modifier = magnifier(
-    sourceCenter = { control.magnified?.source ?: Offset.Unspecified },
-    magnifierCenter = { control.magnified?.let { magnifierCenterFor(it, control.readerWidth) } ?: Offset.Unspecified },
-    zoom = 1.25f,
-    size = magnifierSize(control.isVertical),
-    cornerRadius = magnifierWidth / 2,
-    elevation = 4.dp
-)
+private fun Modifier.magnifies(control: SelectionControl): Modifier {
+    // The magnifier follows the states that it has read, and does not read again when it receives other functions.
+    val current by rememberUpdatedState(control)
+    return magnifier(
+        sourceCenter = { current.magnified?.source ?: Offset.Unspecified },
+        magnifierCenter = {
+            current.run { magnified?.let { magnifierCenterFor(it, readerWidth) } } ?: Offset.Unspecified
+        },
+        zoom = 1.25f,
+        size = magnifierSize(control.isVertical),
+        cornerRadius = magnifierWidth / 2,
+        elevation = 4.dp
+    ).drawBehind {
+        // The magnifier copies the screen again only when this node is drawn.
+        current.selection.range
+    }
+}
 
 private fun magnifierSize(isVertical: Boolean) =
     if (isVertical) DpSize(magnifierWidth, magnifierLength) else DpSize(magnifierLength, magnifierWidth)
