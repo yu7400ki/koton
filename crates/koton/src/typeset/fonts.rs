@@ -125,40 +125,50 @@ impl<'a> From<&'a Font> for TextFonts<'a> {
 }
 
 /// A font that draws characters, and where they stand.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct DrawingFont<'a> {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct DrawingFont {
+    /// The index of the font in those of the layout.
     pub(super) index: usize,
-    pub(super) font: &'a Font,
+    /// The index of the font whose characters are in the center of the line when these characters
+    /// have their baseline.
+    pub(super) centered: usize,
     /// The size of the glyphs as a multiple of the font size of the text.
     pub(super) scale: f32,
-    /// The font whose characters are in the center of the line when these characters have their
-    /// baseline.
-    pub(super) centered: &'a Font,
-    pub(super) centered_index: usize,
     is_latin: bool,
 }
 
-impl PartialEq for DrawingFont<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        (self.index, self.scale, self.centered_index)
-            == (other.index, other.scale, other.centered_index)
+impl DrawingFont {
+    /// Returns the font at `index` for characters in the center of the line.
+    fn centered(index: usize) -> Self {
+        Self {
+            index,
+            centered: index,
+            scale: 1.0,
+            is_latin: false,
+        }
     }
-}
 
-impl DrawingFont<'_> {
     /// Returns whether the characters are apart from the center of the line on the baseline of
     /// another font.
-    pub(super) fn is_on_other_baseline(&self) -> bool {
-        self.index != self.centered_index
+    pub(super) fn is_on_other_baseline(self) -> bool {
+        self.index != self.centered
     }
 
     /// Returns the script of a character that stands upright in a vertical line and would have
     /// `script` in the font of the body. A Latin font has no Japanese forms.
-    pub(super) fn upright_script(&self, script: ShapingScript) -> ShapingScript {
+    pub(super) fn upright_script(self, script: ShapingScript) -> ShapingScript {
         if self.is_latin && script == ShapingScript::Japanese {
             ShapingScript::LATIN
         } else {
             script
+        }
+    }
+
+    /// Returns the script of a character of `class` that would have `script` in the font of the body.
+    pub(super) fn script_of(self, class: CharacterClass, script: ShapingScript) -> ShapingScript {
+        match class {
+            CharacterClass::UprightWestern => self.upright_script(script),
+            _ => script,
         }
     }
 }
@@ -203,22 +213,14 @@ impl<'a> TextFonts<'a> {
         }
     }
 
-    /// Returns the index of the font of the body of the set.
-    pub(super) fn body_index(self) -> usize {
-        self.set.body
+    /// Returns the font at `index` in those of the layout.
+    pub(super) fn font(self, index: usize) -> &'a Font {
+        &self.fonts[index]
     }
 
     /// Returns the font of the body of the set for its own characters.
-    pub(super) fn body(self) -> DrawingFont<'a> {
-        let (index, font) = (self.set.body, &self.fonts[self.set.body]);
-        DrawingFont {
-            index,
-            font,
-            scale: 1.0,
-            centered: font,
-            centered_index: index,
-            is_latin: false,
-        }
+    pub(super) fn body(self) -> DrawingFont {
+        DrawingFont::centered(self.set.body)
     }
 
     /// Returns the fonts in the order in which one with a glyph is wanted.
@@ -250,10 +252,10 @@ impl<'a> TextFonts<'a> {
     }
 
     /// Returns the font at `index` for a character `first` of `class`.
-    fn drawing(self, index: usize, class: CharacterClass, first: char) -> DrawingFont<'a> {
-        let body = self.body();
-        if index == body.index {
-            return body;
+    fn drawing(self, index: usize, class: CharacterClass, first: char) -> DrawingFont {
+        let body = self.set.body;
+        if index == body {
+            return self.body();
         }
         let font = &self.fonts[index];
         let latin_scale = [self.set, self.unnamed]
@@ -267,31 +269,30 @@ impl<'a> TextFonts<'a> {
             } else {
                 latin_scale
                     .flatten()
-                    .unwrap_or_else(|| scale_of_capitals(font, body.font))
+                    .unwrap_or_else(|| scale_of_capitals(font, &self.fonts[body]))
             };
         let is_on_baseline = is_western || class == CharacterClass::Symbol;
-        let (centered_index, centered) = if is_on_baseline {
-            (body.index, body.font)
-        } else {
-            (index, font)
-        };
         DrawingFont {
             index,
-            font,
+            centered: if is_on_baseline { body } else { index },
             scale,
-            centered,
-            centered_index,
             is_latin: latin_scale.is_some(),
         }
     }
 
-    /// Returns the font of each of `units`, which are the characters of `text` one after another.
+    /// Returns the font of each of `units`, which are the characters of `text` one after another, or
+    /// `None` when all of them have the only font.
     ///
     /// One font draws the Western characters between two spaces when it has a glyph for each of them.
-    pub(super) fn of_units(self, text: &str, units: &[TextUnit]) -> Vec<DrawingFont<'a>> {
+    pub(super) fn of_units(
+        self,
+        text: &str,
+        units: impl Iterator<Item = TextUnit>,
+    ) -> Option<Vec<DrawingFont>> {
         if self.fonts.len() == 1 {
-            return vec![self.body(); units.len()];
+            return None;
         }
+        let units: Vec<TextUnit> = units.collect();
         let mut fonts = Vec::with_capacity(units.len());
         for word in units.chunk_by(|unit, next| unit.is_in_word() && next.is_in_word()) {
             let (Some(first), Some(last)) = (word.first(), word.last()) else {
@@ -310,35 +311,35 @@ impl<'a> TextFonts<'a> {
                 self.drawing(index, unit.class, first)
             }));
         }
-        fonts
+        Some(fonts)
     }
 
     /// Returns the font of the character `cluster`, which stands beside another one of `class` in
     /// one em.
-    pub(super) fn of_cluster_in_group(
-        self,
-        cluster: &str,
-        class: CharacterClass,
-    ) -> DrawingFont<'a> {
+    pub(super) fn of_cluster_in_group(self, cluster: &str, class: CharacterClass) -> DrawingFont {
         let index = self.font_of_cluster(cluster, is_western(class));
         let first = cluster.chars().next().unwrap_or_default();
         self.drawing(index, class, first)
     }
+}
 
-    /// Returns whether `cluster` is turned in a vertical line.
-    pub(super) fn is_sideways_cluster(self, cluster: &str) -> bool {
-        let Some(first) = cluster.chars().next() else {
-            return false;
-        };
-        match CodePointMapData::<VerticalOrientation>::new().get(first) {
-            VerticalOrientation::Rotated => true,
-            // No character that the Latin font is for has this orientation.
-            VerticalOrientation::TransformedRotated => {
-                let index = self.font_of_cluster(cluster, false);
-                !self.fonts[index].has_vertical_form(first)
-            }
-            _ => false,
+/// Returns whether `cluster` is turned in a vertical line. `fonts` returns those of its text.
+pub(super) fn is_sideways_cluster<'a>(
+    cluster: &str,
+    fonts: impl FnOnce() -> TextFonts<'a>,
+) -> bool {
+    let Some(first) = cluster.chars().next() else {
+        return false;
+    };
+    match CodePointMapData::<VerticalOrientation>::new().get(first) {
+        VerticalOrientation::Rotated => true,
+        // No character that the Latin font is for has this orientation.
+        VerticalOrientation::TransformedRotated => {
+            let fonts = fonts();
+            let index = fonts.font_of_cluster(cluster, false);
+            !fonts.font(index).has_vertical_form(first)
         }
+        _ => false,
     }
 }
 

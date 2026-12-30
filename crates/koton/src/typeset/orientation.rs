@@ -8,7 +8,7 @@ use icu_segmenter::GraphemeClusterSegmenter;
 use super::character_class::{
     CharacterClass, classify, classify_upright, is_dash_character, is_unit_of_number,
 };
-use super::fonts::{DrawingFont, TextUnit, has_glyphs};
+use super::fonts::{DrawingFont, TextUnit, has_glyphs, is_sideways_cluster};
 use super::script::ShapingScript;
 use super::shape::{RunGlyph, Shaping, shape_group, shape_run};
 use super::style::TextStyle;
@@ -77,7 +77,7 @@ pub(super) struct ShapedGlyph {
 /// `sideways` applies to vertical lines.
 pub(super) fn place_run(
     style: TextStyle<'_>,
-    font: DrawingFont<'_>,
+    font: DrawingFont,
     text: &str,
     script: ShapingScript,
     sideways: bool,
@@ -93,11 +93,13 @@ pub(super) fn place_run(
         _ => Direction::LeftToRight,
     };
     let size = font.scale * font_size;
-    let center = font.centered.character_center(font_size);
+    let centered = style.fonts.font(font.centered);
+    let center = centered.character_center(font_size);
+    let shaping_font = style.fonts.font(font.index);
     // The distance between the baselines of a horizontal line.
     let shift_of_baseline = center - style.font.character_center(font_size);
     let shaped = shape_run(
-        font.font.face(),
+        shaping_font.face(),
         text,
         size,
         Shaping {
@@ -127,8 +129,12 @@ pub(super) fn place_run(
                 WritingMode::VerticalRl => {
                     if let Some(character) = text[glyph.text.clone()].chars().next() {
                         let origin = (glyph.x, glyph.y - glyph.pen);
-                        let font = font.font;
-                        shift = font.vertical_form_shift(character, glyph.glyph_id, origin, size);
+                        shift = shaping_font.vertical_form_shift(
+                            character,
+                            glyph.glyph_id,
+                            origin,
+                            size,
+                        );
                     }
                     GlyphPlacement::Upright {
                         x: glyph.x + shift.0,
@@ -144,7 +150,7 @@ pub(super) fn place_run(
         })
         .collect();
     if direction == Direction::TopToBottom && font.is_on_other_baseline() {
-        let extent = place_in_cells(&mut glyphs, font_size, font.centered);
+        let extent = place_in_cells(&mut glyphs, font_size, centered);
         return (extent, glyphs);
     }
     (extent, glyphs)
@@ -182,13 +188,13 @@ fn place_in_cells(glyphs: &mut [ShapedGlyph], font_size: f32, font: &Font) -> f3
 /// of the first one, and draws the others when it has a glyph for each of them.
 pub(super) fn place_group(
     style: TextStyle<'_>,
-    font: DrawingFont<'_>,
+    font: DrawingFont,
     text: &str,
     class: CharacterClass,
 ) -> Vec<ShapedGlyph> {
     let font_size = style.font_size;
     let mut parts = vec![(0, text, font)];
-    if !has_glyphs(font.font, text) {
+    if !has_glyphs(style.fonts.font(font.index), text) {
         let boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
         let clusters = boundaries.windows(2).map(|bounds| {
             let cluster = &text[bounds[0]..bounds[1]];
@@ -204,7 +210,12 @@ pub(super) fn place_group(
         let parts = parts.iter().zip(scales);
         let shaped = parts.map(|(&(_, text, font), scale)| {
             let script = font.upright_script(ShapingScript::Japanese);
-            shape_group(font.font.face(), text, scale * font_size, script)
+            shape_group(
+                style.fonts.font(font.index).face(),
+                text,
+                scale * font_size,
+                script,
+            )
         });
         let shaped: Vec<(f32, Vec<RunGlyph>)> = shaped.collect();
         let width: f32 = shaped.iter().map(|(width, _)| width).sum();
@@ -215,7 +226,8 @@ pub(super) fn place_group(
     if width > font_size * (1.0 + ROUNDING) {
         if let [(_, _, font)] = parts[..] {
             let script = font.upright_script(ShapingScript::Japanese);
-            scales = vec![font.font.group_scale(font.scale, script)];
+            let group_scale = style.fonts.font(font.index).group_scale(font.scale, script);
+            scales = vec![group_scale];
         } else {
             for scale in &mut scales {
                 *scale *= font_size / width;
@@ -227,7 +239,7 @@ pub(super) fn place_group(
     let mut pen = -width / 2.0;
     for ((&(start, _, font), scale), (width, shaped)) in parts.iter().zip(scales).zip(shaped) {
         let reduced_size = scale / font.scale * font_size;
-        let centered = font.centered;
+        let centered = style.fonts.font(font.centered);
         let baseline =
             centered.character_center(reduced_size) + centered.character_band(font_size) / 2.0;
         glyphs.extend(shaped.into_iter().map(|glyph| ShapedGlyph {
@@ -251,32 +263,32 @@ pub(super) fn place_group(
 
 /// A text that is shaped from the start of a line.
 #[derive(Debug)]
-pub(super) struct ShapedText<'a> {
+pub(super) struct ShapedText {
     pub(super) extent: f32,
     pub(super) glyphs: Vec<ShapedGlyph>,
     /// The parts that stand in one way each, in the order of the text.
-    pub(super) parts: Vec<TextPart<'a>>,
+    pub(super) parts: Vec<TextPart>,
 }
 
 /// A character of a text, or several of them that share one em.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct TextPart<'a> {
+pub(super) struct TextPart {
     pub(super) start: usize,
     pub(super) orientation: Orientation,
     pub(super) class: CharacterClass,
     script: ShapingScript,
-    font: DrawingFont<'a>,
+    font: DrawingFont,
 }
 
 /// Shapes `text` as one line, whose words stand in a vertical line like those of the body.
-pub(super) fn shape_text<'a>(style: TextStyle<'a>, text: &str) -> ShapedText<'a> {
+pub(super) fn shape_text(style: TextStyle<'_>, text: &str) -> ShapedText {
     let boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     let mut result = ShapedText {
         extent: 0.0,
         glyphs: Vec::new(),
         parts: text_parts(style, text, &boundaries),
     };
-    let is_joined = |left: &TextPart<'_>, right: &TextPart<'_>| {
+    let is_joined = |left: &TextPart, right: &TextPart| {
         (left.orientation, left.script, left.font) == (right.orientation, right.script, right.font)
             && left.orientation != Orientation::Group
     };
@@ -313,7 +325,7 @@ pub(super) fn shape_text<'a>(style: TextStyle<'a>, text: &str) -> ShapedText<'a>
 
 /// Returns the parts of `text`, whose grapheme clusters have the bounds `boundaries`. Those of a
 /// horizontal line are upright.
-fn text_parts<'a>(style: TextStyle<'a>, text: &str, boundaries: &[usize]) -> Vec<TextPart<'a>> {
+fn text_parts(style: TextStyle<'_>, text: &str, boundaries: &[usize]) -> Vec<TextPart> {
     let clusters = boundaries
         .windows(2)
         .map(|bounds| &text[bounds[0]..bounds[1]]);
@@ -324,7 +336,7 @@ fn text_parts<'a>(style: TextStyle<'a>, text: &str, boundaries: &[usize]) -> Vec
     }
     let characters: Vec<char> = clusters.clone().filter_map(|c| c.chars().next()).collect();
     let is_sideways: Vec<bool> = clusters
-        .map(|cluster| style.fonts.is_sideways_cluster(cluster))
+        .map(|cluster| is_sideways_cluster(cluster, || style.fonts))
         .collect();
     let settings = vec![None; characters.len()];
     let parts = oriented_parts(&characters, &is_sideways, &settings, |_| false)
@@ -334,44 +346,44 @@ fn text_parts<'a>(style: TextStyle<'a>, text: &str, boundaries: &[usize]) -> Vec
 }
 
 /// Returns the parts of `text` that have the starts and the orientations `parts`.
-fn classified_parts<'a>(
-    style: TextStyle<'a>,
+fn classified_parts(
+    style: TextStyle<'_>,
     text: &str,
     parts: impl Iterator<Item = (usize, Orientation)>,
-) -> Vec<TextPart<'a>> {
+) -> Vec<TextPart> {
     let first_of = |start: usize| text[start..].chars().next().unwrap_or_default();
-    let (mut units, mut orientations) = (Vec::<TextUnit>::new(), Vec::new());
-    for (start, orientation) in parts {
-        if let Some(previous) = units.last_mut() {
-            previous.end = start;
-        }
-        let before = text[..start].chars().next_back();
-        units.push(TextUnit {
+    let body = style.fonts.body();
+    let parts = parts.map(|(start, orientation)| {
+        let class = part_class(text, start, orientation, style.mode);
+        TextPart {
             start,
-            end: text.len(),
-            class: part_class(text, start, orientation, style.mode),
-            is_unit_of_number: is_unit_of_number(before, first_of(start)),
-        });
-        orientations.push(orientation);
-    }
-    let fonts = style.fonts.of_units(text, &units);
-    let parts = units.iter().zip(orientations).zip(fonts);
-    parts
-        .map(|((unit, orientation), font)| {
-            let script = ShapingScript::of(first_of(unit.start), unit.class);
-            TextPart {
-                start: unit.start,
-                orientation,
-                class: unit.class,
-                script: if unit.class == CharacterClass::UprightWestern {
-                    font.upright_script(script)
-                } else {
-                    script
-                },
-                font,
+            orientation,
+            class,
+            script: ShapingScript::of(first_of(start), class),
+            font: body,
+        }
+    });
+    let mut parts: Vec<TextPart> = parts.collect();
+    let ends = parts.iter().skip(1).map(|part| part.start);
+    let units = parts
+        .iter()
+        .zip(ends.chain([text.len()]))
+        .map(|(part, end)| {
+            let before = text[..part.start].chars().next_back();
+            TextUnit {
+                start: part.start,
+                end,
+                class: part.class,
+                is_unit_of_number: is_unit_of_number(before, first_of(part.start)),
             }
-        })
-        .collect()
+        });
+    if let Some(fonts) = style.fonts.of_units(text, units) {
+        for (part, font) in parts.iter_mut().zip(fonts) {
+            part.font = font;
+            part.script = font.script_of(part.class, part.script);
+        }
+    }
+    parts
 }
 
 /// Returns the class of the part of `text` that starts at `start`.

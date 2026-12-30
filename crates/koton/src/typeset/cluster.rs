@@ -10,7 +10,7 @@ use super::character_class::{
     is_unit_of_number, japanese_dashes,
 };
 use super::dash::DashGlyphs;
-use super::fonts::{DrawingFont, TextFonts, TextUnit};
+use super::fonts::{DrawingFont, TextFonts, TextUnit, is_sideways_cluster};
 use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_group, place_run};
 use super::ruby::Ruby;
@@ -162,6 +162,7 @@ struct Piece {
     /// The class that determines the space around the piece.
     class: CharacterClass,
     script: ShapingScript,
+    font: DrawingFont,
 }
 
 impl Piece {
@@ -320,6 +321,7 @@ fn split_part(
             setting: if is_dash { Setting::Dash } else { setting },
             class: CharacterClass::Symbol,
             script: ShapingScript::Japanese,
+            font: fonts.body(),
         };
         piece.classify(mode);
         piece
@@ -333,8 +335,9 @@ fn split_part(
     let is_sideways: Vec<bool> = boundaries
         .windows(2)
         .map(|bounds| {
-            let fonts = fonts.with_name(run_at(bounds[0]).decoration.font.as_deref());
-            fonts.is_sideways_cluster(&text[bounds[0]..bounds[1]])
+            is_sideways_cluster(&text[bounds[0]..bounds[1]], || {
+                fonts.with_name(run_at(bounds[0]).decoration.font.as_deref())
+            })
         })
         .collect();
     let is_divided = |characters: &Range<usize>| {
@@ -377,7 +380,7 @@ struct ClusterBuilder<'a> {
     dashes: Vec<DashGlyphs>,
 }
 
-impl<'a> ClusterBuilder<'a> {
+impl ClusterBuilder<'_> {
     /// Adds a cluster for `piece`. `glyphs` are relative to the start of its extent.
     fn push(
         &mut self,
@@ -420,7 +423,7 @@ impl<'a> ClusterBuilder<'a> {
     fn push_dash(&mut self, piece: &Piece) {
         let style = self.style;
         let is_wanted = |dash: &DashGlyphs| {
-            dash.font == style.fonts.body_index() && dash.font_size == style.font_size
+            dash.font == style.fonts.body().index && dash.font_size == style.font_size
         };
         let index = self.dashes.iter().position(is_wanted);
         let index = index.unwrap_or_else(|| {
@@ -432,10 +435,10 @@ impl<'a> ClusterBuilder<'a> {
     }
 
     /// Adds a cluster for `piece`, whose characters share one em of a vertical line.
-    fn push_group(&mut self, piece: &Piece, font: DrawingFont<'a>) {
+    fn push_group(&mut self, piece: &Piece) {
         let text = &self.text[piece.start..piece.end];
         let font_size = self.style.font_size;
-        let glyphs = place_group(self.style, font, text, piece.class);
+        let glyphs = place_group(self.style, piece.font, text, piece.class);
         self.note_missing(piece.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         self.push(
             piece,
@@ -455,15 +458,15 @@ impl<'a> ClusterBuilder<'a> {
         );
     }
 
-    /// Shapes `pieces`, which share a setting, a script, and `font`, together and adds a cluster for
+    /// Shapes `pieces`, which share a setting, a script, and a font, together and adds a cluster for
     /// each of them, or one for those that a ligature joins.
-    fn push_shaped(&mut self, pieces: &[Piece], font: DrawingFont<'a>) {
+    fn push_shaped(&mut self, pieces: &[Piece]) {
         let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else {
             return;
         };
         let text = &self.text[first.start..last.end];
         let sideways = first.setting == Setting::Sideways;
-        let (extent, glyphs) = place_run(self.style, font, text, first.script, sideways);
+        let (extent, glyphs) = place_run(self.style, first.font, text, first.script, sideways);
         self.note_missing(first.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         let font_size = self.style.font_size;
         let mut next_glyph = 0usize;
@@ -569,32 +572,31 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         let end = remaining.partition_point(|piece| piece.start < run.bytes.end);
         let (pieces, rest) = remaining.split_at_mut(end);
         remaining = rest;
-        let units: Vec<TextUnit> = pieces.iter().map(Piece::unit).collect();
-        let fonts = style.fonts.of_units(text, &units);
-        for (piece, font) in pieces.iter_mut().zip(&fonts) {
-            if piece.class == CharacterClass::UprightWestern {
-                piece.script = font.upright_script(piece.script);
+        if let Some(fonts) = style.fonts.of_units(text, pieces.iter().map(Piece::unit)) {
+            for (piece, font) in pieces.iter_mut().zip(fonts) {
+                piece.font = font;
+                piece.script = font.script_of(piece.class, piece.script);
             }
         }
-        let (mut pieces, mut fonts) = (&*pieces, fonts.as_slice());
-        while let (Some(first), Some(&font)) = (pieces.first(), fonts.first()) {
+        let mut pieces = &*pieces;
+        while let Some(first) = pieces.first() {
             let length = match first.setting {
                 Setting::Dash | Setting::Group => 1,
                 setting => pieces
                     .iter()
-                    .zip(fonts)
-                    .position(|(piece, other_font)| {
-                        (piece.setting, piece.script, *other_font) != (setting, first.script, font)
+                    .position(|piece| {
+                        (piece.setting, piece.script, piece.font)
+                            != (setting, first.script, first.font)
                     })
                     .unwrap_or(pieces.len()),
             };
             let (segment, rest) = pieces.split_at(length);
             match first.setting {
                 Setting::Dash => builder.push_dash(first),
-                Setting::Group => builder.push_group(first, font),
-                _ => builder.push_shaped(segment, font),
+                Setting::Group => builder.push_group(first),
+                _ => builder.push_shaped(segment),
             }
-            (pieces, fonts) = (rest, &fonts[length..]);
+            pieces = rest;
         }
         let end_cluster = builder.clusters.len();
         let run_clusters = &mut builder.clusters[first_cluster..];

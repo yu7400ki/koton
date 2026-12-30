@@ -146,6 +146,7 @@ impl DashGlyphs {
         };
         let font_size = style.font_size;
         let body = style.fonts.body();
+        let font = style.fonts.font(body.index);
         let shape = |text: &[char]| {
             place_run(
                 style,
@@ -155,7 +156,7 @@ impl DashGlyphs {
                 true,
             )
         };
-        let DashMeasures { form, single, .. } = body.font.measures().dash;
+        let DashMeasures { form, single, .. } = font.measures().dash;
         let single = single.map(|character| {
             let (extent, mut glyphs) = shape(&[character]);
             if character != DASH {
@@ -175,7 +176,7 @@ impl DashGlyphs {
             let ink = |glyphs: &[ShapedGlyph]| {
                 glyphs
                     .last()
-                    .and_then(|glyph| body.font.horizontal_ink(glyph.glyph_id, font_size))
+                    .and_then(|glyph| font.horizontal_ink(glyph.glyph_id, font_size))
                     .unwrap_or((0.0, 0.0))
             };
             let first_pen = first.last().map_or(0.0, |glyph| glyph.pen);
@@ -233,7 +234,7 @@ impl TextStyle<'_> {
     /// line.
     fn dash_sides(self) -> (f32, f32) {
         let font_size = self.font_size;
-        let font = self.fonts.body().font;
+        let font = self.fonts.font(self.fonts.body().index);
         let scale = font.font_scale(font_size);
         let (bottom, top) = font.measures().dash.line;
         let center = font.character_center(font_size);
