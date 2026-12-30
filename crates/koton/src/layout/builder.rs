@@ -5,7 +5,7 @@ use super::reading_order::ReadingOrder;
 use super::strands::StrandsBuilder;
 use super::{
     ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter, PlacedCharacter,
-    PlacedLine,
+    PlacedLine, RowOnLine,
 };
 use crate::document::{Document, Image, NoteMark, ParagraphFormat};
 use crate::drawing::{Role, Shape};
@@ -13,7 +13,7 @@ use crate::font::Font;
 use crate::geometry::Rect;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics, WritingMode};
 use crate::position::TextPosition;
-use crate::typeset::{ComposedParagraph, LineReach};
+use crate::typeset::{ComposedParagraph, LineReach, LineRow};
 
 /// The greatest number of bytes, lines, or glyphs of a layout.
 ///
@@ -193,6 +193,7 @@ pub(super) struct LayoutBuilder<'a> {
     characters: Vec<PlacedCharacter>,
     images: Vec<ImageOnLine>,
     note_marks: Vec<MarkOnLine>,
+    rows: Vec<RowOnLine>,
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
     /// A heading and the blocks after it, up to the one whose page it shares.
@@ -213,6 +214,7 @@ impl<'a> LayoutBuilder<'a> {
             characters: Vec::new(),
             images: Vec::new(),
             note_marks: Vec::new(),
+            rows: Vec::new(),
             annotation_text: String::new(),
             missing_characters: Vec::new(),
             held: Vec::new(),
@@ -369,11 +371,25 @@ impl<'a> LayoutBuilder<'a> {
                 start: line.start + character.start,
             });
             self.characters.extend(characters);
+            let across = self.sides_across(&metrics, distance, origin, line.reach);
+            let first_row = self.rows.len();
+            let rows = line.rows.iter().map(|row| RowOnLine {
+                line: self.lines.len(),
+                characters: first_character + row.characters.start
+                    ..first_character + row.characters.end,
+                end: line.start + row.end,
+                area_end: line.start + row.area_end,
+                across: self.sides_of_row(across, row),
+            });
+            let rows: Vec<RowOnLine> = rows.collect();
+            self.rows.extend(rows);
+            let rows = &self.rows[first_row..];
             let marks = line.note_marks.iter().map(|mark| MarkOnLine {
                 line: self.lines.len(),
                 mark: note_marks[mark.mark].clone(),
                 start: line.start + mark.start,
                 end: line.start + mark.end,
+                across: mark.row.map_or(across, |row| rows[row].across),
             });
             self.note_marks.extend(marks);
             self.lines.push(PlacedLine {
@@ -382,7 +398,7 @@ impl<'a> LayoutBuilder<'a> {
                 rect: Rect::from_sides(
                     self.frame.writing_mode(),
                     (line.start, line.start + line.extent),
-                    self.sides_across(&metrics, distance, origin, line.reach),
+                    across,
                 ),
                 characters: first_character..self.characters.len(),
             });
@@ -436,6 +452,7 @@ impl<'a> LayoutBuilder<'a> {
             characters: self.characters,
             images: self.images,
             note_marks: self.note_marks,
+            rows: self.rows,
             annotation_text: self.annotation_text,
             missing_characters: self.missing_characters,
         }
@@ -456,6 +473,16 @@ impl<'a> LayoutBuilder<'a> {
                 };
             }
         }
+    }
+
+    /// Returns the sides of `row` in a line whose sides are `across`.
+    fn sides_of_row(&self, across: (f32, f32), row: &LineRow) -> (f32, f32) {
+        let center = (across.0 + across.1) / 2.0;
+        let center = match self.frame.writing_mode() {
+            WritingMode::HorizontalTb => center + row.center,
+            WritingMode::VerticalRl => center - row.center,
+        };
+        (center - row.half, center + row.half)
     }
 
     /// Returns the sides of a line at `distance` from the first place of its page across it. The line

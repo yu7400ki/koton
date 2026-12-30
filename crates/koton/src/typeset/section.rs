@@ -9,6 +9,7 @@ use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph};
 use super::line_format::LineFormat;
 use super::stand_in::StandIns;
 use super::style::TextStyle;
+use super::warichu::warichu_brackets;
 use crate::document::{ImageInText, NoteMark, Paragraph, find_line_end};
 
 /// The text up to a line end or to the end of the paragraph.
@@ -109,8 +110,13 @@ pub(crate) fn compose_paragraph(
 ) -> ComposedParagraph {
     let mut composed = ComposedParagraph::default();
     let stand_ins = StandIns::new(paragraph);
+    let brackets = warichu_brackets(&stand_ins.paragraph);
     for section in sections(&stand_ins.paragraph) {
-        let lines = break_paragraph(style, &section.paragraph, format, segmenter);
+        let brackets: Vec<usize> = brackets
+            .iter()
+            .filter_map(|bracket| bracket.checked_sub(section.start))
+            .collect();
+        let lines = break_paragraph(style, &section.paragraph, format, segmenter, &brackets);
         composed.append(lines, section.mark_count, |offset| {
             stand_ins.original_offset(section.start + offset)
         });

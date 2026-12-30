@@ -469,6 +469,29 @@ impl Random {
         blocks.collect()
     }
 
+    /// Returns a document like [`Random::document_with_scripts`] with notes within the lines, some of which
+    /// have brackets.
+    pub fn document_with_warichu(&mut self, font_size: f32) -> Document {
+        let document = self.document_with_scripts(font_size);
+        let blocks = document.blocks().iter().map(|block| match block {
+            Block::Paragraph(paragraph) => with_decorations(paragraph, |copy, text, decoration| {
+                let brackets = match self.below(12) {
+                    0 | 1 => ["（", "）"],
+                    2 => ["[", "]"],
+                    3..=5 => ["", ""],
+                    _ => return copy.decorated(text, decoration),
+                };
+                let bracket = || Decoration::new().with_warichu();
+                copy.decorated(brackets[0], bracket())
+                    .decorated(text, decoration.with_warichu())
+                    .decorated(brackets[1], bracket())
+            })
+            .into(),
+            other => other.clone(),
+        });
+        blocks.collect()
+    }
+
     pub fn options(&mut self) -> LayoutOptions {
         let font_size = match self.below(4) {
             0 => 1.0 + 99.0 * self.fraction(),

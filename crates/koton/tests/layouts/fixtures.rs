@@ -500,6 +500,32 @@ fn document_of_scripts() -> Document {
     Document::from_iter([Block::from(paragraph)])
 }
 
+fn document_of_warichu() -> Document {
+    let small = || Decoration::new().with_warichu();
+    let paragraph = Paragraph::new()
+        .text("山か")
+        .warichu("（かきか、山川）")
+        .text("か。")
+        .warichu("山川かきか")
+        .text("A")
+        .warichu("（か）")
+        .text("\n川")
+        .decorated("〔か", small())
+        .decorated("山川", small().with_ruby("か"))
+        .decorated("か", small().with_emphasis(Emphasis::Standard))
+        .note_mark("1", 0)
+        .decorated(
+            "かき、かきか12Aか山",
+            small().with_underline(Underline::Solid),
+        )
+        .decorated("川", small().with_image("川", Image::new("image", None)))
+        .decorated("かき〕", small())
+        .text("（か）")
+        .decorated("（かきか\nか）", small().with_scale(1.5))
+        .text("か。");
+    Document::from_iter([Block::from(paragraph)])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -517,6 +543,7 @@ fn written_cases() -> Vec<Case> {
             "notes" => document_of_notes(),
             "images in text" => document_of_images_in_text(),
             "scripts" => document_of_scripts(),
+            "warichu" => document_of_warichu(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -565,6 +592,9 @@ fn written_cases() -> Vec<Case> {
     let scripts = frames
         .clone()
         .map(|frame| case("scripts", ("serif", serif()), frame));
+    let warichu = frames
+        .clone()
+        .map(|frame| case("warichu", ("serif", serif()), frame));
     let underlines = frames.map(|frame| case("underlines", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
@@ -583,6 +613,7 @@ fn written_cases() -> Vec<Case> {
         .chain(notes_after_paragraphs)
         .chain(images_in_text)
         .chain(scripts)
+        .chain(warichu)
         .collect()
 }
 

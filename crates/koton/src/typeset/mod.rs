@@ -30,12 +30,13 @@ mod style;
 mod substitution_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
+mod warichu;
 mod word;
 
 pub(crate) use annotation::LineGlyph;
 pub(crate) use fonts::LayoutFonts;
 pub(crate) use line::{Justification, Measure, whole_ems};
-pub(crate) use line_break::{ComposedParagraph, LineReach, line_segmenter};
+pub(crate) use line_break::{ComposedParagraph, LineReach, LineRow, line_segmenter};
 pub(crate) use line_format::{Alignment, LineFormat};
 pub(crate) use measures::Measures;
 pub(crate) use orientation::GlyphPlacement;

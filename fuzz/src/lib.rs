@@ -264,6 +264,7 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             Some(ScriptPosition::Superscript),
             Some(ScriptPosition::Subscript),
         ])?;
+        decoration.is_warichu = u.ratio(1, 3)?;
         let base = match base {
             Some(base) => base,
             None => text(u)?,

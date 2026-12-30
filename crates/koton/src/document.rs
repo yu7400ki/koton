@@ -264,6 +264,12 @@ impl Paragraph {
         self.decorated(text, decoration)
     }
 
+    /// Appends `text` as a note in two small lines within the line. A pair of `（）`, `〔〕`, or `［］`
+    /// around the whole `text` encloses both lines.
+    pub fn warichu(self, text: &str) -> Self {
+        self.decorated(text, Decoration::new().with_warichu())
+    }
+
     /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
     /// empty `text`, the note belongs to this place and nothing is drawn.
     pub fn note_mark(self, text: &str, note: usize) -> Self {
@@ -689,6 +695,9 @@ pub struct Decoration {
     /// Whether the characters are a superscript or a subscript. The font size is then that of `scale`
     /// times 0.6.
     pub script_position: Option<ScriptPosition>,
+    /// Whether the characters are a note in two small lines within the line. The font size is then
+    /// that of `scale` times 0.6. The runs beside it that have the value too are parts of the same note.
+    pub is_warichu: bool,
     /// The text beside the characters.
     pub ruby: Option<Ruby>,
     /// The mark beside each character.
@@ -708,6 +717,7 @@ impl Default for Decoration {
             font: None,
             scale: 1.0,
             script_position: None,
+            is_warichu: false,
             ruby: None,
             emphasis: None,
             underline: None,
@@ -738,6 +748,12 @@ impl Decoration {
     /// Makes the characters a superscript or a subscript.
     pub fn with_script_position(mut self, position: ScriptPosition) -> Self {
         self.script_position = Some(position);
+        self
+    }
+
+    /// Makes the characters a note in two small lines within the line.
+    pub fn with_warichu(mut self) -> Self {
+        self.is_warichu = true;
         self
     }
 

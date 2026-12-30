@@ -15,6 +15,7 @@ use super::line::{FittedLine, Justification, Measure, Method};
 use super::line_format::{Alignment, LineFormat};
 use super::script_position::{script_groups, with_letters};
 use super::style::TextStyle;
+use super::warichu::NotesApart;
 use crate::document::{Image, NoteMark, Paragraph};
 use crate::drawing::Role;
 use crate::geometry::Rect;
@@ -90,6 +91,8 @@ pub(crate) struct TextLine {
     pub(crate) note_marks: Vec<LineNoteMark>,
     /// The images in the order of the text.
     pub(crate) images: Vec<PlacedImageInText>,
+    /// The rows of the notes in two small lines, in the order of the text.
+    pub(crate) rows: Vec<LineRow>,
     /// The distance to the end of the last character, without the spaces that the line
     /// ends with.
     pub(crate) extent: f32,
@@ -110,6 +113,7 @@ impl TextLine {
             characters: Vec::new(),
             note_marks: Vec::new(),
             images: Vec::new(),
+            rows: Vec::new(),
             extent: 0.0,
             reach: LineReach::of_characters(characters),
         }
@@ -160,6 +164,27 @@ impl LineReach {
     /// Returns how far the annotations are before the characters.
     pub(crate) fn overhang(self) -> f32 {
         (self.annotations - self.characters).max(0.0)
+    }
+
+    /// Returns how far the underlines are after the characters.
+    pub(super) fn underhang(self) -> f32 {
+        (self.underline - self.characters).max(0.0)
+    }
+
+    /// Adds characters that reach `characters` to both sides, and to `start` and `end` with what is
+    /// beside them.
+    pub(super) fn add_block(&mut self, characters: f32, start: f32, end: f32) {
+        if start > characters {
+            self.annotations = self.annotations.max(start);
+        }
+        if end > characters {
+            self.underline = self.underline.max(end);
+        }
+        if characters > self.characters {
+            self.characters = characters;
+        }
+        self.large = self.large.max(start);
+        self.large_end = self.large_end.max(end);
     }
 
     /// Adds a character with `style` in a line with the style `line`. `underline` is the style of the
@@ -216,6 +241,22 @@ pub(crate) struct LineCharacter {
     pub(crate) start: f32,
 }
 
+/// One of the two small lines of a note, or the part of it that is on a line.
+#[derive(Debug, Clone)]
+pub(crate) struct LineRow {
+    /// The indexes in the characters of the line.
+    pub(crate) characters: Range<usize>,
+    /// The end of the last character from the start of the line.
+    pub(crate) end: f32,
+    /// The end of the longer row from the start of the line.
+    pub(crate) area_end: f32,
+    /// The distance across the line from its center to that of the row. It is positive on the side of
+    /// the next line.
+    pub(crate) center: f32,
+    /// The distance from the center of the row to both sides of its characters.
+    pub(crate) half: f32,
+}
+
 /// An image in the place of characters.
 #[derive(Debug, Clone)]
 pub(crate) struct PlacedImageInText {
@@ -234,17 +275,19 @@ pub(crate) struct LineNoteMark {
     /// The distance from the start of the line.
     pub(crate) start: f32,
     pub(crate) end: f32,
+    /// The index of the row that has the mark in those of the line.
+    pub(crate) row: Option<usize>,
 }
 
 const LINE_HEAD_PROHIBITED: &str = "、。，．・：；？！）］｝」』）〕】〉》”’｠｣｡､･ー〜～‐－ゝゞヽヾ々‼⁇⁈⁉゠〙〗〟ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
 const LINE_END_PROHIBITED: &str = "「『（〔【〈《［｛“‘〝｟〘〖｢";
 const INSEPARABLE: &str = "―…‥⋯";
 
-fn is_line_head_prohibited(character: char) -> bool {
+pub(super) fn is_line_head_prohibited(character: char) -> bool {
     LINE_HEAD_PROHIBITED.contains(character)
 }
 
-fn is_line_end_prohibited(character: char) -> bool {
+pub(super) fn is_line_end_prohibited(character: char) -> bool {
     LINE_END_PROHIBITED.contains(character)
 }
 
@@ -408,8 +451,8 @@ fn run_breaks(text: &str, size_changes: &[usize], word_ends: &[usize]) -> HashMa
 }
 
 /// How strongly the rules oppose a break, in the order in which to use the breaks.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BreakRank {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum BreakRank {
     /// The rules allow the break.
     Rule,
     /// The break divides a word or the base of a ruby, but keeps the characters that may
@@ -577,6 +620,24 @@ fn choose_line(
     }
 }
 
+/// Returns the line from `start` that suits `alignment` best. It ends at a break of the best rank that
+/// one can end at, which is not worse than `worst`.
+pub(super) fn find_line(
+    paragraph: &ClusteredParagraph,
+    ranks: &[BreakRank],
+    start: usize,
+    measure: Measure,
+    alignment: Alignment,
+    worst: BreakRank,
+) -> Option<FittedLine> {
+    let farthest = paragraph.farthest_end(start, measure);
+    let allowed = BreakRank::ALLOWED.into_iter();
+    allowed.take_while(|&rank| rank <= worst).find_map(|rank| {
+        let lines = candidates(paragraph, ranks, rank, start, farthest, measure, alignment);
+        choose_line(lines, alignment.justification())
+    })
+}
+
 /// Adds the marks of `paragraph` without a character to `lines`, each after the character before it.
 fn add_invisible_marks(lines: &mut [TextLine], paragraph: &Paragraph) {
     for (index, mark) in paragraph.note_marks().iter().enumerate() {
@@ -599,6 +660,10 @@ fn add_invisible_marks(lines: &mut [TextLine], paragraph: &Paragraph) {
                 mark: index,
                 start: place,
                 end: place,
+                row: line
+                    .rows
+                    .iter()
+                    .position(|row| row.characters.contains(&next)),
             },
         );
     }
@@ -621,11 +686,13 @@ fn cluster_for_lines(
 }
 
 /// Composes `paragraph`, which has no line end in its text, into lines at the places of `format`.
+/// `brackets` are the offsets of those that enclose its notes.
 pub(super) fn break_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
     format: LineFormat,
     segmenter: LineSegmenterBorrowed<'static>,
+    brackets: &[usize],
 ) -> ComposedParagraph {
     let text = paragraph.as_str();
     if text.is_empty() && !paragraph.note_marks().iter().any(NoteMark::is_visible) {
@@ -640,8 +707,15 @@ pub(super) fn break_paragraph(
             missing_characters: Vec::new(),
         };
     }
-    let clustered = cluster_for_lines(style, paragraph, format.least_length());
-    let ranks = break_ranks(paragraph, &clustered, segmenter);
+    let cluster = |style: TextStyle<'_>, paragraph: &Paragraph| {
+        let clustered = cluster_for_lines(style, paragraph, format.least_length());
+        let ranks = break_ranks(paragraph, &clustered, segmenter);
+        (clustered, ranks)
+    };
+    let longest = format.greatest_length();
+    let apart = NotesApart::new(paragraph, brackets);
+    let (mut clustered, mut ranks) = cluster(style, &apart.paragraph);
+    apart.add_to(&mut clustered, &mut ranks, style, longest, cluster);
 
     let justification = format.alignment.justification();
     let mut lines = Vec::new();
@@ -650,33 +724,32 @@ pub(super) fn break_paragraph(
         let area = format.area(lines.len());
         let measure = area.measure;
         let farthest = clustered.farthest_end(start, measure);
-        let line = BreakRank::ALLOWED
-            .into_iter()
-            .find_map(|rank| {
-                let lines = candidates(
-                    &clustered,
-                    &ranks,
-                    rank,
-                    start,
-                    farthest,
-                    measure,
-                    format.alignment,
-                );
-                choose_line(lines, justification)
-            })
+        let alignment = format.alignment;
+        let line = BreakRank::ALLOWED.into_iter().find_map(|rank| {
+            let lines = candidates(
+                &clustered, &ranks, rank, start, farthest, measure, alignment,
+            );
+            let end = lines.first().map_or(start, FittedLine::end);
+            clustered
+                .line_with_part_of_warichu(start, end, farthest, rank, measure, alignment)
+                .or_else(|| choose_line(lines, justification))
+        });
+        let line = line
+            .or_else(|| clustered.line_with_least_warichu(start, measure, alignment))
             .unwrap_or_else(|| {
                 let end = (start + 1..ranks.len())
                     .find(|&end| ranks[end] != BreakRank::Never)
                     .unwrap_or(clustered.clusters.len());
-                clustered.unadjusted_line(start, end, measure, format.alignment)
+                clustered.unadjusted_line(start, end, measure, alignment)
             });
-        let line = clustered.with_aligned_ruby(line, format.alignment, measure);
-        start = line.end();
+        let line = clustered.with_aligned_ruby(line, alignment, measure);
+        let end = line.end();
         let is_continued = !lines.is_empty();
         lines.push(TextLine {
             is_continued,
-            ..line.place(style, &clustered, text, area, format.alignment)
+            ..line.place(style, &clustered, text, area, alignment)
         });
+        start = clustered.start_after(end, longest);
     }
     add_invisible_marks(&mut lines, paragraph);
     ComposedParagraph {
@@ -709,6 +782,7 @@ mod tests {
             paragraph,
             line_format(measure, justification),
             line_segmenter(),
+            &[],
         )
         .lines
     }
@@ -901,7 +975,7 @@ mod tests {
                     let paragraph = Paragraph::from(text);
                     let lines = |ems| {
                         let format = justified(Measure::of_characters(ems, TEST_FONT_SIZE));
-                        break_paragraph(style, &paragraph, format, line_segmenter()).lines
+                        break_paragraph(style, &paragraph, format, line_segmenter(), &[]).lines
                     };
                     for ems in 1..4 {
                         let limit = (ems as f32 + 0.01) * TEST_FONT_SIZE;
@@ -935,7 +1009,7 @@ mod tests {
             let measure = Measure::of_characters(6, TEST_FONT_SIZE);
             let alignment = Alignment::Justify(Justification::default());
             let format = LineFormat::new(&format, measure, measure.font_size, alignment);
-            let lines = break_paragraph(style, &paragraph, format, line_segmenter()).lines;
+            let lines = break_paragraph(style, &paragraph, format, line_segmenter(), &[]).lines;
             let glyphs: usize = lines.iter().map(|line| line.glyphs.len()).sum();
             assert_eq!(glyphs, 6, "{first_indent} {rest_indent}");
         }
@@ -948,7 +1022,8 @@ mod tests {
             let last_line = |text: &str| -> Vec<u32> {
                 let format = justified(Measure::of_characters(2, TEST_FONT_SIZE));
                 let paragraph = Paragraph::from(text);
-                let mut lines = break_paragraph(style, &paragraph, format, line_segmenter()).lines;
+                let mut lines =
+                    break_paragraph(style, &paragraph, format, line_segmenter(), &[]).lines;
                 let line = lines.pop().expect("a line");
                 line.glyphs.iter().map(|glyph| glyph.glyph_id).collect()
             };
@@ -967,6 +1042,7 @@ mod tests {
             &paragraph,
             justified(Measure::new(page_width, TEST_FONT_SIZE)),
             line_segmenter(),
+            &[],
         )
         .lines;
         assert!(
@@ -993,6 +1069,7 @@ mod tests {
             &Paragraph::new().ruby(text, "か"),
             justified(Measure::new(TEST_FONT_SIZE * 3.0, TEST_FONT_SIZE)),
             line_segmenter(),
+            &[],
         )
         .lines;
         (0..lines.len())
@@ -1032,6 +1109,7 @@ mod tests {
             &paragraph,
             justified(Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE)),
             line_segmenter(),
+            &[],
         )
         .lines;
         assert!(
@@ -1093,6 +1171,7 @@ mod tests {
             &paragraph,
             justified(Measure::new(TEST_FONT_SIZE * 3.2, TEST_FONT_SIZE)),
             line_segmenter(),
+            &[],
         )
         .lines;
         assert!(
@@ -1140,6 +1219,7 @@ mod tests {
             &empty,
             justified(Measure::new(100.0, TEST_FONT_SIZE)),
             line_segmenter(),
+            &[],
         )
         .lines;
         assert_eq!(lines.len(), 1);
@@ -1174,6 +1254,7 @@ mod tests {
                 &paragraph,
                 justified(Measure::new(page_width, TEST_FONT_SIZE)),
                 line_segmenter(),
+                &[],
             )
             .lines;
             let mut covered = 0usize;
@@ -1231,6 +1312,7 @@ mod tests {
                 &paragraph,
                 justified(Measure::new(TEST_FONT_SIZE, TEST_FONT_SIZE)),
                 line_segmenter(),
+                &[],
             )
             .lines;
             let starts: Vec<usize> = lines.iter().map(|line| line.start_byte).collect();
