@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -31,6 +32,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -62,7 +66,21 @@ internal fun Modifier.scrollsText(text: ScrolledText): Modifier {
         overscrollEffect = overscroll,
         reverseDirection = true,
         flingBehavior = fling
-    )
+    ).nestedScroll(remember(text) { EndFirst(text) }).pointerInput(text) {
+        try {
+            awaitPointerEventScope {
+                while (true) text.isTouched = awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }
+            }
+        } finally {
+            text.isTouched = false
+        }
+    }
+}
+
+/** Brings the content after [text] up before a part of it scrolls. */
+private class EndFirst(private val text: ScrolledText) : NestedScrollConnection {
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+        if (available.y < 0) Offset(0f, -text.scrollable.dispatchRawDelta(-available.y)) else Offset.Zero
 }
 
 /** A text that is released slower than [minVelocity] stays where it is. */

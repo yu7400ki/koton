@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -760,5 +761,54 @@ class ReaderScrollTest : ReaderTest() {
         // The lines before the new screen were below the end of the image.
         val lines = checkNotNull(state.layout).lines
         assertTrue(origin + lines[state.position.block - 1].rect.bottom <= 360f)
+    }
+
+    @Test
+    fun theEndComesUpBeforeItsContentScrolls() {
+        val content = ScrollState(0)
+        endContent = {
+            Column(Modifier.fillMaxWidth().testTag("end").verticalScroll(content)) {
+                repeat(30) { Box(Modifier.size(100.dp).background(Color.Red)) }
+            }
+        }
+        val state = showReady()
+        change { state.requestScrollToEnd() }
+        drag(-300f)
+        assertEquals(300f, state.endTop, 1f)
+        stops.clear()
+
+        touch {
+            down(Offset(centerX, 700f))
+            moveBy(Offset(0f, -viewConfiguration.touchSlop))
+            repeat(10) { moveBy(Offset(0f, -20f)) }
+        }
+        assertEquals(100f, state.endTop, 1f)
+        assertEquals(0, content.value)
+        assertTrue(state.isMoving)
+        assertEquals(0, stops.size)
+        touch { repeat(10) { moveBy(Offset(0f, -20f)) } }
+        assertEquals(0f, state.endTop, 0f)
+        assertEquals(100f, content.value.toFloat(), 1f)
+        touch {
+            advanceEventTime(1_000)
+            moveBy(Offset.Zero)
+            up()
+        }
+        assertFalse(state.isMoving)
+        assertStop(state.position, MoveCause.User, isForward = true, isAtEnd = true)
+        assertEquals(1, stops.size)
+
+        // Back, the content scrolls to its start before the text comes down.
+        drag(-60f)
+        assertEquals(0f, state.endTop, 0f)
+        drag(-140f)
+        assertEquals(100f, state.endTop, 1f)
+        assertEquals(0, content.value)
+        assertEquals(2, stops.size)
+
+        fling(400f)
+        assertEquals(0f, state.endTop, 0f)
+        assertTrue(content.value > 100)
+        assertEquals(3, stops.size)
     }
 }

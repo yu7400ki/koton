@@ -83,6 +83,9 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
 
     /** Whether the text was scrolled since it came to rest. */
     private var hasMoved by mutableStateOf(false)
+
+    /** Whether a pointer is down on the text or the content after it. */
+    var isTouched by mutableStateOf(false)
     private var motion: Motion? = null
 
     val layout: DocumentLayout get() = text.layout
@@ -363,12 +366,14 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
 
     /** Reports the place where the text rests after each scroll, until it is cancelled. */
     suspend fun followScrolls() {
-        snapshotFlow { hasMoved && !scrollable.isScrollInProgress }.collectLatest { rests ->
-            if (rests) {
-                // A fling starts after the drag before it has ended.
-                withFrameNanos {}
-                settleWhereItIs()
-            }
+        snapshotFlow { hasMoved && !scrollable.isScrollInProgress && !isTouched }.collectLatest { rests ->
+            if (!rests) return@collectLatest
+            // A fling starts after the drag before it has ended. That of a part of the content moves the text by steps.
+            do {
+                val before = top
+                repeat(2) { withFrameNanos {} }
+            } while (top != before)
+            settleWhereItIs()
         }
     }
 
