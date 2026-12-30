@@ -7,9 +7,9 @@
 `svg` writes the images of `assets/logo`. It takes `IBMPlexSansJP-Bold.ttf`,
 version 1.001, of https://github.com/IBM/plex for the letters.
 
-`android` writes the launcher icon of the sample.
+`android` writes the launcher icons of the sample.
 
-`assets/logo/README.md` describes the shape.
+`assets/logo/README.md` describes the shapes.
 """
 
 import argparse
@@ -18,7 +18,7 @@ import functools
 import hashlib
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from fontTools.misc.transform import Transform
@@ -40,24 +40,56 @@ MINT = "#5dbbb7"
 # Points are complex numbers, and y points down.
 Curve = Callable[[float], complex]
 
-# region: shape
+# region: shapes
 
-# The side of the frame. The lengths of `Shape` have the same unit.
-SIDE = 56.48
+# A frame is a closed curve, clockwise, with its center at 0. The parameter starts at the
+# top left and grows by 1 for each side. `start` is where the outline of the stem starts.
+
+
+@dataclass(frozen=True)
+class Square:
+    """A square whose corners are arcs. `rim` leaves the arcs out."""
+
+    side: float
+    corner: float
+
+    @property
+    def start(self) -> float:
+        return self.corner / self.side
+
+    def rim(self, t: float) -> complex:
+        side = math.floor(t)
+        return complex((t - side - 0.5) * self.side, -self.side / 2) * 1j**side
+
+
+@dataclass(frozen=True)
+class Superellipse:
+    """The curve |x|^exponent + |y|^exponent = (side / 2)^exponent, a circle for 2."""
+
+    side: float
+    exponent: float
+    start: float = -0.5
+
+    def rim(self, t: float) -> complex:
+        direction = cmath.exp(1j * math.pi / 2 * (t - 1.5))
+        power = abs(direction.real) ** self.exponent + abs(direction.imag) ** self.exponent
+        return direction * self.side / 2 / power ** (1 / self.exponent)
 
 
 @dataclass(frozen=True)
 class Shape:
     """The values of the drawing, which `assets/logo/README.md` explains."""
 
+    frame: Square | Superellipse
+    grid: float
+    gap: float
+    corner: float
+    stem: float
+    arm: float
+    shift: float = 0
+    tilt: float = 0
     upper_turn: float = -45
     lower_turn: float = -34
-    stem: float = -0.255
-    arm: float = -0.075
-    grid: float = 63.28
-    gap: float = 2.8
-    corner: float = 1.4
-    frame_corner: float = 3.2
 
     def point(self, u: float, v: float) -> complex:
         """Returns the place of the point (u, v) of the grid."""
@@ -70,7 +102,15 @@ class Shape:
         blend *= blend * (3 - 2 * blend)
         turn = self.upper_turn + (self.lower_turn - self.upper_turn) * blend
         turn = math.radians(turn) * (1 - distance**2) ** 1.5
-        return (center + (complex(u, v) - center) * cmath.exp(1j * turn)) * self.grid / 2
+        place = center + (complex(u, v) - center) * cmath.exp(1j * turn)
+        return (place * self.grid / 2 + self.shift) * cmath.exp(1j * math.radians(self.tilt))
+
+
+LOGO = Shape(Square(56.48, 3.2), grid=63.28, gap=2.8, corner=1.4, stem=-0.255, arm=-0.075)
+ICON = Shape(
+    Superellipse(54, 3), grid=60, gap=2.5, corner=1.8, stem=-0.275, arm=-0.075, shift=3, tilt=8
+)
+ROUND_ICON = replace(ICON, frame=Superellipse(55, 2))
 
 
 def tangent(curve: Curve, t: float) -> complex:
@@ -82,14 +122,6 @@ def tangent(curve: Curve, t: float) -> complex:
 def parallel(curve: Curve, distance: float) -> Curve:
     """Returns the curve at `distance` to the right of `curve`, as seen on the way along it."""
     return lambda t: curve(t) + distance * 1j * tangent(curve, t)
-
-
-def root(function: Callable[[float], float], low: float, high: float) -> float:
-    rises = function(high) > 0
-    for _ in range(60):
-        middle = (low + high) / 2
-        low, high = (low, middle) if (function(middle) > 0) == rises else (middle, high)
-    return (low + high) / 2
 
 
 def crossing(first: Curve, second: Curve, s: float, t: float) -> tuple[float, float]:
@@ -193,19 +225,21 @@ def trace(curve: Curve, start: float, end: float) -> list[tuple[complex, ...]]:
 class Outline:
     """A closed outline of lines, arcs, and Bézier curves, clockwise."""
 
+    # The side of the frame that the outline is a part of.
+    side: float
     start: complex
     # The radius of the arc or none, and the points after the last one.
     steps: list[tuple[float | None, tuple[complex, ...]]]
 
     def data(self, side: float, x: float, y: float) -> str:
         """Returns the path data with the frame of `side` at (x, y)."""
-        scale = side / SIDE
+        scale = side / self.side
 
         def number(value: float) -> str:
             return f"{value:.3f}".rstrip("0").rstrip(".").replace("-0.", "-.") or "0"
 
         def place(point: complex) -> str:
-            point = (point + complex(SIDE, SIDE) / 2) * scale + complex(x, y)
+            point = (point + complex(self.side, self.side) / 2) * scale + complex(x, y)
             return f"{number(point.real)},{number(point.imag)}"
 
         data = f"M{place(self.start)}"
@@ -220,10 +254,27 @@ class Outline:
         return data + "Z"
 
 
+def along(curve: Curve, start: float, end: float) -> list:
+    return [(None, part[1:]) for part in trace(curve, start, end)]
+
+
+def around(frame: Square | Superellipse, start: float, end: float) -> list:
+    """Returns the steps along the frame from the parameter `start` to `end`."""
+    if isinstance(frame, Superellipse):
+        return along(frame.rim, start, end)
+    steps, size = [], frame.corner / frame.side
+    for corner in range(math.ceil(start), math.floor(end) + 1):
+        steps.append((None, (frame.rim(corner - size),)))
+        steps.append((frame.corner, (frame.rim(corner + size),)))
+    if end % 1 > size:
+        steps.append((None, (frame.rim(end),)))
+    return steps
+
+
 @functools.cache
 def outlines(shape: Shape) -> tuple[Outline, Outline, Outline]:
     """Returns the stem, the upper arm, and the lower arm, with the center of the frame at 0."""
-    half, corner, frame = SIDE / 2, shape.corner, shape.frame_corner
+    frame, corner = shape.frame, shape.corner
     near, far = shape.gap / 2, shape.gap / 2 + corner
 
     def stem(v: float) -> complex:
@@ -232,71 +283,59 @@ def outlines(shape: Shape) -> tuple[Outline, Outline, Outline]:
     def arm(u: float) -> complex:
         return shape.point(u, shape.arm)
 
-    def line(*points: complex) -> list:
-        return [(None, (point,)) for point in points]
+    # The center of the arc between two curves lies on the parallels of both at the radius,
+    # and the arc touches the curves at the parameters of its center.
+    def mouth(line: Curve, side: int, place: float, rim: float) -> tuple[float, float]:
+        return crossing(parallel(line, side * far), parallel(frame.rim, corner), place, rim)
 
-    def along(curve: Curve, start: float, end: float) -> list:
-        return [(None, part[1:]) for part in trace(curve, start, end)]
-
-    # The centers of the arcs lie on the curves at `far`, and the arcs touch those at `near`.
     # The stem goes down, and the points to the right of it on its way have a smaller x.
-    def mouth(side: int, end: int) -> float:
-        center = parallel(stem, side * far)
-        return root(lambda v: center(v).imag - end * (half - corner), end * 1.0, end * 0.5)
+    left, right = parallel(stem, near), parallel(stem, -near)
+    upper, lower = parallel(arm, -near), parallel(arm, near)
+    end = frame.start + 4
 
-    def right_mouth(side: int) -> float:
-        center = parallel(arm, side * far)
-        return root(lambda u: center(u).real - (half - corner), 1.0, 0.5)
-
-    top, bottom = mouth(1, -1), mouth(1, 1)
-    left = parallel(stem, near)
+    v, t = mouth(stem, 1, -0.9, 0.3)
+    w, b = mouth(stem, 1, 0.9, 2.7)
     first = Outline(
-        complex(-half + frame, -half),
+        frame.side,
+        frame.rim(frame.start),
         [
-            *line(complex(parallel(stem, far)(top).real, -half)),
-            (corner, (left(top),)),
-            *along(left, top, bottom),
-            (corner, (complex(parallel(stem, far)(bottom).real, half),)),
-            *line(complex(-half + frame, half)),
-            (frame, (complex(-half, half - frame),)),
-            *line(complex(-half, -half + frame)),
-            (frame, (complex(-half + frame, -half),)),
+            *around(frame, frame.start, t),
+            (corner, (left(v),)),
+            *along(left, v, w),
+            (corner, (frame.rim(b),)),
+            *around(frame, b, end),
         ],
     )
 
-    right = parallel(stem, -near)
-    top, end = mouth(-1, -1), right_mouth(-1)
-    edge = parallel(arm, -near)
-    v, u = crossing(parallel(stem, -far), parallel(arm, -far), shape.arm - 0.2, shape.stem + 0.2)
-    start = complex(parallel(stem, -far)(top).real, -half)
+    v, t = mouth(stem, -1, -0.9, 0.4)
+    u, r = mouth(arm, -1, 0.9, 1.4)
+    w, x = crossing(parallel(stem, -far), parallel(arm, -far), shape.arm - 0.2, shape.stem + 0.2)
     second = Outline(
-        start,
+        frame.side,
+        frame.rim(t),
         [
-            *line(complex(half - frame, -half)),
-            (frame, (complex(half, -half + frame),)),
-            *line(complex(half, parallel(arm, -far)(end).imag)),
-            (corner, (edge(end),)),
-            *along(edge, end, u),
-            (corner, (right(v),)),
-            *along(right, v, top),
-            (corner, (start,)),
+            *around(frame, t, r),
+            (corner, (upper(u),)),
+            *along(upper, u, x),
+            (corner, (right(w),)),
+            *along(right, w, v),
+            (corner, (frame.rim(t),)),
         ],
     )
 
-    bottom, end = mouth(-1, 1), right_mouth(1)
-    edge = parallel(arm, near)
-    v, u = crossing(parallel(stem, -far), parallel(arm, far), shape.arm + 0.2, shape.stem + 0.2)
+    v, b = mouth(stem, -1, 0.9, 2.6)
+    u, r = mouth(arm, 1, 0.9, 1.5)
+    w, x = crossing(parallel(stem, -far), parallel(arm, far), shape.arm + 0.2, shape.stem + 0.2)
     third = Outline(
-        edge(u),
+        frame.side,
+        lower(x),
         [
-            *along(edge, u, end),
-            (corner, (complex(half, parallel(arm, far)(end).imag),)),
-            *line(complex(half, half - frame)),
-            (frame, (complex(half - frame, half),)),
-            *line(complex(parallel(stem, -far)(bottom).real, half)),
-            (corner, (right(bottom),)),
-            *along(right, bottom, v),
-            (corner, (edge(u),)),
+            *along(lower, x, u),
+            (corner, (frame.rim(r),)),
+            *around(frame, r, b),
+            (corner, (right(v),)),
+            *along(right, v, w),
+            (corner, (lower(x),)),
         ],
     )
     return first, second, third
@@ -311,7 +350,7 @@ def path(color: str, *data: str) -> str:
     return f'<path fill="{color}" d="{"".join(data)}"/>\n'
 
 
-def mark(color: str, accent: str, side: float, x: float, y: float, shape: Shape = Shape()) -> str:
+def mark(shape: Shape, color: str, accent: str, side: float, x: float, y: float) -> str:
     """Returns the paths of the shape with the frame of `side` at (x, y)."""
     stem, upper, lower = (outline.data(side, x, y) for outline in outlines(shape))
     return path(color, stem, lower) + path(accent, upper)
@@ -353,7 +392,7 @@ def letters(
 def logo(font: TTFont, color: str, accent: str, ink: str) -> str:
     """Returns the image of the shape with the name beside it."""
     data, end = letters(font, 44, -0.88, 63, 24)
-    return image(math.ceil(end), 48, mark(color, accent, 48, 0, 0) + path(ink, data))
+    return image(math.ceil(end), 48, mark(LOGO, color, accent, 48, 0, 0) + path(ink, data))
 
 
 def write_images(font_path: Path) -> None:
@@ -364,15 +403,17 @@ def write_images(font_path: Path) -> None:
     images = {
         "logo.svg": logo(font, NAVY, TEAL, "#1f2328"),
         "logo-dark.svg": logo(font, PAPER, MINT, "#f0f6fc"),
-        "icon.svg": image(96, 96, background + mark(PAPER, MINT, 68, 14, 14)),
+        "icon.svg": image(96, 96, background + mark(ICON, PAPER, MINT, 72, 12, 12)),
     }
     for name, content in images.items():
         (IMAGES / name).write_text(content, "utf-8", newline="\n")
 
 
-def vector(color: str, accent: str) -> str:
-    """Returns a layer of the launcher icon, whose masks keep a circle of 66 dp."""
-    stem, upper, lower = (outline.data(48, 30, 30) for outline in outlines(Shape()))
+def vector(shape: Shape, color: str, accent: str) -> str:
+    """Returns a layer of a launcher icon, on which the unit of `shape` is 1 dp."""
+    side = shape.frame.side
+    place = (108 - side) / 2
+    stem, upper, lower = (outline.data(side, place, place) for outline in outlines(shape))
     paths = "".join(
         f'    <path\n        android:fillColor="{fill}"\n        android:pathData="{data}" />\n'
         for fill, data in ((color, stem), (accent, upper), (color, lower))
@@ -385,10 +426,15 @@ def vector(color: str, accent: str) -> str:
 
 
 def write_resources() -> None:
-    (RESOURCES / "drawable").mkdir(parents=True, exist_ok=True)
-    layers = {"foreground": vector(PAPER, MINT), "monochrome": vector("#000000", "#000000")}
-    for name, content in layers.items():
-        (RESOURCES / "drawable" / f"launcher_{name}.xml").write_text(content, "utf-8", newline="\n")
+    directory = RESOURCES / "drawable"
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, shape in (("launcher", ICON), ("launcher_round", ROUND_ICON)):
+        layers = {
+            "foreground": vector(shape, PAPER, MINT),
+            "monochrome": vector(shape, "#000000", "#000000"),
+        }
+        for layer, content in layers.items():
+            (directory / f"{name}_{layer}.xml").write_text(content, "utf-8", newline="\n")
 
 
 # endregion
@@ -399,7 +445,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     svg = commands.add_parser("svg", help="write the images of assets/logo")
     svg.add_argument("font", type=Path, help="the path of IBMPlexSansJP-Bold.ttf")
-    commands.add_parser("android", help="write the launcher icon of the sample")
+    commands.add_parser("android", help="write the launcher icons of the sample")
     arguments = parser.parse_args()
     if arguments.command == "svg":
         write_images(arguments.font)
