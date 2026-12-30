@@ -116,7 +116,9 @@ private class ContentDigest {
 
             is TextRun -> add(value.values)
 
-            is Ruby -> add(value.text)
+            is Ruby -> add(value.values)
+
+            is RubyPart -> add(value.values)
 
             else -> error("no hash of $value")
         }
@@ -218,8 +220,14 @@ class ParagraphBuilder internal constructor() {
     fun text(text: String) = append(text, decoration)
 
     /** Appends [base] with [ruby] beside it. An empty [ruby] is no ruby. */
-    fun ruby(base: String, ruby: String) =
-        append(base, decoration.copy(ruby = if (ruby.isEmpty()) null else Ruby(ruby)))
+    fun ruby(base: String, ruby: String) = append(base, decoration.copy(ruby = Ruby.of(listOf("" to ruby))))
+
+    /**
+     * Appends a word with a ruby beside each of its parts. A part is a base and its ruby. A line can end between two
+     * parts, and each ruby stays with its base.
+     */
+    fun ruby(vararg parts: Pair<String, String>) =
+        append(parts.joinToString("") { it.first }, decoration.copy(ruby = Ruby.of(parts.asList())))
 
     /** Appends [base] with [mark] beside each character. */
     fun emphasis(base: String, mark: Emphasis = Emphasis.Standard) = append(base, decoration.copy(emphasis = mark))
@@ -227,6 +235,7 @@ class ParagraphBuilder internal constructor() {
     /**
      * Appends what [build] appends, with the given decorations. A null keeps the decoration outside of [build].
      *
+     * @param font the name of the fonts in [FontSet.named].
      * @param scale the font size as a multiple of that of the paragraph.
      * @param emphasis the mark beside each character. Ruby is between the characters and the marks.
      * @param underline the line along the characters.
@@ -234,6 +243,7 @@ class ParagraphBuilder internal constructor() {
      * depends on the word that they are in.
      */
     fun decorated(
+        font: String? = null,
         scale: Float? = null,
         emphasis: Emphasis? = null,
         underline: Underline? = null,
@@ -243,6 +253,7 @@ class ParagraphBuilder internal constructor() {
         val outer = decoration
         decoration =
             outer.copy(
+                font = font ?: outer.font,
                 scale = scale ?: outer.scale,
                 emphasis = emphasis ?: outer.emphasis,
                 underline = underline ?: outer.underline,
@@ -279,7 +290,11 @@ class ParagraphBuilder internal constructor() {
     internal fun build(format: ParagraphFormat, caption: Caption? = null): Block.Paragraph {
         val text = text.toString()
         val boundary = { offset: Int -> if (text.hasSurrogatePairAcross(offset)) offset + 1 else offset }
-        val runs = runs.map { TextRun(boundary(it.start), boundary(it.end), it.decoration) }
+        val runs =
+            runs.map { run ->
+                val ruby = run.ruby?.withBasesOf(text, run.start, boundary)
+                TextRun(boundary(run.start), boundary(run.end), run.decoration.copy(ruby = ruby))
+            }
         val heading = heading?.takeIf { caption == null }?.let { Heading(it.level, it.start, boundary(it.end)) }
         return Block.Paragraph(text, runs.filter { it.isDecorated || it.start < it.end }, heading, caption, format)
     }
@@ -289,6 +304,7 @@ class ParagraphBuilder internal constructor() {
  * The font size of a paragraph, and where its lines stand. By default, they are those of the body: the lines fill their
  * length, and no space is around the paragraph. Two formats with equal values are equal.
  *
+ * @param font the name of the fonts in [FontSet.named]. With null, they are those without a name.
  * @param scale the font size as a multiple of that of the body.
  * @param lineHeightRatio the distance between the starts of two lines as a multiple of the font size of the paragraph.
  * With null, it is that of the body for a [scale] of 1 without a [lineSpan], and leaves half of the font size between
@@ -307,6 +323,7 @@ class ParagraphBuilder internal constructor() {
  * @param linesAfter the number of lines of the body that are left empty after the paragraph. None of them starts a page.
  */
 class ParagraphFormat(
+    val font: String? = null,
     val scale: Float = 1f,
     val lineHeightRatio: Float? = null,
     val lineSpan: Int? = null,
@@ -321,6 +338,7 @@ class ParagraphFormat(
     internal val values
         get() =
             listOf(
+                font,
                 scale,
                 lineHeightRatio,
                 lineSpan,
@@ -413,6 +431,9 @@ enum class Caption {
 
 /** A part of a paragraph with one decoration, from [start] to [end] in UTF-16 units. */
 class TextRun internal constructor(val start: Int, val end: Int, internal val decoration: Decoration) {
+    /** The name of the fonts in [FontSet.named], or null for those of the paragraph. */
+    val font: String? get() = decoration.font
+
     /** The font size as a multiple of that of the paragraph. */
     val scale: Float get() = decoration.scale
     val ruby: Ruby? get() = decoration.ruby
@@ -424,7 +445,7 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
 
     internal val isDecorated: Boolean get() = decoration != Decoration.None
 
-    internal val values get() = listOf(start, end, scale, ruby, emphasis, underline, orientation)
+    internal val values get() = listOf(start, end, font, scale, ruby, emphasis, underline, orientation)
 
     override fun equals(other: Any?): Boolean = other is TextRun && other.values == values
 
@@ -433,6 +454,7 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
 
 /** How the characters of a [TextRun] are set, and what stands beside them. */
 internal data class Decoration(
+    val font: String? = null,
     val scale: Float = 1f,
     val ruby: Ruby? = null,
     val emphasis: Emphasis? = null,
@@ -445,13 +467,78 @@ internal data class Decoration(
 }
 
 /** The text beside the characters of a [TextRun]. */
-class Ruby internal constructor(
+class Ruby private constructor(
     /** The whole text. */
-    val text: String
+    val text: String,
+    /** The parts of a word with the ruby of each. A ruby beside all characters of the run together has none. */
+    val parts: List<RubyPart>
 ) {
-    override fun equals(other: Any?): Boolean = other is Ruby && other.text == text
+    internal val values get() = listOf(text, parts)
 
-    override fun hashCode(): Int = text.hashCode()
+    /** The base and the ruby of each part. The base of a ruby beside all characters of the run is empty. */
+    internal val pairs: List<Pair<String, String>>
+        get() = parts.map { it.base to text.substring(it.start, it.end) }.ifEmpty { listOf("" to text) }
+
+    /**
+     * Returns the ruby with the bases that its parts have in [text], where the first one starts at [start]. [boundary]
+     * returns where a character starts that begins before an offset.
+     */
+    internal fun withBasesOf(text: String, start: Int, boundary: (Int) -> Int): Ruby? {
+        if (parts.isEmpty()) {
+            return this
+        }
+        var end = start
+        return of(
+            pairs.map { (base, ruby) ->
+                val partStart = end
+                end += base.length
+                text.substring(boundary(partStart), boundary(end)) to ruby
+            }
+        )
+    }
+
+    override fun equals(other: Any?): Boolean = other is Ruby && other.values == values
+
+    override fun hashCode(): Int = values.hashCode()
+
+    override fun toString(): String = pairs.joinToString("") { (base, ruby) -> "$base($ruby)" }
+
+    internal companion object {
+        /**
+         * Returns the ruby of [parts], each of which is a base and its ruby, or null when no part has a ruby. The ruby
+         * of a part without a base belongs to the part before it, or to the first one with a base.
+         */
+        fun of(parts: List<Pair<String, String>>): Ruby? {
+            val text = parts.joinToString("") { it.second }
+            val withBase = mutableListOf<RubyPart>()
+            var end = 0
+            for ((base, ruby) in parts) {
+                val start = if (withBase.isEmpty()) 0 else end
+                end += ruby.length
+                if (base.isNotEmpty()) {
+                    withBase += RubyPart(base, start, end)
+                } else if (withBase.isNotEmpty()) {
+                    val last = withBase.removeAt(withBase.lastIndex)
+                    withBase += RubyPart(last.base, last.start, end)
+                }
+            }
+            return if (text.isEmpty()) null else Ruby(text, if (withBase.size > 1) withBase else emptyList())
+        }
+    }
+}
+
+/** A part of a word and the ruby beside it, from [start] to [end] in UTF-16 units of [Ruby.text]. */
+class RubyPart internal constructor(
+    /** The characters that the ruby belongs to. */
+    val base: String,
+    val start: Int,
+    val end: Int
+) {
+    internal val values get() = listOf(base, start, end)
+
+    override fun equals(other: Any?): Boolean = other is RubyPart && other.values == values
+
+    override fun hashCode(): Int = values.hashCode()
 }
 
 /** A mark that emphasizes a character. */

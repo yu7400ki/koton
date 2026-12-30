@@ -8,8 +8,8 @@ mod types;
 use std::sync::Arc;
 
 use koton::{
-    Document, Font, FontData, GlyphOrientation, Layout, Line, Metrics, Point, PositionRange,
-    ShapeKind, TextPosition, Variation,
+    Document, Font, FontData, FontSet, GlyphOrientation, Layout, Line, Metrics, Point,
+    PositionRange, ShapeKind, TextPosition, Variation,
 };
 
 use self::offsets::{Utf16Cursor, from_utf16, to_u32};
@@ -48,12 +48,49 @@ impl FfiFont {
         let substitutions = self.0.substitutions().iter().copied();
         substitutions.filter_map(FfiSubstitution::of).collect()
     }
+}
+
+#[derive(Debug, uniffi::Object)]
+pub struct FfiFonts(FontSet);
+
+#[uniffi::export]
+impl FfiFonts {
+    #[uniffi::constructor]
+    pub fn new(
+        body: Arc<FfiFont>,
+        latin: Option<Arc<FfiFont>>,
+        latin_scale: Option<f32>,
+        fallbacks: Vec<Arc<FfiFont>>,
+        named: Vec<FfiNamedFonts>,
+    ) -> Arc<Self> {
+        let mut fonts = FontSet::new(body.0.clone());
+        if let Some(latin) = latin {
+            fonts = fonts.with_latin(latin.0.clone());
+        }
+        if let Some(scale) = latin_scale {
+            fonts = fonts.with_latin_scale(scale);
+        }
+        for fallback in fallbacks {
+            fonts = fonts.with_fallback(fallback.0.clone());
+        }
+        for FfiNamedFonts { name, fonts: named } in named {
+            fonts = fonts.with_named(&name, &named.0);
+        }
+        Arc::new(Self(fonts))
+    }
 
     pub fn metrics(&self, options: FfiOptions) -> Result<FfiMetrics, FfiError> {
         let metrics = Metrics::new(&self.0, &options.into());
         let metrics = metrics.map_err(|error| FfiError::of_layout(error, &Document::new()));
         Ok(metrics?.into())
     }
+}
+
+/// The fonts of the text with the font `name`.
+#[derive(Debug, uniffi::Record)]
+pub struct FfiNamedFonts {
+    pub name: String,
+    pub fonts: Arc<FfiFonts>,
 }
 
 #[derive(Debug, uniffi::Object)]
@@ -63,13 +100,13 @@ pub struct FfiLayout(Layout);
 impl FfiLayout {
     #[uniffi::constructor]
     pub fn new(
-        font: Arc<FfiFont>,
         blocks: Vec<FfiBlock>,
+        fonts: Arc<FfiFonts>,
         options: FfiOptions,
         frame: FfiFrame,
     ) -> Result<Arc<Self>, FfiError> {
         let document = types::document_of(blocks);
-        let layout = Layout::new(&document, &font.0, &options.into(), frame.into());
+        let layout = Layout::new(&document, &fonts.0, &options.into(), frame.into());
         let layout = layout.map_err(|error| FfiError::of_layout(error, &document))?;
         Ok(Arc::new(Self(layout)))
     }

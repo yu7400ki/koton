@@ -1,6 +1,7 @@
 //! The values that cross the boundary, and their conversion from and to those of `koton`.
 
 use std::fmt;
+use std::sync::Arc;
 
 use koton::{
     Caption, Decoration, Document, Emphasis, Frame, GlyphOrientation, Image, LayoutError,
@@ -92,6 +93,7 @@ pub enum FfiCaption {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiParagraphFormat {
+    pub font: Option<String>,
     pub scale: f32,
     pub line_height_ratio: Option<f32>,
     pub line_span: Option<u32>,
@@ -115,12 +117,20 @@ pub struct FfiImage {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiRun {
     pub text: String,
+    pub font: Option<String>,
     pub scale: f32,
-    pub ruby: Option<String>,
+    /// Empty without a ruby. One part stands beside all characters of the run together.
+    pub ruby: Vec<FfiRubyPart>,
     pub emphasis: Option<FfiEmphasis>,
     pub underline: Option<FfiUnderline>,
     /// `None` leaves the orientation to the rules for words.
     pub orientation: Option<FfiTextOrientation>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiRubyPart {
+    pub base: String,
+    pub ruby: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -283,6 +293,10 @@ pub enum FfiError {
         detail: String,
         position: FfiPosition,
     },
+    UnknownFontName {
+        detail: String,
+        position: FfiPosition,
+    },
     TooLarge,
 }
 
@@ -292,7 +306,8 @@ impl fmt::Display for FfiError {
             Self::FontUnreadable { detail }
             | Self::FontUnsupported { detail }
             | Self::InvalidOption { detail }
-            | Self::InvalidDocument { detail, .. } => f.write_str(detail),
+            | Self::InvalidDocument { detail, .. }
+            | Self::UnknownFontName { detail, .. } => f.write_str(detail),
             Self::TooLarge => LayoutError::TooLarge.fmt(f),
         }
     }
@@ -325,6 +340,10 @@ impl FfiError {
                 value,
             } => Self::InvalidDocument {
                 detail: format!("`{name}` cannot be {value}"),
+                position: Utf16Cursor::new(document).position(position),
+            },
+            LayoutError::UnknownFontName { position, name } => Self::UnknownFontName {
+                detail: format!("the fonts have no `{name}`"),
                 position: Utf16Cursor::new(document).position(position),
             },
             LayoutError::TooLarge => Self::TooLarge,
@@ -403,6 +422,7 @@ impl From<FfiCaption> for Caption {
 impl From<FfiParagraphFormat> for ParagraphFormat {
     fn from(format: FfiParagraphFormat) -> Self {
         let FfiParagraphFormat {
+            font,
             scale,
             line_height_ratio,
             line_span,
@@ -422,6 +442,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
             .with_rest_indent(rest_indent)
             .with_lines_before(lines_before)
             .with_lines_after(lines_after);
+        format.font = font.map(Arc::from);
         format.line_height_ratio = line_height_ratio;
         format.line_span = line_span;
         format.alignment = alignment.map(TextAlignment::from);
@@ -521,16 +542,16 @@ impl From<FfiParagraph> for Paragraph {
 fn with_run(paragraph: Paragraph, run: FfiRun) -> Paragraph {
     let FfiRun {
         text,
+        font,
         scale,
         ruby,
         emphasis,
         underline,
         orientation,
     } = run;
-    let mut decoration = Decoration::new().with_scale(scale);
-    if let Some(ruby) = ruby {
-        decoration = decoration.with_ruby(&ruby);
-    }
+    let parts = ruby.iter().map(|part| (&*part.base, &*part.ruby));
+    let mut decoration = Decoration::new().with_scale(scale).with_ruby_parts(parts);
+    decoration.font = font.map(Arc::from);
     decoration.emphasis = emphasis.map(Emphasis::from);
     decoration.underline = underline.map(Underline::from);
     decoration.orientation = orientation.map(TextOrientation::from);

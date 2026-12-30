@@ -21,8 +21,8 @@ class KotonException(
         FontUnsupported,
 
         /**
-         * A length of the options or the frame is not a finite positive number, a count is less than 1, or the value of a
-         * font axis is not finite.
+         * A length or a scale of the options, the frame, or the fonts is not a finite positive number, a count is less
+         * than 1, or the value of a font axis is not finite.
          */
         InvalidOption,
 
@@ -31,6 +31,9 @@ class KotonException(
          * or a level is not in its range.
          */
         InvalidDocument,
+
+        /** The document names a font that the fonts do not have. */
+        UnknownFontName,
 
         /** The text has more characters or lines than a layout can hold. */
         TooLarge,
@@ -44,21 +47,41 @@ class KotonException(
 }
 
 /** Runs [block], which calls the native library, and turns its exceptions into those of the public API. */
-internal inline fun <T> callNative(block: () -> T): T = try {
+internal inline fun <T> callNative(source: FontSource? = null, block: () -> T): T = try {
     block()
 } catch (e: FfiException) {
-    throw e.toPublic()
+    throw e.toPublic(source)
 } catch (e: InternalException) {
     throw KotonException(KotonException.Reason.Internal, e.message, e)
 }
 
-internal fun FfiException.toPublic(): KotonException = when (this) {
-    is FfiException.FontUnreadable -> KotonException(KotonException.Reason.FontUnreadable, detail, this)
-    is FfiException.FontUnsupported -> KotonException(KotonException.Reason.FontUnsupported, detail, this)
-    is FfiException.InvalidOption -> KotonException(KotonException.Reason.InvalidOption, detail, this)
+/** @param source the font that is loaded, if any. */
+internal fun FfiException.toPublic(source: FontSource? = null): KotonException = when (this) {
+    is FfiException.FontUnreadable -> KotonException(
+        KotonException.Reason.FontUnreadable,
+        describe(source, detail),
+        this
+    )
+
+    is FfiException.FontUnsupported -> KotonException(
+        KotonException.Reason.FontUnsupported,
+        describe(source, detail),
+        this
+    )
+
+    is FfiException.InvalidOption -> KotonException(KotonException.Reason.InvalidOption, describe(source, detail), this)
+
     is FfiException.InvalidDocument -> invalidDocument(detail, position.toPublic(), this)
+
+    is FfiException.UnknownFontName -> {
+        val place = position.toPublic()
+        KotonException(KotonException.Reason.UnknownFontName, "$detail at $place.", this, place)
+    }
+
     is FfiException.TooLarge -> KotonException(KotonException.Reason.TooLarge, "The text is too large.", this)
 }
+
+private fun describe(source: FontSource?, detail: String) = if (source == null) detail else "$source: $detail"
 
 internal fun invalidDocument(detail: String, position: TextPosition, cause: Throwable? = null) =
     KotonException(KotonException.Reason.InvalidDocument, "$detail at $position.", cause, position)

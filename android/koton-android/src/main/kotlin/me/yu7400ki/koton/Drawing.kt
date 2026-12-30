@@ -1,7 +1,6 @@
 package me.yu7400ki.koton
 
 import android.graphics.RectF
-import android.graphics.fonts.Font
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import me.yu7400ki.koton.ffi.FfiGlyphOrientation
@@ -12,14 +11,14 @@ import me.yu7400ki.koton.ffi.FfiRole
 /** The glyphs and shapes of a layout in the form in which a canvas draws them. */
 internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
     companion object {
-        fun of(layout: FfiLayout, lists: FfiLists, font: Font): Drawing {
+        fun of(layout: FfiLayout, lists: FfiLists, faces: List<FontFace>): Drawing {
             val lineCount = lists.lines.size
             return Drawing(
                 runs =
                     Array(lists.runs.size) {
                         val run = lists.runs[it]
                         GlyphRun(
-                            font = font,
+                            face = faces[run.fontIndex.toInt()],
                             size = run.size,
                             isAnnotation = run.role.isAnnotation,
                             isSideways = run.orientation == FfiGlyphOrientation.SIDEWAYS,
@@ -66,7 +65,7 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
 
 /** Glyphs that a canvas can draw at once. */
 internal class GlyphRun(
-    val font: Font,
+    val face: FontFace,
     val size: Float,
     val isAnnotation: Boolean,
     val isSideways: Boolean,

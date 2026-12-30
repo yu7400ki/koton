@@ -41,7 +41,7 @@ class DocumentLayout internal constructor(
     val images: List<PlacedImage>
 
     /**
-     * The visible characters without a glyph in the font, in the order of the text. Control characters, format
+     * The visible characters without a glyph in any of their fonts, in the order of the lines. Control characters, format
      * characters, line and paragraph separators, and the characters with the Unicode property
      * `Default_Ignorable_Code_Point` count as invisible.
      */
@@ -83,8 +83,8 @@ class DocumentLayout internal constructor(
             }
         missingCharacters = lists.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
         isBlank = lists.isBlank
-        drawing = Drawing.of(native, lists, font.androidFont)
-        drawing.runs.forEach { font.ink.reserve(it.glyphs.ids) }
+        drawing = Drawing.of(native, lists, font.faces)
+        drawing.runs.forEach { it.face.ink.reserve(it.glyphs.ids) }
 
         val tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
         val bottoms = FloatArray(lines.size) { lines[it].rect.bottom }

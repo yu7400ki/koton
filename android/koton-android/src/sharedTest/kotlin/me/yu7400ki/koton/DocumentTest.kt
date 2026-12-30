@@ -78,12 +78,12 @@ class DocumentTest {
         val expected =
             listOf(
                 run(0, 1),
-                run(1, 2, Ruby("に")),
-                run(2, 3, Ruby("に")),
+                run(1, 2, ruby("に")),
+                run(2, 3, ruby("に")),
                 run(3, 3, emphasis = mark),
                 run(3, 4, emphasis = mark),
                 run(4, 5, emphasis = mark),
-                run(5, 5, Ruby("ろく")),
+                run(5, 5, ruby("ろく")),
                 run(5, 6),
             )
         assertEquals(expected, runs)
@@ -107,7 +107,7 @@ class DocumentTest {
         val expected =
             listOf(
                 run(0, 1, emphasis = mark),
-                run(1, 2, Ruby("に"), mark),
+                run(1, 2, ruby("に"), mark),
                 run(2, 3, emphasis = mark),
                 run(3, 4, emphasis = mark),
                 run(4, 5, emphasis = mark),
@@ -138,7 +138,7 @@ class DocumentTest {
         val expected =
             listOf(
                 run(0, 1, orientation = TextOrientation.Upright),
-                run(1, 2, Ruby("に"), mark, TextOrientation.Upright),
+                run(1, 2, ruby("に"), mark, TextOrientation.Upright),
                 run(2, 3, emphasis = mark, orientation = TextOrientation.Sideways),
                 run(3, 4, emphasis = mark, orientation = TextOrientation.Upright),
                 run(4, 5, emphasis = mark, orientation = TextOrientation.Upright),
@@ -166,8 +166,8 @@ class DocumentTest {
             listOf(
                 run(0, 3),
                 run(3, 6, emphasis = mark),
-                run(6, 6, Ruby("に")),
-                run(6, 6, Ruby("は")),
+                run(6, 6, ruby("に")),
+                run(6, 6, ruby("は")),
                 run(6, 7),
             ),
             divided,
@@ -179,7 +179,7 @@ class DocumentTest {
                 text(low)
                 emphasis("一")
             }
-        assertEquals(listOf(run(0, 2, Ruby("に")), run(2, 3, emphasis = mark)), onlyHalf)
+        assertEquals(listOf(run(0, 2, ruby("に")), run(2, 3, emphasis = mark)), onlyHalf)
     }
 
     @Test
@@ -322,14 +322,16 @@ class DocumentTest {
         fun document(build: BlocksBuilder.() -> Unit) = buildDocument(build)
 
         fun decorated(
+            font: String? = null,
             scale: Float? = null,
             emphasis: Emphasis? = null,
             underline: Underline? = null,
             orientation: TextOrientation? = null,
-        ) = document { paragraph { decorated(scale, emphasis, underline, orientation) { text("山川") } } }
+        ) = document { paragraph { decorated(font, scale, emphasis, underline, orientation) { text("山川") } } }
 
         val formats =
             listOf(
+                ParagraphFormat(font = "bold"),
                 ParagraphFormat(scale = 2f),
                 ParagraphFormat(lineHeightRatio = 2f),
                 ParagraphFormat(lineSpan = 2),
@@ -347,9 +349,13 @@ class DocumentTest {
                 TextOrientation.entries.map { decorated(orientation = it) } +
                 listOf(
                     document { paragraph("山川") },
+                    decorated(font = "bold"),
+                    decorated(font = "gothic"),
                     decorated(scale = 2f),
                     decorated(underline = Underline.Solid),
-                    document { paragraph { ruby("山川", "に") } },
+                    document { paragraph { ruby("山川", "やまかわ") } },
+                    document { paragraph { ruby("山" to "やま", "川" to "かわ") } },
+                    document { paragraph { ruby("山" to "やまか", "川" to "わ") } },
                     document { heading(1, "山川") },
                     document { heading(2, "山川") },
                     document {
@@ -388,7 +394,7 @@ class DocumentTest {
         assertEquals(listOf(null, null, Caption.OfNext, Caption.OfPrevious, null, null), paragraphs.map { it.caption })
         val default = ParagraphFormat.Default
         assertEquals(listOf(format, default, format, default, default, default), paragraphs.map { it.format })
-        assertEquals(listOf(run(0, 1, Ruby("やま"))), paragraphs[1].runs)
+        assertEquals(listOf(run(0, 1, ruby("やま"))), paragraphs[1].runs)
     }
 
     @Test
@@ -424,12 +430,102 @@ class DocumentTest {
         val line = Underline.Solid
         val expected =
             listOf(
-                Decoration(scale = 2f, ruby = Ruby("やま"), underline = line),
+                Decoration(scale = 2f, ruby = ruby("やま"), underline = line),
                 Decoration(scale = 0.5f, emphasis = Emphasis.Fisheye, underline = line),
                 Decoration(scale = 1f, underline = line),
             )
         assertEquals(expected.mapIndexed { index, decoration -> TextRun(index, index + 1, decoration) }, runs)
     }
+
+    @Test
+    fun theNameOfAFontReachesWhatTheBlockAppends() {
+        val runs =
+            runsOf {
+                decorated(font = "bold", scale = 2f) {
+                    text("山")
+                    decorated(font = "gothic") { ruby("川", "かわ") }
+                    decorated(underline = Underline.Solid) { text("海") }
+                }
+                text("終")
+            }
+
+        assertEquals(listOf("bold", "gothic", "bold", null), runs.map { it.font })
+        assertEquals(listOf(2f, 2f, 2f, 1f), runs.map { it.scale })
+    }
+
+    @Test
+    fun aWordHasTheRubyOfEachPart() {
+        val run = runsOf { ruby("取" to "と", "り" to "", "扱" to "あつか", "い" to "") }.single()
+        val ruby = checkNotNull(run.ruby)
+
+        assertEquals(0 to 4, run.start to run.end)
+        assertEquals("とあつか", ruby.text)
+        assertEquals(listOf("取", "り", "扱", "い"), ruby.parts.map { it.base })
+        assertEquals(listOf(0 to 1, 1 to 1, 1 to 4, 4 to 4), ruby.parts.map { it.start to it.end })
+        assertEquals(emptyList<RubyPart>(), runsOf { ruby("取", "と") }.single().ruby?.parts)
+    }
+
+    @Test
+    fun aRubyWithoutABaseBelongsToThePartBeforeIt() {
+        val cases =
+            listOf<Pair<Array<Pair<String, String>>, Ruby?>>(
+                arrayOf<Pair<String, String>>() to null,
+                arrayOf("山" to "", "川" to "") to null,
+                arrayOf("山" to "やま") to ruby("やま"),
+                arrayOf("山" to "や", "" to "ま") to ruby("やま"),
+                arrayOf("" to "や", "山" to "ま") to ruby("やま"),
+                arrayOf("山" to "や", "" to "ま", "川" to "かわ") to Ruby.of(listOf("山" to "やま", "川" to "かわ")),
+                arrayOf("" to "や", "山" to "ま", "川" to "かわ") to Ruby.of(listOf("山" to "やま", "川" to "かわ")),
+            )
+        for ((parts, expected) in cases) {
+            val runs = runsOf { ruby(*parts) }
+            assertEquals(expected, runs.singleOrNull()?.ruby)
+        }
+    }
+
+    @Test
+    fun aSurrogatePairInTwoPartsBelongsToTheFirst() {
+        val (high, low) = "𠮷".map { it.toString() }
+
+        val inOneWord = runsOf { ruby("山$high" to "やま", "${low}川" to "かわ") }.single()
+        assertEquals(listOf("山𠮷", "川"), inOneWord.ruby?.parts?.map { it.base })
+
+        val acrossCalls =
+            runsOf {
+                text("山$high")
+                ruby("${low}川" to "かわ", "山$high" to "やま")
+                text("${low}終")
+            }
+        assertEquals(listOf(0 to 3, 3 to 7, 7 to 8), acrossCalls.map { it.start to it.end })
+        assertEquals(listOf("川", "山𠮷"), acrossCalls[1].ruby?.parts?.map { it.base })
+
+        val onlyHalf =
+            runsOf {
+                text(high)
+                ruby(low to "に", "川" to "かわ")
+            }
+        assertEquals(ruby("にかわ"), onlyHalf[1].ruby)
+    }
+
+    @Test
+    fun theTextIsWithoutRubies() {
+        val plain = buildDocument { paragraph("東京の川") }
+        val withRubies =
+            buildDocument {
+                paragraph {
+                    ruby("東" to "とう", "京" to "きょう")
+                    text("の川")
+                }
+            }
+
+        val all = PositionRange(TextPosition.Start, plain.end)
+        assertEquals(plain.end, withRubies.end)
+        assertEquals(plain.text(all), withRubies.text(all))
+        val part = PositionRange(TextPosition(0, 1), TextPosition(0, 3))
+        assertEquals("京の", withRubies.text(part))
+    }
+
+    private fun ruby(text: String): Ruby? = Ruby.of(listOf("" to text))
 
     private fun run(
         start: Int,

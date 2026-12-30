@@ -33,8 +33,8 @@ class LoadedFontTest {
 
     @Test
     fun loadsTheFontOfACollection() {
-        assertEquals(emptySet<FontSubstitution>(), loadTestFont("collection.ttc", index = 0).substitutions)
-        assertEquals(setOf(FontSubstitution.EmphasisMark), loadTestFont("collection.ttc", index = 1).substitutions)
+        assertEquals(emptySet<FontSubstitution>(), loadTestFont("collection.ttc", index = 0).faces.single().substitutions)
+        assertEquals(setOf(FontSubstitution.EmphasisMark), loadTestFont("collection.ttc", index = 1).faces.single().substitutions)
     }
 
     @Test
@@ -55,7 +55,7 @@ class LoadedFontTest {
                 val font = loadTestFont("variable.ttf", variations = it)
                 val run = font.layOut(document, options, frame).drawing.runs.single()
                 val paint = Paint(Paint.LINEAR_TEXT_FLAG).apply { textSize = run.size }
-                val drawn = font.androidFont.getGlyphBounds(run.glyphs.ids[0], paint, RectF())
+                val drawn = font.faces.single().androidFont.getGlyphBounds(run.glyphs.ids[0], paint, RectF())
                 val laidOut = run.glyphs.positions[2] - run.glyphs.positions[0]
                 assertEquals("$it", drawn, laidOut, 0.01f)
                 laidOut
@@ -181,6 +181,123 @@ class LoadedFontTest {
     }
 
     @Test
+    fun aNameThatTheFontsDoNotHaveIsUnknownAtItsPlace() {
+        val document =
+            buildDocument {
+                paragraph("山", ParagraphFormat(font = "bold"))
+                paragraph {
+                    text("𠮷")
+                    decorated(font = "gothic") { text("山") }
+                }
+            }
+        val fonts = FontSet(FontSource.of(testFont()), named = mapOf("bold" to FontSource.of(testFont("variable.ttf"))))
+
+        val none = assertFails(Reason.UnknownFontName) { loadTestFont().layOut(document, options, frame) }
+        assertEquals(TextPosition(0, 0), none.position)
+        val one = assertFails(Reason.UnknownFontName) { LoadedFont.load(fonts).layOut(document, options, frame) }
+        assertEquals(TextPosition(1, 2), one.position)
+        assertTrue(one.message.orEmpty().contains("gothic"))
+    }
+
+    @Test
+    fun theFacesAreInTheOrderInWhichTheyWereGiven() {
+        val opened = mutableListOf<String>()
+
+        fun source(name: String) = object : FontSource() {
+            override fun open(): Font = testFont(name).also { opened += name }
+
+            override fun equals(other: Any?) = other.toString() == name
+
+            override fun hashCode() = name.hashCode()
+
+            override fun toString() = name
+        }
+        val capitals =
+            FontSet(
+                body = source("capitals.ttf"),
+                latin = source("latin.ttf"),
+                fallbacks = listOf(source("symbols.ttf")),
+                named = mapOf("ignored" to source("variable.ttf")),
+            )
+        val fonts =
+            FontSet(
+                body = source("complete.ttf"),
+                latin = source("latin.ttf"),
+                fallbacks = listOf(source("no-emphasis-marks.ttf"), source("symbols.ttf")),
+                named = mapOf("capitals" to capitals, "again" to source("complete.ttf")),
+            )
+
+        val faces = LoadedFont.load(fonts).faces
+
+        val names =
+            listOf(
+                "complete.ttf",
+                "latin.ttf",
+                "no-emphasis-marks.ttf",
+                "symbols.ttf",
+                "capitals.ttf",
+                "latin.ttf",
+                "symbols.ttf",
+                "complete.ttf",
+            )
+        assertEquals(names.map { testFont(it) }, faces.map { it.androidFont })
+        assertEquals(names.distinct(), opened)
+        assertSame(faces[1], faces[5])
+        assertEquals(setOf(FontSubstitution.EmphasisMark), faces[2].substitutions)
+        assertEquals(emptySet<FontSubstitution>(), faces[0].substitutions)
+    }
+
+    @Test
+    fun aSetNeedsAllOfItsFonts() {
+        val body = FontSource.of(testFont())
+
+        fun setsWith(file: File): List<FontSet> {
+            val source = FontSource.file(file)
+            return listOf(
+                FontSet(source),
+                FontSet(body, latin = source),
+                FontSet(body, fallbacks = listOf(source)),
+                FontSet(body, named = mapOf("bold" to source)),
+            )
+        }
+
+        fun newFile(name: String) =
+            File(context.cacheDir, "$name-${System.nanoTime()}.ttf").apply { deleteOnExit() }
+
+        val missing = newFile("missing")
+        val broken = newFile("broken").apply { writeBytes(testFontData("complete.ttf").also { it[0] = 9 }) }
+        for ((file, reason) in listOf(missing to Reason.FontNotFound, broken to Reason.FontUnreadable)) {
+            for (set in setsWith(file)) {
+                val message = assertFails(reason) { LoadedFont.load(set) }.message.orEmpty()
+                assertTrue(message, message.contains(file.name))
+            }
+        }
+
+        missing.writeBytes(testFontData("complete.ttf"))
+        for (set in setsWith(missing)) {
+            assertTrue(LoadedFont.load(set).layOut(document, options, frame).lines.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun theScaleOfTheLatinFontIsPositive() {
+        val body = FontSource.of(testFont())
+        for (scale in listOf(0f, Float.NaN)) {
+            for (latin in listOf(null, FontSource.of(testFont("latin.ttf")))) {
+                val font = LoadedFont.load(FontSet(body, latin, scale))
+                assertFails(Reason.InvalidOption) { font.layOut(document, options, frame) }
+            }
+        }
+        val sizes =
+            listOf(null, 0.5f).map {
+                val font = LoadedFont.load(FontSet(body, FontSource.of(testFont("latin.ttf")), it))
+                font.layOut(document, options, frame).drawing.runs.single().size
+            }
+        assertEquals(10f, sizes[1])
+        assertTrue(sizes[0] > 10f)
+    }
+
+    @Test
     fun aTextBeyondTheLimitIsTooLarge() {
         assertFails(Reason.TooLarge) { callNative { throw FfiException.TooLarge() } }
     }
@@ -261,7 +378,7 @@ class LoadedFontTest {
         assertEquals(setOf(0xFFFD, 0x20BB7), layout.missingCharacters.map { it.codePoint }.toSet())
     }
 
-    private fun load(source: FontSource) = LoadedFont.load(source)
+    private fun load(source: FontSpec) = LoadedFont.load(source)
 
     private fun axes(weight: Float) = listOf(FontVariationAxis("wght", weight))
 

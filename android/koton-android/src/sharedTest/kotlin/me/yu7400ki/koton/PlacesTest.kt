@@ -24,7 +24,23 @@ class PlacesTest {
 
     private val table get() = JSONObject(testTable("places.json"))
 
-    private fun layoutsOf(table: JSONObject): List<Pair<DocumentLayout, JSONObject>> {
+    /** The same of a document with several fonts, for which a set has a font in each place. */
+    private val inFonts by lazy {
+        val fonts = table.getJSONObject("fonts")
+        layoutsOf(fonts.getJSONObject("document"), LoadedFont.load(fontsOf(fonts.getJSONObject("set"))))
+    }
+
+    private fun fontsOf(set: JSONObject): FontSet = FontSet(
+        body = sourceOf(set.getString("body")),
+        latin = if (set.isNull("latin")) null else sourceOf(set.getString("latin")),
+        latinScale = if (set.isNull("latinScale")) null else set.getDouble("latinScale").toFloat(),
+        fallbacks = set.getJSONArray("fallbacks").let { names -> List(names.length()) { sourceOf(names.getString(it)) } },
+        named = set.getJSONArray("named").arrays().associate { it.getString(0) to fontsOf(it.getJSONObject(1)) },
+    )
+
+    private fun sourceOf(name: String) = FontSource.of(testFont(name))
+
+    private fun layoutsOf(table: JSONObject, font: LoadedFont = this.font): List<Pair<DocumentLayout, JSONObject>> {
         val document = documentOf(table.getJSONArray("blocks").objects())
         return table.getJSONArray("layouts").objects().map {
             font.layOut(document, options, frameOf(it.getJSONArray("frame"))) to it
@@ -129,29 +145,33 @@ class PlacesTest {
             val layout = font.layOut(document, options, LayoutFrame.grid(WritingMode.VerticalRl, 7, 20))
 
             assertEquals("$values", case.getJSONArray("lines").numbers(), layout.lines.map { it.range.start.offset.toFloat() })
-            assertSameNumbers(case.rows("glyphs"), layout.drawing.runs.flatMap { it.origins() })
+            assertSameNumbers(case.rows("glyphs"), layout.origins())
         }
     }
 
     @Test
-    fun formattedParagraphsAreThoseOfRust() {
-        for ((layout, places) in formatted) {
+    fun formattedParagraphsAndSeveralFontsAreThoseOfRust() {
+        for ((layout, places) in formatted + inFonts) {
             val lines = layout.lines.map { listOf<Number>(it.page) + it.range.start.numbers() + it.rect.numbers() }
             val shapes = layout.drawing.shapes.map { listOf<Number>(it.line) + it.rect.numbers() }
 
             assertSameNumbers(places.rows("lines"), lines)
             assertSameNumbers(places.rows("shapes"), shapes)
-            assertSameNumbers(places.rows("glyphs"), layout.drawing.runs.flatMap { it.origins() })
+            assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
     }
 
-    /** Returns the id, whether it is sideways, the size, and the place on the page of each glyph. */
-    private fun GlyphRun.origins(): List<List<Number>> =
+    /** Returns the id, whether it is sideways, the size, the place on the page, and the index of the font of each glyph. */
+    private fun DocumentLayout.origins(): List<List<Number>> = drawing.runs.flatMap { run ->
+        val glyphs = run.glyphs
+        val face = font.faces.indexOf(run.face)
         glyphs.ids.indices.map {
             val x = glyphs.positions[it * 2]
             val y = glyphs.positions[it * 2 + 1]
-            if (isSideways) listOf(glyphs.ids[it], 1, size, 0f - y, x) else listOf(glyphs.ids[it], 0, size, x, y)
+            val place = if (run.isSideways) listOf(1, run.size, 0f - y, x) else listOf(0, run.size, x, y)
+            listOf(glyphs.ids[it]) + place + face
         }
+    }
 
     @Test
     fun positionsBeforeAndAfterTheDocumentHaveCarets() {
@@ -204,7 +224,7 @@ class PlacesTest {
 
     @Test
     fun linesBetweenHaveAPartThere() {
-        for (layout in (recorded + formatted).map { it.first }.filter { it.pageCount == 1 }) {
+        for (layout in (recorded + formatted + inFonts).map { it.first }.filter { it.pageCount == 1 }) {
             // The recorded image takes the place of a line without annotations.
             val tops =
                 layout.lines.map {
@@ -258,6 +278,7 @@ class PlacesTest {
         val values = block.getJSONArray("format")
         val format =
             ParagraphFormat(
+                font = values.name(10),
                 scale = values.float(0) ?: 1f,
                 lineHeightRatio = values.float(1),
                 lineSpan = values.float(2)?.toInt(),
@@ -290,11 +311,19 @@ class PlacesTest {
     }
 
     private fun ParagraphBuilder.append(run: JSONArray) = decorated(
+        font = run.name(6),
         scale = run.float(2),
         emphasis = run.name(3)?.let(Emphasis::valueOf),
         underline = run.name(4)?.let(Underline::valueOf),
         orientation = run.name(5)?.let(TextOrientation::valueOf),
-    ) { ruby(run.getString(0), run.name(1).orEmpty()) }
+    ) {
+        val parts = run.optJSONArray(1)
+        if (parts == null) {
+            ruby(run.getString(0), run.name(1).orEmpty())
+        } else {
+            ruby(*parts.arrays().map { it.getString(0) to it.getString(1) }.toTypedArray())
+        }
+    }
 
     private fun JSONArray.float(index: Int): Float? = if (isNull(index)) null else getDouble(index).toFloat()
 

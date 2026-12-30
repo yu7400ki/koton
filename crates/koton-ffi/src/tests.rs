@@ -13,6 +13,9 @@ const SERIF: &[u8] = include_bytes!("../../../fixtures/fonts/KotonTestSerif-Regu
 const COMPLETE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/complete.ttf");
 const NO_DASH: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-dash.ttf");
 const NO_MARKS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/no-emphasis-marks.ttf");
+const LATIN: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/latin.ttf");
+const SYMBOLS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/symbols.ttf");
+const CAPITALS: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/capitals.ttf");
 const VARIABLE: &[u8] = include_bytes!("../../../fixtures/fonts/minimal/variable.ttf");
 
 const FONT_SIZE: f32 = 20.0;
@@ -53,11 +56,60 @@ fn font(data: &[u8]) -> Arc<FfiFont> {
     FfiFont::new(data, 0, Vec::new()).expect("the font loads")
 }
 
+/// Returns the set of only the font of `data`.
+fn only(data: &[u8]) -> Arc<FfiFonts> {
+    FfiFonts::new(font(data), None, None, Vec::new(), Vec::new())
+}
+
+/// Returns a set with the font of `data` as its body and one font in each other place, as it is on
+/// both sides.
+fn font_sets(data: &[u8]) -> (Arc<FfiFonts>, FontSet) {
+    let named = |name: &str, fonts| FfiNamedFonts {
+        name: name.to_owned(),
+        fonts,
+    };
+    let capitals = FfiFonts::new(
+        font(CAPITALS),
+        Some(font(SYMBOLS)),
+        Some(0.9),
+        vec![font(COMPLETE)],
+        Vec::new(),
+    );
+    let fonts = FfiFonts::new(
+        font(data),
+        Some(font(LATIN)),
+        Some(1.1),
+        vec![font(SYMBOLS), font(NO_MARKS)],
+        vec![named("symbols", only(SYMBOLS)), named("capitals", capitals)],
+    );
+    let of = |data: &[u8]| Font::from_data(data.to_vec(), 0).expect("the font loads");
+    let capitals = FontSet::new(of(CAPITALS))
+        .with_latin(of(SYMBOLS))
+        .with_latin_scale(0.9)
+        .with_fallback(of(COMPLETE));
+    let expected = FontSet::new(of(data))
+        .with_latin(of(LATIN))
+        .with_latin_scale(1.1)
+        .with_fallback(of(SYMBOLS))
+        .with_fallback(of(NO_MARKS))
+        .with_named("symbols", of(SYMBOLS))
+        .with_named("capitals", capitals);
+    (fonts, expected)
+}
+
+fn ruby_part(base: &str, ruby: &str) -> FfiRubyPart {
+    FfiRubyPart {
+        base: base.to_owned(),
+        ruby: ruby.to_owned(),
+    }
+}
+
 fn run(text: &str, ruby: Option<&str>, emphasis: Option<FfiEmphasis>) -> FfiRun {
     FfiRun {
         text: text.to_owned(),
+        font: None,
         scale: 1.0,
-        ruby: ruby.map(str::to_owned),
+        ruby: ruby.map(|ruby| ruby_part("", ruby)).into_iter().collect(),
         emphasis,
         underline: None,
         orientation: None,
@@ -65,6 +117,7 @@ fn run(text: &str, ruby: Option<&str>, emphasis: Option<FfiEmphasis>) -> FfiRun 
 }
 
 const FORMAT: FfiParagraphFormat = FfiParagraphFormat {
+    font: None,
     scale: 1.0,
     line_height_ratio: None,
     line_span: None,
@@ -117,6 +170,7 @@ fn documents() -> (Vec<FfiBlock>, Document) {
             heading: Some(FfiHeading { level: 2, end: 3 }),
             caption: None,
             format: FfiParagraphFormat {
+                font: Some("capitals".to_owned()),
                 scale: 1.4,
                 line_height_ratio: Some(1.5),
                 line_span: Some(3),
@@ -140,6 +194,15 @@ fn documents() -> (Vec<FfiBlock>, Document) {
                     orientation: Some(FfiTextOrientation::Upright),
                     ..run("川ab", Some("かわ"), None)
                 },
+                FfiRun {
+                    font: Some("symbols".to_owned()),
+                    ruby: vec![
+                        ruby_part("山", "やま"),
+                        ruby_part("り", ""),
+                        ruby_part("川", "がわ"),
+                    ],
+                    ..run("山り川", None, None)
+                },
             ])
         }),
         block(FfiParagraph {
@@ -161,7 +224,13 @@ fn documents() -> (Vec<FfiBlock>, Document) {
         .with_emphasis(Emphasis::BlackCircle)
         .with_underline(Underline::Solid)
         .with_orientation(TextOrientation::Upright);
+    let parts = Decoration::new().with_font("symbols").with_ruby_parts([
+        ("山", "やま"),
+        ("り", ""),
+        ("川", "がわ"),
+    ]);
     let format = ParagraphFormat::new()
+        .with_font("capitals")
         .with_scale(1.4)
         .with_line_height_ratio(1.5)
         .with_line_span(3)
@@ -194,6 +263,7 @@ fn documents() -> (Vec<FfiBlock>, Document) {
         Paragraph::from("山𠮷")
             .with_run_in_heading(3)
             .decorated("川ab", all)
+            .decorated("山り川", parts)
             .into(),
         Paragraph::from("前").with_caption(Caption::OfNext).into(),
         Image::new("9", size(40.0, 20.0)).into(),
@@ -206,16 +276,16 @@ fn documents() -> (Vec<FfiBlock>, Document) {
 
 /// Returns the layouts of the document in each frame, with that of `koton`.
 fn layouts(data: &[u8]) -> Vec<(Arc<FfiLayout>, Layout)> {
-    let font = font(data);
+    let (fonts, of_koton) = font_sets(data);
     let layouts = FRAMES.into_iter().map(|frame| {
         let (blocks, document) = documents();
         let expected = Layout::new(
             &document,
-            &font.0,
+            &of_koton,
             &OPTIONS.into(),
             Frame::from(frame.clone()),
         );
-        let layout = FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, frame);
+        let layout = FfiLayout::new(blocks, Arc::clone(&fonts), OPTIONS, frame);
         (layout.expect("a layout"), expected.expect("a layout"))
     });
     layouts.collect()
@@ -341,7 +411,7 @@ fn the_lists_have_the_values_of_the_layout() {
 
             assert_eq!(lists.runs.len(), expected.glyph_runs().len());
             for (run, expected) in lists.runs.iter().zip(expected.glyph_runs()) {
-                assert_eq!(run.font_index, 0);
+                assert_eq!(run.font_index as usize, expected.font_index());
                 assert_eq!(run.size, expected.size());
                 assert_eq!(run.role, expected.role().into());
                 assert_eq!(run.orientation, expected.orientation().into());
@@ -517,7 +587,7 @@ fn a_position_outside_the_document_stands_for_the_nearest_one() {
 
 #[test]
 fn a_surrogate_pair_beside_a_decoration_is_one_character() {
-    let font = font(COMPLETE);
+    let fonts = only(COMPLETE);
     for frame in FRAMES {
         let runs = vec![
             run("川𠮷", Some("かわ"), None),
@@ -525,7 +595,7 @@ fn a_surrogate_pair_beside_a_decoration_is_one_character() {
             run("山", None, None),
         ];
         let blocks = vec![block(paragraph(runs))];
-        let layout = FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, frame);
+        let layout = FfiLayout::new(blocks, Arc::clone(&fonts), OPTIONS, frame);
         let layout = layout.expect("a layout");
         let at = |offset| FfiPosition { block: 0, offset };
         for (inside, start) in [(2, 1), (4, 3)] {
@@ -543,8 +613,8 @@ fn a_surrogate_pair_beside_a_decoration_is_one_character() {
 
 #[test]
 fn a_layout_without_characters_is_blank() {
-    let font = font(SERIF);
-    let layout = |blocks| FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, FRAMES[0].clone());
+    let fonts = only(SERIF);
+    let layout = |blocks| FfiLayout::new(blocks, Arc::clone(&fonts), OPTIONS, FRAMES[0].clone());
     let empty = layout(Vec::new()).expect("a layout").lists();
     assert!(empty.is_blank);
     assert_eq!(empty.page_starts, [0]);
@@ -595,7 +665,7 @@ fn the_errors_of_the_font_have_their_kinds() {
 
 #[test]
 fn the_errors_of_the_layout_have_their_kinds() {
-    let font = font(SERIF);
+    let fonts = only(SERIF);
     for (font_size, line_height) in [
         (0.0, 34.0),
         (-1.0, 34.0),
@@ -607,12 +677,12 @@ fn the_errors_of_the_layout_have_their_kinds() {
             line_height,
             ..OPTIONS
         };
-        let error = font.metrics(options()).expect_err("an invalid length");
+        let error = fonts.metrics(options()).expect_err("an invalid length");
         assert!(matches!(error, FfiError::InvalidOption { .. }));
-        let error = FfiLayout::new(Arc::clone(&font), Vec::new(), options(), FRAMES[0].clone());
+        let error = FfiLayout::new(Vec::new(), Arc::clone(&fonts), options(), FRAMES[0].clone());
         assert_eq!(
             error.expect_err("an invalid length"),
-            font.metrics(options()).unwrap_err()
+            fonts.metrics(options()).unwrap_err()
         );
     }
     let mode = FfiWritingMode::VerticalRl;
@@ -631,9 +701,12 @@ fn the_errors_of_the_layout_have_their_kinds() {
             line_length: f32::NAN,
         },
     ] {
-        let error = FfiLayout::new(Arc::clone(&font), Vec::new(), OPTIONS, frame);
+        let error = FfiLayout::new(Vec::new(), Arc::clone(&fonts), OPTIONS, frame);
         assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
     }
+    let fonts = FfiFonts::new(font(SERIF), None, Some(0.0), Vec::new(), Vec::new());
+    let error = FfiLayout::new(Vec::new(), fonts, OPTIONS, FRAMES[0].clone());
+    assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
     let error = FfiError::of_layout(koton::LayoutError::TooLarge, &Document::new());
     assert_eq!(error, FfiError::TooLarge);
     assert_eq!(error.to_string(), koton::LayoutError::TooLarge.to_string());
@@ -641,10 +714,10 @@ fn the_errors_of_the_layout_have_their_kinds() {
 
 #[test]
 fn an_error_of_the_document_has_the_position_of_its_value() {
-    let font = font(SERIF);
+    let fonts = only(SERIF);
     let layout = |paragraph| {
         let blocks = vec![FfiBlock::PageBreak, block(paragraph)];
-        FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, FRAMES[0].clone())
+        FfiLayout::new(blocks, Arc::clone(&fonts), OPTIONS, FRAMES[0].clone())
     };
     let zero = FfiRun {
         scale: 0.0,
@@ -675,13 +748,47 @@ fn an_error_of_the_document_has_the_position_of_its_value() {
         };
         assert_eq!(layout(paragraph).expect_err("an invalid value"), error);
     }
+
+    let unknown = FfiRun {
+        font: Some("gothic".to_owned()),
+        ..run("川", None, None)
+    };
+    let error = FfiError::UnknownFontName {
+        detail: "the fonts have no `gothic`".to_owned(),
+        position: FfiPosition {
+            block: 1,
+            offset: 3,
+        },
+    };
+    let paragraph = paragraph(vec![run("𠮷野", None, None), unknown]);
+    assert_eq!(layout(paragraph).expect_err("an unknown name"), error);
+}
+
+#[test]
+fn a_set_has_its_fonts_in_their_places() {
+    let (fonts, expected) = font_sets(SERIF);
+    let fonts_of = |fonts: &FontSet| -> Vec<Vec<u8>> {
+        let options = OPTIONS.into();
+        let layout = Layout::new(&Document::new(), fonts, &options, FRAMES[0].clone().into());
+        let layout = layout.expect("a layout");
+        layout
+            .fonts()
+            .iter()
+            .map(|font| font.data().to_vec())
+            .collect()
+    };
+    let places = [
+        SERIF, LATIN, SYMBOLS, NO_MARKS, SYMBOLS, CAPITALS, SYMBOLS, COMPLETE,
+    ];
+    assert!(fonts_of(&fonts.0) == places);
+    assert!(fonts_of(&expected) == places);
 }
 
 #[test]
 fn the_metrics_and_substitutions_are_those_of_the_font() {
     let serif = font(SERIF);
     let metrics = Metrics::new(&serif.0, &OPTIONS.into()).expect("the lengths are valid");
-    assert_eq!(serif.metrics(OPTIONS), Ok(metrics.into()));
+    assert_eq!(only(SERIF).metrics(OPTIONS), Ok(metrics.into()));
     assert_eq!(serif.substitutions(), []);
     assert_eq!(
         font(NO_MARKS).substitutions(),

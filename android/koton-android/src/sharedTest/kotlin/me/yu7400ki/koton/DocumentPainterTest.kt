@@ -3,6 +3,7 @@ package me.yu7400ki.koton
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.Callable
@@ -225,6 +226,54 @@ class DocumentPainterTest {
                 assertTrue(strengths.take(maxOf(change - 1, 0)).all { abs(it - full / 2) <= 1 })
             }
             assertNull(ink(draw(layout, 0..0, fadeBefore = Float.POSITIVE_INFINITY)))
+        }
+    }
+
+    /** Each character is drawn alone in the font that has to draw it, at the place that the set gives it. */
+    @Test
+    fun eachCharacterIsDrawnInItsFont() {
+        val fonts =
+            FontSet(
+                body = FontSource.of(testFont()),
+                latin = FontSource.of(testFont("latin.ttf")),
+                latinScale = 1f,
+                fallbacks = listOf(FontSource.of(testFont("symbols.ttf"))),
+                named = mapOf("capitals" to FontSource.of(testFont("capitals.ttf"))),
+            )
+        val font = LoadedFont.load(fonts)
+        val document =
+            buildDocument {
+                paragraph {
+                    text("山H海")
+                    decorated(font = "capitals") { text("H") }
+                }
+            }
+        val names = listOf("complete.ttf", "latin.ttf", "symbols.ttf", "capitals.ttf")
+        for (mode in WritingMode.entries) {
+            val layout = font.layOut(document, options, frame(mode))
+            val runs = layout.drawing.runs
+            assertEquals(listOf("山", "H", "海", "H").size, runs.sumOf { it.glyphs.ids.size })
+            assertEquals(names.indices.toList(), runs.map { font.faces.indexOf(it.face) }.sorted())
+
+            val expected = newBitmap(layout)
+            val canvas = Canvas(expected)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+            paint.hinting = Paint.HINTING_OFF
+            for (run in runs) {
+                val name = names[font.faces.indexOf(run.face)]
+                paint.textSize = run.size
+                canvas.save()
+                if (run.isSideways) canvas.rotate(90f)
+                canvas.drawGlyphs(run.glyphs.ids, 0, run.glyphs.positions, 0, run.glyphs.ids.size, testFont(name), paint)
+                canvas.restore()
+            }
+            assertTrue("$mode", expected.sameAs(draw(layout, 0..0)))
+            assertEquals("$mode", 4, inksAlong(expected, mode).size)
+            for ((index, ink) in inksAlong(expected, mode).withIndex()) {
+                val bitmap = draw(layout, 0..0, fadeBefore = ink.first + 1.5f, fadeAlpha = 0.5f)
+                val isFaded = inksAlong(bitmap, mode).map { it.strength < 0xF0 }
+                assertEquals("$mode $index", List(4) { it <= index }, isFaded)
+            }
         }
     }
 

@@ -178,6 +178,17 @@ fn name_text(value: Option<impl std::fmt::Debug>) -> serde_json::Value {
     value.map(|value| format!("{value:?}")).into()
 }
 
+/// Returns the text of a ruby, or its parts, each with its base, as JSON.
+fn ruby_text(ruby: &koton::Ruby) -> serde_json::Value {
+    if ruby.parts().is_empty() {
+        return ruby.as_str().into();
+    }
+    let parts = ruby.parts().iter();
+    parts
+        .map(|part| serde_json::json!([&*part.base, ruby.as_str()[part.bytes.clone()]]))
+        .collect()
+}
+
 fn block_text(block: &Block) -> String {
     match block {
         Block::Paragraph(paragraph) => {
@@ -188,12 +199,13 @@ fn block_text(block: &Block) -> String {
                     let Decoration {
                         scale,
                         ref ruby,
+                        ref font,
                         emphasis,
                         underline,
                         orientation,
                         ..
                     } = run.decoration;
-                    let ruby = ruby.as_ref().map(koton::Ruby::as_str);
+                    let ruby = ruby.as_ref().map(ruby_text);
                     let text = &paragraph.as_str()[run.bytes.clone()];
                     let values = serde_json::json!([
                         text,
@@ -202,12 +214,14 @@ fn block_text(block: &Block) -> String {
                         name_text(emphasis),
                         name_text(underline),
                         name_text(orientation),
+                        font.as_deref(),
                     ]);
                     values.to_string()
                 })
                 .collect();
             let runs = runs.join(", ");
             let ParagraphFormat {
+                ref font,
                 scale,
                 line_height_ratio,
                 line_span,
@@ -231,6 +245,7 @@ fn block_text(block: &Block) -> String {
                 name_text(alignment),
                 lines_before,
                 lines_after,
+                font.as_deref(),
             ]);
             let caption = name_text(paragraph.caption());
             let heading = paragraph.heading().map(|heading| {
@@ -250,14 +265,17 @@ fn block_text(block: &Block) -> String {
     }
 }
 
-/// Returns the id, the direction, the size, and the origin of each glyph as JSON.
+/// Returns the id, the direction, the size, the origin, and the index of the font of each glyph as JSON.
 fn glyphs_text(layout: &Layout) -> String {
     let glyphs = layout.glyph_runs().flat_map(|run| {
         let is_sideways = u8::from(run.orientation() == GlyphOrientation::Sideways);
-        let size = run.size();
+        let (size, font) = (run.size(), run.font_index());
         run.glyphs().map(move |glyph| {
             let Point { x, y } = glyph.origin();
-            format!("[{}, {is_sideways}, {size:?}, {x:?}, {y:?}]", glyph.id())
+            format!(
+                "[{}, {is_sideways}, {size:?}, {x:?}, {y:?}, {font}]",
+                glyph.id()
+            )
         })
     });
     let glyphs: Vec<String> = glyphs.collect();
@@ -330,16 +348,83 @@ fn formatted_document() -> Document {
     ])
 }
 
-/// Returns the lines, the glyphs, and the shapes of the formatted document in each frame as JSON.
-fn formats_text(font: &Font) -> String {
-    let document = formatted_document();
+/// Returns the description of a set of `fixtures/fonts/minimal`, which [`fonts_of`] builds.
+fn described_fonts() -> serde_json::Value {
+    let set = |body: &str| serde_json::json!({ "body": body, "latin": null, "latinScale": null, "fallbacks": [], "named": [] });
+    let mut capitals = set("capitals.ttf");
+    capitals["latin"] = "wide-digits.ttf".into();
+    capitals["latinScale"] = 0.75.into();
+    let mut fonts = set("complete.ttf");
+    fonts["latin"] = "latin.ttf".into();
+    fonts["fallbacks"] = serde_json::json!(["no-emphasis-marks.ttf", "symbols.ttf"]);
+    fonts["named"] = serde_json::json!([
+        ["capitals", capitals],
+        ["narrow", set("narrow-punctuation.ttf")]
+    ]);
+    fonts
+}
+
+fn fonts_of(description: &serde_json::Value) -> FontSet {
+    let font = |name: &serde_json::Value| {
+        let name = name.as_str().expect("a name");
+        let path = format!(
+            "{}/../../fixtures/fonts/minimal/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let data = std::fs::read(path).expect("the font is readable");
+        Font::from_data(data, 0).expect("the font loads")
+    };
+    let list = |name: &str| description[name].as_array().expect("a list");
+    let mut fonts = FontSet::new(font(&description["body"]));
+    if !description["latin"].is_null() {
+        fonts = fonts.with_latin(font(&description["latin"]));
+    }
+    if let Some(scale) = description["latinScale"].as_f64() {
+        fonts = fonts.with_latin_scale(scale as f32);
+    }
+    for fallback in list("fallbacks") {
+        fonts = fonts.with_fallback(font(fallback));
+    }
+    for named in list("named") {
+        let name = named[0].as_str().expect("a name");
+        fonts = fonts.with_named(name, fonts_of(&named[1]));
+    }
+    fonts
+}
+
+/// Returns a document with a character of each font of the described set.
+fn document_in_fonts() -> Document {
+    let capitals = || Decoration::new().with_font("capitals");
+    let word = capitals().with_ruby_parts([("山", "やま"), ("か", ""), ("川𠮷", "かわ")]);
+    let line = Decoration::new()
+        .with_font("narrow")
+        .with_underline(Underline::Solid);
+    let marked = Decoration::new().with_emphasis(Emphasis::Fisheye);
+    let narrow = ParagraphFormat::new().with_font("narrow");
+    Document::from_iter([
+        Paragraph::from("山Aa 12海♪é").ruby("川", "海").into(),
+        Paragraph::from("山")
+            .decorated("山か川𠮷", word)
+            .decorated("Aa1 é海", capitals())
+            .decorated("、「山」", line)
+            .decorated("海A", marked)
+            .into(),
+        Paragraph::from("「山」、A").with_format(narrow).into(),
+        Paragraph::new()
+            .ruby_parts([("山", "あ"), ("川", "かかかかか")])
+            .into(),
+    ])
+}
+
+/// Returns `document` and its lines, glyphs, and shapes in each frame as JSON.
+fn laid_out_text(document: &Document, fonts: &FontSet) -> String {
     let layouts = FRAMES.map(|(kind, characters, lines)| {
         let frame = frame((kind, characters, lines));
-        let layout = Layout::new(&document, font, &OPTIONS.into(), frame).expect("a layout");
+        let layout = Layout::new(document, fonts, &OPTIONS.into(), frame).expect("a layout");
         let lines_text: Vec<String> = layout
             .lines()
             .map(|line| {
-                let start = in_utf16(&document, line.range().start());
+                let start = in_utf16(document, line.range().start());
                 let rect = rect_text(line.rect());
                 format!("[{}, {}, {}, {rect}]", line.page(), start.block, start.offset)
             })
@@ -362,6 +447,13 @@ fn formats_text(font: &Font) -> String {
         blocks.join(",\n"),
         layouts.join(",\n")
     )
+}
+
+/// Returns the document in several fonts, and which fonts these are, as JSON.
+fn fonts_text() -> String {
+    let set = described_fonts();
+    let text = laid_out_text(&document_in_fonts(), &fonts_of(&set));
+    format!("{{\n\"set\": {set},\n\"document\": {text}\n}}")
 }
 
 /// The text of the settings, of which each one changes the lines or the glyphs.
@@ -436,11 +528,12 @@ fn the_places_are_the_recorded_ones() {
         format!("{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n{layout}\n}}")
     });
     let text = format!(
-        "{{\n\"blocks\": [\n{}\n],\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {}\n}}\n",
+        "{{\n\"blocks\": [\n{}\n],\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {}\n}}\n",
         blocks.join(",\n"),
         layouts.join(",\n"),
         settings_text(&font),
-        formats_text(&font)
+        laid_out_text(&formatted_document(), &FontSet::from(&font)),
+        fonts_text()
     );
     if std::env::var_os("KOTON_RECORD").is_some() {
         std::fs::write(PATH, text).expect("the file is writable");

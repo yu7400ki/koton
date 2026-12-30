@@ -40,7 +40,7 @@ class DocumentPainter(@ColorInt var ink: Int) {
         val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
         for (run in layout.drawing.runs) {
             if (parts.include(run.isAnnotation)) {
-                drawRun(canvas, run, first, last, layout.font.ink, isVertical, fadeBefore, color, fadedColor)
+                drawRun(canvas, run, first, last, isVertical, fadeBefore, color, fadedColor)
             }
         }
         for (shape in layout.drawing.shapes) {
@@ -71,7 +71,7 @@ class DocumentPainter(@ColorInt var ink: Int) {
     ) {
         val rect = shape.rect
         val end = if (isVertical) rect.bottom else rect.right
-        val change = minOf(end, layout.drawing.firstCharacterFrom(fadeBefore, shape.line, layout.font.ink, isVertical))
+        val change = minOf(end, layout.drawing.firstCharacterFrom(fadeBefore, shape.line, isVertical))
         paint.color = fadedColor
         if (isVertical) {
             canvas.drawRect(rect.left, rect.top, rect.right, change, paint)
@@ -89,7 +89,6 @@ class DocumentPainter(@ColorInt var ink: Int) {
         run: GlyphRun,
         firstLine: Int,
         lastLine: Int,
-        ink: GlyphInk,
         isVertical: Boolean,
         fadeBefore: Float,
         color: Int,
@@ -109,17 +108,25 @@ class DocumentPainter(@ColorInt var ink: Int) {
         }
         if (fadeBefore == Float.NEGATIVE_INFINITY) {
             paint.color = color
-            canvas.drawGlyphs(glyphs.ids, start, glyphs.positions, start * 2, end - start, run.font, paint)
+            canvas.drawGlyphs(glyphs.ids, start, glyphs.positions, start * 2, end - start, run.face.androidFont, paint)
         } else {
             val isAlongY = isVertical && !run.isSideways
             while (start < end) {
-                val isFaded = run.inkStart(start, ink, isAlongY) < fadeBefore
+                val isFaded = run.inkStart(start, isAlongY) < fadeBefore
                 var next = start + 1
-                while (next < end && run.inkStart(next, ink, isAlongY) < fadeBefore == isFaded) {
+                while (next < end && run.inkStart(next, isAlongY) < fadeBefore == isFaded) {
                     next++
                 }
                 paint.color = if (isFaded) fadedColor else color
-                canvas.drawGlyphs(glyphs.ids, start, glyphs.positions, start * 2, next - start, run.font, paint)
+                canvas.drawGlyphs(
+                    glyphs.ids,
+                    start,
+                    glyphs.positions,
+                    start * 2,
+                    next - start,
+                    run.face.androidFont,
+                    paint
+                )
                 start = next
             }
         }
@@ -128,8 +135,9 @@ class DocumentPainter(@ColorInt var ink: Int) {
 }
 
 /** Returns where the ink of the glyph at [index] starts along its line, which goes down when [isAlongY]. */
-private fun GlyphRun.inkStart(index: Int, ink: GlyphInk, isAlongY: Boolean): Float {
+private fun GlyphRun.inkStart(index: Int, isAlongY: Boolean): Float {
     val id = glyphs.ids[index]
+    val ink = face.ink
     return if (isAlongY) {
         glyphs.positions[index * 2 + 1] + ink.topOf(id) * size
     } else {
@@ -138,14 +146,14 @@ private fun GlyphRun.inkStart(index: Int, ink: GlyphInk, isAlongY: Boolean): Flo
 }
 
 /** Returns where the first ink of a character of [line] at [start] or after it starts, or infinity without one. */
-private fun Drawing.firstCharacterFrom(start: Float, line: Int, ink: GlyphInk, isVertical: Boolean): Float {
+private fun Drawing.firstCharacterFrom(start: Float, line: Int, isVertical: Boolean): Float {
     var first = Float.POSITIVE_INFINITY
     for (run in runs) {
         if (run.isAnnotation) {
             continue
         }
         for (index in run.glyphs.lineStarts[line] until run.glyphs.lineStarts[line + 1]) {
-            val inkStart = run.inkStart(index, ink, isVertical && !run.isSideways)
+            val inkStart = run.inkStart(index, isVertical && !run.isSideways)
             if (inkStart >= start) {
                 first = minOf(first, inkStart)
             }

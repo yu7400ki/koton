@@ -9,6 +9,7 @@ import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiCaption
 import me.yu7400ki.koton.ffi.FfiEmphasis
 import me.yu7400ki.koton.ffi.FfiFont
+import me.yu7400ki.koton.ffi.FfiFonts
 import me.yu7400ki.koton.ffi.FfiFrame
 import me.yu7400ki.koton.ffi.FfiLayout
 import me.yu7400ki.koton.ffi.FfiOptions
@@ -29,12 +30,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BindingsTest {
     private val layout by lazy {
-        val run = FfiRun("一一一", 1f, null, null, null, null)
-        val format = FfiParagraphFormat(1f, null, null, 0f, 0f, 0f, 0f, null, 0u, 0u)
+        val run = FfiRun("一一一", null, 1f, emptyList(), null, null, null)
+        val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, 0u, 0u)
         val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), null, null, format))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
         val options = FfiOptions(20f, 34f, FfiAlignment.JUSTIFY, FfiLineAdjustment.LEAST_CHANGE, true)
-        FfiLayout(FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList()), listOf(block), options, frame)
+        val font = FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList())
+        FfiLayout(listOf(block), FfiFonts(font, null, null, emptyList(), emptyList()), options, frame)
     }
 
     @Test

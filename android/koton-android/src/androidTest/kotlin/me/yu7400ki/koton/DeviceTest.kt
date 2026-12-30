@@ -43,14 +43,59 @@ class DeviceTest {
         val resource = LoadedFont.load(FontSource.resource(context, R.font.variable, 0, axes))
 
         for (font in listOf(asset, resource)) {
-            assertEquals(axes, font.androidFont.axes.orEmpty().toList())
+            assertEquals(axes, font.faces.single().androidFont.axes.orEmpty().toList())
             assertTrue(font.layOut(document, options, frame).lines.isNotEmpty())
         }
     }
 
     @Test
+    fun theSystemHasFontsForJapanese() {
+        val document = buildDocument { paragraph("永遠の「あいう」、アイウ。") }
+        val ids =
+            listOf("serif", "sans-serif").associateWith { family ->
+                val source = FontSource.system(family)
+                val font = LoadedFont.load(source)
+                val layout = font.layOut(document, options, frame)
+                val android = font.faces.single().androidFont
+                val axes = android.axes.orEmpty().toList()
+                Log.i(
+                    TAG,
+                    "$family is ${android.file?.name} ${android.ttcIndex} $axes with ${font.faces.single().substitutions}"
+                )
+                assertEquals(source, FontSource.system(family))
+                assertTrue(layout.missingCharacters.isEmpty())
+                android
+            }
+
+        // Devices can lack a serif font for Japanese, which koton does not replace.
+        Log.i(TAG, "The two families differ: ${ids["serif"] != ids["sans-serif"]}")
+        for (weight in listOf(1, 400, 700, 1000)) {
+            val android = FontSource.system("sans-serif", weight).open()
+            Log.i(
+                TAG,
+                "sans-serif $weight is ${android.file?.name} ${android.style} ${android.axes.orEmpty().toList()}"
+            )
+        }
+    }
+
+    @Test
     fun laterDrawingAllocatesNothing() {
-        val layout = loadTestFont("no-emphasis-marks.ttf").layOut(document, options, frame)
+        val fonts =
+            FontSet(
+                body = FontSource.of(testFont("no-emphasis-marks.ttf")),
+                latin = FontSource.of(testFont("latin.ttf"))
+            )
+        val document =
+            buildDocument {
+                repeat(100) {
+                    paragraph { decorated(underline = Underline.Solid) { text("山川Aa、山川".repeat(5)) } }
+                    paragraph {
+                        ruby("山川", "あか")
+                        emphasis("山川")
+                    }
+                }
+            }
+        val layout = LoadedFont.load(fonts).layOut(document, options, frame)
         val painter = DocumentPainter(Color.BLACK)
         val bitmap = Bitmap.createBitmap(1200, 1200, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -61,7 +106,8 @@ class DeviceTest {
         val count = countAllocations { repeat(100) { draw() } }
 
         Log.i(TAG, "100 drawings allocated $count objects")
-        assertTrue(layout.drawing.shapes.isNotEmpty())
+        assertTrue(lines.any { line -> layout.drawing.shapes.any { it.line == line && it.isUnderline } })
+        assertEquals(2, layout.drawing.runs.map { it.face }.distinct().size)
         assertEquals(0, count)
         assertTrue(countAllocations { repeat(100) { layout.linesOf(it) } } > 0)
     }

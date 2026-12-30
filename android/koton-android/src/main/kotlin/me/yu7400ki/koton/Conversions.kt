@@ -15,6 +15,7 @@ import me.yu7400ki.koton.ffi.FfiParagraph
 import me.yu7400ki.koton.ffi.FfiParagraphFormat
 import me.yu7400ki.koton.ffi.FfiPosition
 import me.yu7400ki.koton.ffi.FfiRect
+import me.yu7400ki.koton.ffi.FfiRubyPart
 import me.yu7400ki.koton.ffi.FfiRun
 import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiUnderline
@@ -44,6 +45,7 @@ private fun Block.Paragraph.toFfi(position: TextPosition): FfiParagraph = FfiPar
 )
 
 private fun ParagraphFormat.toFfi(position: TextPosition): FfiParagraphFormat = FfiParagraphFormat(
+    font = font?.replaceLoneSurrogates(),
     scale = scale,
     lineHeightRatio = lineHeightRatio,
     lineSpan = lineSpan?.toCount("lineSpan", position),
@@ -65,8 +67,12 @@ private fun Int.toCount(name: String, position: TextPosition, max: Int = Int.MAX
 
 private fun TextRun.toFfi(text: String): FfiRun = FfiRun(
     text = text.replaceLoneSurrogates(),
+    font = font?.replaceLoneSurrogates(),
     scale = scale,
-    ruby = ruby?.text?.replaceLoneSurrogates(),
+    ruby =
+        ruby?.pairs.orEmpty().map { (base, ruby) ->
+            FfiRubyPart(base.replaceLoneSurrogates(), ruby.replaceLoneSurrogates())
+        },
     emphasis = emphasis?.toFfi(),
     underline = underline?.toFfi(),
     orientation = orientation?.toFfi()

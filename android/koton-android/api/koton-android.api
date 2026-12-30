@@ -126,7 +126,25 @@ public final class me/yu7400ki/koton/Emphasis : java/lang/Enum {
 	public static fun values ()[Lme/yu7400ki/koton/Emphasis;
 }
 
-public abstract class me/yu7400ki/koton/FontSource {
+public final class me/yu7400ki/koton/FontFace {
+	public synthetic fun <init> (Landroid/graphics/fonts/Font;Lme/yu7400ki/koton/ffi/FfiFont;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAndroidFont ()Landroid/graphics/fonts/Font;
+	public final fun getSubstitutions ()Ljava/util/Set;
+}
+
+public final class me/yu7400ki/koton/FontSet : me/yu7400ki/koton/FontSpec {
+	public fun <init> (Lme/yu7400ki/koton/FontSource;Lme/yu7400ki/koton/FontSource;Ljava/lang/Float;Ljava/util/List;Ljava/util/Map;)V
+	public synthetic fun <init> (Lme/yu7400ki/koton/FontSource;Lme/yu7400ki/koton/FontSource;Ljava/lang/Float;Ljava/util/List;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBody ()Lme/yu7400ki/koton/FontSource;
+	public final fun getFallbacks ()Ljava/util/List;
+	public final fun getLatin ()Lme/yu7400ki/koton/FontSource;
+	public final fun getLatinScale ()Ljava/lang/Float;
+	public final fun getNamed ()Ljava/util/Map;
+	public fun hashCode ()I
+}
+
+public abstract class me/yu7400ki/koton/FontSource : me/yu7400ki/koton/FontSpec {
 	public static final field Companion Lme/yu7400ki/koton/FontSource$Companion;
 	public fun <init> ()V
 	public abstract fun equals (Ljava/lang/Object;)Z
@@ -142,6 +160,11 @@ public final class me/yu7400ki/koton/FontSource$Companion {
 	public final fun of (Landroid/graphics/fonts/Font;)Lme/yu7400ki/koton/FontSource;
 	public final fun resource (Landroid/content/Context;IILjava/util/List;)Lme/yu7400ki/koton/FontSource;
 	public static synthetic fun resource$default (Lme/yu7400ki/koton/FontSource$Companion;Landroid/content/Context;IILjava/util/List;ILjava/lang/Object;)Lme/yu7400ki/koton/FontSource;
+	public final fun system (Ljava/lang/String;I)Lme/yu7400ki/koton/FontSource;
+	public static synthetic fun system$default (Lme/yu7400ki/koton/FontSource$Companion;Ljava/lang/String;IILjava/lang/Object;)Lme/yu7400ki/koton/FontSource;
+}
+
+public abstract class me/yu7400ki/koton/FontSpec {
 }
 
 public final class me/yu7400ki/koton/FontSubstitution : java/lang/Enum {
@@ -187,6 +210,7 @@ public final class me/yu7400ki/koton/KotonException$Reason : java/lang/Enum {
 	public static final field InvalidOption Lme/yu7400ki/koton/KotonException$Reason;
 	public static final field NativeLibraryMissing Lme/yu7400ki/koton/KotonException$Reason;
 	public static final field TooLarge Lme/yu7400ki/koton/KotonException$Reason;
+	public static final field UnknownFontName Lme/yu7400ki/koton/KotonException$Reason;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/KotonException$Reason;
 	public static fun values ()[Lme/yu7400ki/koton/KotonException$Reason;
@@ -249,15 +273,14 @@ public final class me/yu7400ki/koton/LineRect {
 
 public final class me/yu7400ki/koton/LoadedFont {
 	public static final field Companion Lme/yu7400ki/koton/LoadedFont$Companion;
-	public synthetic fun <init> (Landroid/graphics/fonts/Font;Lme/yu7400ki/koton/ffi/FfiFont;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getAndroidFont ()Landroid/graphics/fonts/Font;
-	public final fun getSubstitutions ()Ljava/util/Set;
+	public synthetic fun <init> (Ljava/util/List;Lme/yu7400ki/koton/ffi/FfiFonts;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFaces ()Ljava/util/List;
 	public final fun layOut (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/LayoutOptions;Lme/yu7400ki/koton/LayoutFrame;)Lme/yu7400ki/koton/DocumentLayout;
 	public final fun metrics (Lme/yu7400ki/koton/LayoutOptions;)Lme/yu7400ki/koton/LayoutMetrics;
 }
 
 public final class me/yu7400ki/koton/LoadedFont$Companion {
-	public final fun load (Lme/yu7400ki/koton/FontSource;)Lme/yu7400ki/koton/LoadedFont;
+	public final fun load (Lme/yu7400ki/koton/FontSpec;)Lme/yu7400ki/koton/LoadedFont;
 }
 
 public final class me/yu7400ki/koton/MissingCharacter {
@@ -266,11 +289,12 @@ public final class me/yu7400ki/koton/MissingCharacter {
 }
 
 public final class me/yu7400ki/koton/ParagraphBuilder {
-	public final fun decorated (Ljava/lang/Float;Lme/yu7400ki/koton/Emphasis;Lme/yu7400ki/koton/Underline;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;)V
-	public static synthetic fun decorated$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/Float;Lme/yu7400ki/koton/Emphasis;Lme/yu7400ki/koton/Underline;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun decorated (Ljava/lang/String;Ljava/lang/Float;Lme/yu7400ki/koton/Emphasis;Lme/yu7400ki/koton/Underline;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun decorated$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/String;Ljava/lang/Float;Lme/yu7400ki/koton/Emphasis;Lme/yu7400ki/koton/Underline;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun emphasis (Ljava/lang/String;Lme/yu7400ki/koton/Emphasis;)V
 	public static synthetic fun emphasis$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/String;Lme/yu7400ki/koton/Emphasis;ILjava/lang/Object;)V
 	public final fun ruby (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun ruby ([Lkotlin/Pair;)V
 	public final fun runInHeading (I)V
 	public final fun text (Ljava/lang/String;)V
 }
@@ -278,12 +302,13 @@ public final class me/yu7400ki/koton/ParagraphBuilder {
 public final class me/yu7400ki/koton/ParagraphFormat {
 	public static final field Companion Lme/yu7400ki/koton/ParagraphFormat$Companion;
 	public fun <init> ()V
-	public fun <init> (FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;II)V
-	public synthetic fun <init> (FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;II)V
+	public synthetic fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlignment ()Lme/yu7400ki/koton/TextAlignment;
 	public final fun getEndIndent ()F
 	public final fun getFirstIndent ()F
+	public final fun getFont ()Ljava/lang/String;
 	public final fun getIndent ()F
 	public final fun getLineHeightRatio ()Ljava/lang/Float;
 	public final fun getLineSpan ()Ljava/lang/Integer;
@@ -316,8 +341,19 @@ public final class me/yu7400ki/koton/PositionRange {
 }
 
 public final class me/yu7400ki/koton/Ruby {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getParts ()Ljava/util/List;
 	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/RubyPart {
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBase ()Ljava/lang/String;
+	public final fun getEnd ()I
+	public final fun getStart ()I
 	public fun hashCode ()I
 }
 
@@ -375,6 +411,7 @@ public final class me/yu7400ki/koton/TextRun {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEmphasis ()Lme/yu7400ki/koton/Emphasis;
 	public final fun getEnd ()I
+	public final fun getFont ()Ljava/lang/String;
 	public final fun getOrientation ()Lme/yu7400ki/koton/TextOrientation;
 	public final fun getRuby ()Lme/yu7400ki/koton/Ruby;
 	public final fun getScale ()F
