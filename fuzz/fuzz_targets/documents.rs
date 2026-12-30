@@ -22,7 +22,12 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
         _ => Frame::continuous(length),
     };
     let is_continuous = frame == Frame::continuous(length);
-    match Layout::new(&document(u)?, &fonts, &options, frame) {
+    let document = document(u)?;
+    let layout = match u.int_in_range(0..=4)? {
+        0 => Layout::of_note(&document, 0, &fonts, &options, frame),
+        _ => Layout::new(&document, &fonts, &options, frame),
+    };
+    match layout {
         Ok(layout) => read(&layout, u),
         // A large distance between lines takes the places of more lines than a surface can have.
         Err(LayoutError::TooLarge) if is_continuous => Ok(()),

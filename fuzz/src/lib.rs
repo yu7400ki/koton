@@ -6,8 +6,9 @@ use std::sync::LazyLock;
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Font, FontSet, GlyphRun, Image, Layout,
-    LayoutOptions, LineAdjustment, Painter, Paragraph, ParagraphFormat, PlacedImage, Point,
-    PositionRange, Shape, Size, TextAlignment, TextOrientation, TextPosition, Underline,
+    LayoutOptions, LineAdjustment, Note, NotePlacement, Painter, Paragraph, ParagraphFormat,
+    PlacedImage, Point, PositionRange, Shape, Size, TextAlignment, TextOrientation, TextPosition,
+    Underline,
 };
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 
@@ -211,6 +212,9 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
 fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
     let mut paragraph = Paragraph::new().with_format(format(u)?);
     for _ in 0..u.int_in_range(0..=6)? {
+        if u.ratio(1, 4)? {
+            paragraph = paragraph.note_mark(&text(u)?, u.int_in_range(0..=4)?);
+        }
         let mut decoration = Decoration::new();
         if u.arbitrary()? {
             decoration = decoration.with_ruby(&text(u)?);
@@ -261,9 +265,9 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
     Ok(paragraph)
 }
 
-/// Returns any document with the names of [`fonts`]. The lengths of its images are any numbers.
-pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
-    let mut document = Document::new();
+/// Returns the blocks of a body or of a note.
+fn blocks(u: &mut Unstructured<'_>) -> Result<Vec<Block>> {
+    let mut blocks = Vec::new();
     for _ in 0..u.int_in_range(0..=6)? {
         let block = match u.int_in_range(0..=7)? {
             0 => Block::PageBreak,
@@ -274,18 +278,36 @@ pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
             }
             _ => paragraph(u)?.into(),
         };
-        document.push(block);
+        blocks.push(block);
+    }
+    Ok(blocks)
+}
+
+/// Returns any document with the names of [`fonts`]. The lengths of its images are any numbers.
+pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
+    let mut document = Document::from_iter(blocks(u)?);
+    for _ in 0..u.int_in_range(0..=3)? {
+        document.push_note(Note::from_iter(blocks(u)?));
     }
     Ok(document)
 }
 
-/// Returns `options` with any settings for the ends of the lines.
+const NOTE_PLACEMENTS: [NotePlacement; 3] = [
+    NotePlacement::End,
+    NotePlacement::AfterParagraph,
+    NotePlacement::Hidden,
+];
+
+/// Returns `options` with any settings for the ends of the lines and the notes.
 pub fn with_settings(options: LayoutOptions, u: &mut Unstructured<'_>) -> Result<LayoutOptions> {
     let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
     Ok(options
         .with_alignment(*u.choose(&ALIGNMENTS)?)
         .with_line_adjustment(*u.choose(&adjustments)?)
-        .with_hanging_punctuation(u.arbitrary()?))
+        .with_hanging_punctuation(u.arbitrary()?)
+        .with_note_placement(*u.choose(&NOTE_PLACEMENTS)?)
+        .with_note_scale(scale(u)?)
+        .with_note_indent(indent(u)?))
 }
 
 /// Reads everything that it is given.
@@ -334,20 +356,29 @@ pub fn read(layout: &Layout, u: &mut Unstructured<'_>) -> Result<()> {
     assert_eq!(layout.is_blank(), glyphs + reader.others == 0);
 
     let document = layout.document();
+    let marks: Vec<_> = layout.note_marks().map(|mark| mark.line).collect();
+    assert!(marks.is_sorted());
     for line in layout.lines() {
         let range = line.range();
         assert!(range.start() <= range.end());
         assert!(line.items().count() <= glyphs + reader.others);
         document.text(range);
-        assert_eq!(layout.line_of(range.start()), Some(line.index()));
-        assert_eq!(layout.page_of(range.start()), Some(line.page()));
+        // The text after a mark that has the whole line is on another line.
+        if !range.is_empty() || marks.binary_search(&line.index()).is_err() {
+            assert_eq!(layout.line_of(range.start()), Some(line.index()));
+            assert_eq!(layout.page_of(range.start()), Some(line.page()));
+        }
     }
     for missing in layout.missing_characters() {
         assert!(layout.caret(missing.position).is_some());
     }
 
     let mut position = || -> Result<TextPosition> {
-        Ok(TextPosition::new(u.int_in_range(0..=8)?, usize::from(u.arbitrary::<u8>()?)))
+        let (block, offset) = (u.int_in_range(0..=8)?, usize::from(u.arbitrary::<u8>()?));
+        Ok(match u.int_in_range(0..=4)? {
+            0 => TextPosition::new(block, offset),
+            note => TextPosition::in_note(note - 1, block, offset),
+        })
     };
     let (start, end) = (position()?, position()?);
     layout.caret(start);
