@@ -212,6 +212,13 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
     Ok(format)
 }
 
+/// Returns an image whose lengths are any numbers.
+fn image(u: &mut Unstructured<'_>) -> Result<Image> {
+    let (width, height) = (u.arbitrary()?, u.arbitrary()?);
+    let size = u.arbitrary::<bool>()?.then_some(Size { width, height });
+    Ok(Image::new("image", size))
+}
+
 fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
     let mut paragraph = Paragraph::new().with_format(format(u)?);
     for _ in 0..u.int_in_range(0..=6)? {
@@ -255,6 +262,11 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             Some(base) => base,
             None => text(u)?,
         };
+        for _ in 0..u.int_in_range(0..=2)? {
+            let ends = [u.arbitrary::<u8>()?, u.arbitrary()?];
+            let [a, b] = ends.map(|end| base.floor_char_boundary(usize::from(end)));
+            decoration = decoration.with_image(&base[a.min(b)..a.max(b)], image(u)?);
+        }
         paragraph = paragraph.decorated(&base, decoration);
     }
     if u.ratio(1, 4)? {
@@ -274,11 +286,7 @@ fn blocks(u: &mut Unstructured<'_>) -> Result<Vec<Block>> {
     for _ in 0..u.int_in_range(0..=6)? {
         let block = match u.int_in_range(0..=7)? {
             0 => Block::PageBreak,
-            1..=2 => {
-                let (width, height) = (u.arbitrary()?, u.arbitrary()?);
-                let size = u.arbitrary::<bool>()?.then_some(Size { width, height });
-                Image::new("image", size).into()
-            }
+            1..=2 => image(u)?.into(),
             _ => paragraph(u)?.into(),
         };
         blocks.push(block);
