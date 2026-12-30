@@ -61,6 +61,8 @@ pub(crate) struct TextLine {
     pub(crate) start_byte: usize,
     /// Whether the line is not the first one of the text between two line ends.
     pub(crate) is_continued: bool,
+    /// Whether the line has a character other than a space.
+    pub(crate) has_text: bool,
     /// The distance from the edge of the page to the start of the line, from which the glyphs, the
     /// shapes, and the characters are measured.
     pub(crate) start: f32,
@@ -86,6 +88,7 @@ impl TextLine {
         Self {
             start_byte: 0,
             is_continued: false,
+            has_text: false,
             start: 0.0,
             glyphs: Vec::new(),
             shapes: Vec::new(),

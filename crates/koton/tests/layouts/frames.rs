@@ -8,6 +8,7 @@ use koton::{
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
 use crate::random::Random;
+use crate::support::rebuilt;
 
 const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
 
@@ -106,17 +107,12 @@ fn orientations_change_vertical_lines_only() {
         let blocks = document.blocks().iter().cloned();
         let turned: Document = blocks
             .map(|block| match block {
-                Block::Paragraph(paragraph) => {
-                    let text = paragraph.as_str();
-                    let runs = paragraph.runs().iter().cloned();
-                    let plain = Paragraph::new().with_format(paragraph.format().clone());
-                    runs.fold(plain, |paragraph, mut run| {
-                        let orientation = &mut run.decoration.orientation;
-                        *orientation = orientation.map(|_| TextOrientation::Sideways);
-                        paragraph.decorated(&text[run.bytes], run.decoration)
-                    })
-                    .into()
-                }
+                Block::Paragraph(paragraph) => rebuilt(&paragraph, |mut decoration| {
+                    let orientation = &mut decoration.orientation;
+                    *orientation = orientation.map(|_| TextOrientation::Sideways);
+                    decoration
+                })
+                .into(),
                 block => block,
             })
             .collect();
@@ -440,6 +436,10 @@ fn annotation_extent(layout: &Layout, line: koton::Line<'_>) -> f32 {
     let mut runs = paragraph.runs().iter();
     if runs.any(|run| run.decoration.scale > 1.0) {
         return 0.0;
+    }
+    if paragraph.format().line_span.is_some() {
+        // The annotations reach into the band of the first of these lines at most.
+        return layout.metrics().annotation_band;
     }
     let rect = line.rect();
     let across = match layout.frame().writing_mode() {

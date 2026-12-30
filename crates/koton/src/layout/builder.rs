@@ -23,8 +23,92 @@ pub(super) fn check_count(count: usize, limit: usize) -> Result<(), LayoutError>
     }
 }
 
+/// A composed paragraph.
+pub(super) struct ParagraphToPlace<'a> {
+    /// The index in the document.
+    pub(super) block: usize,
+    pub(super) composed: ComposedParagraph,
+    pub(super) format: &'a ParagraphFormat,
+    pub(super) metrics: Metrics,
+    pub(super) is_heading: bool,
+}
+
+pub(super) struct ImageToPlace<'a> {
+    /// The index in the document.
+    pub(super) block: usize,
+    pub(super) image: &'a Image,
+    /// Whether neither a line nor an image follows.
+    pub(super) is_last: bool,
+}
+
+/// A part of a document that needs a place.
+pub(super) enum BlockToPlace<'a> {
+    Paragraph(ParagraphToPlace<'a>),
+    Image(ImageToPlace<'a>),
+}
+
+impl BlockToPlace<'_> {
+    fn is_heading(&self) -> bool {
+        matches!(self, Self::Paragraph(paragraph) if paragraph.is_heading)
+    }
+
+    /// Returns whether the block has the text or the image that the headings before it belong to.
+    fn has_content(&self) -> bool {
+        match self {
+            Self::Paragraph(paragraph) => {
+                !paragraph.is_heading && paragraph.composed.lines.iter().any(|line| line.has_text)
+            }
+            Self::Image(_) => true,
+        }
+    }
+
+    /// Takes the places of the block. Returns the first and the last page of the part of it that shares
+    /// a page with the headings before it, which is all of a heading.
+    fn take_places(&self, places: &mut Places) -> (usize, usize) {
+        match self {
+            Self::Paragraph(paragraph) => {
+                let lines = &paragraph.composed.lines;
+                let taken = paragraph.take_places(places);
+                let first_with_text = lines.iter().position(|line| line.has_text);
+                let last = first_with_text
+                    .filter(|_| !paragraph.is_heading)
+                    .and_then(|index| taken.get(index))
+                    .or(taken.last());
+                let page =
+                    |place: Option<&LinePlace>| place.map_or(places.page(), |place| place.page);
+                (page(taken.first()), page(last))
+            }
+            Self::Image(ImageToPlace { image, is_last, .. }) => {
+                places.take_image(image.size, *is_last);
+                (places.page(), places.page())
+            }
+        }
+    }
+}
+
+impl ParagraphToPlace<'_> {
+    fn take_places(&self, places: &mut Places) -> Vec<LinePlace> {
+        let lines = self.composed.lines.iter().map(|line| LineToPlace {
+            reach: line.reach,
+            is_continued: line.is_continued,
+        });
+        places.place_paragraph(self.format, self.metrics, lines)
+    }
+}
+
+/// Returns whether `blocks` start on one page of `places`, and whether the headings among them end on
+/// it as well.
+fn share_page(blocks: &[BlockToPlace<'_>], mut places: Places) -> bool {
+    let mut page = None;
+    blocks.iter().all(|block| {
+        let (first, last) = block.take_places(&mut places);
+        let page = *page.get_or_insert(first);
+        (first, last) == (page, page)
+    })
+}
+
 /// Puts the lines and the images of a document in their places.
-pub(super) struct LayoutBuilder {
+pub(super) struct LayoutBuilder<'a> {
     frame: Frame,
     metrics: Metrics,
     room: LineRoom,
@@ -37,9 +121,11 @@ pub(super) struct LayoutBuilder {
     images: Vec<LineImage>,
     ruby_text: String,
     missing_characters: Vec<MissingCharacter>,
+    /// A heading and the blocks after it, up to the one whose page it shares.
+    held: Vec<BlockToPlace<'a>>,
 }
 
-impl LayoutBuilder {
+impl<'a> LayoutBuilder<'a> {
     pub(super) fn new(frame: Frame, metrics: Metrics, room: LineRoom) -> Self {
         Self {
             frame,
@@ -54,6 +140,7 @@ impl LayoutBuilder {
             images: Vec::new(),
             ruby_text: String::new(),
             missing_characters: Vec::new(),
+            held: Vec::new(),
         }
     }
 
@@ -72,25 +159,84 @@ impl LayoutBuilder {
         }
     }
 
-    /// Adds the lines of the paragraph at `block`, which has `format` and lines with `metrics`.
-    pub(super) fn push_paragraph(
-        &mut self,
-        block: usize,
-        paragraph: ComposedParagraph,
-        format: &ParagraphFormat,
-        metrics: Metrics,
-    ) {
+    /// Adds `block` after those before it. A heading and what follows it wait for the text or the image
+    /// that the heading belongs to.
+    pub(super) fn push(&mut self, block: BlockToPlace<'a>) {
+        let waits = !self.held.is_empty() || (block.is_heading() && self.places.has_pages());
+        if !waits {
+            self.place(block);
+            return;
+        }
+        let has_content = block.has_content();
+        self.held.push(block);
+        if has_content {
+            self.place_held(true);
+        }
+    }
+
+    /// Places the blocks that wait, after which the page or the document ends.
+    pub(super) fn end_text(&mut self) {
+        self.place_held(false);
+    }
+
+    /// Places the blocks that wait. `has_content` states whether the last one has the text or the image
+    /// that the headings belong to.
+    fn place_held(&mut self, has_content: bool) {
+        let mut held = std::mem::take(&mut self.held).into_iter();
+        while let Some(first) = held.as_slice().first() {
+            let count = if first.is_heading() {
+                self.find_page_of_heading(held.as_slice(), has_content)
+            } else {
+                1
+            };
+            for block in held.by_ref().take(count) {
+                self.place(block);
+            }
+        }
+    }
+
+    /// Ends the page if the heading that `blocks` start with has to start one. Returns the number of
+    /// the blocks that share the page with it.
+    ///
+    /// The heading shares a page with all of `blocks` if they have content and a page holds them.
+    /// Otherwise, its own lines share a page if one holds them.
+    fn find_page_of_heading(&mut self, blocks: &[BlockToPlace<'a>], has_content: bool) -> usize {
+        let groups = [has_content.then_some(blocks), blocks.get(..1)];
+        for group in groups.into_iter().flatten() {
+            if share_page(group, self.places.clone()) {
+                return group.len();
+            }
+            let mut next_page = self.places.clone();
+            next_page.end_page();
+            if share_page(group, next_page.clone()) {
+                self.places = next_page;
+                return group.len();
+            }
+        }
+        1
+    }
+
+    fn place(&mut self, block: BlockToPlace<'a>) {
+        match block {
+            BlockToPlace::Paragraph(paragraph) => self.place_paragraph(paragraph),
+            BlockToPlace::Image(image) => self.place_image(&image),
+        }
+    }
+
+    fn place_paragraph(&mut self, paragraph: ParagraphToPlace<'a>) {
+        let places = paragraph.take_places(&mut self.places);
+        let ParagraphToPlace {
+            block,
+            composed: paragraph,
+            metrics,
+            ..
+        } = paragraph;
         let missing = paragraph.missing_characters.into_iter();
         self.missing_characters
             .extend(missing.map(|(offset, character)| MissingCharacter {
                 character,
                 position: TextPosition { block, offset },
             }));
-        let lines = paragraph.lines.iter().map(|line| LineToPlace {
-            reach: line.reach,
-            is_continued: line.is_continued,
-        });
-        let places = self.places.place_paragraph(format, metrics, lines);
         for (line, LinePlace { page, distance }) in paragraph.lines.into_iter().zip(places) {
             self.enter_page(page);
             let origin = self
@@ -128,8 +274,12 @@ impl LayoutBuilder {
         self.ruby_text.push_str(&paragraph.ruby_text);
     }
 
-    /// Adds the image at `block`. `is_last` states whether neither a line nor an image follows.
-    pub(super) fn push_image(&mut self, block: usize, image: &Image, is_last: bool) {
+    fn place_image(&mut self, image: &ImageToPlace<'a>) {
+        let &ImageToPlace {
+            block,
+            image,
+            is_last,
+        } = image;
         let rect = self.places.take_image(image.size, is_last);
         let page = self.places.page();
         self.enter_page(page);

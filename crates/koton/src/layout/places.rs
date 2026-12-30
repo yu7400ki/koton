@@ -125,6 +125,7 @@ fn least_between_centers(before: LineReach, after: LineReach) -> Option<f32> {
 }
 
 /// Gives places to lines and images in the order of the text.
+#[derive(Clone)]
 pub(super) struct Places {
     frame: Frame,
     /// The measures of the lines of the body.
@@ -172,6 +173,11 @@ impl Places {
     /// Returns the page of the line or the image that has the last taken place.
     pub(super) fn page(&self) -> usize {
         self.page_count.saturating_sub(1)
+    }
+
+    /// Returns whether the lines are on pages instead of a continuous surface.
+    pub(super) fn has_pages(&self) -> bool {
+        self.per_page.is_some()
     }
 
     /// Lets the next line or image start a page, except on a continuous surface.

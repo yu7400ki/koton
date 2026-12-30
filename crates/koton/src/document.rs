@@ -144,6 +144,8 @@ pub struct Paragraph {
     /// The runs cover `text` in order. Two runs without a decoration are never adjacent.
     runs: Vec<Run>,
     format: ParagraphFormat,
+    /// The level of the heading that the paragraph is.
+    heading_level: Option<u8>,
 }
 
 impl Paragraph {
@@ -194,6 +196,20 @@ impl Paragraph {
     pub fn with_format(mut self, format: ParagraphFormat) -> Self {
         self.format = format;
         self
+    }
+
+    /// Makes the whole paragraph a heading of `level`. The highest level is 1, and 0 stands for it.
+    /// The lines of a heading share a page with the text or the image that follows, when they fit.
+    pub fn with_heading(mut self, level: u8) -> Self {
+        self.heading_level = Some(level.max(1));
+        self
+    }
+
+    /// Returns the heading that the paragraph is. A paragraph without text is none.
+    pub fn heading(&self) -> Option<Heading> {
+        let level = self.heading_level.filter(|_| !self.text.is_empty())?;
+        let bytes = 0..self.text.len();
+        Some(Heading { level, bytes })
     }
 
     /// Returns where the lines stand.
@@ -370,6 +386,17 @@ impl ParagraphFormat {
         let invalid_scale = scales.into_iter().find(|&(_, value)| !is_positive(value));
         invalid_scale.or_else(|| indents.into_iter().find(|&(_, value)| !is_indent(value)))
     }
+}
+
+/// The title of a part of a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Heading {
+    /// The place in the structure of the document: 1 for the highest level, and more for the parts of
+    /// a part.
+    pub level: u8,
+    /// The bytes of [`Paragraph::as_str`] that are the title.
+    pub bytes: Range<usize>,
 }
 
 /// A part of the text of a paragraph with one decoration.

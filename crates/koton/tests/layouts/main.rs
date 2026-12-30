@@ -4,6 +4,7 @@ mod fixtures;
 mod fonts;
 mod formats;
 mod frames;
+mod headings;
 mod invariants;
 mod places;
 mod random;

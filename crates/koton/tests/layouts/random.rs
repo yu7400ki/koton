@@ -327,7 +327,11 @@ impl Random {
             _ => {
                 let paragraph = self.paragraph(true, true);
                 let format = self.format();
-                paragraph.with_format(format).into()
+                let paragraph = paragraph.with_format(format);
+                match self.below(4) {
+                    0 => paragraph.with_heading(self.below(4) as u8).into(),
+                    _ => paragraph.into(),
+                }
             }
         });
         blocks.collect()

@@ -1,7 +1,8 @@
 //! What the tests of the places of lines share.
 
 use koton::{
-    Document, Frame, Layout, LayoutOptions, Paragraph, ParagraphFormat, Rect, WritingMode,
+    Decoration, Document, Frame, Layout, LayoutOptions, Paragraph, ParagraphFormat, Rect,
+    WritingMode,
 };
 
 use crate::fixtures::serif;
@@ -73,5 +74,18 @@ pub fn assert_places<const N: usize>(
             actual.len() == expected.len() && actual.iter().zip(expected).all(is_equal),
             "{mode:?}: {actual:?} are not at {expected:?}"
         );
+    }
+}
+
+/// Returns `paragraph` with other decorations.
+pub fn rebuilt(paragraph: &Paragraph, decorate: impl Fn(Decoration) -> Decoration) -> Paragraph {
+    let text = paragraph.as_str();
+    let mut copy = Paragraph::new().with_format(paragraph.format().clone());
+    for run in paragraph.runs() {
+        copy = copy.decorated(&text[run.bytes.clone()], decorate(run.decoration.clone()));
+    }
+    match paragraph.heading() {
+        Some(heading) => copy.with_heading(heading.level),
+        None => copy,
     }
 }

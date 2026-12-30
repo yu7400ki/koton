@@ -6,7 +6,9 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use self::builder::{COUNT_LIMIT, LayoutBuilder, check_count};
+use self::builder::{
+    BlockToPlace, COUNT_LIMIT, ImageToPlace, LayoutBuilder, ParagraphToPlace, check_count,
+};
 pub use self::query::{Hit, LineRect};
 use crate::document::{Block, Document, Image};
 use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind, Strand};
@@ -161,16 +163,29 @@ impl Layout {
                     };
                     let line_format = LineFormat::new(format, measure, font_size, alignment);
                     let composed = compose_paragraph(style, paragraph, line_format, segmenter);
-                    let line_metrics = metrics.of_paragraph(font, format, font_size);
-                    builder.push_paragraph(index, composed, format, line_metrics);
+                    builder.push(BlockToPlace::Paragraph(ParagraphToPlace {
+                        block: index,
+                        composed,
+                        format,
+                        metrics: metrics.of_paragraph(font, format, font_size),
+                        is_heading: paragraph.heading().is_some(),
+                    }));
                 }
-                Block::Image(image) => {
-                    builder.push_image(index, image, last_content == Some(index));
+                Block::Image(image) => builder.push(BlockToPlace::Image(ImageToPlace {
+                    block: index,
+                    image,
+                    is_last: last_content == Some(index),
+                })),
+                Block::PageBreak => {
+                    builder.end_text();
+                    check_count(builder.count(), count_limit)?;
+                    builder.end_page();
                 }
-                Block::PageBreak => builder.end_page(),
             }
             check_count(builder.count(), count_limit)?;
         }
+        builder.end_text();
+        check_count(builder.count(), count_limit)?;
         Ok(Self(Arc::new(builder.finish(document, font, options))))
     }
 

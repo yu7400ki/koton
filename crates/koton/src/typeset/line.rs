@@ -485,6 +485,7 @@ impl ComposedLine {
         let line_style = style;
         let mut line = TextLine {
             start_byte: paragraph.clusters[self.start].start,
+            has_text: (self.start..self.end).any(|index| !paragraph.is_blank(index)),
             start: area.line_start(self.length_with_ruby(), alignment) + self.ruby_before,
             glyphs: Vec::with_capacity(self.end - self.start),
             ..TextLine::new(style)

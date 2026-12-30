@@ -185,6 +185,9 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
         ])?;
         paragraph = paragraph.decorated(&text(u)?, decoration);
     }
+    if u.ratio(1, 4)? {
+        paragraph = paragraph.with_heading(u.arbitrary()?);
+    }
     Ok(paragraph)
 }
 

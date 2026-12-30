@@ -77,7 +77,7 @@ mod position;
 mod typeset;
 
 pub use document::{
-    Block, Decoration, Document, Emphasis, Image, Paragraph, ParagraphFormat, Ruby, Run,
+    Block, Decoration, Document, Emphasis, Heading, Image, Paragraph, ParagraphFormat, Ruby, Run,
     TextOrientation,
 };
 pub use drawing::{
