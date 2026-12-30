@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.Color
  * The colors of a reader. Colors with the same values are equal.
  *
  * @param text the color of the characters.
- * @param background the color of the page, which also covers the text at the edges of scrolled text.
+ * @param background the color of the page.
  */
 @Immutable
 public class ReaderColors(
