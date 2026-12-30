@@ -16,6 +16,7 @@ use crate::position::TextPosition;
 use crate::typeset::TextLine;
 
 /// The composed notes of a mark.
+#[derive(Clone)]
 pub(super) struct ComposedNotes<'a> {
     /// The index of the mark in the paragraph.
     pub(super) mark: usize,
@@ -23,6 +24,7 @@ pub(super) struct ComposedNotes<'a> {
 }
 
 /// The composed lines of a paragraph, or a part of them.
+#[derive(Clone)]
 pub(super) struct ParagraphToPlace<'a> {
     pub(super) start: TextPosition,
     pub(super) note_marks: &'a [NoteMark],
@@ -45,8 +47,8 @@ pub(super) struct ParagraphToPlace<'a> {
     pub(super) is_repeated: bool,
 }
 
-/// The part of a page along the lines that is that of a line. Everything beside it is nearer to
-/// another line.
+/// The part of a page along the lines that is that of a column, or the part of a column that is that of a
+/// line. Everything beside it is nearer to another one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct SidesAlong {
     pub(super) start: f32,
@@ -54,14 +56,23 @@ pub(super) struct SidesAlong {
 }
 
 impl SidesAlong {
-    /// The whole page.
+    /// All of the page or of the column.
     pub(super) const WHOLE: Self = Self {
         start: f32::NEG_INFINITY,
         end: f32::INFINITY,
     };
+
+    /// Returns the same part `distance` farther along the lines.
+    pub(super) fn shifted(self, distance: f32) -> Self {
+        Self {
+            start: self.start + distance,
+            end: self.end + distance,
+        }
+    }
 }
 
 /// A heading with the lines beside it.
+#[derive(Clone)]
 pub(super) struct CutInToPlace<'a> {
     pub(super) heading: ParagraphToPlace<'a>,
     /// The number of places that the heading takes.
@@ -75,13 +86,17 @@ pub(super) struct CutInToPlace<'a> {
 }
 
 /// Where the lines of a [`CutInToPlace`] stand.
+#[derive(Clone)]
 pub(super) struct CutInPlaces {
     pub(super) heading: Vec<LinePlace>,
     /// The places of the lines beside the heading.
     pub(super) beside: Vec<LinePlace>,
+    /// The part of the page with the heading and the lines beside it.
+    pub(super) area: Rect,
 }
 
 /// An image with its captions.
+#[derive(Clone)]
 pub(super) struct FigureToPlace<'a> {
     /// The position of the image.
     pub(super) position: TextPosition,
@@ -97,6 +112,7 @@ pub(super) struct FigureToPlace<'a> {
 }
 
 /// A part of a document that needs a place.
+#[derive(Clone)]
 pub(super) enum BlockToPlace<'a> {
     Paragraph(ParagraphToPlace<'a>),
     Figure(FigureToPlace<'a>),
@@ -167,6 +183,7 @@ impl BlockToPlace<'_> {
 }
 
 /// Where the parts of a [`BlockToPlace`] stand.
+#[derive(Clone)]
 pub(super) enum BlockPlaces {
     /// The places of the lines of a paragraph, or nothing for empty lines.
     Lines(Vec<LinePlace>),
@@ -195,6 +212,7 @@ impl BlockPlaces {
                 let row = |row: RowPlaces| RowPlaces {
                     lines: lines(row.lines),
                     rules: row.rules.into_iter().map(rect).collect(),
+                    area: rect(row.area),
                 };
                 Self::Table(TablePlaces {
                     before: lines(places.before),
@@ -212,6 +230,7 @@ impl BlockPlaces {
             Self::CutIn(places) => Self::CutIn(CutInPlaces {
                 heading: lines(places.heading),
                 beside: lines(places.beside),
+                area: rect(places.area),
             }),
         }
     }
@@ -424,6 +443,7 @@ impl CutInToPlace<'_> {
         CutInPlaces {
             heading: area.heading,
             beside,
+            area: area.rect,
         }
     }
 }
@@ -520,7 +540,7 @@ impl ParagraphToPlace<'_> {
         places.place_paragraph(&self.format, self.metrics, self.lines_to_place())
     }
 
-    fn lines_to_place(&self) -> impl Iterator<Item = LineToPlace> + Clone {
+    pub(super) fn lines_to_place(&self) -> impl Iterator<Item = LineToPlace> + Clone {
         self.lines().iter().map(|line| LineToPlace {
             reach: line.reach,
             is_continued: line.is_continued,
@@ -562,9 +582,55 @@ impl ParagraphToPlace<'_> {
     }
 }
 
+/// Takes the places of `blocks` one after another.
+pub(super) fn take_places(blocks: &[BlockToPlace<'_>], places: &mut Places) -> Vec<BlockPlaces> {
+    let taken = blocks.iter().map(|block| block.take_places(places));
+    taken.collect()
+}
+
+/// Takes the places of `blocks`, of which only the last one can have the text or the image that the headings
+/// among them belong to. A heading starts a page if it does not share the current one with what follows it.
+pub(super) fn place_blocks(blocks: &[BlockToPlace<'_>], places: &mut Places) -> Vec<BlockPlaces> {
+    let mut taken = Vec::new();
+    let mut rest = blocks;
+    while let Some(first) = rest.first() {
+        let count = if first.is_heading() {
+            find_page_of_heading(rest, places)
+        } else {
+            1
+        };
+        let (group, next) = rest.split_at(count);
+        taken.extend(take_places(group, places));
+        rest = next;
+    }
+    taken
+}
+
+/// Ends the page of `places` if the heading that `blocks` start with has to start one. Returns the number of
+/// the blocks that share the page with it.
+///
+/// The heading shares a page with all of `blocks` if the last one has content and a page holds them.
+/// Otherwise, its own lines share a page if one holds them.
+fn find_page_of_heading(blocks: &[BlockToPlace<'_>], places: &mut Places) -> usize {
+    let has_content = blocks.last().is_some_and(BlockToPlace::has_content);
+    let groups = [has_content.then_some(blocks), blocks.get(..1)];
+    for group in groups.into_iter().flatten() {
+        if share_page(group, places.clone()) {
+            return group.len();
+        }
+        let mut next_page = places.clone();
+        next_page.end_page();
+        if share_page(group, next_page.clone()) {
+            *places = next_page;
+            return group.len();
+        }
+    }
+    1
+}
+
 /// Returns whether `blocks` start on one page of `places`, and whether the headings among them end on
 /// it as well.
-pub(super) fn share_page(blocks: &[BlockToPlace<'_>], mut places: Places) -> bool {
+fn share_page(blocks: &[BlockToPlace<'_>], mut places: Places) -> bool {
     let mut page = None;
     blocks.iter().all(|block| {
         let taken = block.take_places(&mut places);

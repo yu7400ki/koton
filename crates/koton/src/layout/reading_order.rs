@@ -53,6 +53,11 @@ impl ReadingOrder {
         }
     }
 
+    /// Returns the index of the last line in the order.
+    pub(super) fn last_line(&self) -> Option<usize> {
+        self.line(self.line_count.checked_sub(1)?)
+    }
+
     /// Returns the place in the order of `line`, which is not repeated.
     pub(super) fn rank(&self, line: usize) -> usize {
         match &self.sorted {

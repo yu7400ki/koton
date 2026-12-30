@@ -110,9 +110,11 @@ impl Places {
                 let (start, end) = rule.across;
                 self.rect(rule.along, start, end - start)
             });
+            let (start, end) = stacked.sides;
             RowPlaces {
                 lines: lines.collect(),
                 rules: rules.collect(),
+                area: self.rect((0.0, self.line_length), start, end - start),
             }
         };
 

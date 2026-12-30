@@ -2,11 +2,9 @@
 
 use std::ops::Range;
 
-use super::blocks::SidesAlong;
+use super::areas::LinePart;
 use super::{Layout, LayoutInner, MarkOnLine, PlacedCharacter, PlacedLine};
-use crate::document::Block;
 use crate::geometry::{Point, Rect};
-use crate::options::WritingMode;
 use crate::position::{PositionRange, TextPosition};
 
 /// The position and the character that are nearest to a point.
@@ -37,14 +35,6 @@ pub struct LineRect {
     /// The rectangle on the page. Across the line, it has the sides of
     /// [`Line::rect`](crate::Line::rect), or those of one of the two lines of a note within the line.
     pub rect: Rect,
-}
-
-/// The part of a line that a point is on, in the order in which a line with it is chosen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum LinePart {
-    Characters,
-    Annotations,
-    Outside,
 }
 
 /// A part of a line whose characters follow each other: a row of a note in two small lines, or all
@@ -93,14 +83,11 @@ impl Layout {
         }
         let of_note = reading_order.ranks_of(lines, position.note);
         if of_note.is_empty() {
-            let rank = match position.note {
-                Some(_) => lines.len().saturating_sub(1),
-                None => 0,
-            };
-            return self
-                .first_mark_of(position.note)
-                .map(|mark| mark.line)
-                .or_else(|| reading_order.line(rank));
+            let mark = self.first_mark_of(position.note);
+            return mark.map(|mark| mark.line).or_else(|| match position.note {
+                Some(_) => reading_order.last_line(),
+                None => reading_order.line(0),
+            });
         }
         let end = reading_order.count_before(of_note.clone(), |line| lines[line].start <= position);
         reading_order.line(end.saturating_sub(1).max(of_note.start))
@@ -119,23 +106,15 @@ impl Layout {
     }
 
     /// Returns the position nearest to `point` on `page`, or `None` without such a page.
+    ///
+    /// The position is in the column at the point, and in a table in the cell at the point. When that cell
+    /// has no text, it is in the nearest one of its row that has text. Beside a heading with other lines
+    /// beside it, the position is in these lines.
     pub fn hit_test(&self, page: usize, point: Point) -> Option<Hit> {
         let mode = self.frame().writing_mode();
         let (along, across) = point.along_and_across(mode);
-        let lines = self.page(page)?.lines();
-        let (line, (part, ..)) = lines
-            .map(|line| {
-                let SidesAlong { start, end } = self.0.lines[line].sides;
-                let beside = (start - along).max(along - end).max(0.0);
-                let (part, distance) = self.part_and_distance(line, across);
-                (line, (part, beside, distance))
-            })
-            .min_by(|(_, (part, beside, distance)), (_, other)| {
-                let (other_part, other_beside, other_distance) = other;
-                part.cmp(other_part)
-                    .then(beside.total_cmp(other_beside))
-                    .then(distance.total_cmp(other_distance))
-            })?;
+        let line = self.line_at(self.page(page)?.lines(), along, across)?;
+        let (part, _) = self.part_and_distance(line, across);
 
         let placed = &self.0.lines[line];
         let segments = self.segments(line);
@@ -256,33 +235,6 @@ impl Layout {
         }
         let index = found?;
         Some(characters[index].offset()..next_offset(index))
-    }
-
-    /// Returns the part of `line` at the coordinate `across` the lines, and the distance to the
-    /// center of its characters, or to the line from outside. The annotation band of a line is as wide
-    /// as its largest character.
-    fn part_and_distance(&self, line: usize, across: f32) -> (LinePart, f32) {
-        let mode = self.frame().writing_mode();
-        let (start, end) = self.0.lines[line].rect.across(mode);
-        // An image has no annotations.
-        let block = self.document().block_at(self.0.lines[line].start);
-        let band = match block {
-            Some(Block::Image(_)) => 0.0,
-            Some(Block::Paragraph(_) | Block::Table(_) | Block::PageBreak) | None => end - start,
-        };
-        let (line_start, line_end) = match mode {
-            WritingMode::HorizontalTb => (start - band, end),
-            WritingMode::VerticalRl => (start, end + band),
-        };
-        let center_distance = (across - (start + end) / 2.0).abs();
-        if start <= across && across <= end {
-            (LinePart::Characters, center_distance)
-        } else if line_start <= across && across <= line_end {
-            (LinePart::Annotations, center_distance)
-        } else {
-            let distance = (line_start - across).max(across - line_end);
-            (LinePart::Outside, distance)
-        }
     }
 
     /// Returns a rectangle without an extent along the line at `position`, or `None` without lines. In a

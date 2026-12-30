@@ -51,10 +51,11 @@ pub(in crate::layout) struct Columns {
 }
 
 /// Returns the number of characters that `count` columns with `space` at each side have together in a
-/// line of `length` characters.
-fn room(length: f32, count: usize, space: f32) -> u64 {
+/// line of `length` characters, or `None` when the spaces alone are longer.
+fn room(length: f32, count: usize, space: f32) -> Option<u64> {
+    let room = length - 2.0 * space * count as f32 + ACCURACY;
     // A greater length than the greatest one is that one.
-    (length - 2.0 * space * count as f32 + ACCURACY).max(0.0) as u64
+    (room >= 0.0).then_some(room as u64)
 }
 
 /// Divides the columns with `needs` into those that fit beside each other in a line of `length`
@@ -70,7 +71,9 @@ pub(in crate::layout) fn divide_columns(
     while start < needs.len() {
         let mut indexes: Vec<usize> = (0..header_count.min(start)).collect();
         let mut least: u64 = indexes.iter().map(|&index| needs[index].least).sum();
-        let holds = |least: u64, count: usize| least <= room(length, count, NARROW_SPACE);
+        let holds = |least: u64, count: usize| {
+            room(length, count, NARROW_SPACE).is_some_and(|room| least <= room)
+        };
         if !holds(least + needs[start].least, indexes.len() + 1) {
             indexes.clear();
             least = 0;
@@ -101,11 +104,12 @@ pub(in crate::layout) fn divide_columns(
 fn widths(needs: &[ColumnNeeds], length: f32) -> (Vec<u64>, f32) {
     let whole: Vec<u64> = needs.iter().map(|column| column.whole).collect();
     for space in [SPACE, NARROW_SPACE] {
-        if whole.iter().sum::<u64>() <= room(length, needs.len(), space) {
+        let room = room(length, needs.len(), space);
+        if room.is_some_and(|room| whole.iter().sum::<u64>() <= room) {
             return (whole, space);
         }
     }
-    let room = room(length, needs.len(), NARROW_SPACE);
+    let room = room(length, needs.len(), NARROW_SPACE).unwrap_or(0);
     let mut widths: Vec<u64> = needs.iter().map(|column| column.least).collect();
     let Some(mut rest) = room.checked_sub(widths.iter().sum()) else {
         return (vec![room.max(1); needs.len()], NARROW_SPACE);
@@ -210,6 +214,24 @@ mod tests {
     }
 
     #[test]
+    fn no_column_gets_its_whole_width_after_a_shorter_one_without_it() {
+        // The rest of 2 characters is enough for the column of 6 ones, but not for those of 5 ones.
+        assert_widths(
+            &[(5, 1), (5, 1), (5, 1), (6, 1), (40, 20)],
+            40.5,
+            &[4, 4, 4, 4, 22],
+            0.25,
+        );
+    }
+
+    #[test]
+    fn columns_without_text_are_not_longer_together_than_the_line() {
+        let parts = divide_columns(&needs(&[(0, 0); 90]), 0, 20.0);
+        let counts: Vec<usize> = parts.iter().map(|part| part.indexes.len()).collect();
+        assert_eq!(counts, [40, 40, 10]);
+    }
+
+    #[test]
     fn the_rest_is_in_proportion_to_what_columns_lack() {
         // The least widths leave 10 characters for 10 and 30 ones.
         assert_widths(&[(14, 1), (34, 1)], 19.0, &[6, 12], 0.25);
@@ -273,7 +295,7 @@ mod tests {
             let of_table = needs(&columns);
             let (found, space) = widths(&of_table, length);
             let least: u64 = of_table.iter().map(|column| column.least).sum();
-            let limit = room(length, count, space);
+            let limit = room(length, count, space).unwrap_or(0);
             if least > limit {
                 assert_eq!(found, vec![limit.max(1); count]);
                 continue;

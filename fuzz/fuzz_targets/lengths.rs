@@ -31,6 +31,11 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
         1 => Frame::page(mode, length(u)?, length(u)?),
         _ => Frame::continuous(length(u)?),
     };
+    let frame = if u.arbitrary()? {
+        frame.with_columns(u.arbitrary()?, length(u)?)
+    } else {
+        frame
+    };
     let metrics = Metrics::new(&fonts, &options);
     match Layout::new(&document(u)?, &fonts, &options, frame) {
         Ok(layout) => {

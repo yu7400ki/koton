@@ -143,7 +143,7 @@ impl Places {
         let is_last = self.note_room.is_some();
         let (_, across) = self.extent_of_image(size, is_last);
         let (before, after) = (self.side_before(before), self.side_after(after));
-        let page = self.region_end(per_page, is_last);
+        let page = self.region_end_on(self.per_whole_page, per_page, is_last);
         let room = |lines_before: usize, lines_after: usize| {
             page - before.extents[lines_before] - after.extents[lines_after]
         };

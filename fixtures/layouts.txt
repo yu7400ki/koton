@@ -1482,7 +1482,7 @@ line 1:156 page 0 rect 0 2568 122.64 2616
 Body Upright 48: 1564 0 2610.24, 1411 48 2610.24, 831 96 2610.24
 line 1:165 page 0 rect 0 2640 48 2688
 Body Upright 48: 1471 0 2682.24
-layout blocks serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout blocks serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 1:0 page 0 rect 0 16 48 32
 Body Upright 16: 1403 0 30.08, 11899 16 30.08, 1470 32 30.08
@@ -1516,7 +1516,7 @@ line 10:24 page 6 rect 0 40 88 56
 Body Upright 16: 1505 0 54.08, 22572 16 54.08, 1528 32 54.08, 1501 48 54.08, 1497 64 54.08, 1405 80 54.08
 line 11:0 page 6 rect 0 70.4 128 96
 Image image 0 70.4 128 96
-layout blocks serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout blocks serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 1:0 page 0 rect 120 0 136 48
 Body Upright 16: 1403 120 14.080001, 11899 120 30.080002, 65066 120 46.08
@@ -1550,7 +1550,7 @@ line 10:24 page 4 rect 96 0 112 88
 Body Upright 16: 65101 96 14.080002, 22572 96 30.080002, 65124 96 46.08, 65097 96 62.08, 65093 96 78.08, 58909 96 94.08
 line 11:0 page 5 rect 0 48.8 152 79.2
 Image image 0 48.8 152 79.2
-layout blocks serif Frame(Continuous { line_length: 130.0 })
+layout blocks serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 920
 line 1:0 page 0 rect 0 16 48 32
 Body Upright 16: 1403 0 30.08, 11899 16 30.08, 1470 32 30.08
@@ -1583,7 +1583,7 @@ line 10:21 page 0 rect 0 856 104 872
 Body Upright 16: 40064 0 870.08, 1505 16 870.08, 22572 32 870.08, 1528 48 870.08, 1501 64 870.08, 1497 80 870.08, 1405 96 870.08
 line 11:0 page 0 rect 0 883.8 122 908.2
 Image image 0 883.8 122 908.2
-layout substitutes complete.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes complete.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -1600,7 +1600,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes complete.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes complete.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1620,7 +1620,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-sesame-mark.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-sesame-mark.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -1637,7 +1637,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-sesame-mark.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-sesame-mark.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1660,7 +1660,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-bullet.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-bullet.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -1680,7 +1680,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-bullet.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-bullet.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1700,7 +1700,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-emphasis-marks.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-emphasis-marks.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -1720,7 +1720,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-emphasis-marks.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-emphasis-marks.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1743,7 +1743,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-dash.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-dash.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, boxhorizontal 77.33333 30.08, boxhorizontal 92.853325 30.08, ki.hira 111.99999 30.08
@@ -1760,7 +1760,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-dash.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-dash.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1780,7 +1780,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-dash-characters.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-dash-characters.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, ki.hira 111.99999 30.08
@@ -1799,7 +1799,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-dash-characters.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-dash-characters.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1819,7 +1819,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-bar.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-bar.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, ki.hira 111.99999 30.08
@@ -1838,7 +1838,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-bar.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-bar.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1858,7 +1858,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-dash-ligature.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-dash-ligature.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar 77.33333 30.08, horizontalbar 92.853325 30.08, ki.hira 111.99999 30.08
@@ -1875,7 +1875,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-dash-ligature.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-dash-ligature.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1895,7 +1895,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-long-dash.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-long-dash.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -1913,7 +1913,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-long-dash.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-long-dash.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1933,7 +1933,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes thick-bar.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes thick-bar.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -1951,7 +1951,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes thick-bar.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes thick-bar.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -1971,7 +1971,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes high-bar.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes high-bar.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -1989,7 +1989,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes high-bar.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes high-bar.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2009,7 +2009,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes only-em-dash.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes only-em-dash.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, ki.hira 111.99999 30.08
@@ -2028,7 +2028,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes only-em-dash.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes only-em-dash.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2048,7 +2048,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-vertical-forms.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-vertical-forms.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -2065,7 +2065,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-vertical-forms.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-vertical-forms.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.hira 121.6 31.146667, comma.full 129.6 37.22666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2087,7 +2087,7 @@ Body Sideways 16: bracketleft.full 25.92 40, bracketright.full 25.92 72
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: ka.hira 0 22.080002, middledot.full 0 46.08, ki.hira 0 62.08, comma.full 9.6 66.56
 Body Sideways 16: bracketleft.full 1.9199996 -8, bracketright.full 1.9199996 24
-layout substitutes only-vrt2.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes only-vrt2.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -2104,7 +2104,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes only-vrt2.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes only-vrt2.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.hira 121.6 31.146667, comma.full 129.6 37.22666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2126,7 +2126,7 @@ Body Sideways 16: bracketleft.full 25.92 40, bracketright.full 25.92 72
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: ka.hira 0 22.080002, middledot.full 0 46.08, ki.hira 0 62.08, comma.full 9.6 66.56
 Body Sideways 16: bracketleft.full 1.9199996 -8, bracketright.full 1.9199996 24
-layout substitutes no-vertical-metrics.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-vertical-metrics.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -2143,7 +2143,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-vertical-metrics.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-vertical-metrics.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2163,7 +2163,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes tall-line.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes tall-line.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 28.81768, tu.small.hira 18.666666 28.81768, comma.full 34.666664 28.81768, bracketleft.full 42.666664 28.81768, ka.hira 58.666664 28.81768, horizontalbar_horizontalbar 77.33333 28.81768, ki.hira 111.99999 28.81768
@@ -2180,7 +2180,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 124.81768, ka.hira 16 124.81768, comma.full 32 124.81768, bracketleft.full 40 124.81768, ka.hira 56 124.81768, bracketright.full 72 124.81768, period.full 80 124.81768
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 148.81769, ka.hira 8 148.81769, bracketright.full 24 148.81769, middledot.full 32 148.81769, ki.hira 48 148.81769, comma.full 64 148.81769
-layout substitutes tall-line.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes tall-line.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2200,7 +2200,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes no-line.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes no-line.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -2217,7 +2217,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes no-line.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes no-line.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2237,7 +2237,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes only-hhea.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes only-hhea.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.4, tu.small.hira 18.666666 30.4, comma.full 34.666664 30.4, bracketleft.full 42.666664 30.4, ka.hira 58.666664 30.4, horizontalbar_horizontalbar 77.33333 30.4, ki.hira 111.99999 30.4
@@ -2254,7 +2254,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.4, ka.hira 16 126.4, comma.full 32 126.4, bracketleft.full 40 126.4, ka.hira 56 126.4, bracketright.full 72 126.4, period.full 80 126.4
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.4, ka.hira 8 150.4, bracketright.full 24 150.4, middledot.full 32 150.4, ki.hira 48 150.4, comma.full 64 150.4
-layout substitutes only-hhea.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes only-hhea.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2274,7 +2274,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes wide-digits.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes wide-digits.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -2291,7 +2291,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes wide-digits.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes wide-digits.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2312,7 +2312,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes narrow-punctuation.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes narrow-punctuation.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 20 30.08, comma.full 36 30.08, bracketleft.full 48 30.08, ka.hira 56 30.08, horizontalbar_horizontalbar 76 30.08, ki.hira 112 30.08
@@ -2329,7 +2329,7 @@ line 1:0 page 0 rect 0 112 128 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 20 126.08, comma.full 36 126.08, bracketleft.full 46 126.08, ka.hira 54 126.08, bracketright.full 70 126.08, period.full 78 126.08, bracketleft.full 88 126.08, ka.hira 96 126.08, bracketright.full 112 126.08, middledot.full 120 126.08
 line 1:33 page 0 rect 0 136 24 152
 Body Upright 16: ki.hira 0 150.08, comma.full 16 150.08
-layout substitutes narrow-punctuation.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes narrow-punctuation.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2349,7 +2349,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 4 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes negative-advance.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes negative-advance.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -2366,7 +2366,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes negative-advance.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes negative-advance.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2386,7 +2386,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout substitutes variable.ttf Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout substitutes variable.ttf Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 127.99999 32
 Body Upright 16: a.hira 0 30.08, tu.small.hira 18.666666 30.08, comma.full 34.666664 30.08, bracketleft.full 42.666664 30.08, ka.hira 58.666664 30.08, horizontalbar_horizontalbar 77.33333 30.08, ki.hira 111.99999 30.08
@@ -2403,7 +2403,7 @@ line 1:0 page 0 rect 0 112 88 128
 Body Upright 16: ki.hira 0 126.08, ka.hira 16 126.08, comma.full 32 126.08, bracketleft.full 40 126.08, ka.hira 56 126.08, bracketright.full 72 126.08, period.full 80 126.08
 line 1:21 page 0 rect 0 136 72 152
 Body Upright 16: bracketleft.full -8 150.08, ka.hira 8 150.08, bracketright.full 24 150.08, middledot.full 32 150.08, ki.hira 48 150.08, comma.full 64 150.08
-layout substitutes variable.ttf Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout substitutes variable.ttf Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 127.99999
 Body Upright 16: a.hira 120 14.080001, tu.small.vert 120 32.746666, comma.vert 120 48.746666, bracketleft.vert 120 56.746666, ka.hira 120 72.746666, ki.hira 120 126.079994
@@ -2423,7 +2423,7 @@ line 1:0 page 0 rect 24 0 40 88
 Body Upright 16: ki.hira 24 14.080001, ka.hira 24 30.080002, comma.vert 24 46.08, bracketleft.vert 24 54.08, ka.hira 24 70.08, bracketright.vert 24 86.08, period.vert 24 94.08
 line 1:21 page 0 rect 0 0 16 72
 Body Upright 16: bracketleft.vert 0 6.080002, ka.hira 0 22.080002, bracketright.vert 0 38.08, middledot.full 0 46.08, ki.hira 0 62.08, comma.vert 0 78.08
-layout words serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout words serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128.00002 32
 Body Upright 16: 63061 0 30.08, 1477 14.24 30.08, 63061 35.68 30.08, 63062 44.48 30.08, 1477 58.719997 30.08, 63063 80.16 30.08, 63061 88.96001 30.08, 63062 97.76001 30.08, 1477 112.000015 30.08
@@ -2464,7 +2464,7 @@ Ruby Upright 8: 74 16.16 87.04, 79 18.816 87.04, 71 24.104 87.04, 80 27.072 87.0
 line 1:96 page 2 rect 0 112 128 128
 Body Upright 16: 15875 0 126.08, 16653 16 126.08, 15875 32 126.08, 1477 48 126.08, 15875 64 126.08, 16653 80 126.08, 15875 96 126.08, 1477 112 126.08
 Ruby Upright 8: 63061 13 111.04, 63062 17.4 111.04, 63063 21.8 111.04, 63064 26.2 111.04, 63065 30.6 111.04, 34 85.128 111.04
-layout words sans Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout words sans Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: 63154 0 30.08, 1470 14.224002 30.08, 63154 35.568005 30.08, 63155 44.448006 30.08, 1470 58.67201 30.08, 63156 80.016014 30.08, 63154 88.89601 30.08, 63155 97.77601 30.08, 1470 112.00001 30.08
@@ -2505,7 +2505,7 @@ Ruby Upright 8: 74 16.779999 87.04, 79 18.98 87.04, 71 23.859999 87.04, 80 26.37
 line 1:96 page 2 rect 0 112 128 128
 Body Upright 16: 15891 0 126.08, 16631 16 126.08, 15891 32 126.08, 1470 48 126.08, 15891 64 126.08, 16631 80 126.08, 15891 96 126.08, 1470 112 126.08
 Ruby Upright 8: 63154 12.9 111.04, 63155 17.34 111.04, 63156 21.779999 111.04, 63157 26.22 111.04, 63158 30.66 111.04, 34 85.568 111.04
-layout words serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout words serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128
 Body Upright 16: 18 124.24 14.080001, 65073 120 30.080002, 63088 120 46.08, 63089 128 46.08, 65073 120 62.08, 20 123.552 78.08, 18 124.24 94.08, 19 123.536 110.08, 65073 120 126.08
@@ -2556,7 +2556,7 @@ line 1:96 page 2 rect 24 0 40 128
 Body Upright 16: 15875 24 14.080001, 16653 24 30.080002, 15875 24 46.08, 65073 24 62.08, 15875 24 78.08, 16653 24 94.08, 15875 24 110.08, 65073 24 126.08
 Ruby Upright 8: 34 41.128 91.04
 Ruby Sideways 8: 63061 40.96 13, 63062 40.96 17.4, 63063 40.96 21.8, 63064 40.96 26.2, 63065 40.96 30.6
-layout words sans Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout words sans Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128
 Body Upright 16: 18 123.568 14.080001, 65167 120 30.080002, 63181 120 46.08, 63182 128 46.08, 65167 120 62.08, 20 123.568 78.08, 18 123.568 94.08, 19 123.568 110.08, 65167 120 126.08
@@ -2607,7 +2607,7 @@ line 1:96 page 2 rect 24 0 40 128
 Body Upright 16: 15891 24 14.080001, 16631 24 30.080002, 15891 24 46.08, 65167 24 62.08, 15891 24 78.08, 16631 24 94.08, 15891 24 110.08, 65167 24 126.08
 Ruby Upright 8: 34 41.568 91.04
 Ruby Sideways 8: 63154 40.96 12.9, 63155 40.96 17.34, 63156 40.96 21.779999, 63157 40.96 26.22, 63158 40.96 30.66
-layout rubies serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout rubies serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 16653 20 30.08, 15875 52 30.08, 1477 72 30.08, 16653 92 30.08, 1477 112 30.08
@@ -2621,7 +2621,7 @@ Ruby Upright 8: 1477 0 63.04, 1479 8 63.04, 1477 16 63.04, 1479 24 63.04, 1477 3
 line 0:48 page 0 rect 0 88 124 104
 Body Upright 16: 15875 0 102.08, 1404 16 102.08, 16653 32 102.08, 15875 56 102.08, 1477 72 102.08, 15875 88 102.08, 16653 108 102.08
 Ruby Upright 8: 1477 0 87.04, 1479 8 87.04, 1477 16 87.04, 1479 24 87.04, 1477 32 87.04, 1479 40 87.04, 1477 48 87.04, 1477 86 87.04, 1479 94 87.04, 1477 102 87.04, 1479 110 87.04, 1477 118 87.04
-layout rubies serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout rubies serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128
 Body Upright 16: 15875 120 14.080001, 16653 120 34.08, 15875 120 66.08, 65073 120 86.08, 16653 120 106.08, 65073 120 126.08
@@ -2635,7 +2635,7 @@ Ruby Upright 8: 65073 88 7.0400004, 65075 88 15.040001, 65073 88 23.04, 65075 88
 line 0:48 page 0 rect 48 0 64 124
 Body Upright 16: 15875 48 14.080001, 58908 48 30.080002, 16653 48 46.08, 15875 48 70.08, 65073 48 86.08, 15875 48 102.08, 16653 48 122.08
 Ruby Upright 8: 65073 64 7.0400004, 65075 64 15.040001, 65073 64 23.04, 65075 64 31.04, 65073 64 39.04, 65075 64 47.04, 65073 64 55.04, 65073 64 93.04, 65075 64 101.04, 65073 64 109.04, 65075 64 117.04, 65073 64 125.04
-layout formats serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout formats serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 16 16 128 32
 Body Upright 16: 15875 16 30.08, 1477 32 30.08, 1415 44 30.08, 16653 60 30.08, 1477 76 30.08, 1416 92 30.08, 1404 100 30.08, 15875 112 30.08
@@ -2655,7 +2655,7 @@ line 4:0 page 1 rect 0 40 128 56
 Body Upright 16: 15875 0 54.08, 1477 16 54.08, 1404 32 54.08, 15875 48 54.08, 1477 64 54.08, 1479 80 54.08, 1477 96 54.08, 16653 112 54.08
 line 4:24 page 1 rect 0 64 24 80
 Body Upright 16: 1477 0 78.08, 1405 16 78.08
-layout formats serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout formats serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 16 136 128
 Body Upright 16: 15875 120 30.080002, 65073 120 46.08, 58934 120 58.08, 16653 120 74.08, 65073 120 90.08, 58935 120 106.08, 58908 120 114.08, 15875 120 126.08
@@ -2675,7 +2675,7 @@ line 4:0 page 1 rect 96 0 112 128
 Body Upright 16: 15875 96 14.080001, 65073 96 30.080002, 58908 96 46.08, 15875 96 62.08, 65073 96 78.08, 65075 96 94.08, 65073 96 110.08, 16653 96 126.08
 line 4:24 page 1 rect 72 0 88 24
 Body Upright 16: 65073 72 14.080002, 58909 72 30.080002
-layout formats serif Frame(Continuous { line_length: 130.0 })
+layout formats serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 344
 line 0:0 page 0 rect 16 16 112 32
 Body Upright 16: 15875 16 30.08, 1477 32 30.08, 1415 48 30.08, 16653 64 30.08, 1477 80 30.08, 1416 96 30.08, 1404 104 30.08
@@ -2701,7 +2701,7 @@ line 4:0 page 0 rect 0 304 112 320
 Body Upright 16: 15875 0 318.08, 1477 16 318.08, 1404 32 318.08, 15875 48 318.08, 1477 64 318.08, 1479 80 318.08, 1477 96 318.08
 line 4:21 page 0 rect 0 328 40 344
 Body Upright 16: 16653 0 342.08, 1477 16 342.08, 1405 32 342.08
-layout sizes serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout sizes serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 1415 28 30.08, 16653 44 30.08, 1477 60 30.08, 1416 76 30.08, 1404 84 30.08, 15875 96 30.08, 1477 112 30.08
@@ -2733,7 +2733,7 @@ line 4:24 page 2 rect 0 96 24 112
 Body Upright 16: 1477 0 110.08, 1405 16 110.08
 line 5:0 page 2 rect 0 136 72 152
 Body Upright 16: 15875 0 150.08, 1477 16 150.08, 16653 32 150.08, 1477 48 150.08, 1405 64 150.08
-layout sizes serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout sizes serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128
 Body Upright 16: 15875 120 14.080001, 65073 120 30.080002, 58934 120 42.08, 16653 120 58.08, 65073 120 74.08, 58935 120 90.08, 58908 120 98.08, 15875 120 110.08, 65073 120 126.08
@@ -2768,7 +2768,7 @@ line 4:24 page 2 rect 40 0 56 24
 Body Upright 16: 65073 40 14.080002, 58909 40 30.080002
 line 5:0 page 2 rect 0 0 16 72
 Body Upright 16: 15875 0 14.080001, 65073 0 30.080002, 16653 0 46.08, 65073 0 62.08, 58909 0 78.08
-layout sizes serif Frame(Continuous { line_length: 130.0 })
+layout sizes serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 392
 line 0:0 page 0 rect 0 16 112 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 1415 28 30.08, 16653 44 30.08, 1477 60 30.08, 1416 76 30.08, 1404 84 30.08, 15875 96 30.08
@@ -2800,7 +2800,7 @@ line 4:21 page 0 rect 0 336 40 352
 Body Upright 16: 1479 0 350.08, 1477 16 350.08, 1405 32 350.08
 line 5:0 page 0 rect 0 376 72 392
 Body Upright 16: 15875 0 390.08, 1477 16 390.08, 16653 32 390.08, 1477 48 390.08, 1405 64 390.08
-layout headings serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout headings serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 35.2 102.4 60.800003
 Body Upright 25.6: 15875 0 57.728, 16653 25.6 57.728, 1477 51.2 57.728, 1479 76.8 57.728
@@ -2825,7 +2825,7 @@ Body Upright 20: 15875 0 79.6, 16653 20 79.6
 Body Upright 16: 1415 48 78.08, 15875 64 78.08, 1477 80 78.08, 1416 96 78.08, 16653 112 78.08
 line 6:21 page 3 rect 0 88 104 104
 Body Upright 16: 1477 0 102.08, 1404 16 102.08, 15875 32 102.08, 1477 48 102.08, 1479 64 102.08, 1477 80 102.08, 1405 96 102.08
-layout headings serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout headings serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 91.2 0 116.8 102.4
 Body Upright 25.6: 15875 91.2 22.528002, 16653 91.2 48.128002, 65073 91.2 73.728004, 65075 91.2 99.328
@@ -2850,7 +2850,7 @@ Body Upright 20: 15875 70 17.6, 16653 70 37.6
 Body Upright 16: 58934 72 62.08, 15875 72 78.08, 65073 72 94.08, 58935 72 110.08, 16653 72 126.08
 line 6:21 page 3 rect 48 0 64 104
 Body Upright 16: 65073 48 14.080002, 58908 48 30.080002, 15875 48 46.08, 65073 48 62.08, 65075 48 78.08, 65073 48 94.08, 58909 48 110.08
-layout headings serif Frame(Continuous { line_length: 130.0 })
+layout headings serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 416
 line 0:0 page 0 rect 0 35.2 102.4 60.800003
 Body Upright 25.6: 15875 0 57.728, 16653 25.6 57.728, 1477 51.2 57.728, 1479 76.8 57.728
@@ -2875,7 +2875,7 @@ Body Upright 20: 15875 0 391.59998, 16653 20 391.59998
 Body Upright 16: 1415 48 390.08, 15875 64 390.08, 1477 80 390.08, 1416 96 390.08
 line 6:18 page 0 rect 0 400 120 416
 Body Upright 16: 16653 0 414.08, 1477 16 414.08, 1404 32 414.08, 15875 48 414.08, 1477 64 414.08, 1479 80 414.08, 1477 96 414.08, 1405 112 414.08
-layout captions serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout captions serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 1415 28 30.08, 16653 44 30.08, 1477 60 30.08, 1416 76 30.08, 1404 84 30.08, 15875 96 30.08, 1477 112 30.08
@@ -2911,7 +2911,7 @@ line 10:0 page 4 rect 3.1999931 139.20001 124.8 152.00002
 Body Upright 12.8: 15875 3.1999931 150.46402, 1477 15.999993 150.46402, 16653 28.799994 150.46402, 1477 41.599995 150.46402, 1404 54.399994 150.46402, 15875 67.2 150.46402, 1477 80 150.46402, 1479 92.8 150.46402, 1477 105.600006 150.46402, 1405 118.40001 150.46402
 line 11:0 page 5 rect 0 16 32 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08
-layout captions serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout captions serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128
 Body Upright 16: 15875 120 14.080001, 65073 120 30.080002, 58934 120 42.08, 16653 120 58.08, 65073 120 74.08, 58935 120 90.08, 58908 120 98.08, 15875 120 110.08, 65073 120 126.08
@@ -2947,7 +2947,7 @@ line 10:0 page 3 rect 0.0000014305115 3.1999931 12.800001 124.8
 Body Upright 12.8: 15875 0.0000014305115 14.463994, 65073 0.0000014305115 27.263994, 16653 0.0000014305115 40.063995, 65073 0.0000014305115 52.863995, 58908 0.0000014305115 65.663994, 15875 0.0000014305115 78.46399, 65073 0.0000014305115 91.26399, 65075 0.0000014305115 104.063995, 65073 0.0000014305115 116.864, 58909 0.0000014305115 129.664
 line 11:0 page 4 rect 120 0 136 32
 Body Upright 16: 15875 120 14.080001, 65073 120 30.080002
-layout captions serif Frame(Continuous { line_length: 130.0 })
+layout captions serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 776
 line 0:0 page 0 rect 0 16 112 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 1415 28 30.08, 16653 44 30.08, 1477 60 30.08, 1416 76 30.08, 1404 84 30.08, 15875 96 30.08
@@ -2985,7 +2985,7 @@ line 10:24 page 0 rect 46.399998 727.39996 65.600006 740.19995
 Body Upright 12.8: 1477 46.399998 738.66394, 1405 59.2 738.66394
 line 11:0 page 0 rect 0 760 32 776
 Body Upright 16: 15875 0 774.08, 1477 16 774.08
-layout underlines serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout underlines serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 1477 20 30.08, 1415 36 30.08, 16653 52 30.08, 1477 72 30.08, 1416 88 30.08, 1404 96 30.08, 15875 112 30.08, 1403 128 30.08
@@ -3013,7 +3013,7 @@ Underline Rectangle 0 151.36 128 152
 line 4:24 page 2 rect 0 16 24 32
 Body Upright 16: 1477 0 30.08, 1405 16 30.08
 Underline Rectangle 0 32.48 24 33.12
-layout underlines serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout underlines serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128
 Body Upright 16: 15875 120 14.080001, 65073 120 34.08, 58934 120 50.08, 16653 120 66.08, 65073 120 86.08, 58935 120 102.08, 58908 120 110.08, 15875 120 126.08, 1403 120 142.08
@@ -3042,7 +3042,7 @@ Underline Rectangle 136.48 0 137.12 128
 line 4:24 page 2 rect 96 0 112 24
 Body Upright 16: 65073 96 14.080002, 58909 96 30.080002
 Underline Rectangle 112.48 0 113.12 24
-layout underlines serif Frame(Continuous { line_length: 130.0 })
+layout underlines serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 344
 line 0:0 page 0 rect 0 16 112 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 1415 28 30.08, 16653 44 30.08, 1477 60 30.08, 1416 76 30.08, 1404 84 30.08, 15875 96 30.08, 1403 112 30.08
@@ -3076,7 +3076,7 @@ Underline Rectangle 0 320.47998 112 321.12
 line 4:21 page 0 rect 0 328 40 344
 Body Upright 16: 1479 0 342.08, 1477 16 342.08, 1405 32 342.08
 Underline Rectangle 0 343.36 40 344
-layout ruby parts serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout ruby parts serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 16653 16 30.08, 1477 32 30.08, 16653 48 30.08, 15875 68 30.08, 15875 88 30.08, 15875 112 30.08
@@ -3090,7 +3090,7 @@ Ruby Upright 8: 1477 43.199997 63.04, 1479 51.199997 63.04, 1477 59.199997 63.04
 line 0:66 page 0 rect 0 88 105.6 104
 Body Upright 16: 15875 0 102.08, 63061 20 102.08, 63062 28.8 102.08, 15875 41.6 102.08, 1477 57.6 102.08, 16653 73.6 102.08, 15875 89.6 102.08
 Ruby Upright 8: 1477 20.400002 87.04, 1479 29.2 87.04, 74 41.76 87.04, 79 44.415993 87.04, 71 49.704 87.04, 80 52.671997 87.04, 1477 73.6 87.04, 1477 81.6 87.04, 1479 89.6 87.04, 1477 97.6 87.04
-layout ruby parts serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout ruby parts serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128
 Body Upright 16: 15875 120 14.080001, 16653 120 30.080002, 65073 120 46.08, 16653 120 62.08, 15875 120 82.08, 15875 120 102.08, 15875 120 126.08
@@ -3105,7 +3105,7 @@ line 0:66 page 0 rect 48 0 64 96
 Body Upright 16: 15875 48 14.080002, 63088 48 30.08, 63089 56 30.08, 15875 48 46.08, 65073 48 62.08, 16653 48 78.08, 15875 48 94.08
 Ruby Upright 8: 65073 64 23.04, 65075 64 31.04, 65073 64 71.04, 65073 64 79.04, 65075 64 87.04, 65073 64 95.04
 Ruby Sideways 8: 74 64.96 32.16, 79 64.96 34.816, 71 64.96 40.104, 80 64.96 43.072
-layout ruby parts serif Frame(Continuous { line_length: 130.0 })
+layout ruby parts serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 128
 line 0:0 page 0 rect 0 16 112 32
 Body Upright 16: 15875 0 30.08, 16653 16 30.08, 1477 34.666668 30.08, 16653 53.333336 30.08, 15875 73.333336 30.08, 15875 96 30.08
@@ -3122,7 +3122,7 @@ Ruby Upright 8: 1477 0 87.04, 1479 8 87.04, 1477 16 87.04, 1479 24 87.04, 1477 3
 line 0:66 page 0 rect 0 112 105.6 128
 Body Upright 16: 15875 0 126.08, 63061 20 126.08, 63062 28.8 126.08, 15875 41.6 126.08, 1477 57.6 126.08, 16653 73.6 126.08, 15875 89.6 126.08
 Ruby Upright 8: 1477 20.400002 111.04, 1479 29.2 111.04, 74 41.76 111.04, 79 44.415993 111.04, 71 49.704 111.04, 80 52.671997 111.04, 1477 73.6 111.04, 1477 81.6 111.04, 1479 89.6 111.04, 1477 97.6 111.04
-layout notes serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout notes serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 37.28 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08
@@ -3151,7 +3151,7 @@ line note 2 0:0 page 1 rect 38.4 92.8 70.4 105.600006
 Body Upright 12.8: 15875 38.4 104.064, 1477 51.2 104.064, 1405 64 104.064
 line note 2 1:0 page 2 rect 0 0 128 152
 Image image 0 0 128 152
-layout notes serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout notes serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 44
 Body Upright 16: 15875 120 14.080001, 65073 120 30.080002
@@ -3184,7 +3184,7 @@ line note 2 0:0 page 1 rect 46.4 38.4 59.200005 70.4
 Body Upright 12.8: 15875 46.4 49.664, 65073 46.4 62.464005, 58909 46.4 75.26401
 line note 2 1:0 page 2 rect 0 0 152 128
 Image image 0 0 152 128
-layout notes serif Frame(Continuous { line_length: 130.0 })
+layout notes serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 416
 line 0:0 page 0 rect 0 16 37.28 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08
@@ -3216,7 +3216,7 @@ line note 2 0:0 page 0 rect 35.199997 260.8 67.2 273.59998
 Body Upright 12.8: 15875 35.199997 272.064, 1477 47.999996 272.064, 1405 60.799995 272.064
 line note 2 1:0 page 0 rect 0 283.8 122 405.8
 Image image 0 283.8 122 405.8
-layout notes serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 }) after paragraphs
+layout notes serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 } after paragraphs
 pages 136 152
 line 0:0 page 0 rect 0 16 37.28 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08
@@ -3245,7 +3245,7 @@ line 2:0 page 3 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 16653 32 30.08, 1477 48 30.08, 1404 64 30.08, 15875 80 30.08, 1477 96 30.08, 1479 112 30.08
 line 2:24 page 3 rect 0 40 24 56
 Body Upright 16: 1477 0 54.08, 1405 16 54.08
-layout notes serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 }) after paragraphs
+layout notes serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 } after paragraphs
 pages 152 136
 line 0:0 page 0 rect 120 0 136 44
 Body Upright 16: 15875 120 14.080001, 65073 120 30.080002
@@ -3278,7 +3278,7 @@ line 2:0 page 3 rect 120 0 136 128
 Body Upright 16: 15875 120 14.080001, 65073 120 30.080002, 16653 120 46.08, 65073 120 62.08, 58908 120 78.08, 15875 120 94.08, 65073 120 110.08, 65075 120 126.08
 line 2:24 page 3 rect 96 0 112 24
 Body Upright 16: 65073 96 14.080002, 58909 96 30.080002
-layout notes serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 }) at the ends of pages
+layout notes serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 } at the ends of pages
 pages 136 152
 line 0:0 page 0 rect 0 16 37.28 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08
@@ -3310,7 +3310,7 @@ line 2:0 page 3 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 16653 32 30.08, 1477 48 30.08, 1404 64 30.08, 15875 80 30.08, 1477 96 30.08, 1479 112 30.08
 line 2:24 page 3 rect 0 40 24 56
 Body Upright 16: 1477 0 54.08, 1405 16 54.08
-layout notes serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 }) at the ends of pages
+layout notes serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 } at the ends of pages
 pages 152 136
 line 0:0 page 0 rect 120 0 136 44
 Body Upright 16: 15875 120 14.080001, 65073 120 30.080002
@@ -3346,7 +3346,7 @@ line 2:0 page 3 rect 96 0 112 128
 Body Upright 16: 15875 96 14.080001, 65073 96 30.080002, 16653 96 46.08, 65073 96 62.08, 58908 96 78.08, 15875 96 94.08, 65073 96 110.08, 65075 96 126.08
 line 2:24 page 3 rect 72 0 88 24
 Body Upright 16: 65073 72 14.080002, 58909 72 30.080002
-layout images in text serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout images in text serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 1404 48 30.08, 15875 64 30.08, 15875 80 30.08, 1477 112 30.08
@@ -3366,7 +3366,7 @@ Image image 0 116.8 128 123.200005
 line note 0 0:0 page 1 rect 38.4 16 96.64 28.8
 Body Upright 12.8: 63061 38.4 27.264, 1403 45.440002 27.264, 1477 58.24 27.264
 Image image 71.04 16 96.64 28.8
-layout images in text serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout images in text serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128
 Body Upright 16: 15875 120 14.080001, 65073 120 30.080002, 58908 120 62.08, 15875 120 78.08, 15875 120 94.08, 65073 120 126.08
@@ -3385,7 +3385,7 @@ Image image 48 16 64 16.8
 line note 0 0:0 page 0 rect 3.200006 38.4 16.000006 83.200005
 Body Upright 12.8: 18 6.5920057 49.664, 1403 3.200006 62.464005, 65073 3.200006 75.26401
 Image image 3.200006 76.8 16.000006 83.200005
-layout images in text serif Frame(Continuous { line_length: 130.0 })
+layout images in text serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 196.79999
 line 0:0 page 0 rect 0 16 112 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 1404 48 30.08, 15875 64 30.08, 15875 80 30.08
@@ -3407,7 +3407,7 @@ Image image 0 141.2 112 146.8
 line note 0 0:0 page 0 rect 35.199997 184 93.439995 196.8
 Body Upright 12.8: 63061 35.199997 195.264, 1403 42.239998 195.264, 1477 55.039997 195.264
 Image image 67.84 184 93.439995 196.8
-layout scripts serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout scripts serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 16 128 32
 Body Upright 16: 15875 0 30.08, 1477 17.573338 30.08, 1404 44.133335 30.08, 89 60.133335 30.08, 1477 85.05067 30.08, 36 116.944 30.08
@@ -3424,7 +3424,7 @@ Body Upright 16: 1477 0 102.08, 1477 35.2 102.08, 1405 51.2 102.08
 Body Upright 9.6: 15875 16 102.848
 Emphasis Upright 16.682465: 733 17.989004 89.83052, 733 27.589006 89.83052
 Image image 25.6 94.4 35.2 104
-layout scripts serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout scripts serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 120 0 136 128.00002
 Body Upright 16: 15875 120 14.080001, 65073 120 32.61334, 58908 120 58.21334, 65073 120 99.13068
@@ -3443,7 +3443,7 @@ Body Upright 16: 65073 48 14.080001, 65073 48 49.280003, 58909 48 65.28
 Body Upright 9.6: 15875 48 24.448
 Emphasis Upright 5.928881: 58938 65.04445 22.962074, 58938 65.04445 32.562077
 Image image 48 25.6 57.6 35.2
-layout scripts serif Frame(Continuous { line_length: 130.0 })
+layout scripts serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 84
 line 0:0 page 0 rect 0 16 98.144 32
 Body Upright 16: 15875 0 30.08, 1477 16 30.08, 1404 42.559998 30.08, 89 58.559998 30.08, 1477 82.144 30.08
@@ -3460,7 +3460,7 @@ Body Upright 9.6: 15875 54.44 78.848
 Emphasis Upright 16.682465: 733 56.429 65.83052, 733 66.02901 65.83052
 Underline Rectangle 0 83.04 34.44 84
 Image image 64.04 70.4 73.64 80
-layout warichu serif Frame(Grid { mode: HorizontalTb, characters: 8, lines: 6 })
+layout warichu serif Frame { kind: Grid { mode: HorizontalTb, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 136 152
 line 0:0 page 0 rect 0 14.4 120 33.6
 Body Upright 19.2: 58982 26.666666 31.296, 58983 84.26667 31.296
@@ -3488,7 +3488,7 @@ line 0:141 page 1 rect 0 57.6 52.800003 86.4
 Body Upright 28.800001: 58983 14.400001 82.944
 Body Upright 16: 1477 28.800001 78.08, 1405 44.800003 78.08
 Body Upright 14.400001: 1477 0 72.672005
-layout warichu serif Frame(Grid { mode: VerticalRl, characters: 8, lines: 6 })
+layout warichu serif Frame { kind: Grid { mode: VerticalRl, characters: 8, lines: 6 }, column_count: 1, column_gap: 0.0 }
 pages 152 136
 line 0:0 page 0 rect 118.4 0 137.6 120
 Body Upright 19.2: 58922 118.4 43.562668, 58923 118.4 101.162674
@@ -3519,7 +3519,7 @@ line 0:141 page 1 rect 65.6 0 94.4 52.800003
 Body Upright 28.800001: 58923 65.6 39.744003
 Body Upright 16: 65073 72 42.88, 58909 72 58.880005
 Body Upright 14.400001: 65073 77.6 12.672001
-layout warichu serif Frame(Continuous { line_length: 130.0 })
+layout warichu serif Frame { kind: Continuous { line_length: 130.0 }, column_count: 1, column_gap: 0.0 }
 pages 130 206.4
 line 0:0 page 0 rect 0 14.4 120 33.6
 Body Upright 19.2: 58982 26.666666 31.296, 58983 84.26667 31.296
@@ -3549,7 +3549,7 @@ line 0:141 page 0 rect 0 177.6 52.800003 206.4
 Body Upright 28.800001: 58983 14.400001 202.944
 Body Upright 16: 1477 28.800001 198.08, 1405 44.800003 198.08
 Body Upright 14.400001: 1477 0 192.672
-layout cut-ins serif Frame(Grid { mode: HorizontalTb, characters: 16, lines: 8 })
+layout cut-ins serif Frame { kind: Grid { mode: HorizontalTb, characters: 16, lines: 8 }, column_count: 1, column_gap: 0.0 }
 pages 264 200
 line 0:0 page 0 rect 8 28 45.28 44
 Body Upright 16: 15875 8 42.08, 16653 24 42.08
@@ -3585,7 +3585,7 @@ line 7:0 page 1 rect 0 88 40 104
 Body Upright 16: 16653 0 102.08, 1477 16 102.08, 1405 32 102.08
 line note 0 0:0 page 1 rect 38.399994 136 115.84 148.8
 Body Upright 12.8: 63061 38.399994 147.264, 1403 45.439995 147.264, 16653 58.239994 147.264, 1477 71.03999 147.264, 15875 83.84 147.264, 1477 96.64 147.264, 1405 109.439995 147.264
-layout cut-ins serif Frame(Grid { mode: VerticalRl, characters: 16, lines: 8 })
+layout cut-ins serif Frame { kind: Grid { mode: VerticalRl, characters: 16, lines: 8 }, column_count: 1, column_gap: 0.0 }
 pages 200 264
 line 0:0 page 0 rect 156 8 172 52
 Body Upright 16: 15875 156 22.080002, 16653 156 38.08
@@ -3621,7 +3621,7 @@ line 7:0 page 1 rect 96 0 112 40
 Body Upright 16: 16653 96 14.080001, 65073 96 30.080002, 58909 96 46.08
 line note 0 0:0 page 1 rect 51.200005 38.399994 64.00001 121.6
 Body Upright 12.8: 18 54.592007 49.663994, 1403 51.200005 62.463997, 16653 51.200005 75.26399, 65073 51.200005 88.063995, 15875 51.200005 100.864, 65073 51.200005 113.663994, 58909 51.200005 126.464
-layout cut-ins serif Frame(Continuous { line_length: 260.0 })
+layout cut-ins serif Frame { kind: Continuous { line_length: 260.0 }, column_count: 1, column_gap: 0.0 }
 pages 260 292.8
 line 0:0 page 0 rect 8 28 45.28 44
 Body Upright 16: 15875 8 42.08, 16653 24 42.08

@@ -1,9 +1,11 @@
+mod areas;
 mod blocks;
 mod builder;
 mod composer;
 mod flow;
 mod notes;
 mod page_notes;
+mod pages;
 mod places;
 mod query;
 mod reading_order;
@@ -17,7 +19,7 @@ use std::sync::Arc;
 use self::blocks::SidesAlong;
 pub(crate) use self::builder::COUNT_LIMIT;
 use self::builder::{LayoutBuilder, check_count};
-use self::composer::{Composer, NoteStyle};
+use self::composer::{Composer, Composers, NoteStyle};
 use self::flow::place_parts;
 use self::notes::{Part, parts};
 pub use self::query::{Hit, LineRect};
@@ -47,6 +49,11 @@ struct LayoutInner {
     fonts: Vec<Font>,
     page_size: Size,
     lines: Vec<PlacedLine>,
+    /// The lines of each column and of each block across the columns, or nothing when a page has only one
+    /// column.
+    columns: Vec<ColumnLines>,
+    /// The lines of each area with lines beside each other.
+    areas: Vec<AreaLines>,
     reading_order: ReadingOrder,
     /// The first line of each page, and the number of lines at the end.
     page_starts: Vec<usize>,
@@ -77,6 +84,24 @@ struct PlacedLine {
     /// The indexes in [`LayoutInner::characters`].
     characters: Range<usize>,
     sides: SidesAlong,
+}
+
+/// The lines of a column that follow each other on a page, or those of the blocks across the columns.
+#[derive(Debug, Clone)]
+struct ColumnLines {
+    lines: Range<usize>,
+    page: usize,
+    /// The index of the column, or `None` for blocks across all of them.
+    column: Option<usize>,
+    sides: SidesAlong,
+}
+
+/// The lines of the cells of a row on a page, or those of a heading and the ones beside it.
+#[derive(Debug, Clone)]
+struct AreaLines {
+    lines: Range<usize>,
+    /// The coordinates of the sides of the area across the lines.
+    across: (f32, f32),
 }
 
 /// An image that is a line, or that is within one.
@@ -231,10 +256,10 @@ impl Layout {
     ///
     /// Returns an error when a length of `options` or `frame`, a `scale`, a `line_height_ratio`, or the
     /// scale of a Latin font is not a finite positive number, when the scale of a Latin font makes its
-    /// characters too large for finite positions, when the indent of the notes or of a
-    /// [`ParagraphFormat`] is not finite or less than 0, when a count of `frame` is 0, when `fonts` do
-    /// not have the name of a font in the document, or when the text or the result is
-    /// [too large](LayoutError::TooLarge).
+    /// characters too large for finite positions, when the indent of the notes, an indent of a
+    /// [`ParagraphFormat`], or the gap between two columns is not finite or less than 0, when a count of
+    /// `frame` is 0, when `fonts` do not have the name of a font in the document, or when the text or the
+    /// result is [too large](LayoutError::TooLarge).
     ///
     /// [`ParagraphFormat`]: crate::ParagraphFormat
     pub fn new(
@@ -339,20 +364,21 @@ impl Layout {
         let layout_fonts = LayoutFonts::new(fonts);
         check_document(document, &layout_fonts, count_limit)?;
 
-        let room = frame.line_room(options);
+        let columns = frame.columns(options);
         let composer = Composer::new(
             fonts.body(),
             &layout_fonts,
             options,
             frame,
             metrics,
-            room,
+            columns.line,
             note_style,
         );
+        let composers = Composers::new(composer, columns);
         let has_page_notes = parts.iter().any(Part::has_page_notes);
         let note_size = has_page_notes.then_some(note_style.scale * metrics.font_size);
-        let mut builder = LayoutBuilder::new(frame, metrics, room, note_size);
-        place_parts(document, parts, &composer, &mut builder, count_limit)?;
+        let mut builder = LayoutBuilder::new(frame, metrics, columns, note_size);
+        place_parts(document, parts, &composers, &mut builder, count_limit)?;
         let alone = match parts {
             [part] => part.range_alone(document),
             _ => None,
@@ -557,9 +583,9 @@ impl<'a> Page<'a> {
 
     /// Returns the start of the first line that is not repeated, which can be in a note.
     /// [`Layout::page_of`] returns this page for it, or a later one when the page starts with a line of
-    /// nothing but a mark of a note.
+    /// nothing but a mark of a note, or has only repeated lines.
     pub fn start(&self) -> TextPosition {
-        let lines = &self.layout.0.lines[self.lines()];
+        let lines = &self.layout.0.lines[self.lines().start..];
         let first = lines.iter().find(|line| line.repeated_to.is_none());
         first.unwrap_or(&lines[0]).start
     }

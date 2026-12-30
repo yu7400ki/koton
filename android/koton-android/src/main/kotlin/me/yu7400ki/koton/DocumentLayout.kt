@@ -148,10 +148,13 @@ class DocumentLayout internal constructor(
     /**
      * Returns the start of the first line of [page] that is not repeated, which can be in a note, or null without such a
      * page. [pageOf] returns [page] for it, or a later page when [page] starts with a line of nothing but a mark of a
-     * note.
+     * note, or has only repeated lines.
      */
-    fun startOf(page: Int): TextPosition? =
-        linesOf(page).firstOrNull { !lines[it].isRepeated }?.let { lines[it].range.start }
+    fun startOf(page: Int): TextPosition? = if (page in 0 until pageCount) {
+        (pageStarts[page]..lines.lastIndex).firstOrNull { !lines[it].isRepeated }?.let { lines[it].range.start }
+    } else {
+        null
+    }
 
     /**
      * Returns the smallest range with those of [lines] that are in the body and not repeated. The range is empty when all

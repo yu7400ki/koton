@@ -85,7 +85,9 @@ impl Default for Justification {
     /// Returns the justification of the default options.
     fn default() -> Self {
         let options = crate::options::LayoutOptions::new(1.0);
-        let room = crate::options::Frame::continuous(f32::MAX).line_room(&options);
+        let room = crate::options::Frame::continuous(f32::MAX)
+            .columns(&options)
+            .line;
         let Alignment::Justify(justification) = options.line_alignment(None, room) else {
             panic!("the lines end at different places");
         };

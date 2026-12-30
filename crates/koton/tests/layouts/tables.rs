@@ -500,6 +500,58 @@ fn a_part_of_a_row_ends_with_its_lines() {
 }
 
 #[test]
+fn a_cell_with_a_ruby_at_its_end_has_one_line() {
+    let word = |text: &str, base: &str, ruby: &str| Paragraph::from(text).ruby(base, ruby);
+    let table = Table::new()
+        .header_row(["語", "意味"])
+        .row([word("山の", "湖", "みずうみ"), "川".into()])
+        .row([word("春の", "暁", "あかつき"), "川".into()]);
+    for mode in MODES {
+        let layout = lay_out([table.clone()], grid(mode, 20));
+        let counts = layout.lines().filter(|line| line.block() == 0).count();
+        assert_eq!(counts, 6, "{mode:?}");
+    }
+}
+
+#[test]
+fn a_table_with_room_for_its_cells_does_not_divide_their_lines() {
+    let mut random = Random::new(76);
+    let mut count = 0;
+    for _ in 0..600 {
+        let options = random.options();
+        let document = random.document_with_warichu(options.font_size());
+        let paragraphs = document.blocks().iter().filter_map(|block| match block {
+            Block::Paragraph(paragraph) => Some(paragraph.clone()),
+            _ => None,
+        });
+        let alignments = [
+            TextAlignment::Start,
+            TextAlignment::Justify,
+            TextAlignment::Center,
+            TextAlignment::End,
+        ];
+        for paragraph in paragraphs {
+            let mut format = ParagraphFormat::new().with_alignment(*random.pick(&alignments));
+            if random.one_in(2) {
+                format = format.with_scale(0.5 + 1.5 * random.fraction());
+            }
+            let table = Table::new().row([paragraph.with_format(format)]);
+            let table = table.with_scale(*random.pick(&[0.8, 1.0, 1.37]));
+            let document = Document::from_iter([Block::from(table)]);
+            for mode in MODES {
+                let frame = Frame::grid(mode, 4000, 40);
+                let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
+                let text = table_of(&layout, 0).as_str();
+                let line_ends = text.replace("\r\n", "\n").matches(['\r', '\n']).count();
+                assert_eq!(layout.line_count(), 1 + line_ends, "{document:?}");
+                count += 1;
+            }
+        }
+    }
+    assert!(count > 1000, "{count}");
+}
+
+#[test]
 fn columns_are_smaller_in_a_line_without_room() {
     // The second column has what the least lengths leave, and a quarter em is around the characters.
     let table = Table::new().row(row_of(["山".repeat(6), "川".repeat(60)]));
@@ -898,8 +950,27 @@ fn center(rect: Rect) -> koton::Point {
     }
 }
 
+/// Returns the text from the start of the line at `along` the lines and `across` them, which are ems of the
+/// table from the start of the page at `page`.
+fn text_at(layout: &Layout, page: usize, along: f32, across: f32) -> &str {
+    let (along, across) = (along * TABLE_EM, across * TABLE_EM);
+    let point = match layout.frame().writing_mode() {
+        WritingMode::HorizontalTb => koton::Point {
+            x: along,
+            y: across,
+        },
+        WritingMode::VerticalRl => koton::Point {
+            x: layout.page_size().width - across,
+            y: along,
+        },
+    };
+    let hit = layout.hit_test(page, point).expect("a hit");
+    let line = layout.line(hit.line).expect("a line");
+    &table_of(layout, line.block()).as_str()[line.range().start().offset..]
+}
+
 #[test]
-fn a_point_finds_the_nearest_cell_of_a_row() {
+fn a_point_finds_the_line_of_its_cell() {
     let table = Table::new()
         .row(["山", "川"])
         .row(["一\n二", "三"])
@@ -907,34 +978,231 @@ fn a_point_finds_the_nearest_cell_of_a_row() {
     for mode in MODES {
         let layout = lay_out([table.clone()], grid(mode, 20));
         let line_at = |along: f32, across: f32| {
-            let point = match mode {
-                WritingMode::HorizontalTb => koton::Point {
-                    x: along,
-                    y: across,
-                },
-                WritingMode::VerticalRl => koton::Point {
-                    x: layout.page_size().width - across,
-                    y: along,
-                },
-            };
-            let hit = layout.hit_test(0, point).expect("a hit");
-            table.as_str()[hit.character.start().offset..]
-                .chars()
-                .next()
+            let text = text_at(&layout, 0, along, START + across);
+            text.chars().next()
         };
-        let length = LENGTH as f32 * EM;
-        let row = |index: f32| (START + 1.04 + index * (ROW + RULE)) * TABLE_EM;
-        assert_eq!(line_at(0.0, row(0.0)), Some('山'));
-        assert_eq!(line_at(length, row(0.0)), Some('川'));
-        assert_eq!(line_at(0.0, row(1.0)), Some('一'));
-        assert_eq!(line_at(length, row(1.0)), Some('三'));
-        // A point after the last row is in the column of the nearest line along the lines.
-        let end = (START + 8.4) * TABLE_EM;
-        assert_eq!(line_at(0.0, end), Some('四'));
-        assert_eq!(line_at(length, end), Some('六'));
-        // Both sides of the boundary between the columns.
-        assert_eq!(line_at(length / 2.0 - 1.0, row(0.0)), Some('山'));
-        assert_eq!(line_at(length / 2.0 + 1.0, row(0.0)), Some('川'));
+        // The rows have the extents 2.04, 3.29, and 3.33. Each starts with its rule.
+        for (across, first, last) in [
+            (-9.0, '山', '川'),
+            (0.0, '山', '川'),
+            (1.0, '山', '川'),
+            (2.0, '山', '川'),
+            (2.06, '一', '三'),
+            (3.0, '一', '三'),
+            (4.3, '二', '三'),
+            (5.3, '二', '三'),
+            (5.4, '四', '五'),
+            (6.4, '四', '五'),
+            (7.6, '四', '六'),
+            (8.6, '四', '六'),
+            (30.0, '四', '六'),
+        ] {
+            // The table has the length 4, and its columns meet in the middle of the line.
+            for along in [-1.0, 0.0, TABLE_LENGTH / 2.0 - 0.1] {
+                assert_eq!(line_at(along, across), Some(first), "{along} {across}");
+            }
+            for along in [TABLE_LENGTH / 2.0 + 0.1, TABLE_LENGTH, 99.0] {
+                assert_eq!(line_at(along, across), Some(last), "{along} {across}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_point_near_the_middle_of_a_line_finds_it() {
+    let table = Table::new()
+        .row(["山", "川"])
+        .row(["一", &*("二\n".repeat(20) + "二")])
+        .row(["三", "四\n五"]);
+    let text = |count: usize| Block::from(Paragraph::from(&*vec!["森"; count].join("\n")));
+    let document = Document::from_iter([text(9), table.into(), text(2)]);
+    for mode in MODES {
+        // Notes at the ends of the pages let the table stand in parts.
+        let placements = [NotePlacement::End, NotePlacement::PageEnd];
+        for (count, placement) in (1..4).flat_map(|count| placements.map(|place| (count, place))) {
+            let frame = grid(mode, 8).with_columns(count, 1.0);
+            let options = options().with_note_placement(placement);
+            let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
+            for line in layout.lines() {
+                for shift in [-0.2 * EM, 0.0, 0.2 * EM] {
+                    let point = center(line.rect());
+                    let point = match mode {
+                        WritingMode::HorizontalTb => koton::Point {
+                            y: point.y + shift,
+                            ..point
+                        },
+                        WritingMode::VerticalRl => koton::Point {
+                            x: point.x + shift,
+                            ..point
+                        },
+                    };
+                    let hit = layout.hit_test(line.page(), point).expect("a hit");
+                    assert_eq!(hit.line, line.index(), "{mode:?} {count} {shift}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_point_in_the_annotation_band_after_a_table_finds_the_line_of_the_band() {
+    let table = Table::new().row(["山"]);
+    let document = Document::from_iter([Block::from(table), Paragraph::from("川").into()]);
+    for mode in MODES {
+        let layout = Layout::new(&document, serif(), &options(), grid(mode, 20)).expect("a layout");
+        let line = layout.line(1).expect("a line");
+        let point = center(line.rect());
+        let point = match mode {
+            WritingMode::HorizontalTb => koton::Point {
+                y: point.y - 1.4 * EM,
+                ..point
+            },
+            WritingMode::VerticalRl => koton::Point {
+                x: point.x + 1.4 * EM,
+                ..point
+            },
+        };
+        assert_eq!(
+            layout.hit_test(0, point).expect("a hit").line,
+            1,
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn a_point_in_an_empty_cell_finds_the_nearest_one_with_text() {
+    let mut document = Document::new();
+    let table = Table::new()
+        .row(["", "山", "", "", "川"])
+        .row(["", "", "", "", ""])
+        .row([
+            Paragraph::new().note_mark("1", 0),
+            "一".into(),
+            "二".into(),
+            "三".into(),
+            "四".into(),
+        ]);
+    document.push(table);
+    document.push_note("五");
+    for mode in MODES {
+        let frame = grid(mode, 20);
+        let layout = Layout::new(&document, serif(), &options(), frame).expect("a layout");
+        let cells = cells(&layout, 0);
+        let offset_at = |column: usize, row: usize| {
+            let [_, last_row] = [&cells[..5], &cells[10..]];
+            // Every column has the length of the character in it with its spaces.
+            let along = (last_row[1].along.0 - 0.5) + 2.0 * column as f32 - 1.0;
+            let text = text_at(&layout, 0, along, START + 1.0 + 2.04 * row as f32);
+            table_of(&layout, 0).as_str().len() - text.len()
+        };
+        let table = table_of(&layout, 0);
+        let start_of =
+            |row: usize, column: usize| table.cell(row, column).expect("a cell").bytes.start;
+        // Two cells that are equally far give the first one.
+        for (column, found) in [(0, 1), (1, 1), (2, 1), (3, 4), (4, 4)] {
+            assert_eq!(offset_at(column, 0), start_of(0, found), "{column}");
+        }
+        for column in 0..5 {
+            assert_eq!(offset_at(column, 1), start_of(1, column), "{column}");
+            assert_eq!(offset_at(column, 2), start_of(2, column), "{column}");
+        }
+    }
+}
+
+#[test]
+fn a_point_finds_the_cell_in_the_parts_of_a_row() {
+    let table = Table::new().row(["山", &*("川\n".repeat(30) + "川")]);
+    for mode in MODES {
+        let layout = lay_out([table.clone()], grid(mode, 8));
+        assert!(layout.page_count() > 2);
+        // The first page has the whole first cell, and the others have only lines of the second one.
+        for across in [1.0, 4.0, 8.0, 15.0] {
+            assert!(text_at(&layout, 0, 0.0, START + across).starts_with('山'));
+            assert!(text_at(&layout, 1, 0.0, START + across).starts_with('川'));
+            let last = text_at(&layout, 0, TABLE_LENGTH, START + across);
+            assert!(last.starts_with('川'));
+        }
+        let size = layout.page_size();
+        let corners = [(0.0, size.height), (size.width, size.height)];
+        for page in layout.pages() {
+            for (x, y) in corners {
+                let hit = layout.hit_test(page.index(), koton::Point { x, y });
+                assert!(page.lines().contains(&hit.expect("a hit").line), "{mode:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_page_with_only_repeated_lines_starts_with_the_next_line() {
+    // The columns do not fit beside each other, and the repeated one is longer than two pages.
+    let long = "川\n".repeat(30) + "川";
+    for mode in MODES {
+        let others = std::iter::repeat_n(Paragraph::from("山川森林"), 12);
+        let cells = std::iter::once(Paragraph::from(&*long)).chain(others);
+        let table = Table::new().with_header_columns(1).row(cells);
+        let document = Document::from_iter([Block::from(table), Paragraph::from("名").into()]);
+        let layout = Layout::new(&document, serif(), &options(), grid(mode, 8)).expect("a layout");
+        let is_repeated = |page: &koton::Page<'_>| {
+            let mut lines = page.lines();
+            lines.all(|line| layout.line(line).expect("a line").is_repeated())
+        };
+        assert!(layout.pages().any(|page| is_repeated(&page)), "{mode:?}");
+        for page in layout.pages() {
+            let start = layout.page_of(page.start()).expect("a page");
+            assert!(start >= page.index(), "{mode:?} {}", page.index());
+            assert_eq!(start > page.index(), is_repeated(&page));
+        }
+        assert!(layout.pages().map(|page| page.start()).is_sorted());
+    }
+}
+
+#[test]
+fn the_rules_of_a_divided_row_end_after_its_underlines() {
+    let text = "川\n".repeat(30) + "川";
+    let cell =
+        Paragraph::new().decorated(&text, Decoration::new().with_underline(Underline::Solid));
+    let table = Table::new().with_rules(TableRules::Grid).row([cell]);
+    let layout = lay_out([table], grid(WritingMode::HorizontalTb, 8));
+    assert!(layout.page_count() > 2);
+    for page in layout.pages() {
+        let end = |role: Role| {
+            let of_role = layout.shapes().filter(|shape| shape.role == role);
+            let of_role = of_role.filter(|shape| page.lines().contains(&shape.line));
+            of_role.map(|shape| shape.rect.bottom).fold(0.0, f32::max)
+        };
+        assert!(end(Role::Underline) <= end(Role::TableRule) + 0.001);
+    }
+}
+
+#[test]
+fn a_point_finds_the_part_of_a_row_in_its_column() {
+    let caption = Paragraph::from("森").with_caption(Caption::OfNext);
+    let table = Table::new().row(["山", &*("川\n".repeat(19) + "川")]);
+    let document = Document::from_iter([Block::from(caption), table.into()]);
+    for placement in [NotePlacement::End, NotePlacement::PageEnd] {
+        let options = options().with_note_placement(placement);
+        // Vertical columns are filled one after another.
+        let frame = grid(WritingMode::VerticalRl, 8).with_columns(2, 1.0);
+        let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
+        assert_eq!(layout.page_count(), 1);
+        for line in layout.lines() {
+            let point = center(line.rect());
+            assert_eq!(layout.hit_test(0, point).expect("a hit").line, line.index());
+        }
+        // The first cell has no line in the second column.
+        let of_table = || layout.lines().filter(|line| line.block() == 1);
+        let last = of_table().last().expect("a line");
+        let (start, end) = along(last.rect(), WritingMode::VerticalRl);
+        assert!(start > LENGTH as f32 * EM);
+        let across = center(last.rect()).x;
+        let point = koton::Point {
+            x: across,
+            y: start - 3.0 * EM,
+        };
+        assert_eq!(layout.hit_test(0, point).expect("a hit").line, last.index());
+        assert!(end > start);
     }
 }
 
@@ -996,6 +1264,29 @@ fn a_repeated_line_has_its_own_range() {
             }
             assert_eq!(ranges[ranges.len() - 1].end(), at(long.len() + 1));
         }
+    }
+}
+
+#[test]
+fn a_note_without_a_line_or_a_mark_is_at_the_last_line() {
+    let mut document = Document::from_iter([Block::from(long_table(30))]);
+    document.push_note("山川");
+    for (mode, count) in [
+        (WritingMode::HorizontalTb, 1),
+        (WritingMode::HorizontalTb, 2),
+        (WritingMode::VerticalRl, 1),
+        (WritingMode::VerticalRl, 2),
+    ] {
+        let options = options().with_note_placement(NotePlacement::Hidden);
+        let frame = grid(mode, 10).with_columns(count, 1.0);
+        let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
+        assert!(layout.lines().any(|line| line.is_repeated()));
+        let position = TextPosition::in_note(0, 0, 3);
+        let last = layout.lines().last().expect("a line");
+        assert_eq!(layout.line_of(position), Some(last.index()));
+        assert_eq!(layout.page_of(position), Some(last.page()));
+        let caret = layout.caret(position).expect("a caret");
+        assert_eq!((caret.page, caret.line), (last.page(), last.index()));
     }
 }
 

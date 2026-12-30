@@ -6,8 +6,9 @@ use std::iter;
 use super::LayoutError;
 use super::blocks::{BlockToPlace, ComposedNotes, FigureToPlace};
 use super::builder::{LayoutBuilder, check_count};
-use super::composer::{Composer, Figure, IndexedBlock, figures};
+use super::composer::{Composers, Figure, IndexedBlock, figures};
 use super::notes::{NotesOfMark, Part};
+use super::pages::FlowingBlock;
 use super::places::Places;
 use crate::document::{Block, Document};
 use crate::position::TextPosition;
@@ -20,7 +21,7 @@ const LINES_BETWEEN_TABLES: usize = 1;
 pub(super) fn place_parts<'d>(
     document: &'d Document,
     parts: &[Part],
-    composer: &Composer<'_>,
+    composers: &Composers<'_>,
     builder: &mut LayoutBuilder<'d>,
     count_limit: usize,
 ) -> Result<(), LayoutError> {
@@ -43,12 +44,15 @@ pub(super) fn place_parts<'d>(
                     is_followed,
                     keeps_space_after: !matches!(part, Part::BodyBeforeNotes(_)),
                 };
-                run.place(document, page_notes, composer, builder, count_limit)?;
+                run.place(document, page_notes, composers, builder, count_limit)?;
                 if matches!(part, Part::Note(_) | Part::Block { .. }) {
                     builder.end_text();
                 }
             }
-            Part::EmptyLines(count) => builder.push(BlockToPlace::EmptyLines(*count as usize)),
+            Part::EmptyLines(count) => builder.push(FlowingBlock {
+                block: BlockToPlace::EmptyLines(*count as usize),
+                is_span: false,
+            }),
             Part::EndOfBody => builder.end_text(),
         }
         check_count(builder.count(), count_limit)?;
@@ -123,16 +127,16 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         &self,
         document: &'d Document,
         page_notes: &[NotesOfMark],
-        composer: &Composer<'_>,
+        composers: &Composers<'_>,
         builder: &mut LayoutBuilder<'d>,
         count_limit: usize,
     ) -> Result<(), LayoutError> {
         let empty_page = builder.empty_places(false).clone();
-        for block in self.compose(composer, &empty_page) {
+        for block in self.compose(composers, &empty_page) {
             match block {
                 Some(mut block) => {
                     if !page_notes.is_empty() {
-                        add_page_notes(document, page_notes, composer, builder, &mut block);
+                        add_page_notes(document, page_notes, composers, builder, &mut block.block);
                     }
                     builder.push(block);
                 }
@@ -150,28 +154,35 @@ impl<'a, 'd> BlockRun<'a, 'd> {
     /// Composes the blocks one after another for pages like `empty_page`. A page break gives `None`.
     fn compose(
         &self,
-        composer: &Composer<'_>,
+        composers: &Composers<'_>,
         empty_page: &Places,
-    ) -> impl Iterator<Item = Option<BlockToPlace<'d>>> {
+    ) -> impl Iterator<Item = Option<FlowingBlock<'d>>> {
         let last_content = last_content(self.blocks).filter(|_| !self.is_followed);
         let mut figures = figures(self.blocks).peekable();
         let mut next = 0;
         // The composed blocks before the next one.
         let mut composed = VecDeque::new();
+        let mut is_composed_span = false;
         iter::from_fn(move || {
             while composed.is_empty() {
                 let &(index, block) = self.blocks.get(next)?;
                 let figure = figures.next_if(|figure| figure.range.start == next);
                 let next_figure = figures.peek().map(|figure| figure.range.start);
-                let text = next..next_figure.unwrap_or(self.blocks.len());
+                let is_span = |&(_, block): &IndexedBlock<'d>| composers.is_span(block);
+                let has_span = is_span(&self.blocks[figure.as_ref().map_or(next, |f| f.index)]);
+                let composer = composers.composer(has_span);
+                let text = &self.blocks[next..next_figure.unwrap_or(self.blocks.len())];
+                let next_span = text.iter().position(is_span);
                 let mut end = next + 1;
                 if let Some(figure) = figure {
                     end = figure.range.end;
                     let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
-                    composed.extend(self.compose_figure(composer, &figure, is_last));
-                } else if let Some(cut_in) =
-                    composer.cut_in(self.note, &self.blocks[text], empty_page)
-                {
+                    composed.extend(self.compose_figure(composers, &figure, is_last));
+                } else if let Some(cut_in) = composer.cut_in(
+                    self.note,
+                    &text[..next_span.unwrap_or(text.len())],
+                    empty_page,
+                ) {
                     end += cut_in.beside.len();
                     composed.push_back(BlockToPlace::CutIn(cut_in));
                 } else if let Block::Paragraph(paragraph) = block {
@@ -179,6 +190,7 @@ impl<'a, 'd> BlockRun<'a, 'd> {
                     let paragraph = composer.paragraph(start, paragraph, false);
                     composed.push_back(BlockToPlace::Paragraph(paragraph));
                 }
+                is_composed_span = has_span;
                 if let Some(last) = composed.back_mut()
                     && end == self.blocks.len()
                     && !self.keeps_space_after
@@ -190,30 +202,37 @@ impl<'a, 'd> BlockRun<'a, 'd> {
                     return Some(None);
                 }
             }
-            composed.pop_front().map(Some)
+            let block = composed.pop_front()?;
+            Some(Some(FlowingBlock {
+                block,
+                is_span: is_composed_span,
+            }))
         })
     }
 
     /// Composes `figure`. `is_last` states whether neither a line nor an image follows it.
     fn compose_figure(
         &self,
-        composer: &Composer<'_>,
+        composers: &Composers<'_>,
         figure: &Figure,
         is_last: bool,
     ) -> Vec<BlockToPlace<'d>> {
         let (index, block) = self.blocks[figure.index];
+        let is_span = composers.is_span(block);
+        let composer = composers.composer(is_span);
         let position = TextPosition::start_of_block(self.note, index);
         let [captions_before, captions_after] = composer.captions(self.note, self.blocks, figure);
         let mut tables = match block {
             Block::Image(image) => {
-                let next = self.blocks.get(figure.range.end);
+                let next = self.blocks.get(figure.range.end).map(|&(_, next)| next);
+                let next = next.filter(|next| composers.is_span(next) == is_span);
                 return vec![BlockToPlace::Figure(FigureToPlace {
                     position,
                     image,
                     captions_before,
                     captions_after,
                     scale: 1.0,
-                    is_before_image: matches!(next, Some((_, Block::Image(_)))),
+                    is_before_image: matches!(next, Some(Block::Image(_))),
                     is_last,
                 })];
             }
@@ -245,11 +264,12 @@ impl<'a, 'd> BlockRun<'a, 'd> {
 fn add_page_notes<'d>(
     document: &'d Document,
     page_notes: &[NotesOfMark],
-    composer: &Composer<'_>,
+    composers: &Composers<'_>,
     builder: &mut LayoutBuilder<'d>,
     block: &mut BlockToPlace<'d>,
 ) {
     let page_of_notes = builder.empty_places(true).clone();
+    let composers = composers.without_spans();
     let mut compose = |note: usize| {
         let run = BlockRun {
             note: Some(note),
@@ -257,8 +277,8 @@ fn add_page_notes<'d>(
             is_followed: false,
             keeps_space_after: true,
         };
-        let blocks = run.compose(composer, &page_of_notes).flatten().collect();
-        builder.units_of_note(blocks)
+        let blocks = run.compose(&composers, &page_of_notes).flatten();
+        builder.units_of_note(blocks.map(|block| block.block).collect())
     };
     for paragraph in block.paragraphs_mut() {
         if paragraph.is_repeated {

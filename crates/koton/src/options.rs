@@ -148,15 +148,7 @@ impl LayoutOptions {
     /// Returns an error when the font size or the indent of the notes is out of range.
     pub(crate) fn validate_notes(&self) -> Result<(), LayoutError> {
         validate_length("note_scale", self.note_scale)?;
-        let note_indent = self.note_indent();
-        if note_indent.is_finite() && note_indent >= 0.0 {
-            Ok(())
-        } else {
-            Err(LayoutError::InvalidOption {
-                name: "note_indent",
-                value: note_indent,
-            })
-        }
+        validate_space("note_indent", self.note_indent())
     }
 
     /// Returns where lines with `room` end in a paragraph with its own alignment `of_paragraph`.
@@ -235,7 +227,12 @@ pub enum LineAdjustment {
 
 /// The area to set text in.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Frame(FrameKind);
+pub struct Frame {
+    kind: FrameKind,
+    column_count: u32,
+    /// The space between two columns as a multiple of the font size.
+    column_gap: f32,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum FrameKind {
@@ -259,7 +256,7 @@ impl Frame {
     /// may hang, as by default, the last half of an em of the length of the lines is the place for it,
     /// so that a length of 20 em has lines of 19 characters.
     pub fn page(mode: WritingMode, width: f32, height: f32) -> Self {
-        Self(FrameKind::Page {
+        Self::of_kind(FrameKind::Page {
             mode,
             width,
             height,
@@ -268,7 +265,7 @@ impl Frame {
 
     /// Pages of exactly `lines` lines of `characters` full-width characters.
     pub fn grid(mode: WritingMode, characters: u32, lines: u32) -> Self {
-        Self(FrameKind::Grid {
+        Self::of_kind(FrameKind::Grid {
             mode,
             characters,
             lines,
@@ -278,23 +275,47 @@ impl Frame {
     /// One surface of horizontal lines of `line_length`. When punctuation may hang, as by default, the
     /// last half of an em is the place for it, so that a length of 20 em has lines of 19 characters.
     pub fn continuous(line_length: f32) -> Self {
-        Self(FrameKind::Continuous { line_length })
+        Self::of_kind(FrameKind::Continuous { line_length })
+    }
+
+    fn of_kind(kind: FrameKind) -> Self {
+        Self {
+            kind,
+            column_count: 1,
+            column_gap: 0.0,
+        }
+    }
+
+    /// Divides each page into `count` columns with `gap` between them, as a multiple of the font size of
+    /// the options. The characters of [`Frame::grid`] are then those of a column. A continuous frame
+    /// stays the same.
+    pub fn with_columns(self, count: u32, gap: f32) -> Self {
+        if self.is_continuous() {
+            return self;
+        }
+        Self {
+            column_count: count,
+            column_gap: gap,
+            ..self
+        }
     }
 
     /// Returns the direction of the lines.
     pub fn writing_mode(&self) -> WritingMode {
-        match self.0 {
+        match self.kind {
             FrameKind::Page { mode, .. } | FrameKind::Grid { mode, .. } => mode,
             FrameKind::Continuous { .. } => WritingMode::HorizontalTb,
         }
     }
 
     pub(crate) fn is_continuous(&self) -> bool {
-        matches!(self.0, FrameKind::Continuous { .. })
+        matches!(self.kind, FrameKind::Continuous { .. })
     }
 
     pub(crate) fn validate(&self) -> Result<(), LayoutError> {
-        match self.0 {
+        validate_count("count", self.column_count)?;
+        validate_space("gap", self.column_gap)?;
+        match self.kind {
             FrameKind::Page { width, height, .. } => {
                 validate_length("width", width)?;
                 validate_length("height", height)
@@ -309,14 +330,56 @@ impl Frame {
         }
     }
 
-    /// Returns the room for a line of a layout with `options`.
+    /// Returns the columns of a page of a layout with `options`.
+    ///
+    /// A page has fewer columns if they would not hold a character each. Marks do not hang when the space
+    /// between two columns is less than they need.
+    pub(crate) fn columns(&self, options: &LayoutOptions) -> ColumnRoom {
+        let font_size = options.font_size();
+        let count = self.column_count as usize;
+        let room = self.line_room(font_size, options.hanging_extent());
+        let single = ColumnRoom {
+            count: 1,
+            gap: self.column_gap * font_size,
+            line: room,
+            page: room,
+        };
+        if count == 1 {
+            return single;
+        }
+        let mut columns = single;
+        if columns.gap < options.hanging_extent() {
+            columns.page = self.line_room(font_size, 0.0);
+        }
+        let LineRoom { length, hanging } = columns.page;
+        if let FrameKind::Grid { .. } = self.kind {
+            columns.line = columns.page;
+            columns.count = count;
+            columns.page.length = length * count as f32 + columns.gap * (count - 1) as f32;
+            return columns;
+        }
+        // More columns than these have less than a character each.
+        let most = ((length + columns.gap) / (font_size + columns.gap)).ceil();
+        let counts = (2..=count.min(most as usize)).rev();
+        let length_for = |count: usize| (length - columns.gap * (count - 1) as f32) / count as f32;
+        let mut counts = counts.filter(|&count| whole_ems(length_for(count), font_size) >= 1.0);
+        let Some(count) = counts.next() else {
+            return single;
+        };
+        columns.count = count;
+        columns.line = LineRoom {
+            length: length_for(count),
+            hanging,
+        };
+        columns
+    }
+
+    /// Returns the room for a line, or for a line of a column of a grid. A mark needs `hanging` to hang.
     ///
     /// A page or a surface that would have no room for a character beside a hanging mark has no
     /// hanging marks.
-    pub(crate) fn line_room(&self, options: &LayoutOptions) -> LineRoom {
-        let font_size = options.font_size();
-        let hanging = options.hanging_extent();
-        let extent = match self.0 {
+    fn line_room(&self, font_size: f32, hanging: f32) -> LineRoom {
+        let extent = match self.kind {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
                 width,
@@ -350,7 +413,7 @@ impl Frame {
 
     /// Returns the length that the characters of lines with `room` have to fit in.
     pub(crate) fn measure(&self, room: LineRoom, metrics: &Metrics) -> Measure {
-        match self.0 {
+        match self.kind {
             FrameKind::Grid { characters, .. } => {
                 Measure::of_characters(characters, metrics.font_size)
             }
@@ -375,7 +438,7 @@ impl Frame {
 
     /// Returns the number of places for lines on a page, or `None` for one page with all lines.
     pub(crate) fn places_per_page(&self, metrics: &Metrics) -> Option<usize> {
-        match self.0 {
+        match self.kind {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
                 height,
@@ -428,7 +491,7 @@ impl Frame {
     /// Returns the extent of a page across the lines. It is that of the `content` for a continuous
     /// surface.
     pub(crate) fn extent_across(&self, metrics: &Metrics, content: f32) -> f32 {
-        match self.0 {
+        match self.kind {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
                 height,
@@ -444,11 +507,11 @@ impl Frame {
         }
     }
 
-    /// Returns the size of a page of a layout whose lines have `room`, and whose last page has
-    /// `content` with this extent across the lines.
+    /// Returns the size of a page of a layout whose lines have `room` from one side of the page to the
+    /// other, and whose last page has `content` with this extent across the lines.
     pub(crate) fn page_size(&self, room: LineRoom, metrics: &Metrics, content: f32) -> Size {
         let across = self.extent_across(metrics, content);
-        match self.0 {
+        match self.kind {
             FrameKind::Page { width, height, .. } => Size { width, height },
             FrameKind::Grid { mode, .. } => {
                 let along = room.length + room.hanging;
@@ -463,6 +526,44 @@ impl Frame {
                 height: across,
             },
         }
+    }
+}
+
+/// The columns of a page, which have the same length.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ColumnRoom {
+    pub(crate) count: usize,
+    /// The space between two of them.
+    gap: f32,
+    /// The room for a line of a column.
+    pub(crate) line: LineRoom,
+    /// The room for a line that spans all columns.
+    pub(crate) page: LineRoom,
+}
+
+impl ColumnRoom {
+    /// Returns the distance of the column at `index` from the start of a line that spans all columns.
+    pub(crate) fn start_of(&self, index: usize) -> f32 {
+        match index {
+            0 => 0.0,
+            _ => index as f32 * (self.line.length + self.gap),
+        }
+    }
+
+    /// Returns the coordinates along the lines between which a point is nearer to the column at `index`
+    /// than to the others.
+    pub(crate) fn sides_of(&self, index: usize) -> (f32, f32) {
+        let start_of_next = |index: usize| self.start_of(index) - self.gap / 2.0;
+        let start = match index {
+            0 => f32::NEG_INFINITY,
+            _ => start_of_next(index),
+        };
+        let end = if index + 1 < self.count {
+            start_of_next(index + 1)
+        } else {
+            f32::INFINITY
+        };
+        (start, end)
     }
 }
 
@@ -577,6 +678,14 @@ pub(crate) fn validate_length(name: &'static str, value: f32) -> Result<(), Layo
     }
 }
 
+fn validate_space(name: &'static str, value: f32) -> Result<(), LayoutError> {
+    if value.is_finite() && value >= 0.0 {
+        Ok(())
+    } else {
+        Err(LayoutError::InvalidOption { name, value })
+    }
+}
+
 /// Returns whether `value` is a length or a scale of something that has an extent.
 pub(crate) fn is_positive(value: f32) -> bool {
     value.is_finite() && value > 0.0
@@ -634,7 +743,7 @@ mod tests {
             let metrics = Metrics::new(test_font(), &options).expect("the lengths are valid");
             for characters in (1..100).chain(335_800..335_900) {
                 let frame = Frame::grid(WritingMode::VerticalRl, characters, 1);
-                let room = frame.line_room(&options);
+                let room = frame.columns(&options).line;
                 let length = characters as f32 * font_size;
                 assert!(frame.measure(room, &metrics).holds(length));
                 let height = frame.page_size(room, &metrics, 0.0).height;
@@ -667,7 +776,7 @@ mod tests {
             (3.0, 3.0, 0.0),
         ] {
             for frame in frames(extent) {
-                let room = frame.line_room(&options);
+                let room = frame.columns(&options).line;
                 assert_eq!(room, LineRoom { length, hanging }, "{frame:?}");
                 let Alignment::Justify(justification) = options.line_alignment(None, room) else {
                     panic!("the lines end at different places");
@@ -675,7 +784,7 @@ mod tests {
                 assert_eq!(justification.hangs, hanging > 0.0, "{frame:?}");
                 for options in &without_marks {
                     let (length, hanging) = (extent, 0.0);
-                    let room = frame.line_room(options);
+                    let room = frame.columns(options).line;
                     assert_eq!(room, LineRoom { length, hanging }, "{frame:?}");
                 }
             }
@@ -683,10 +792,10 @@ mod tests {
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             let grid = Frame::grid(mode, 1, 4);
             let (length, hanging) = (16.0, 8.0);
-            assert_eq!(grid.line_room(&options), LineRoom { length, hanging });
+            assert_eq!(grid.columns(&options).line, LineRoom { length, hanging });
             for options in &without_marks {
                 let hanging = 0.0;
-                assert_eq!(grid.line_room(options), LineRoom { length, hanging });
+                assert_eq!(grid.columns(options).line, LineRoom { length, hanging });
             }
         }
     }

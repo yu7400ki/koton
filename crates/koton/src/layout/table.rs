@@ -53,6 +53,7 @@ impl TableFrame {
 }
 
 /// The composed lines of a row of a table, or a part of them.
+#[derive(Clone)]
 pub(super) struct RowToPlace<'a> {
     pub(super) index: usize,
     /// One for each column. Only a part of a row has cells without lines.
@@ -99,6 +100,11 @@ impl<'a> RowToPlace<'a> {
             is_start: true,
             is_end: true,
         }
+    }
+
+    /// Returns whether the lines are the first ones of the row.
+    pub(super) fn is_start(&self) -> bool {
+        self.is_start
     }
 
     /// Returns the same lines for another page.
@@ -174,6 +180,7 @@ impl<'a> RowToPlace<'a> {
 }
 
 /// Rows of a table that stand on one page, with the captions beside them.
+#[derive(Clone)]
 pub(super) struct TableToPlace<'a> {
     pub(super) frame: Rc<TableFrame>,
     pub(super) rows: Vec<RowToPlace<'a>>,
@@ -184,6 +191,7 @@ pub(super) struct TableToPlace<'a> {
 }
 
 /// Where the parts of a [`TableToPlace`] stand.
+#[derive(Clone)]
 pub(super) struct TablePlaces {
     pub(super) before: Vec<LinePlace>,
     /// The places of the repeated rows, if they are there.
@@ -224,6 +232,13 @@ impl<'a> TableToPlace<'a> {
         let last = self.rows.last();
         self.is_start()
             && last.is_none_or(|row| row.index + 1 == self.frame.row_count && row.is_end)
+    }
+
+    /// Returns the paragraphs of the captions and the cells.
+    pub(super) fn paragraphs(&self) -> impl Iterator<Item = &ParagraphToPlace<'a>> {
+        let cells = self.rows.iter().flat_map(|row| &row.cells);
+        let paragraphs = self.captions_before.iter().chain(cells);
+        paragraphs.chain(&self.captions_after)
     }
 
     /// Returns the rows that stand again before the others at the start of a page.

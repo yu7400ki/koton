@@ -569,6 +569,8 @@ pub struct ParagraphFormat {
     /// Whether the paragraph stands at the start of the lines of the paragraphs that follow, which are
     /// shorter beside it. Without a paragraph or enough length beside it, it stands on lines of its own.
     pub is_cut_in: bool,
+    /// Whether the paragraph stands across all columns of the page.
+    pub spans_columns: bool,
     /// The number of lines of the body that are left empty before the paragraph.
     pub lines_before: u32,
     /// The number of lines of the body that are left empty after the paragraph. None of them starts
@@ -589,6 +591,7 @@ impl Default for ParagraphFormat {
             rest_indent: 0.0,
             alignment: None,
             is_cut_in: false,
+            spans_columns: false,
             lines_before: 0,
             lines_after: 0,
         }
@@ -659,6 +662,12 @@ impl ParagraphFormat {
     /// Makes the paragraph stand at the start of the lines of the paragraphs that follow.
     pub fn with_cut_in(mut self) -> Self {
         self.is_cut_in = true;
+        self
+    }
+
+    /// Makes the paragraph stand across all columns of the page.
+    pub fn with_column_span(mut self) -> Self {
+        self.spans_columns = true;
         self
     }
 
@@ -1077,6 +1086,9 @@ pub struct Image {
     /// What the image shows, for readers who do not see it. In the place of characters, `None` stands
     /// for the characters.
     pub description: Option<Arc<str>>,
+    /// Whether the image stands across all columns of the page. In the place of characters, it has no
+    /// effect.
+    pub spans_columns: bool,
 }
 
 impl Image {
@@ -1086,12 +1098,19 @@ impl Image {
             key: key.into(),
             size,
             description: None,
+            spans_columns: false,
         }
     }
 
     /// Sets what the image shows.
     pub fn with_description(mut self, description: &str) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// Makes the image stand across all columns of the page.
+    pub fn with_column_span(mut self) -> Self {
+        self.spans_columns = true;
         self
     }
 }

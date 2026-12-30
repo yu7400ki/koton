@@ -9,7 +9,7 @@ use super::blocks::{CutInToPlace, ParagraphToPlace, SidesAlong};
 use super::places::Places;
 use crate::document::{Block, Caption, Paragraph, ParagraphFormat};
 use crate::font::Font;
-use crate::options::{Frame, LayoutOptions, LineRoom, Metrics};
+use crate::options::{ColumnRoom, Frame, LayoutOptions, LineRoom, Metrics};
 use crate::position::TextPosition;
 use crate::typeset::{
     ComposedParagraph, CutInHeading, FontSizes, LayoutFonts, LineFormat, Measure, SpaceBeside,
@@ -77,7 +77,51 @@ fn is_caption((_, block): &IndexedBlock<'_>, caption: Caption) -> bool {
     matches!(block, Block::Paragraph(paragraph) if paragraph.caption() == Some(caption))
 }
 
+/// The composers for the text in the columns and for that across all columns.
+pub(super) struct Composers<'a> {
+    column: Composer<'a>,
+    /// It is `None` when a page has only one column.
+    page: Option<Composer<'a>>,
+}
+
+impl<'a> Composers<'a> {
+    /// Returns the composers for the columns that `composer` is for, on pages with `columns`.
+    pub(super) fn new(composer: Composer<'a>, columns: ColumnRoom) -> Self {
+        let has_columns = columns.count > 1;
+        Self {
+            page: has_columns.then(|| composer.for_room(columns.page)),
+            column: composer,
+        }
+    }
+
+    /// Returns the composers for text without blocks that stand across all columns.
+    pub(super) fn without_spans(&self) -> Self {
+        Self {
+            column: self.column.clone(),
+            page: None,
+        }
+    }
+
+    /// Returns whether `block` stands across all columns.
+    pub(super) fn is_span(&self, block: &Block) -> bool {
+        self.page.is_some()
+            && match block {
+                Block::Paragraph(paragraph) => paragraph.format().spans_columns,
+                Block::Image(image) => image.spans_columns,
+                Block::Table(table) => table.spans_columns(),
+                Block::PageBreak => false,
+            }
+    }
+
+    /// Returns the composer for text that stands across all columns if `is_span`, or for that of a column.
+    pub(super) fn composer(&self, is_span: bool) -> &Composer<'a> {
+        let page = self.page.as_ref().filter(|_| is_span);
+        page.unwrap_or(&self.column)
+    }
+}
+
 /// Divides the text of a document into lines.
+#[derive(Clone)]
 pub(super) struct Composer<'a> {
     body_font: &'a Font,
     fonts: &'a LayoutFonts,
@@ -130,6 +174,18 @@ impl<'a> Composer<'a> {
             sizes: FontSizes::new(metrics.font_size, frame.largest_size(measure, &metrics)),
             segmenter: line_segmenter(),
             note_style,
+        }
+    }
+
+    /// Returns the composer for lines with `room`.
+    fn for_room(&self, room: LineRoom) -> Self {
+        let measure = Measure::new(room.length, self.metrics.font_size);
+        let largest_size = self.frame.largest_size(measure, &self.metrics);
+        Self {
+            room,
+            measure,
+            sizes: FontSizes::new(self.metrics.font_size, largest_size),
+            ..self.clone()
         }
     }
 

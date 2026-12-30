@@ -21,6 +21,14 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
         1 => Frame::page(mode, length, lines as f32 * line_height * 1.1),
         _ => Frame::continuous(length),
     };
+    let frame = if u.arbitrary()? {
+        frame.with_columns(
+            u.int_in_range(1..=5)?,
+            f32::from(u.int_in_range(0..=8_u8)?) / 4.0,
+        )
+    } else {
+        frame
+    };
     let is_continuous = frame == Frame::continuous(length);
     let document = document(u)?;
     let layout = match u.int_in_range(0..=5)? {
