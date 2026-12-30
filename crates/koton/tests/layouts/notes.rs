@@ -407,6 +407,73 @@ fn a_note_is_laid_out_alone_like_a_document() {
 }
 
 #[test]
+fn a_position_outside_a_note_alone_is_at_its_start() {
+    let notes = [
+        Paragraph::from("川".repeat(10).as_str()),
+        // The marks refer to the note after this one, and to the one without a mark elsewhere.
+        Paragraph::from("山".repeat(12).as_str())
+            .note_mark("＊", 2)
+            .note_mark("＊", 0),
+        Paragraph::from("海"),
+    ];
+    let mut document = Document::from_iter([Paragraph::from("空空").note_mark("＊", 1).into()]);
+    for note in notes {
+        document.push_note(note);
+    }
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let frame = Frame::grid(mode, 8, 1);
+        let layout = Layout::of_note(&document, 1, serif(), &options(), frame);
+        let layout = layout.expect("a layout");
+        let ranges: Vec<_> = layout.pages().map(|page| page.range()).collect();
+        let at = |offset| TextPosition::in_note(1, 0, offset);
+        assert_eq!(
+            ranges,
+            [(at(0), at(24)), (at(24), at(36))].map(|(start, end)| PositionRange::new(start, end))
+        );
+
+        let start = layout.caret(at(0));
+        assert_eq!(start.expect("a caret").line, 0);
+        let last = layout.line_of(at(36));
+        assert_eq!(last, Some(1));
+        let others = [
+            TextPosition::new(0, 3),
+            TextPosition::new(5, 0),
+            TextPosition::in_note(0, 0, 9),
+            TextPosition::in_note(2, 0, 0),
+            TextPosition::in_note(7, 0, 0),
+        ];
+        for other in others {
+            assert_eq!(layout.line_of(other), Some(0), "{other:?}");
+            assert_eq!(layout.page_of(other), Some(0), "{other:?}");
+            assert_eq!(layout.caret(other), start, "{other:?}");
+        }
+        for (note, end) in [(None, 6), (Some(0), 30), (Some(2), 3)] {
+            let at = |offset| TextPosition {
+                note,
+                block: 0,
+                offset,
+            };
+            let rects = layout.rects(PositionRange::new(at(0), at(end)));
+            assert_eq!(rects, [], "{note:?}");
+        }
+    }
+}
+
+#[test]
+fn a_body_without_lines_is_before_the_notes() {
+    let mut document = Document::from_iter([Block::PageBreak]);
+    document.push_note("川川川");
+    document.push_note("山");
+    let frame = Frame::grid(WritingMode::VerticalRl, 8, 5);
+    let layout = lay_out_notes(&document, NotePlacement::End, frame);
+    let first = TextPosition::in_note(0, 0, 0);
+    for position in [TextPosition::new(0, 0), TextPosition::new(3, 0)] {
+        assert_eq!(layout.line_of(position), Some(0));
+        assert_eq!(layout.caret(position), layout.caret(first));
+    }
+}
+
+#[test]
 fn notes_do_not_change_the_body() {
     let mut random = Random::new(44);
     for _ in 0..200 {

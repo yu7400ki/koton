@@ -450,6 +450,7 @@ impl<'a> LayoutBuilder<'a> {
     pub(super) fn finish(
         mut self,
         document: &Document,
+        note_alone: Option<usize>,
         fonts: Vec<Font>,
         options: &LayoutOptions,
     ) -> LayoutInner {
@@ -458,6 +459,7 @@ impl<'a> LayoutBuilder<'a> {
         self.keep_underlines_on_pages(self.frame.extent_across(&self.metrics, content));
         LayoutInner {
             document: document.clone(),
+            note_alone,
             options: options.clone(),
             frame: self.frame,
             metrics: self.metrics,

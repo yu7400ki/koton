@@ -37,6 +37,8 @@ pub struct Layout(Arc<LayoutInner>);
 
 struct LayoutInner {
     document: Document,
+    /// The note that is laid out alone, if it is one.
+    note_alone: Option<usize>,
     options: LayoutOptions,
     frame: Frame,
     metrics: Metrics,
@@ -311,8 +313,14 @@ impl Layout {
         let note_size = has_page_notes.then_some(note_style.scale * metrics.font_size);
         let mut builder = LayoutBuilder::new(frame, metrics, room, note_size);
         place_parts(document, parts, &composer, &mut builder, count_limit)?;
+        let note_alone = match parts {
+            // Among the parts of a document are those of the body.
+            [Part::Note(note)] => Some(*note),
+            _ => None,
+        };
         let fonts = layout_fonts.into_fonts();
-        Ok(Self(Arc::new(builder.finish(document, fonts, options))))
+        let inner = builder.finish(document, note_alone, fonts, options);
+        Ok(Self(Arc::new(inner)))
     }
 
     /// Returns the document that is laid out.
@@ -519,10 +527,11 @@ impl<'a> Page<'a> {
     }
 
     /// Returns the smallest range with the lines of the body on the page. The range is empty on a page
-    /// with nothing but notes.
+    /// with nothing but notes. In a layout of a note alone, the lines are those of the note.
     pub fn range(&self) -> PositionRange {
         let inner = &self.layout.0;
-        let body = inner.reading_order.ranks_of(&inner.lines, None);
+        let note = inner.note_alone;
+        let body = inner.reading_order.ranks_of(&inner.lines, note);
         // The lines of the body have the same order on the pages.
         let rank_of = |end: usize| {
             inner
@@ -530,7 +539,7 @@ impl<'a> Page<'a> {
                 .count_before(body.clone(), |line| line < end)
         };
         let lines = self.lines();
-        let start_of = |end| self.layout.start_of_rank(rank_of(end), None);
+        let start_of = |end| self.layout.start_of_rank(rank_of(end), note);
         PositionRange::new(start_of(lines.start), start_of(lines.end))
     }
 
