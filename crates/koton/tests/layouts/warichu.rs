@@ -101,6 +101,20 @@ fn start_of(layout: &Layout, character: char) -> f32 {
 }
 
 #[test]
+fn the_spaces_between_two_rows_have_no_length() {
+    for mode in MODES {
+        // Each row has the length of 1.8 characters of the line.
+        let paragraph = Paragraph::new().warichu(&format!("山山山{}川川川", "　".repeat(20)));
+        let layout = lines_of(paragraph, mode, 2);
+        assert_eq!(layout.line_count(), 1);
+        assert_near(
+            &[start_of(&layout, '山'), start_of(&layout, '川')],
+            &[0.0, 0.0],
+        );
+    }
+}
+
+#[test]
 fn a_note_has_two_rows_in_the_middle_of_the_line() {
     for mode in MODES {
         let paragraph = Paragraph::from("屋号").warichu("（店や家を表す呼び名）");
