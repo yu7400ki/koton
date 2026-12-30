@@ -1,3 +1,4 @@
+import me.yu7400ki.koton.gradle.CheckDependencies
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -72,7 +73,29 @@ tasks.withType<Test>().configureEach {
     finalizedBy(deleteTestFiles)
 }
 
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val checkDependencies =
+            tasks.register<CheckDependencies>("checkDependencies") {
+                group = "verification"
+                description = "Checks that the library does not bring Material into the apps that use it."
+                library.set(variant.runtimeConfiguration.incoming.resolutionResult.rootComponent)
+                forbiddenGroups.set(listOf("androidx.compose.material", "androidx.compose.material3"))
+            }
+        tasks.named("check") {
+            dependsOn(checkDependencies)
+        }
+    }
+}
+
 publishing {
+    repositories {
+        // `tools/consumer` takes the libraries from here.
+        maven {
+            name = "build"
+            url = uri(layout.settingsDirectory.dir("build/repository"))
+        }
+    }
     publications {
         register<MavenPublication>("release") {
             afterEvaluate {
