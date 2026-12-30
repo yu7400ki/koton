@@ -247,7 +247,12 @@ fn a_continuous_surface_ends_with_the_characters_of_its_last_place() {
 #[test]
 fn an_image_does_not_cover_the_line_before_it_in_narrow_spacing() {
     for mode in MODES {
-        let mut places = places(Frame::grid(mode, 10, 8), metrics(10.0));
+        // The characters of a font can be higher than its em.
+        let metrics = Metrics {
+            line_height: 10.0,
+            ..metrics(TEST_LINE_HEIGHT)
+        };
+        let mut places = places(Frame::grid(mode, 10, 8), metrics);
         take_line(&mut places);
         // The line ends at 32, and the fifth place starts at 40.
         assert_eq!(take(&mut places, (10.0, 6.0), false), (1, 3, (34.0, 40.0)));

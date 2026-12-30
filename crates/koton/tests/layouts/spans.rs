@@ -283,16 +283,16 @@ fn a_wrapped_underline_makes_room_beside_the_lines() {
 }
 
 #[test]
-fn a_line_takes_one_place_where_the_lines_overlap() {
+fn a_line_takes_one_place_where_the_lines_touch() {
     let document = Document::from_iter([body(), spanning("山", 1.0, 1), body()].map(Into::into));
-    let options = LayoutOptions::new(EM).with_line_height(0.8 * EM);
+    let options = LayoutOptions::new(EM).with_line_height(EM);
     for mode in MODES {
         let frame = Frame::grid(mode, 7, 10);
         let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
         let first = across(&layout, layout.line(0).expect("a line").rect()).0;
         for (index, line) in layout.lines().enumerate() {
             let start = across(&layout, line.rect()).0 - first;
-            assert!(is_near(start / EM, 0.8 * index as f32), "{mode:?}: {start}");
+            assert!(is_near(start / EM, index as f32), "{mode:?}: {start}");
         }
     }
 }

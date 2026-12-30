@@ -672,8 +672,8 @@ fn the_line_before_the_notes_is_apart_from_an_image() {
 }
 
 #[test]
-fn the_line_before_the_notes_is_after_characters_that_reach_the_next_line() {
-    let options = page_end().with_line_height(0.8 * EM);
+fn the_line_before_the_notes_is_after_characters_that_touch_the_next_line() {
+    let options = page_end().with_line_height(EM);
     let document = with_notes([lines_with_marks(2, &[0]).into()], &[1]);
     let layout = lay_out_with(
         &options,

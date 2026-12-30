@@ -53,7 +53,8 @@ impl LayoutOptions {
         }
     }
 
-    /// Sets the distance between the starts of two lines.
+    /// Sets the distance between the starts of two lines in layout units, like the font size. One that is
+    /// less than the font size is an error of the layout.
     pub fn with_line_height(mut self, line_height: f32) -> Self {
         self.line_height = Some(line_height);
         self
@@ -606,7 +607,7 @@ pub struct Metrics {
 
 impl Metrics {
     /// Returns the measures that a layout with `fonts` and `options` has. A length of `options` that
-    /// is not a finite positive number is an error.
+    /// is not a finite positive number is an error, and so is a line height that is less than the font size.
     pub fn new(fonts: impl Into<FontSet>, options: &LayoutOptions) -> Result<Self, LayoutError> {
         Self::of_body(fonts.into().body(), options)
     }
@@ -617,6 +618,12 @@ impl Metrics {
         let line_height = options.line_height();
         validate_length("font_size", font_size)?;
         validate_length("line_height", line_height)?;
+        if line_height < font_size {
+            return Err(LayoutError::LineHeightTooSmall {
+                line_height,
+                font_size,
+            });
+        }
         Ok(Self {
             font_size,
             line_height,
