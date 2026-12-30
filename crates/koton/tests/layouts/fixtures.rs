@@ -438,6 +438,37 @@ fn document_of_notes() -> Document {
     document
 }
 
+/// Returns a document with headings of one line and of more beside other lines.
+fn document_of_cut_ins() -> Document {
+    let heading = |paragraph: Paragraph, format: ParagraphFormat| {
+        paragraph.with_heading(2).with_format(format.with_cut_in())
+    };
+    let first = Paragraph::new()
+        .text("山")
+        .ruby("川", "かき")
+        .note_mark("1", 0);
+    let paragraphs = [
+        heading(first, ParagraphFormat::new()),
+        Paragraph::from("山か川か、山かきか。「山か川」か、山か。川か山か、川かきか。"),
+        heading(
+            Paragraph::from("山か川か、山かきか"),
+            ParagraphFormat::new().with_scale(0.9),
+        ),
+        Paragraph::from("山か。"),
+        Paragraph::from("川かきか、山か川か。山か、川か。")
+            .with_format(ParagraphFormat::new().with_first_indent(1.0)),
+        heading(
+            Paragraph::from("山\n川かきか"),
+            ParagraphFormat::new().with_alignment(TextAlignment::Center),
+        ),
+        Paragraph::from("山か川か、山かきか。山か川か、山かきか。山か川か、山かきか。"),
+        Paragraph::from("川か。"),
+    ];
+    let mut document = Document::from_iter(paragraphs.map(Block::from));
+    document.push_note(Paragraph::from("1　川か山か。"));
+    document
+}
+
 fn document_of_images_in_text() -> Document {
     let image = |width, height| Image::new("image", Some(Size { width, height }));
     let word = Decoration::new()
@@ -500,6 +531,32 @@ fn document_of_scripts() -> Document {
     Document::from_iter([Block::from(paragraph)])
 }
 
+fn document_of_warichu() -> Document {
+    let small = || Decoration::new().with_warichu();
+    let paragraph = Paragraph::new()
+        .text("山か")
+        .warichu("（かきか、山川）")
+        .text("か。")
+        .warichu("山川かきか")
+        .text("A")
+        .warichu("（か）")
+        .text("\n川")
+        .decorated("〔か", small())
+        .decorated("山川", small().with_ruby("か"))
+        .decorated("か", small().with_emphasis(Emphasis::Standard))
+        .note_mark("1", 0)
+        .decorated(
+            "かき、かきか12Aか山",
+            small().with_underline(Underline::Solid),
+        )
+        .decorated("川", small().with_image("川", Image::new("image", None)))
+        .decorated("かき〕", small())
+        .text("（か）")
+        .decorated("（かきか\nか）", small().with_scale(1.5))
+        .text("か。");
+    Document::from_iter([Block::from(paragraph)])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -517,6 +574,8 @@ fn written_cases() -> Vec<Case> {
             "notes" => document_of_notes(),
             "images in text" => document_of_images_in_text(),
             "scripts" => document_of_scripts(),
+            "warichu" => document_of_warichu(),
+            "cut-ins" => document_of_cut_ins(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -551,13 +610,17 @@ fn written_cases() -> Vec<Case> {
     let notes_at_end = frames
         .clone()
         .map(|frame| case("notes", ("serif", serif()), frame));
-    let notes_after_paragraphs = grids.map(|frame| {
-        let mut case = case("notes", ("serif", serif()), frame);
-        case.name += " after paragraphs";
-        case.options = case
-            .options
-            .with_note_placement(NotePlacement::AfterParagraph);
-        case
+    let placements = [
+        ("after paragraphs", NotePlacement::AfterParagraph),
+        ("at the ends of pages", NotePlacement::PageEnd),
+    ];
+    let notes_in_body = placements.into_iter().flat_map(|(name, placement)| {
+        grids.map(|frame| {
+            let mut case = case("notes", ("serif", serif()), frame);
+            case.name = format!("{} {name}", case.name);
+            case.options = case.options.with_note_placement(placement);
+            case
+        })
     });
     let images_in_text = frames
         .clone()
@@ -565,6 +628,14 @@ fn written_cases() -> Vec<Case> {
     let scripts = frames
         .clone()
         .map(|frame| case("scripts", ("serif", serif()), frame));
+    let warichu = frames
+        .clone()
+        .map(|frame| case("warichu", ("serif", serif()), frame));
+    let wide = [WritingMode::HorizontalTb, WritingMode::VerticalRl]
+        .map(|mode| Frame::grid(mode, 16, 8))
+        .into_iter()
+        .chain([Frame::continuous(260.0)]);
+    let cut_ins = wide.map(|frame| case("cut-ins", ("serif", serif()), frame));
     let underlines = frames.map(|frame| case("underlines", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
@@ -580,9 +651,11 @@ fn written_cases() -> Vec<Case> {
         .chain(underlines)
         .chain(ruby_parts)
         .chain(notes_at_end)
-        .chain(notes_after_paragraphs)
+        .chain(notes_in_body)
         .chain(images_in_text)
         .chain(scripts)
+        .chain(warichu)
+        .chain(cut_ins)
         .collect()
 }
 

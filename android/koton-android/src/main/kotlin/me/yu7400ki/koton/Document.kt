@@ -145,6 +145,8 @@ private class ContentDigest {
 
             is Float -> add('f', value.toBits())
 
+            is Boolean -> add('b', if (value) 1 else 0)
+
             is Enum<*> -> add(value.name)
 
             is String -> add(value)
@@ -308,7 +310,8 @@ class ParagraphBuilder internal constructor() {
 
     /**
      * Appends [text], which [image] is drawn in the place of. The image is one character with the height of a character
-     * in horizontal lines, and with its width in vertical ones.
+     * in horizontal lines, and with its width in vertical ones. An image of an unknown size is a square of one
+     * character.
      */
     fun image(text: String, image: Block.Image) = append(text, decoration.copy(images = mapOf(text to image)))
 
@@ -329,6 +332,14 @@ class ParagraphBuilder internal constructor() {
 
     fun subscript(build: ParagraphBuilder.() -> Unit) =
         decorated(decoration.copy(scriptPosition = ScriptPosition.Subscript), build)
+
+    /**
+     * Appends [text] as a note in two small lines within the line. A pair of `（）`, `〔〕`, or `［］` around the whole
+     * [text] encloses both lines.
+     */
+    fun warichu(text: String) = warichu { text(text) }
+
+    fun warichu(build: ParagraphBuilder.() -> Unit) = decorated(decoration.copy(isWarichu = true), build)
 
     /**
      * Appends a mark that refers to the note at [note]. The mark is not a part of the text. With an empty [text], the
@@ -437,6 +448,8 @@ class ParagraphBuilder internal constructor() {
  * @param restIndent the space before the start of every line but the first, after that of [indent], as a multiple of
  * the font size of the paragraph.
  * @param alignment where the lines end. With null, it is where the options of the layout say.
+ * @param isCutIn whether the paragraph stands at the start of the lines of the paragraphs that follow, which are
+ * shorter beside it. Without a paragraph or enough length beside it, it stands on lines of its own.
  * @param linesBefore the number of lines of the body that are left empty before the paragraph.
  * @param linesAfter the number of lines of the body that are left empty after the paragraph. None of them starts a page.
  */
@@ -450,6 +463,7 @@ class ParagraphFormat(
     val firstIndent: Float = 0f,
     val restIndent: Float = 0f,
     val alignment: TextAlignment? = null,
+    val isCutIn: Boolean = false,
     val linesBefore: Int = 0,
     val linesAfter: Int = 0
 ) {
@@ -465,6 +479,7 @@ class ParagraphFormat(
                 firstIndent,
                 restIndent,
                 alignment,
+                isCutIn,
                 linesBefore,
                 linesAfter
             )
@@ -522,6 +537,10 @@ abstract class Block internal constructor() {
 
     /**
      * An image between two paragraphs, or in the place of characters.
+     *
+     * The size is unknown when [width] or [height] is null, not finite, 0, or negative. Between two paragraphs, such an
+     * image takes a whole page, or a square as wide as the lines of a continuous frame. In the place of characters, it
+     * is a square of one character.
      *
      * @param key the name by which the app finds the image again.
      * @param width the width in pixels, or null while it is unknown. In the place of characters, only the ratio to
@@ -595,6 +614,12 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
 
     /** Whether the characters are a superscript or a subscript. The font size is then that of [scale] times 0.6. */
     val scriptPosition: ScriptPosition? get() = decoration.scriptPosition
+
+    /**
+     * Whether the characters are a note in two small lines within the line. The font size is then that of [scale] times
+     * 0.6.
+     */
+    val isWarichu: Boolean get() = decoration.isWarichu
     val ruby: Ruby? get() = decoration.ruby
     val emphasis: Emphasis? get() = decoration.emphasis
     val underline: Underline? get() = decoration.underline
@@ -608,7 +633,8 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
     internal val isDecorated: Boolean get() = decoration != Decoration.None
 
     internal val values
-        get() = listOf(start, end, font, scale, scriptPosition, ruby, emphasis, underline, orientation, images)
+        get() =
+            listOf(start, end, font, scale, scriptPosition, isWarichu, ruby, emphasis, underline, orientation, images)
 
     /** Returns the places in [text], which is that of the paragraph, in which the layout puts [images]. */
     internal fun placesOfImages(text: String): List<IntRange> {
@@ -640,6 +666,7 @@ internal data class Decoration(
     val font: String? = null,
     val scale: Float = 1f,
     val scriptPosition: ScriptPosition? = null,
+    val isWarichu: Boolean = false,
     val ruby: Ruby? = null,
     val emphasis: Emphasis? = null,
     val underline: Underline? = null,

@@ -14,6 +14,9 @@ const LINES_BEFORE_NOTES: u32 = 1;
 pub(super) enum Part {
     /// The blocks of the body with these indexes.
     Body(Range<usize>),
+    /// The blocks of the body with these indexes, and the notes that stand at the ends of its pages in the
+    /// order of their marks.
+    BodyWithPageNotes(Range<usize>, Vec<NotesOfMark>),
     /// The blocks of the body with these indexes, the last of which leaves the space after it to a part
     /// that follows.
     BodyBeforeNotes(Range<usize>),
@@ -25,14 +28,32 @@ pub(super) enum Part {
     EndOfBody,
 }
 
+/// The notes of a mark that are not those of a mark before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct NotesOfMark {
+    /// The index of the block of the body with the mark.
+    pub(super) block: usize,
+    /// The index of the mark in the block.
+    pub(super) mark: usize,
+    /// The note of the mark, and those that its text refers to.
+    pub(super) notes: Vec<usize>,
+}
+
 impl Part {
+    /// Returns whether notes stand at the ends of the pages of the part.
+    pub(super) fn has_page_notes(&self) -> bool {
+        matches!(self, Self::BodyWithPageNotes(_, notes) if !notes.is_empty())
+    }
+
     /// Returns the note that the blocks of the part are in.
     pub(super) fn note(&self) -> Option<usize> {
         match self {
             Self::Note(note) => Some(*note),
-            Self::Body(_) | Self::BodyBeforeNotes(_) | Self::EmptyLines(_) | Self::EndOfBody => {
-                None
-            }
+            Self::Body(_)
+            | Self::BodyWithPageNotes(..)
+            | Self::BodyBeforeNotes(_)
+            | Self::EmptyLines(_)
+            | Self::EndOfBody => None,
         }
     }
 }
@@ -62,7 +83,11 @@ pub(super) fn parts(document: &Document, placement: NotePlacement) -> Vec<Part> 
             start = last + 1;
         }
     }
-    parts.push(Part::Body(start..blocks.len()));
+    parts.push(if placement == NotePlacement::PageEnd {
+        Part::BodyWithPageNotes(0..blocks.len(), order.take_each(blocks))
+    } else {
+        Part::Body(start..blocks.len())
+    });
     parts.push(Part::EndOfBody);
     let mut notes = order.take(blocks.iter().flat_map(marks_of));
     notes.extend(order.take_rest());
@@ -140,6 +165,20 @@ impl<'a> NoteOrder<'a> {
             next.extend(self.claim(blocks.iter().flat_map(marks_of)));
         }
         notes
+    }
+
+    /// Takes the notes of each mark in `blocks`, except those of the marks before it.
+    fn take_each(&mut self, blocks: &'a [Block]) -> Vec<NotesOfMark> {
+        let marks = blocks.iter().enumerate().flat_map(|(block, content)| {
+            let marks = marks_of(content).iter().enumerate();
+            marks.map(move |(index, mark)| (block, index, mark))
+        });
+        let notes = marks.map(|(block, mark, note)| NotesOfMark {
+            block,
+            mark,
+            notes: self.take([note]),
+        });
+        notes.filter(|notes| !notes.notes.is_empty()).collect()
     }
 
     /// Takes the notes that are left: those without a mark, and then those with marks only among

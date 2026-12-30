@@ -25,6 +25,18 @@ class PlacesTest {
     /** The same of a document with notes, which are in each place and alone. */
     private val noted by lazy { layoutsOf(table.getJSONObject("withNotes")) }
 
+    /** The same of a document with notes in two small lines within a line. */
+    private val withWarichu by lazy { layoutsOf(table.getJSONObject("withWarichu")) }
+
+    /** The same of a document with notes at the ends of its pages. */
+    private val withPageNotes by lazy { layoutsOf(table.getJSONObject("withPageNotes")) }
+
+    /** The same of a document with headings beside the lines after them. */
+    private val withCutIns by lazy { layoutsOf(table.getJSONObject("withCutIns")) }
+
+    /** The layouts for which the answers to all questions are recorded. */
+    private val placed get() = recorded + noted + withWarichu + withPageNotes + withCutIns
+
     private val table get() = JSONObject(testTable("places.json"))
 
     /** The same of a document with several fonts, for which a set has a font in each place. */
@@ -78,7 +90,7 @@ class PlacesTest {
 
     @Test
     fun linesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in placed) {
             val lines = layout.lines.map { listOf<Number>(it.page) + it.range.numbers() + it.rect.numbers() }
             assertSameNumbers(places.rows("lines"), lines)
             for (line in layout.lines) {
@@ -89,7 +101,7 @@ class PlacesTest {
 
     @Test
     fun theTextFromEachPositionIsThatOfRust() {
-        for (table in listOf(table, table.getJSONObject("withNotes"))) {
+        for (table in listOf(table) + listOf("withNotes", "withWarichu", "withPageNotes", "withCutIns").map(table::getJSONObject)) {
             val document = documentOf(table)
             for (row in table.getJSONArray("texts").arrays()) {
                 val position = position(List(3) { row.getInt(it) })
@@ -101,7 +113,7 @@ class PlacesTest {
 
     @Test
     fun pagesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in placed) {
             val pages =
                 (0 until layout.pageCount).map {
                     val range = checkNotNull(layout.rangeOf(layout.linesOf(it)))
@@ -113,12 +125,12 @@ class PlacesTest {
 
     @Test
     fun imagesAndMarksAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in placed) {
             val images =
                 layout.images.map { listOf(it.image.key.toInt()) + it.position.numbers() + it.line + it.rect.numbers() }
             assertSameNumbers(places.rows("images"), images)
         }
-        for ((layout, places) in noted) {
+        for ((layout, places) in noted + withWarichu + withPageNotes + withCutIns) {
             val marks =
                 layout.noteMarks.map {
                     val paragraph = layout.document.blockAt(it.position) as Block.Paragraph
@@ -143,7 +155,7 @@ class PlacesTest {
 
     @Test
     fun caretsAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in placed) {
             val rows = places.rows("carets")
             val actual =
                 rows.map { row ->
@@ -157,7 +169,7 @@ class PlacesTest {
 
     @Test
     fun hitsAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in placed) {
             val rows = places.rows("hits")
             val actual =
                 rows.map { (page, x, y) ->
@@ -172,7 +184,7 @@ class PlacesTest {
 
     @Test
     fun rectanglesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in placed) {
             val rows = places.rows("rects")
             val ranges = rows.map { position(it) to position(it.drop(3)) }
             for (areTurned in listOf(false, true)) {
@@ -184,6 +196,72 @@ class PlacesTest {
                 assertSameNumbers(rows, actual)
             }
         }
+    }
+
+    @Test
+    fun theRowsOfANoteWithinTheLineAreInOneLine() {
+        for ((layout, _) in withWarichu) {
+            val document = layout.document
+            // The note of the first paragraph goes on in the second line.
+            val first = layout.rects(layout.lines[0].range)
+            val (whole, upper, lower) = listOf(first.first(), first[first.size - 2], first.last()).map { layout.sidesOf(it.rect) }
+
+            assertEquals(layout.sidesOf(layout.lines[0].rect), whole)
+            assertEquals(listOf(0), first.map { it.line }.distinct())
+            assertTrue("$whole $upper $lower", whole.first <= upper.first && upper.second <= lower.first)
+            assertTrue("$whole $upper $lower", lower.second <= whole.second)
+            assertTheCentersOfTheTextAreOnTheirLines(layout)
+        }
+    }
+
+    /** Asserts that a point within each rectangle of the characters of the body finds one of them. */
+    private fun assertTheCentersOfTheTextAreOnTheirLines(layout: DocumentLayout) {
+        for (rect in layout.rects(PositionRange(TextPosition.Start, layout.document.end))) {
+            val line = layout.lines[rect.line]
+            val hit = checkNotNull(layout.hitTest(rect.page, rect.rect.centerX(), rect.rect.centerY()))
+            val caret = checkNotNull(layout.caret(hit.character.start))
+
+            assertEquals(line.page, rect.page)
+            assertEquals(rect.line to true, hit.line to hit.isInside)
+            assertEquals(rect.line, layout.lineOf(hit.character.start))
+            assertEquals(rect.line to layout.sidesOf(rect.rect), caret.line to layout.sidesOf(caret.rect))
+            assertTrue(hit.character.start >= line.range.start && hit.character.end <= line.range.end)
+        }
+    }
+
+    /** Returns the sides of [rect] across the lines, which are in the order of the numbers. */
+    private fun DocumentLayout.sidesOf(rect: RectF): Pair<Float, Float> =
+        if (frame.writingMode == WritingMode.VerticalRl) -rect.right to -rect.left else rect.top to rect.bottom
+
+    @Test
+    fun aHeadingIsBesideTheLinesAfterIt() {
+        for ((layout, _) in withCutIns) {
+            val lines = layout.lines
+            val sides = lines.map { layout.sidesOf(it.rect) }
+            val headings =
+                lines.indices.groupBy { lines[it].note to lines[it].block }.values.filter {
+                    val block = layout.document.blockAt(lines[it.first()].range.start) as Block.Paragraph
+                    block.format.isCutIn
+                }
+
+            assertEquals(listOf(1, 2, 3), headings.map { it.size }.sorted())
+            for (heading in headings) {
+                val next = heading.last() + 1
+                assertEquals(lines[heading.first()].page, lines[next].page)
+                assertTrue("$sides", sides[next].first < sides[heading.first()].first)
+            }
+            assertTheCentersOfTheTextAreOnTheirLines(layout)
+        }
+    }
+
+    @Test
+    fun theTextCanEndWithAHeadingThatIsBelowTheLastLine() {
+        val layout = withCutIns.map { it.first }.single { it.frame.isContinuous }
+        val (heading, last) = layout.lines.takeLast(2)
+
+        assertTrue(last.rect.bottom < heading.rect.bottom)
+        assertTrue(heading.rect.bottom <= layout.pageHeight)
+        assertEquals(listOf(layout.lines.lastIndex - 1), layout.linesBetween(last.rect.bottom, layout.pageHeight).toList())
     }
 
     @Test
@@ -217,13 +295,15 @@ class PlacesTest {
     fun formattedParagraphsAndSeveralFontsAreThoseOfRust() {
         for ((layout, places) in formatted + inFonts) {
             val lines = layout.lines.map { listOf<Number>(it.page) + it.range.start.numbers() + it.rect.numbers() }
-            val shapes = layout.drawing.shapes.map { listOf<Number>(it.line) + it.rect.numbers() }
 
             assertSameNumbers(places.rows("lines"), lines)
-            assertSameNumbers(places.rows("shapes"), shapes)
-            assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
-        for ((layout, places) in noted) {
+        for ((layout, places) in formatted + inFonts + withWarichu + withPageNotes + withCutIns) {
+            val shapes = layout.drawing.shapes.map { listOf<Number>(it.line) + it.rect.numbers() }
+
+            assertSameNumbers(places.rows("shapes"), shapes)
+        }
+        for ((layout, places) in formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns) {
             assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
     }
@@ -270,18 +350,54 @@ class PlacesTest {
 
     @Test
     fun aRangeOfLinesHasThoseOfTheBody() {
-        for ((layout, _) in noted) {
+        for ((layout, places) in noted + withPageNotes + withCutIns) {
             val lines = layout.lines
+            // A layout of a note alone has the lines of the note in place of those of the body.
+            val part = places.optInt("note", -1).takeIf { it >= 0 }
+            val partEnd = layout.document.resolve(TextPosition(Int.MAX_VALUE, 0, part))
             for (first in lines.indices) {
                 for (last in first..lines.lastIndex) {
-                    val body = lines.subList(first, last + 1).filter { it.note == null }
-                    val next = lines.drop(last + 1).firstOrNull { it.note == null }?.range?.start ?: layout.document.end
+                    val body = lines.subList(first, last + 1).filter { it.note == part }
+                    val next = lines.drop(last + 1).firstOrNull { it.note == part }?.range?.start ?: partEnd
                     val start = body.minOfOrNull { it.range.start } ?: next
                     val expected = PositionRange(start, body.maxOfOrNull { it.range.end } ?: start)
                     assertEquals("$first..$last", expected, layout.rangeOf(first..last))
                 }
             }
         }
+    }
+
+    @Test
+    fun theNotesOfAPageAreAfterItsBody() {
+        for ((layout, _) in withPageNotes.filter { !it.first.frame.isContinuous }) {
+            val pages = (0 until layout.pageCount).map { layout.linesOf(it) }
+            val pagesOfFirst = pages.filter { page -> page.any { layout.lines[it].note == 0 } }
+
+            assertTrue("${pagesOfFirst.size}", pagesOfFirst.size >= 3)
+            for (page in pages) {
+                val notes = page.filter { layout.lines[it].note != null }
+                val separators = layout.drawing.shapes.filter { it.line == notes.firstOrNull() }
+
+                assertEquals(notes, page.toList().takeLast(notes.size))
+                assertEquals(if (notes.isEmpty()) 0 else 1, separators.size)
+            }
+        }
+    }
+
+    @Test
+    fun theNotesOfAContinuousFrameHaveNoPageToBeAtTheEndOf() {
+        val table = table.getJSONObject("withPageNotes")
+        val document = documentOf(table)
+        val frame = LayoutFrame.continuous(130f)
+        val (atPageEnd, atEnd) =
+            listOf(NotePlacement.PageEnd, NotePlacement.End).map {
+                font.layOut(document, LayoutOptions(20f, 34f, notePlacement = it, noteIndent = 1f), frame)
+            }
+
+        assertEquals(atEnd.lines.map { it.range to it.rect }, atPageEnd.lines.map { it.range to it.rect })
+        assertEquals(atEnd.origins(), atPageEnd.origins())
+        assertEquals(atEnd.drawing.shapes.map { it.rect }, atPageEnd.drawing.shapes.map { it.rect })
+        assertEquals(atEnd.pageHeight, atPageEnd.pageHeight)
     }
 
     @Test
@@ -307,7 +423,7 @@ class PlacesTest {
 
     @Test
     fun linesBetweenHaveAPartThere() {
-        for (layout in (recorded + formatted + inFonts + noted).map { it.first }.filter { it.frame.isContinuous }) {
+        for (layout in (recorded + formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns).map { it.first }.filter { it.frame.isContinuous }) {
             // The recorded image takes the place of a line without annotations.
             val tops =
                 layout.lines.map {
@@ -316,15 +432,21 @@ class PlacesTest {
                     it.rect.top - if (isImage) 0f else layout.metrics.annotationBand * scale
                 }
             val underlines = layout.drawing.shapes.filter { !it.isAnnotation }.associate { it.line to it.rect.bottom }
-            val bottoms = layout.lines.mapIndexed { line, it -> underlines[line] ?: it.rect.bottom }
+            // The underline of the first row of a note within the line is among its characters.
+            val bottoms = layout.lines.mapIndexed { line, it -> maxOf(underlines[line] ?: 0f, it.rect.bottom) }
             val places = (tops + bottoms).flatMap { listOf(it - 0.25f, it, it + 0.25f) }.sorted()
 
+            var others = 0
             for (top in places) {
                 for (bottom in places) {
-                    val expected = layout.lines.indices.filter { top < bottom && tops[it] < bottom && bottoms[it] > top }
-                    assertEquals("$top to $bottom", expected, layout.linesBetween(top, bottom).toList())
+                    val between = layout.lines.indices.filter { top < bottom && tops[it] < bottom && bottoms[it] > top }
+                    val expected = if (between.isEmpty()) IntRange.EMPTY else between.first()..between.last()
+                    assertEquals("$top to $bottom", expected, layout.linesBetween(top, bottom))
+                    others += expected.count() - between.size
                 }
             }
+            // Only lines beside a heading make a range hold others.
+            assertEquals(layout.document.blocks.any { it is Block.Paragraph && it.format.isCutIn }, others > 0)
             assertTrue(layout.linesBetween(Float.NaN, 100f).isEmpty())
             assertTrue(layout.linesBetween(0f, Float.NaN).isEmpty())
             assertTrue(layout.linesBetween(layout.pageHeight, Float.POSITIVE_INFINITY).isEmpty())
@@ -381,6 +503,7 @@ class PlacesTest {
                 firstIndent = values.float(5) ?: 0f,
                 restIndent = values.float(6) ?: 0f,
                 alignment = values.name(7)?.let(TextAlignment::valueOf),
+                isCutIn = values.getBoolean(11),
                 linesBefore = values.getInt(8),
                 linesAfter = values.getInt(9),
             )
@@ -417,7 +540,7 @@ class PlacesTest {
     }
 
     private fun JSONArray.isPlain() =
-        float(2) == 1f && getJSONArray(8).length() == 0 && listOf(1, 3, 4, 5, 6, 7).all(::isNull)
+        float(2) == 1f && getJSONArray(8).length() == 0 && !getBoolean(9) && listOf(1, 3, 4, 5, 6, 7).all(::isNull)
 
     /** Appends [base] with the decorations of [run]. */
     private fun ParagraphBuilder.append(run: JSONArray, base: String) = decorated(
@@ -429,13 +552,14 @@ class PlacesTest {
         images = run.getJSONArray(8).arrays().associate { it.getString(0) to imageOf(it.getJSONArray(1)) },
     ) {
         val parts = run.optJSONArray(1)
-        val build: ParagraphBuilder.() -> Unit = {
+        val appendBase: ParagraphBuilder.() -> Unit = {
             if (parts == null) {
                 ruby(base, run.name(1).orEmpty())
             } else {
                 ruby(*parts.arrays().map { it.getString(0) to it.getString(1) }.toTypedArray())
             }
         }
+        val build: ParagraphBuilder.() -> Unit = { if (run.getBoolean(9)) warichu(appendBase) else appendBase() }
         when (run.name(7)?.let(ScriptPosition::valueOf)) {
             ScriptPosition.Superscript -> superscript(build)
             ScriptPosition.Subscript -> subscript(build)

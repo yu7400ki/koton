@@ -6,7 +6,7 @@ use std::ops::Range;
 use crate::document::{ImageInText, NoteMark, Paragraph};
 
 /// The character that has the rules of an image.
-const STAND_IN: &str = "漢";
+pub(super) const STAND_IN: &str = "漢";
 
 /// A paragraph with [`STAND_IN`] in the place of the characters of each image.
 pub(super) struct StandIns<'a> {

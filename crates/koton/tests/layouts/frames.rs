@@ -3,8 +3,8 @@
 use icu_segmenter::GraphemeClusterSegmenter;
 use koton::{
     Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions,
-    LineAdjustment, Paragraph, Point, PositionRange, Rect, TextAlignment, TextOrientation,
-    TextPosition, WritingMode,
+    LineAdjustment, NotePlacement, Paragraph, Point, PositionRange, Rect, TextAlignment,
+    TextOrientation, TextPosition, WritingMode,
 };
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
@@ -446,17 +446,24 @@ fn a_page_of_the_size_of_a_grid_has_its_glyphs_at_the_same_places() {
     }
 }
 
+/// Returns the blocks of the body or of the note that has `line`.
+fn blocks_of<'a>(layout: &'a Layout, line: koton::Line<'_>) -> &'a [Block] {
+    let document = layout.document();
+    line.note()
+        .map_or(document.blocks(), |note| document.notes()[note].blocks())
+}
+
 /// Returns the extent of the annotations beside the characters of the font size of the paragraph of
 /// `line`. Those of larger characters are left out.
 fn annotation_extent(layout: &Layout, line: koton::Line<'_>) -> f32 {
-    let Block::Paragraph(paragraph) = &layout.document().blocks()[line.block()] else {
+    let blocks = blocks_of(layout, line);
+    let Block::Paragraph(paragraph) = &blocks[line.block()] else {
         return 0.0;
     };
     let mut runs = paragraph.runs().iter();
     if runs.any(|run| run.decoration.scale > 1.0) {
         return 0.0;
     }
-    let blocks = layout.document().blocks();
     if paragraph.format().line_span.is_some() && figure_of(blocks, line.block()).is_none() {
         // The annotations reach into the band of the first of these lines at most.
         return layout.metrics().annotation_band;
@@ -480,7 +487,7 @@ struct Area {
 
 fn areas(layout: &Layout) -> Vec<Area> {
     let area = |line: koton::Line<'_>| {
-        let is_image = matches!(layout.document().blocks()[line.block()], Block::Image(_));
+        let is_image = matches!(blocks_of(layout, line)[line.block()], Block::Image(_));
         let mut rect = line.rect();
         if !is_image {
             let band = annotation_extent(layout, line);
@@ -499,6 +506,52 @@ fn areas(layout: &Layout) -> Vec<Area> {
     layout.lines().map(area).collect()
 }
 
+/// Checks that no image leaves its page or overlaps another image or a line with its annotations. Returns
+/// the number of images.
+fn assert_images_cover_nothing(layout: &Layout, context: &str) -> usize {
+    let mut images = 0;
+    let size = layout.page_size();
+    let tolerance = size.width.max(size.height) * 1e-5;
+    let areas = areas(layout);
+    for image in areas.iter().filter(|area| area.is_image) {
+        images += 1;
+        let Rect {
+            left,
+            top,
+            right,
+            bottom,
+        } = image.rect;
+        assert!(
+            left <= right && top <= bottom,
+            "{context}: {:?}",
+            image.rect
+        );
+        assert!(
+            left >= -tolerance
+                && top >= -tolerance
+                && right <= size.width + tolerance
+                && bottom <= size.height + tolerance,
+            "{context}: {:?} is not on the page",
+            image.rect
+        );
+        for other in &areas {
+            if other.page != image.page || other.line == image.line {
+                continue;
+            }
+            let overlaps = left + tolerance < other.rect.right
+                && other.rect.left + tolerance < right
+                && top + tolerance < other.rect.bottom
+                && other.rect.top + tolerance < bottom;
+            assert!(
+                !overlaps,
+                "{context}: image {} covers line {}",
+                image.line, other.line
+            );
+        }
+    }
+    images
+}
+
 #[test]
 fn images_cover_no_other_line() {
     let mut random = Random::new(15);
@@ -512,45 +565,9 @@ fn images_cover_no_other_line() {
         for frame in random.frames(options.font_size()) {
             let layout = lay_out(&document, font, &options, frame);
             let context = format!("document {index}, {name}, {options:?}, {frame:?}");
+            images += assert_images_cover_nothing(&layout, &context);
             let size = layout.page_size();
             let tolerance = size.width.max(size.height) * 1e-5;
-            let areas = areas(&layout);
-            for image in areas.iter().filter(|area| area.is_image) {
-                images += 1;
-                let Rect {
-                    left,
-                    top,
-                    right,
-                    bottom,
-                } = image.rect;
-                assert!(
-                    left <= right && top <= bottom,
-                    "{context}: {:?}",
-                    image.rect
-                );
-                assert!(
-                    left >= -tolerance
-                        && top >= -tolerance
-                        && right <= size.width + tolerance
-                        && bottom <= size.height + tolerance,
-                    "{context}: {:?} is not on the page",
-                    image.rect
-                );
-                for other in &areas {
-                    if other.page != image.page || other.line == image.line {
-                        continue;
-                    }
-                    let overlaps = left + tolerance < other.rect.right
-                        && other.rect.left + tolerance < right
-                        && top + tolerance < other.rect.bottom
-                        && other.rect.top + tolerance < bottom;
-                    assert!(
-                        !overlaps,
-                        "{context}: image {} covers line {}",
-                        image.line, other.line
-                    );
-                }
-            }
             for image in layout.images() {
                 let Some(known) = image.image.size else {
                     continue;
@@ -565,6 +582,27 @@ fn images_cover_no_other_line() {
                     image.rect
                 );
             }
+        }
+    }
+    assert!(images > 1000, "{images} images");
+}
+
+#[test]
+fn images_in_notes_cover_no_other_line() {
+    let mut random = Random::new(16);
+    let mut images = 0;
+    for index in 0..600 {
+        let options = random.options();
+        let document = random.document_with_notes(options.font_size());
+        let line_height = options.line_height().max(options.font_size());
+        let placement = [NotePlacement::PageEnd, NotePlacement::End][index % 2];
+        let options = options
+            .with_line_height(line_height)
+            .with_note_placement(placement);
+        for frame in random.frames(options.font_size()) {
+            let layout = lay_out(&document, &serif(), &options, frame);
+            let context = format!("document {index}, {options:?}, {frame:?}");
+            images += assert_images_cover_nothing(&layout, &context);
         }
     }
     assert!(images > 1000, "{images} images");

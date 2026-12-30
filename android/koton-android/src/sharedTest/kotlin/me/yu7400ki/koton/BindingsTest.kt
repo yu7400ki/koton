@@ -33,8 +33,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BindingsTest {
     private val layout by lazy {
-        val run = FfiRun("一一一", null, 1f, null, emptyList(), null, null, null, emptyList())
-        val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, 0u, 0u)
+        val run = FfiRun("一一一", null, 1f, null, false, emptyList(), null, null, null, emptyList())
+        val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, false, 0u, 0u)
         val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), emptyList(), null, null, format))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
         val options = LayoutOptions(20f).toFfi()

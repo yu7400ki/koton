@@ -88,6 +88,7 @@ private fun ParagraphFormat.toFfi(position: TextPosition): FfiParagraphFormat = 
     firstIndent = firstIndent,
     restIndent = restIndent,
     alignment = alignment?.toFfi(),
+    isCutIn = isCutIn,
     linesBefore = linesBefore.toCount("linesBefore", position),
     linesAfter = linesAfter.toCount("linesAfter", position)
 )
@@ -104,6 +105,7 @@ private fun TextRun.toFfi(text: String, images: MutableList<Block.Image>): FfiRu
     font = font?.replaceLoneSurrogates(),
     scale = scale,
     scriptPosition = scriptPosition?.toFfi(),
+    isWarichu = isWarichu,
     ruby =
         ruby?.pairs.orEmpty().map { (base, ruby) ->
             FfiRubyPart(base.replaceLoneSurrogates(), ruby.replaceLoneSurrogates())
@@ -177,6 +179,7 @@ internal fun LayoutOptions.toFfi(): FfiOptions = FfiOptions(
 internal fun NotePlacement.toFfi(): FfiNotePlacement = when (this) {
     NotePlacement.End -> FfiNotePlacement.END
     NotePlacement.AfterParagraph -> FfiNotePlacement.AFTER_PARAGRAPH
+    NotePlacement.PageEnd -> FfiNotePlacement.PAGE_END
     NotePlacement.Hidden -> FfiNotePlacement.HIDDEN
 }
 

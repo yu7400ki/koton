@@ -329,7 +329,7 @@ fn scripts_do_not_change_the_places_of_the_lines() {
 }
 
 #[test]
-fn no_space_is_beside_the_base() {
+fn the_spaces_around_scripts_are_those_around_their_base() {
     let quarter = 0.25;
     for mode in MODES {
         let between = |paragraph: Paragraph| spaces(&paragraph, mode);
@@ -338,22 +338,25 @@ fn no_space_is_beside_the_base() {
             .superscript("ab")
             .subscript("川")
             .text("山");
-        assert_near(&between(paragraph), &[0.0, 0.0, 0.0, quarter]);
+        assert_near(&between(paragraph), &[0.0; 4]);
+        let paragraph = Paragraph::from("山").superscript("ab").text("xy山");
+        assert_near(&between(paragraph), &[0.0, 0.0, quarter, 0.0, quarter]);
         let paragraph = Paragraph::from("山x").superscript("2").text("山");
         assert_near(&between(paragraph), &[quarter, 0.0, quarter]);
         // The base follows its script.
         let paragraph = Paragraph::from("山").superscript("14").text("C山");
         assert_near(&between(paragraph), &[quarter, 0.0, 0.0, quarter]);
-        let paragraph = Paragraph::from("山").superscript("ab").text("xy山");
-        assert_near(&between(paragraph), &[0.0, 0.0, 0.0, 0.0, quarter]);
+        // A script without a base.
+        let paragraph = Paragraph::from("山　").superscript("ab").text("山");
+        assert_near(&between(paragraph), &[0.0, 0.0, 0.0, quarter]);
         // The space after a closing bracket is not between it and its script.
         let paragraph = Paragraph::from("山」").superscript("ab").text("山");
-        assert_near(&between(paragraph), &[0.0, 0.0, 0.0, quarter]);
+        assert_near(&between(paragraph), &[0.0; 4]);
     }
 }
 
 #[test]
-fn a_script_of_a_narrow_mark_has_a_space_after_it() {
+fn a_script_of_a_narrow_mark_has_no_space_of_its_own() {
     let font = minimal_font("narrow-punctuation.ttf");
     for text in ["」", "a"] {
         let paragraph = Paragraph::from("山").superscript(text).text("山");
@@ -365,7 +368,7 @@ fn a_script_of_a_narrow_mark_has_a_space_after_it() {
         let alone = Document::from_iter([Paragraph::from(text).into()]);
         let alone = Layout::new(&alone, &font, &options(), frame).expect("a layout");
         let (start, end) = boxes_of_one(&alone);
-        assert_near(&[glyphs[2].x - script.x], &[SMALL * (end - start) + 0.25]);
+        assert_near(&[glyphs[2].x - script.x], &[SMALL * (end - start)]);
     }
 }
 
@@ -421,7 +424,106 @@ fn a_line_keeps_a_script_with_its_base() {
         };
         let start = || Paragraph::from("abcd/");
         assert_eq!(word(start().text("efghijgh")), 5);
-        assert!(word(start().superscript("efghij").text("gh")) > 5);
+        assert_eq!(word(start().superscript("efghij").text("gh")), 4);
+    }
+}
+
+#[test]
+fn a_word_is_divided_beside_a_base_with_its_scripts() {
+    let numbers = ["3", "2", "2", "2", "2", "2", "3"];
+    let paragraph = numbers.iter().fold(Paragraph::new(), |paragraph, number| {
+        paragraph.text("CH").subscript(number)
+    });
+    let text = "CH3CH2CH2CH2CH2CH2CH3";
+    for mode in MODES {
+        for length in 2..=14 {
+            let layout = lines_of(paragraph.clone(), mode, length);
+            for line in layout.lines() {
+                let start = line.range().start().offset;
+                assert!(
+                    text[start..].starts_with(['C', 'H']),
+                    "{start} in lines of {length}"
+                );
+            }
+        }
+        // A line that is too short for the base and its scripts divides them.
+        let paragraph = Paragraph::from("山").subscript("12345").text("山");
+        let layout = lines_of(paragraph, mode, 2);
+        assert!(layout.lines().all(|line| {
+            let (start, end) = along(line.rect(), mode);
+            end - start < 2.01 * EM
+        }));
+    }
+}
+
+#[test]
+fn a_word_starts_after_the_scripts_of_a_japanese_base() {
+    for mode in MODES {
+        let start_of_second = |base: &str, following: &str| {
+            let paragraph = Paragraph::from("川").text(base).superscript("ab");
+            let layout = lines_of(paragraph.text(following), mode, 3);
+            layout.line(1).expect("a line").range().start()
+        };
+        // Lines of three characters, which hold the scripts but not what follows them.
+        for following in ["abcd", "ABCDE", "(abc", "1234", "……", "abcdefghijklmnop"] {
+            let start = start_of_second("山", following);
+            assert_eq!(start, at("川山ab".len()), "{following}");
+        }
+        for following in [")山山", "/abcd", "%山山", "、山山"] {
+            let start = start_of_second("山", following);
+            assert_ne!(start, at("川山ab".len()), "{following}");
+        }
+        // A word goes on after the scripts of a letter.
+        assert_eq!(start_of_second("x", "abcd"), at("川".len()));
+    }
+}
+
+#[test]
+fn a_ruby_puts_no_spaces_between_scripts() {
+    for mode in MODES {
+        let ruby = Decoration::new().with_ruby("かかかかかかかか");
+        let paragraph =
+            Paragraph::from("山").decorated("川川", ruby.with_script_position(Superscript));
+        let boxes = boxes(&lines_of(paragraph.text("山"), mode, 20));
+        assert_near(&[boxes[2].0 - boxes[1].0], &[SMALL]);
+    }
+}
+
+#[test]
+fn a_mark_between_a_base_and_its_script_stays_with_them() {
+    // Only the breaks in a word and in the base of a ruby are left.
+    let ruby = Decoration::new().with_ruby("かかか");
+    let after_base = Paragraph::from("abcdeCH").note_mark("1", 0).subscript("3");
+    let before_base = Paragraph::new()
+        .decorated("川川（", ruby)
+        .superscript("14")
+        .note_mark("1", 0);
+    let in_script = Paragraph::from("abcdefx")
+        .superscript("1")
+        .note_mark("1", 0);
+    for mode in MODES {
+        for (paragraph, expected) in [
+            (after_base.clone().text("山"), "abcdeC".len()),
+            (before_base.clone().text("C山"), "川川".len()),
+            (
+                in_script.clone().superscript("4").text("山"),
+                "abcdef".len(),
+            ),
+        ] {
+            let whole = lines_of(paragraph.clone(), mode, 20);
+            let (_, end) = along(whole.lines().next().expect("a line").rect(), mode);
+            for step in 0..7 {
+                // The line has no room for all of the base, the scripts, and the mark.
+                let length = end - EM * (1.3 + step as f32 * 0.05);
+                let frame = match mode {
+                    HorizontalTb => Frame::page(mode, length, 9.0 * EM),
+                    VerticalRl => Frame::page(mode, 9.0 * EM, length),
+                };
+                let layout = lay_out([paragraph.clone()], frame);
+                let start = layout.line(1).expect("a line").range().start();
+                assert_eq!(start, at(expected), "{step}");
+            }
+        }
     }
 }
 
@@ -485,7 +587,7 @@ fn scripts_of_a_japanese_base_are_a_word_of_their_own() {
     assert!(is_near(glyphs[1].y, glyphs[2].y));
     assert!(glyphs[1].x < glyphs[2].x);
     let start_of_next = boxes(&layout)[3].0;
-    assert_near(&[start_of_next], &[1.0 + SMALL + 0.25]);
+    assert_near(&[start_of_next], &[1.0 + SMALL]);
     // The words beside them do not depend on them.
     let paragraph = Paragraph::from("山").superscript("ab").text("12山");
     let glyphs = orientations(paragraph);

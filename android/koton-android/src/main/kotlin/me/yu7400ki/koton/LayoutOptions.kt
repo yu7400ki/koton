@@ -20,6 +20,7 @@ enum class WritingMode {
  * @param notePlacement where the notes stand.
  * @param noteScale the font size of the notes among the body as a multiple of that of the body.
  * @param noteIndent the space before every line of the notes among the body as a multiple of the font size of the body.
+ * The default is 0 for [NotePlacement.PageEnd] and 2 for the others.
  */
 class LayoutOptions(
     val fontSize: Float,
@@ -29,7 +30,7 @@ class LayoutOptions(
     val hangingPunctuation: Boolean = true,
     val notePlacement: NotePlacement = NotePlacement.End,
     val noteScale: Float = 0.8f,
-    val noteIndent: Float = 2f
+    val noteIndent: Float = if (notePlacement == NotePlacement.PageEnd) 0f else 2f
 ) {
     private val values
         get() =
@@ -56,6 +57,13 @@ enum class NotePlacement {
 
     /** After the paragraph with the first mark of the note. The notes without a mark are after the body. */
     AfterParagraph,
+
+    /**
+     * At the end of the page with the first mark of the note, below a line: at the bottom of horizontal text, and at the
+     * left of vertical text. The lines that do not fit are on the pages that follow. The notes without a mark are after
+     * the body, and so are all in a continuous frame.
+     */
+    PageEnd,
 
     /** Nowhere in the layout. [LoadedFont.layOutNote] lays a note out alone. */
     Hidden

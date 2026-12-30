@@ -19,10 +19,12 @@ pub(in crate::layout) struct CaptionLine {
     pub(in crate::layout) spaces_after: usize,
 }
 
-/// An image that needs places together with its captions.
-#[derive(Debug, Clone, Default)]
+/// An image that needs places together with the captions that a page holds beside it.
+#[derive(Debug, Clone)]
 pub(in crate::layout) struct Figure {
     pub(in crate::layout) size: Option<Size>,
+    /// The size of the image as a part of that without captions.
+    pub(in crate::layout) scale: f32,
     /// The lines of the captions before the image.
     pub(in crate::layout) before: Vec<CaptionLine>,
     /// The lines of the captions after the image.
@@ -37,7 +39,7 @@ pub(in crate::layout) struct Figure {
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::layout) struct FigurePlaces {
     pub(in crate::layout) before: Vec<LinePlace>,
-    pub(in crate::layout) image_page: usize,
+    pub(in crate::layout) page: usize,
     pub(in crate::layout) image: Rect,
     pub(in crate::layout) after: Vec<LinePlace>,
 }
@@ -52,110 +54,96 @@ struct Side {
 
 /// The part of a figure that stands together.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Together {
+pub(in crate::layout) struct Together {
     /// The number of lines before the image.
-    before: usize,
+    pub(in crate::layout) before: usize,
     /// The number of lines after the image.
-    after: usize,
+    pub(in crate::layout) after: usize,
     /// The size of the image as a part of that without captions.
-    scale: f32,
+    pub(in crate::layout) scale: f32,
+}
+
+impl Side {
+    /// Returns the extent beside the image that all lines need.
+    fn extent(&self) -> f32 {
+        self.extents.last().copied().unwrap_or(0.0)
+    }
 }
 
 impl Places {
-    /// Takes places for an image and its captions, which stand together between equal spaces if a
-    /// page holds the captions beside an image of half the size. Otherwise, the lines that are
-    /// farther from the image are on the pages before and after it.
+    /// Takes places for an image and its captions, which stand together on a page between equal spaces.
     pub(in crate::layout) fn place_figure(&mut self, figure: &Figure) -> FigurePlaces {
-        let (along, across) = self.extent_of_image(figure.size, figure.is_last);
-        let side_before = self.side_before(&figure.before);
-        let side_after = self.side_after(&figure.after);
-        let Together {
-            before,
-            after,
-            scale,
-        } = self.lines_together(across, &side_before, &side_after);
-        let (along, across) = (along * scale, across * scale);
-        let has_captions = before + after > 0;
-        let (loose_before, near_before) = figure.before.split_at(figure.before.len() - before);
-        let (near_after, loose_after) = figure.after.split_at(after);
-
-        let mut lines_before = self.take_caption_lines(loose_before);
-        if has_captions && !loose_before.is_empty() {
-            self.end_page();
-        }
+        let Figure { before, after, .. } = figure;
+        // An image can be as large as the room for the notes of a page, and another note can follow it.
+        let is_in_notes = self.note_room.is_some();
+        let is_last = figure.is_last && !is_in_notes;
+        let (along, across) = self.extent_of_image(figure.size, is_last || is_in_notes);
+        let (along, across) = (along * figure.scale, across * figure.scale);
+        let side_before = self.side_before(before);
+        let side_after = self.side_after(after);
 
         self.take_left_after();
-        let extent = side_before.extents[before] + across + side_after.extents[after];
-        let is_before_line = !figure.is_before_image || !loose_after.is_empty();
+        let (extent_before, extent_after) = (side_before.extent(), side_after.extent());
+        let extent = extent_before + across + extent_after;
         // The space beside the first line separates it from what is before the figure.
-        let space_before = is_before_line.then(|| {
-            let first = near_before.first();
+        let space_before = (!figure.is_before_image).then(|| {
+            let first = before.first();
             first.map_or(0.0, |line| self.space_beside(line))
         });
-        let start = self.take_region(extent, space_before, figure.is_last);
-        let start = start + side_before.extents[before];
-        let image_page = self.page();
+        let start = self.take_region(extent, space_before, is_last);
+        let start = start + extent_before;
+        let page = self.page();
         let place = |line: &CaptionLine, center: f32| LinePlace {
-            page: image_page,
+            page,
             distance: center - self.metrics.annotation_band - line.metrics.character_band / 2.0,
         };
-        let centers = side_before.centers[..before].iter().rev();
-        let near_lines = near_before.iter().zip(centers);
-        lines_before.extend(near_lines.map(|(line, center)| place(line, start - center)));
-        let near_lines = near_after.iter().zip(&side_after.centers);
-        let mut lines_after: Vec<_> = near_lines
-            .map(|(line, center)| place(line, start + across + center))
-            .collect();
-
-        if let Some(last) = near_after.last() {
-            self.left_after = last.spaces_after;
-        }
-        if has_captions && !loose_after.is_empty() {
-            self.end_page();
-        }
-        lines_after.extend(self.take_caption_lines(loose_after));
-
-        FigurePlaces {
-            before: lines_before,
-            image_page,
+        let centers = side_before.centers.iter().rev();
+        let lines_before = before.iter().zip(centers);
+        let lines_after = after.iter().zip(&side_after.centers);
+        let places = FigurePlaces {
+            before: lines_before
+                .map(|(line, center)| place(line, start - center))
+                .collect(),
+            page,
             image: self.rect_of_image((along, across), start),
-            after: lines_after,
-        }
-    }
-
-    /// Takes the places of `lines` as those of other paragraphs.
-    fn take_caption_lines(&mut self, lines: &[CaptionLine]) -> Vec<LinePlace> {
-        let mut places = Vec::with_capacity(lines.len());
-        for line in lines {
-            self.left_before = line.spaces_before;
-            let distance = self.take_line(line.metrics, line.reach);
-            self.left_after = line.spaces_after;
-            places.push(LinePlace {
-                page: self.page(),
-                distance,
-            });
+            after: lines_after
+                .map(|(line, center)| place(line, start + across + center))
+                .collect(),
+        };
+        if let Some(last) = after.last() {
+            self.left_after = last.spaces_after;
         }
         places
     }
 
-    /// Returns the lines that a page holds beside an image with the extent `across`.
+    /// Returns the lines of the captions `before` and `after` an image of `size` that a page holds beside
+    /// it. The image is not less than half as large as without them. The other lines are on the pages
+    /// before and after it.
     ///
     /// The lines after the image are the first to leave it, and those that are farther from it leave
     /// it before the others.
-    fn lines_together(&self, across: f32, before: &Side, after: &Side) -> Together {
-        let (count_before, count_after) = (before.centers.len(), after.centers.len());
+    pub(in crate::layout) fn lines_together(
+        &self,
+        size: Option<Size>,
+        before: &[CaptionLine],
+        after: &[CaptionLine],
+    ) -> Together {
+        let (count_before, count_after) = (before.len(), after.len());
         let whole = |scale| Together {
             before: count_before,
             after: count_after,
             scale,
         };
-        let Some(per_page) = self.per_page else {
+        let Some(per_page) = self.places_of_page() else {
             return whole(1.0);
         };
         if count_before + count_after == 0 {
             return whole(1.0);
         }
-        let page = self.region_end(per_page, false);
+        let is_last = self.note_room.is_some();
+        let (_, across) = self.extent_of_image(size, is_last);
+        let (before, after) = (self.side_before(before), self.side_after(after));
+        let page = self.region_end(per_page, is_last);
         let room = |lines_before: usize, lines_after: usize| {
             page - before.extents[lines_before] - after.extents[lines_after]
         };

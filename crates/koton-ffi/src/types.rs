@@ -48,6 +48,7 @@ pub enum FfiLineAdjustment {
 pub enum FfiNotePlacement {
     End,
     AfterParagraph,
+    PageEnd,
     Hidden,
 }
 
@@ -136,6 +137,7 @@ pub struct FfiParagraphFormat {
     pub first_indent: f32,
     pub rest_indent: f32,
     pub alignment: Option<FfiAlignment>,
+    pub is_cut_in: bool,
     pub lines_before: u32,
     pub lines_after: u32,
 }
@@ -154,6 +156,7 @@ pub struct FfiRun {
     pub font: Option<String>,
     pub scale: f32,
     pub script_position: Option<FfiScriptPosition>,
+    pub is_warichu: bool,
     /// Empty without a ruby. One part stands beside all characters of the run together.
     pub ruby: Vec<FfiRubyPart>,
     pub emphasis: Option<FfiEmphasis>,
@@ -272,6 +275,7 @@ pub enum FfiRole {
     Emphasis,
     Underline,
     NoteMark,
+    NoteSeparator,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -392,6 +396,15 @@ impl From<koton::FontError> for FfiError {
     }
 }
 
+/// Returns the message for the `value` of a parameter, which has its `name` in Kotlin there.
+fn invalid_value(name: &str, value: f32) -> String {
+    let mut words = name.split('_');
+    let first = words.next().unwrap_or_default();
+    let others = words.map(|word| word[..1].to_uppercase() + &word[1..]);
+    let name: String = std::iter::once(first.to_owned()).chain(others).collect();
+    format!("`{name}` cannot be {value}")
+}
+
 impl FfiError {
     /// Returns the error of a layout of `document`.
     pub(crate) fn of_layout(error: LayoutError, document: &Document) -> Self {
@@ -401,7 +414,7 @@ impl FfiError {
                 name,
                 value,
             } => Self::InvalidDocument {
-                detail: format!("`{name}` cannot be {value}"),
+                detail: invalid_value(name, value),
                 position: Utf16Cursor::new(document).position(position),
             },
             LayoutError::UnknownFontName { position, name } => Self::UnknownFontName {
@@ -409,6 +422,9 @@ impl FfiError {
                 position: Utf16Cursor::new(document).position(position),
             },
             LayoutError::TooLarge => Self::TooLarge,
+            LayoutError::InvalidOption { name, value } => Self::InvalidOption {
+                detail: invalid_value(name, value),
+            },
             _ => Self::InvalidOption {
                 detail: error.to_string(),
             },
@@ -434,6 +450,7 @@ impl From<FfiNotePlacement> for NotePlacement {
         match placement {
             FfiNotePlacement::End => Self::End,
             FfiNotePlacement::AfterParagraph => Self::AfterParagraph,
+            FfiNotePlacement::PageEnd => Self::PageEnd,
             FfiNotePlacement::Hidden => Self::Hidden,
         }
     }
@@ -506,6 +523,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
             first_indent,
             rest_indent,
             alignment,
+            is_cut_in,
             lines_before,
             lines_after,
         } = format;
@@ -521,6 +539,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
         format.line_height_ratio = line_height_ratio;
         format.line_span = line_span;
         format.alignment = alignment.map(TextAlignment::from);
+        format.is_cut_in = is_cut_in;
         format
     }
 }
@@ -658,6 +677,7 @@ impl From<&FfiRun> for Decoration {
             font,
             scale,
             script_position,
+            is_warichu,
             ruby,
             emphasis,
             underline,
@@ -668,6 +688,7 @@ impl From<&FfiRun> for Decoration {
         let mut decoration = Self::new().with_scale(*scale).with_ruby_parts(parts);
         decoration.font = font.as_deref().map(Arc::from);
         decoration.script_position = script_position.map(ScriptPosition::from);
+        decoration.is_warichu = *is_warichu;
         decoration.emphasis = emphasis.map(Emphasis::from);
         decoration.underline = underline.map(Underline::from);
         decoration.orientation = orientation.map(TextOrientation::from);
@@ -718,6 +739,7 @@ impl From<Role> for FfiRole {
             Role::Emphasis => Self::Emphasis,
             Role::Underline => Self::Underline,
             Role::NoteMark => Self::NoteMark,
+            Role::NoteSeparator => Self::NoteSeparator,
             _ => Self::Body,
         }
     }

@@ -1,6 +1,7 @@
 //! Tests of the public interface with the documents and the fonts of `fixtures`.
 
 mod captions;
+mod cut_in;
 mod fixtures;
 mod font_sets;
 mod fonts;
@@ -11,6 +12,7 @@ mod images_in_text;
 mod invariants;
 mod note_marks;
 mod notes;
+mod page_notes;
 mod places;
 mod random;
 mod recorded;
@@ -21,3 +23,4 @@ mod sizes;
 mod spans;
 mod support;
 mod underlines;
+mod warichu;

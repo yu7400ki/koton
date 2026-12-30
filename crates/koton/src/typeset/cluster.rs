@@ -18,7 +18,9 @@ use super::script::ShapingScript;
 use super::script_position::{Base, ScriptGroup, group_at, script_groups, with_letters};
 use super::sized_image::SizedImage;
 use super::spacing::{Gap, Spacing, gap_between};
+use super::stand_in::STAND_IN;
 use super::style::TextStyle;
+use super::warichu::Warichu;
 use super::word::{Orientation, OrientedPart, character_in_word, oriented_parts};
 use crate::document::{
     Decoration, Emphasis, Image, ImageInText, NoteMark, Paragraph, ScriptPosition, TextOrientation,
@@ -41,8 +43,10 @@ pub(super) struct Cluster {
     pub(super) has_own_space: bool,
     /// Whether the cluster is the symbol of a unit and follows its number.
     pub(super) is_unit_of_number: bool,
+    /// Whether the cluster is a bracket around the two rows of a note.
+    pub(super) encloses_rows: bool,
     /// Whether the cluster and the text before it are a character and its superscript or subscript, or
-    /// parts of these. No space is between them.
+    /// parts of these. No space is between them. A mark of a note between them is joined as well.
     pub(super) is_joined: bool,
     pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
@@ -63,6 +67,8 @@ pub(super) enum ClusterKind {
     NoteMark(usize),
     /// The image with this index in [`ClusteredParagraph::images`].
     Image(usize),
+    /// The note with this index in [`ClusteredParagraph::warichu`].
+    Warichu(usize),
 }
 
 /// A glyph and its place from the start of the extent of its cluster.
@@ -101,8 +107,11 @@ pub(super) struct ClusteredParagraph {
     /// What draws the dashes of each font and size.
     pub(super) dashes: Vec<DashGlyphs>,
     pub(super) images: Vec<SizedImage>,
+    /// The notes in two small lines in the order of the text.
+    pub(super) warichu: Vec<Warichu>,
     /// The start of the text that follows a heading on the same line.
     pub(super) heading_end: Option<usize>,
+    pub(super) font_size: f32,
     pub(super) body_size: f32,
     pub(super) mode: WritingMode,
 }
@@ -115,7 +124,8 @@ impl Cluster {
             ClusterKind::Plain
             | ClusterKind::Dash(_)
             | ClusterKind::UprightGroup
-            | ClusterKind::Image(_) => None,
+            | ClusterKind::Image(_)
+            | ClusterKind::Warichu(_) => None,
         }
     }
 
@@ -130,12 +140,41 @@ impl Cluster {
             class: self.class,
             has_own_space: self.has_own_space,
             is_unit_of_number: self.is_unit_of_number,
+            encloses_rows: self.encloses_rows,
             font_size: self.font_size,
         }
     }
 }
 
 impl ClusteredParagraph {
+    /// Changes the offsets in the text to those that `offset_of` returns, and the indexes of the marks to
+    /// those that `mark_of` returns.
+    pub(super) fn move_offsets(
+        &mut self,
+        offset_of: impl Fn(usize) -> usize,
+        mark_of: impl Fn(usize) -> usize,
+    ) {
+        for cluster in &mut self.clusters {
+            cluster.start = offset_of(cluster.start);
+            cluster.end = offset_of(cluster.end);
+            if let ClusterKind::NoteMark(mark) = &mut cluster.kind {
+                // The glyphs stand for the text of the mark.
+                *mark = mark_of(*mark);
+                continue;
+            }
+            for glyph in &mut self.glyphs[cluster.glyphs.clone()] {
+                glyph.text = offset_of(glyph.text.start)..offset_of(glyph.text.end);
+            }
+        }
+        for start in &mut self.character_starts {
+            *start = offset_of(*start);
+        }
+        for (offset, _) in &mut self.missing_characters {
+            *offset = offset_of(*offset);
+        }
+        self.heading_end = self.heading_end.map(offset_of);
+    }
+
     /// Shrinks the images that are longer than `length`.
     pub(super) fn shrink_images(&mut self, length: f32) {
         for cluster in &mut self.clusters {
@@ -189,6 +228,8 @@ enum Setting {
     Dash,
     /// The image with this index in those of the paragraph.
     Image(usize),
+    /// The note with this index.
+    Warichu(usize),
 }
 
 /// A part of the text that becomes a cluster unless a ligature joins it with others.
@@ -222,7 +263,7 @@ impl Piece {
             Setting::Dash => CharacterClass::Inseparable,
             _ if is_western_dash => CharacterClass::WesternMark,
             Setting::Group | Setting::Upright => classify_upright(first, before, after),
-            Setting::Horizontal | Setting::Sideways | Setting::Image(_) => {
+            Setting::Horizontal | Setting::Sideways | Setting::Image(_) | Setting::Warichu(_) => {
                 classify(first, before, after, mode)
             }
         };
@@ -420,6 +461,15 @@ fn split_pieces(
         let start = image.bytes.start;
         if let Ok(piece) = pieces.binary_search_by_key(&start, |piece| piece.start) {
             pieces[piece].setting = Setting::Image(index);
+        }
+    }
+    let notes = paragraph.runs().iter().filter(|run| {
+        run.decoration.is_warichu && &paragraph.as_str()[run.bytes.clone()] == STAND_IN
+    });
+    for (index, note) in notes.enumerate() {
+        let start = note.bytes.start;
+        if let Ok(piece) = pieces.binary_search_by_key(&start, |piece| piece.start) {
+            pieces[piece].setting = Setting::Warichu(index);
         }
     }
     pieces
@@ -641,6 +691,7 @@ impl<'a> ClusterBuilder<'a> {
             extent,
             has_own_space,
             is_unit_of_number: is_unit_of_number(piece.before, piece.first),
+            encloses_rows: false,
             is_joined: false,
             glyphs: first_glyph..self.glyphs.len(),
             kind,
@@ -700,21 +751,24 @@ impl<'a> ClusterBuilder<'a> {
         );
     }
 
-    /// Adds the clusters of `pieces`, which are a run, with `images` in the place of some of them.
+    /// Adds the clusters of `pieces`, which are a run, with `images` and notes in the place of some of
+    /// them.
     fn push_run(&mut self, mut pieces: &mut [Piece], images: &[ImageInText]) {
-        let image_of = |piece: &Piece| match piece.setting {
-            Setting::Image(index) => Some(index),
-            _ => None,
-        };
-        while let Some((place, image)) = pieces
-            .iter()
-            .enumerate()
-            .find_map(|(place, piece)| Some((place, image_of(piece)?)))
-        {
-            let (before, from_image) = pieces.split_at_mut(place);
+        let is_stand_in =
+            |piece: &Piece| matches!(piece.setting, Setting::Image(_) | Setting::Warichu(_));
+        while let Some(place) = pieces.iter().position(is_stand_in) {
+            let (before, from_stand_in) = pieces.split_at_mut(place);
             self.push_pieces(before);
-            let (of_image, after) = from_image.split_at_mut(1);
-            self.push_image(&of_image[0], &images[image].image);
+            let (stand_in, after) = from_stand_in.split_at_mut(1);
+            let stand_in = &stand_in[0];
+            match stand_in.setting {
+                Setting::Image(image) => self.push_image(stand_in, &images[image].image),
+                Setting::Warichu(note) => {
+                    let kind = ClusterKind::Warichu(note);
+                    self.push(stand_in, kind, 0.0, false, std::iter::empty());
+                }
+                _ => {}
+            }
             pieces = after;
         }
         self.push_pieces(pieces);
@@ -752,7 +806,7 @@ impl<'a> ClusterBuilder<'a> {
             image.shift(style.mode, (dx, dy));
         }
         for cluster in &mut self.clusters[first_cluster..] {
-            cluster.class = CharacterClass::Western;
+            cluster.class = group.class();
             cluster.font_size = base.font_size;
             cluster.has_own_space = false;
             cluster.is_joined = group.joins(cluster.start);
@@ -938,6 +992,13 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         }
         let end_cluster = builder.clusters.len();
         let run_clusters = &mut builder.clusters[first_cluster..];
+        if run.decoration.is_warichu {
+            // The spaces outside the brackets of a note are those beside an ideograph.
+            for cluster in run_clusters.iter_mut() {
+                cluster.class = CharacterClass::Ideograph;
+                cluster.encloses_rows = !matches!(cluster.kind, ClusterKind::Warichu(_));
+            }
+        }
         if run.decoration.underline.is_some() {
             for cluster in run_clusters.iter_mut() {
                 cluster.has_underline = true;
@@ -993,11 +1054,23 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         builder.push_note_mark(index, mark, first_style);
     }
     let mut clusters = builder.clusters;
+    let is_mark = |cluster: &Cluster| cluster.note_mark().is_some();
     for group in groups.iter().filter(|group| group.base == Base::Next) {
         let base = clusters.partition_point(|cluster| cluster.start < group.bytes.end);
-        // A mark between them already has no space after it.
-        if let Some(base) = clusters.get_mut(base) {
+        if let Some(base) = clusters[base..]
+            .iter_mut()
+            .find(|cluster| !is_mark(cluster))
+        {
             base.is_joined = true;
+        }
+    }
+    if !groups.is_empty() {
+        let mut is_before_joined = false;
+        for cluster in clusters.iter_mut().rev() {
+            if is_mark(cluster) {
+                cluster.is_joined = is_before_joined;
+            }
+            is_before_joined = cluster.is_joined;
         }
     }
     let heading_end = paragraph.run_in_heading_end();
@@ -1050,7 +1123,9 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         missing_characters,
         dashes: builder.dashes,
         images: builder.images,
+        warichu: Vec::new(),
         heading_end,
+        font_size: style.font_size,
         body_size: style.sizes.body,
         mode: style.mode,
     }

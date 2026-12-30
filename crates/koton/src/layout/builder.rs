@@ -1,19 +1,24 @@
 //! The assembly of a layout from its blocks.
 
-use super::places::{CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places};
+use super::blocks::{
+    BlockPlaces, BlockToPlace, ComposedNotes, FigureToPlace, ParagraphToPlace, SidesAlong,
+    share_page,
+};
+use super::page_notes::{PageNotes, Unit, units};
+use super::places::{FigurePlaces, LinePlace, Places};
 use super::reading_order::ReadingOrder;
 use super::strands::StrandsBuilder;
 use super::{
     ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter, PlacedCharacter,
-    PlacedLine,
+    PlacedLine, RowOnLine,
 };
-use crate::document::{Document, Image, NoteMark, ParagraphFormat};
-use crate::drawing::{Role, Shape};
+use crate::document::{Document, Image};
+use crate::drawing::{Role, Shape, ShapeKind};
 use crate::font::Font;
 use crate::geometry::Rect;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics, WritingMode};
 use crate::position::TextPosition;
-use crate::typeset::{ComposedParagraph, LineReach};
+use crate::typeset::{LineReach, LineRow};
 
 /// The greatest number of bytes, lines, or glyphs of a layout.
 ///
@@ -28,164 +33,16 @@ pub(super) fn check_count(count: usize, limit: usize) -> Result<(), LayoutError>
     }
 }
 
-/// A composed paragraph.
-pub(super) struct ParagraphToPlace<'a> {
-    pub(super) start: TextPosition,
-    pub(super) note_marks: &'a [NoteMark],
-    pub(super) composed: ComposedParagraph,
-    pub(super) format: ParagraphFormat,
-    pub(super) metrics: Metrics,
-    pub(super) is_heading: bool,
-}
-
-/// An image with its captions.
-pub(super) struct FigureToPlace<'a> {
-    /// The position of the image.
-    pub(super) position: TextPosition,
-    pub(super) image: &'a Image,
-    pub(super) captions_before: Vec<ParagraphToPlace<'a>>,
-    pub(super) captions_after: Vec<ParagraphToPlace<'a>>,
-    /// Whether another image follows directly.
-    pub(super) is_before_image: bool,
-    /// Whether neither a line nor an image follows.
-    pub(super) is_last: bool,
-}
-
-/// A part of a document that needs a place.
-pub(super) enum BlockToPlace<'a> {
-    Paragraph(ParagraphToPlace<'a>),
-    Figure(FigureToPlace<'a>),
-    /// The number of places for lines of the body to leave empty, as far as the page has them.
-    EmptyLines(usize),
-}
-
-impl BlockToPlace<'_> {
-    fn is_heading(&self) -> bool {
-        matches!(self, Self::Paragraph(paragraph) if paragraph.is_heading)
-    }
-
-    /// Returns whether the block has the text or the image that the headings before it belong to.
-    fn has_content(&self) -> bool {
-        match self {
-            Self::Paragraph(paragraph) => {
-                !paragraph.is_heading && paragraph.composed.lines.iter().any(|line| line.has_text)
-            }
-            Self::Figure(_) => true,
-            Self::EmptyLines(_) => false,
-        }
-    }
-
-    /// Takes the places of the block. Returns the first and the last page of the part of it that shares
-    /// a page with the headings before it, which is all of a heading.
-    fn take_places(&self, places: &mut Places) -> (usize, usize) {
-        match self {
-            Self::Paragraph(paragraph) => {
-                let lines = &paragraph.composed.lines;
-                let taken = paragraph.take_places(places);
-                let first_with_text = lines.iter().position(|line| line.has_text);
-                let last = first_with_text
-                    .filter(|_| !paragraph.is_heading)
-                    .and_then(|index| taken.get(index))
-                    .or(taken.last());
-                let page =
-                    |place: Option<&LinePlace>| place.map_or(places.page(), |place| place.page);
-                (page(taken.first()), page(last))
-            }
-            Self::Figure(figure) => {
-                let places = figure.take_places(places);
-                let page = |place: &LinePlace| place.page;
-                let captions = figure.captions_before.iter();
-                let mut lines = captions.flat_map(|caption| &caption.composed.lines);
-                let first_with_text = lines.position(|line| line.has_text);
-                let first_with_text = first_with_text.and_then(|index| places.before.get(index));
-                (
-                    places.before.first().map_or(places.image_page, page),
-                    first_with_text.map_or(places.image_page, page),
-                )
-            }
-            Self::EmptyLines(count) => {
-                places.leave_empty(*count);
-                (places.page(), places.page())
-            }
-        }
-    }
-}
-
-impl<'a> BlockToPlace<'a> {
-    /// Returns the last paragraph if the block ends with one.
-    fn last_paragraph(&mut self) -> Option<&mut ParagraphToPlace<'a>> {
-        match self {
-            Self::Paragraph(paragraph) => Some(paragraph),
-            Self::Figure(figure) => figure.captions_after.last_mut(),
-            Self::EmptyLines(_) => None,
-        }
-    }
-
-    /// Removes the empty lines after the block.
-    pub(super) fn remove_space_after(&mut self) {
-        if let Some(paragraph) = self.last_paragraph() {
-            paragraph.format.lines_after = 0;
-        }
-    }
-}
-
-impl FigureToPlace<'_> {
-    fn take_places(&self, places: &mut Places) -> FigurePlaces {
-        let lines_of = |captions: &[ParagraphToPlace<'_>]| {
-            let lines = captions.iter().flat_map(ParagraphToPlace::caption_lines);
-            lines.collect()
-        };
-        places.place_figure(&Figure {
-            size: self.image.size,
-            before: lines_of(&self.captions_before),
-            after: lines_of(&self.captions_after),
-            is_before_image: self.is_before_image,
-            is_last: self.is_last,
-        })
-    }
-}
-
-impl ParagraphToPlace<'_> {
-    fn take_places(&self, places: &mut Places) -> Vec<LinePlace> {
-        let lines = self.composed.lines.iter().map(|line| LineToPlace {
-            reach: line.reach,
-            is_continued: line.is_continued,
-        });
-        places.place_paragraph(&self.format, self.metrics, lines)
-    }
-
-    fn caption_lines(&self) -> impl Iterator<Item = CaptionLine> {
-        let lines = &self.composed.lines;
-        let spaces = |is_there: bool, count: u32| if is_there { count as usize } else { 0 };
-        lines
-            .iter()
-            .enumerate()
-            .map(move |(index, line)| CaptionLine {
-                metrics: self.metrics,
-                reach: line.reach,
-                spaces_before: spaces(index == 0, self.format.lines_before),
-                spaces_after: spaces(index + 1 == lines.len(), self.format.lines_after),
-            })
-    }
-}
-
-/// Returns whether `blocks` start on one page of `places`, and whether the headings among them end on
-/// it as well.
-fn share_page(blocks: &[BlockToPlace<'_>], mut places: Places) -> bool {
-    let mut page = None;
-    blocks.iter().all(|block| {
-        let (first, last) = block.take_places(&mut places);
-        let page = *page.get_or_insert(first);
-        (first, last) == (page, page)
-    })
-}
-
 /// Puts the lines and the images of a document in their places.
 pub(super) struct LayoutBuilder<'a> {
     frame: Frame,
     metrics: Metrics,
     room: LineRoom,
+    /// The places of a page without a line.
+    empty_page: Places,
     places: Places,
+    /// The notes at the ends of the pages, unless the document has none.
+    page_notes: Option<PageNotes<'a>>,
     strands: StrandsBuilder,
     shapes: Vec<Shape>,
     lines: Vec<PlacedLine>,
@@ -193,6 +50,7 @@ pub(super) struct LayoutBuilder<'a> {
     characters: Vec<PlacedCharacter>,
     images: Vec<ImageOnLine>,
     note_marks: Vec<MarkOnLine>,
+    rows: Vec<RowOnLine>,
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
     /// A heading and the blocks after it, up to the one whose page it shares.
@@ -200,12 +58,22 @@ pub(super) struct LayoutBuilder<'a> {
 }
 
 impl<'a> LayoutBuilder<'a> {
-    pub(super) fn new(frame: Frame, metrics: Metrics, room: LineRoom) -> Self {
+    /// Returns a builder for a layout in `frame`. `page_note_size` is the font size of the notes that
+    /// stand at the ends of the pages, if there are any.
+    pub(super) fn new(
+        frame: Frame,
+        metrics: Metrics,
+        room: LineRoom,
+        page_note_size: Option<f32>,
+    ) -> Self {
+        let places = Places::new(frame, metrics, room.length);
         Self {
+            page_notes: page_note_size.and_then(|size| PageNotes::new(&places, size)),
+            empty_page: places.clone(),
             frame,
             metrics,
             room,
-            places: Places::new(frame, metrics, room.length),
+            places,
             strands: StrandsBuilder::default(),
             shapes: Vec::new(),
             lines: Vec::new(),
@@ -213,6 +81,7 @@ impl<'a> LayoutBuilder<'a> {
             characters: Vec::new(),
             images: Vec::new(),
             note_marks: Vec::new(),
+            rows: Vec::new(),
             annotation_text: String::new(),
             missing_characters: Vec::new(),
             held: Vec::new(),
@@ -227,6 +96,12 @@ impl<'a> LayoutBuilder<'a> {
             .max(self.strands.glyph_count())
     }
 
+    /// Returns the places of a page without a line, those for its notes if `is_for_notes`.
+    pub(super) fn empty_places(&self, is_for_notes: bool) -> &Places {
+        let page_notes = self.page_notes.as_ref().filter(|_| is_for_notes);
+        page_notes.map_or(&self.empty_page, PageNotes::empty_places)
+    }
+
     /// Notes that the next line is on `page`.
     fn enter_page(&mut self, page: usize) {
         if page == self.page_starts.len() {
@@ -236,10 +111,31 @@ impl<'a> LayoutBuilder<'a> {
 
     /// Adds `block` after those before it. A heading and what follows it wait for the text or the image
     /// that the heading belongs to.
-    pub(super) fn push(&mut self, block: BlockToPlace<'a>) {
-        let waits = !self.held.is_empty() || (block.is_heading());
+    pub(super) fn push(&mut self, mut block: BlockToPlace<'a>) {
+        self.take_annotations(&mut block);
+        match block {
+            BlockToPlace::Figure(_) | BlockToPlace::CutIn(_) => {
+                for part in block.into_parts(&self.places) {
+                    self.push_part(part);
+                }
+            }
+            block => self.push_part(block),
+        }
+    }
+
+    /// Takes the texts of the annotations of `block`.
+    fn take_annotations(&mut self, block: &mut BlockToPlace<'a>) {
+        for paragraph in block.paragraphs_mut() {
+            paragraph.annotation_start = self.annotation_text.len();
+            let text = std::mem::take(&mut paragraph.annotation_text);
+            self.annotation_text.push_str(&text);
+        }
+    }
+
+    fn push_part(&mut self, block: BlockToPlace<'a>) {
+        let waits = !self.held.is_empty() || block.is_heading();
         if !waits {
-            self.place(block);
+            self.place_blocks(vec![block]);
             return;
         }
         let has_content = block.has_content();
@@ -257,7 +153,12 @@ impl<'a> LayoutBuilder<'a> {
     /// Places the blocks that wait. `has_content` states whether the last one has the text or the image
     /// that the headings belong to.
     fn place_held(&mut self, has_content: bool) {
-        let mut held = std::mem::take(&mut self.held).into_iter();
+        let held = std::mem::take(&mut self.held);
+        if self.page_notes.is_some() {
+            self.place_blocks(held);
+            return;
+        }
+        let mut held = held.into_iter();
         while let Some(first) = held.as_slice().first() {
             let count = if first.is_heading() {
                 self.find_page_of_heading(held.as_slice(), has_content)
@@ -291,35 +192,156 @@ impl<'a> LayoutBuilder<'a> {
         1
     }
 
+    /// Places `blocks`, of which only the last one can have what the headings among them belong to.
+    fn place_blocks(&mut self, blocks: Vec<BlockToPlace<'a>>) {
+        let Some(mut page_notes) = self.page_notes.take() else {
+            for block in blocks {
+                self.place(block);
+            }
+            return;
+        };
+        let units = units(blocks, |blocks| {
+            let mut places = self.empty_page.clone();
+            blocks.iter().all(|block| {
+                block.take_places(&mut places);
+                places.page_count() <= 1
+            })
+        });
+        for unit in units {
+            self.place_unit(unit, &mut page_notes);
+        }
+        self.page_notes = Some(page_notes);
+    }
+
+    /// Places `unit` on a page with room for its notes, and as many of them as fit.
+    fn place_unit(&mut self, mut unit: Unit<'a>, page_notes: &mut PageNotes<'a>) {
+        match unit.as_slice() {
+            [BlockToPlace::EmptyLines(count)] => {
+                self.places.leave_empty(*count);
+                return;
+            }
+            [BlockToPlace::PageEnd] => {
+                self.turn_page(page_notes);
+                return;
+            }
+            _ => {}
+        }
+        let notes = self.notes_of(&mut unit, page_notes);
+        while !self.has_room_for(&unit, &notes, page_notes) {
+            self.turn_page(page_notes);
+        }
+        for block in unit {
+            self.place(block);
+        }
+        page_notes.push(notes);
+        page_notes.place_waiting(&self.places);
+    }
+
+    /// Returns whether to place `unit`, which has the marks of `notes`, on the current page. A page
+    /// without anything takes any unit.
+    fn has_room_for(
+        &self,
+        unit: &[BlockToPlace<'a>],
+        notes: &[Vec<Unit<'a>>],
+        page_notes: &PageNotes<'a>,
+    ) -> bool {
+        if page_notes.has_waiting() {
+            return false;
+        }
+        let is_first = !self.places.has_content();
+        if is_first && page_notes.is_page_empty() {
+            return true;
+        }
+        let page_count = self.places.page_count() + usize::from(is_first);
+        let mut places = self.places.clone();
+        let stays = unit.iter().all(|block| {
+            block.take_places(&mut places);
+            places.page_count() <= page_count
+        });
+        stays && page_notes.has_room_for(&places, notes, is_first)
+    }
+
+    /// Takes the notes of the marks in `unit`, each of them divided into units.
+    fn notes_of(&mut self, unit: &mut Unit<'a>, page_notes: &PageNotes<'a>) -> Vec<Vec<Unit<'a>>> {
+        let paragraphs = unit.iter_mut().flat_map(BlockToPlace::paragraphs_mut);
+        let notes: Vec<_> = paragraphs
+            .flat_map(|paragraph| std::mem::take(&mut paragraph.page_notes))
+            .collect();
+        let units_of = |notes: ComposedNotes<'a>| {
+            let mut units = Vec::new();
+            for mut blocks in notes.notes {
+                blocks
+                    .iter_mut()
+                    .for_each(|block| self.take_annotations(block));
+                let empty = page_notes.empty_places();
+                let parts = blocks.into_iter().flat_map(|block| block.into_parts(empty));
+                units.extend(page_notes.units(parts.collect(), &self.empty_page));
+            }
+            units
+        };
+        notes.into_iter().map(units_of).collect()
+    }
+
+    /// Ends the page, and starts the next one with the notes that wait.
+    fn turn_page(&mut self, page_notes: &mut PageNotes<'a>) {
+        self.end_page_with(page_notes, false);
+        page_notes.place_waiting(&self.places);
+    }
+
+    /// Ends the page after adding its notes. `is_before_break` states whether a page break or the end of
+    /// the document follows it.
+    fn end_page_with(&mut self, page_notes: &mut PageNotes<'a>, is_before_break: bool) {
+        if let Some(notes) = page_notes.take_page(&self.places, is_before_break) {
+            let page = self.places.page_of_notes();
+            self.shapes.push(Shape {
+                kind: ShapeKind::Rectangle,
+                role: Role::NoteSeparator,
+                line: self.lines.len(),
+                rect: notes.separator,
+            });
+            for (block, places) in notes.blocks {
+                let mode = self.frame.writing_mode();
+                self.add(block, places.moved(page, notes.shift, mode));
+            }
+        }
+        self.places.end_page();
+    }
+
     fn place(&mut self, block: BlockToPlace<'a>) {
-        match block {
-            BlockToPlace::Paragraph(paragraph) => {
-                let places = paragraph.take_places(&mut self.places);
+        let places = block.take_places(&mut self.places);
+        self.add(block, places);
+    }
+
+    /// Adds `block`, which has `places`.
+    fn add(&mut self, block: BlockToPlace<'a>, places: BlockPlaces) {
+        match (block, places) {
+            (BlockToPlace::Paragraph(paragraph), BlockPlaces::Lines(places)) => {
                 self.add_paragraph(paragraph, places);
             }
-            BlockToPlace::Figure(figure) => self.place_figure(figure),
-            BlockToPlace::EmptyLines(count) => self.places.leave_empty(count),
+            (BlockToPlace::Figure(figure), BlockPlaces::Figure(places)) => {
+                self.add_figure(figure, places);
+            }
+            (BlockToPlace::CutIn(cut_in), BlockPlaces::CutIn(places)) => {
+                self.add_paragraph(cut_in.heading, places.heading);
+                self.add_paragraphs(cut_in.beside, places.beside);
+            }
+            // Empty lines have nothing to add.
+            _ => {}
         }
     }
 
-    fn place_figure(&mut self, figure: FigureToPlace<'a>) {
-        let places = figure.take_places(&mut self.places);
-        self.add_captions(figure.captions_before, places.before);
-        self.add_image(
-            figure.position,
-            figure.image,
-            places.image_page,
-            places.image,
-        );
-        self.add_captions(figure.captions_after, places.after);
+    fn add_figure(&mut self, figure: FigureToPlace<'a>, places: FigurePlaces) {
+        self.add_paragraphs(figure.captions_before, places.before);
+        self.add_image(figure.position, figure.image, places.page, places.image);
+        self.add_paragraphs(figure.captions_after, places.after);
     }
 
-    /// Adds `captions`, whose lines have `places`.
-    fn add_captions(&mut self, captions: Vec<ParagraphToPlace<'a>>, places: Vec<LinePlace>) {
+    /// Adds `paragraphs`, whose lines have `places`.
+    fn add_paragraphs(&mut self, paragraphs: Vec<ParagraphToPlace<'a>>, places: Vec<LinePlace>) {
         let mut places = places.into_iter();
-        for caption in captions {
-            let count = caption.composed.lines.len();
-            self.add_paragraph(caption, places.by_ref().take(count));
+        for paragraph in paragraphs {
+            let count = paragraph.lines().len();
+            self.add_paragraph(paragraph, places.by_ref().take(count));
         }
     }
 
@@ -332,23 +354,25 @@ impl<'a> LayoutBuilder<'a> {
         let ParagraphToPlace {
             start,
             note_marks,
-            composed: paragraph,
+            lines,
+            annotation_start,
+            missing_characters,
             metrics,
+            sides,
             ..
         } = paragraph;
-        let missing = paragraph.missing_characters.into_iter();
-        self.missing_characters
-            .extend(missing.map(|(offset, character)| MissingCharacter {
-                character,
-                position: start.with_offset(offset),
-            }));
-        for (line, LinePlace { page, distance }) in paragraph.lines.into_iter().zip(places) {
+        let missing = missing_characters.map(|(offset, character)| MissingCharacter {
+            character,
+            position: start.with_offset(offset),
+        });
+        self.missing_characters.extend(missing);
+        for (line, LinePlace { page, distance }) in lines.zip(places) {
             self.enter_page(page);
             let origin = self
                 .frame
                 .line_origin(&self.metrics, &metrics, distance, line.start);
             self.strands
-                .push_line(origin, &line.glyphs, self.annotation_text.len());
+                .push_line(origin, &line.glyphs, annotation_start);
             let shapes = line.shapes.iter().map(|shape| Shape {
                 kind: shape.kind,
                 role: shape.role,
@@ -369,11 +393,25 @@ impl<'a> LayoutBuilder<'a> {
                 start: line.start + character.start,
             });
             self.characters.extend(characters);
+            let across = self.sides_across(&metrics, distance, origin, line.reach);
+            let first_row = self.rows.len();
+            let rows = line.rows.iter().map(|row| RowOnLine {
+                line: self.lines.len(),
+                characters: first_character + row.characters.start
+                    ..first_character + row.characters.end,
+                end: line.start + row.end,
+                area_end: line.start + row.area_end,
+                across: self.sides_of_row(across, row),
+            });
+            let rows: Vec<RowOnLine> = rows.collect();
+            self.rows.extend(rows);
+            let rows = &self.rows[first_row..];
             let marks = line.note_marks.iter().map(|mark| MarkOnLine {
                 line: self.lines.len(),
                 mark: note_marks[mark.mark].clone(),
                 start: line.start + mark.start,
                 end: line.start + mark.end,
+                across: mark.row.map_or(across, |row| rows[row].across),
             });
             self.note_marks.extend(marks);
             self.lines.push(PlacedLine {
@@ -382,12 +420,12 @@ impl<'a> LayoutBuilder<'a> {
                 rect: Rect::from_sides(
                     self.frame.writing_mode(),
                     (line.start, line.start + line.extent),
-                    self.sides_across(&metrics, distance, origin, line.reach),
+                    across,
                 ),
                 characters: first_character..self.characters.len(),
+                sides,
             });
         }
-        self.annotation_text.push_str(&paragraph.annotation_text);
     }
 
     /// Adds the image at `position`, which is at `rect` on `page`.
@@ -405,16 +443,26 @@ impl<'a> LayoutBuilder<'a> {
             start: position,
             rect,
             characters: self.characters.len()..self.characters.len(),
+            sides: SidesAlong::WHOLE,
         });
     }
 
+    /// Ends the page, and the pages that the notes before its end need.
     pub(super) fn end_page(&mut self) {
+        if let Some(mut page_notes) = self.page_notes.take() {
+            while page_notes.has_waiting() {
+                self.turn_page(&mut page_notes);
+            }
+            self.end_page_with(&mut page_notes, true);
+            self.page_notes = Some(page_notes);
+        }
         self.places.end_page();
     }
 
     pub(super) fn finish(
         mut self,
         document: &Document,
+        note_alone: Option<usize>,
         fonts: Vec<Font>,
         options: &LayoutOptions,
     ) -> LayoutInner {
@@ -423,6 +471,7 @@ impl<'a> LayoutBuilder<'a> {
         self.keep_underlines_on_pages(self.frame.extent_across(&self.metrics, content));
         LayoutInner {
             document: document.clone(),
+            note_alone,
             options: options.clone(),
             frame: self.frame,
             metrics: self.metrics,
@@ -436,6 +485,7 @@ impl<'a> LayoutBuilder<'a> {
             characters: self.characters,
             images: self.images,
             note_marks: self.note_marks,
+            rows: self.rows,
             annotation_text: self.annotation_text,
             missing_characters: self.missing_characters,
         }
@@ -456,6 +506,16 @@ impl<'a> LayoutBuilder<'a> {
                 };
             }
         }
+    }
+
+    /// Returns the sides of `row` in a line whose sides are `across`.
+    fn sides_of_row(&self, across: (f32, f32), row: &LineRow) -> (f32, f32) {
+        let center = (across.0 + across.1) / 2.0;
+        let center = match self.frame.writing_mode() {
+            WritingMode::HorizontalTb => center + row.center,
+            WritingMode::VerticalRl => center - row.center,
+        };
+        (center - row.half, center + row.half)
     }
 
     /// Returns the sides of a line at `distance` from the first place of its page across it. The line

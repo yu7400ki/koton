@@ -409,6 +409,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
         &paragraph,
         justified(Measure::new(limit, EM)),
         line_segmenter(),
+        &[],
     )
     .lines;
 
@@ -620,6 +621,7 @@ fn spaces_change_within_their_limits_to_reach_the_line_end() {
                     &paragraph,
                     line_format(measure, justification),
                     line_segmenter(),
+                    &[],
                 );
                 let text = paragraph.as_str();
                 check_spaces(&clustered, &composed.lines, measure, justification, text);

@@ -22,6 +22,8 @@ class DocumentLayout internal constructor(
     val font: LoadedFont,
     val options: LayoutOptions,
     val frame: LayoutFrame,
+    /** The note that is laid out alone, or null when the document is. */
+    private val noteAlone: Int?,
     @get:VisibleForTesting internal val native: FfiLayout,
     imagesOfDocument: List<Block.Image>
 ) {
@@ -70,10 +72,16 @@ class DocumentLayout internal constructor(
     /** The lines in the order of their positions, or null when they have this order on the pages. */
     private val readingOrder: IntArray?
 
-    /** The least top of what each line and those after it draw. */
+    /** The top of what each line draws. */
+    private val tops: FloatArray
+
+    /** The bottom of what each line draws. */
+    private val bottoms: FloatArray
+
+    /** The least of [tops] from each line on. A heading and the lines beside it are not in the order of their tops. */
     private val topsFrom: FloatArray
 
-    /** The greatest bottom of what each line and those before it draw. */
+    /** The greatest of [bottoms] up to each line. */
     private val bottomsUntil: FloatArray
 
     init {
@@ -113,18 +121,18 @@ class DocumentLayout internal constructor(
         isBlank = lists.isBlank
         drawing = Drawing.of(native, lists, font.faces)
 
-        val tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
-        val bottoms = FloatArray(lines.size) { lines[it].rect.bottom }
+        tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
+        bottoms = FloatArray(lines.size) { lines[it].rect.bottom }
         for (shape in drawing.shapes) {
             tops[shape.line] = minOf(tops[shape.line], shape.rect.top)
             bottoms[shape.line] = maxOf(bottoms[shape.line], shape.rect.bottom)
         }
+        topsFrom = tops.copyOf()
+        bottomsUntil = bottoms.copyOf()
         for (line in 1 until lines.size) {
-            bottoms[line] = maxOf(bottoms[line], bottoms[line - 1])
-            tops[lines.size - 1 - line] = minOf(tops[lines.size - 1 - line], tops[lines.size - line])
+            bottomsUntil[line] = maxOf(bottoms[line], bottomsUntil[line - 1])
+            topsFrom[lines.size - 1 - line] = minOf(tops[lines.size - 1 - line], topsFrom[lines.size - line])
         }
-        topsFrom = tops
-        bottomsUntil = bottoms
     }
 
     /** The number of pages, which is 1 for a continuous frame with a line and 0 without lines. */
@@ -141,7 +149,8 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns the smallest range with those of [lines] that are in the body. The range is empty when all of them are in
-     * notes. Returns null when [lines] has no line of the layout.
+     * notes. In a layout of a note alone, the lines are those of the note. Returns null when [lines] has no line of
+     * the layout.
      */
     fun rangeOf(lines: IntRange): PositionRange? {
         val first = lines.first.coerceAtLeast(0)
@@ -149,26 +158,38 @@ class DocumentLayout internal constructor(
         if (first > last) {
             return null
         }
-        // The lines of the body are the first ones in the reading order, and have the same order on the pages.
-        val bodyCount = countOfFirst(this.lines.size) { this.lines[lineAt(it)].note == null }
-        val startOf = { rank: Int -> if (rank < bodyCount) this.lines[lineAt(rank)].range.start else document.end }
-        val start = countOfFirst(bodyCount) { lineAt(it) < first }
-        val end = countOfFirst(bodyCount) { lineAt(it) <= last }
+        // The lines of the body are the first ones in the reading order, and have the same order on the pages. A note
+        // alone has all lines.
+        val count = countOfFirst(this.lines.size) { this.lines[lineAt(it)].note == noteAlone }
+        val startOf = { rank: Int ->
+            if (rank <
+                count
+            ) {
+                this.lines[lineAt(rank)].range.start
+            } else {
+                document.endOf(noteAlone)
+            }
+        }
+        val start = countOfFirst(count) { lineAt(it) < first }
+        val end = countOfFirst(count) { lineAt(it) <= last }
         return PositionRange(startOf(start), startOf(end))
     }
 
     /**
-     * Returns the lines of a continuous frame of which a part is between [top] and [bottom], or an empty range for
-     * pages. The annotation band and the underlines are parts of their line. A line that only touches [top] or
-     * [bottom] is outside.
+     * Returns the smallest range with all lines of a continuous frame of which a part is between [top] and [bottom], or
+     * an empty range for pages. Lines beside a heading can make it hold others. The annotation band and the underlines
+     * are parts of their line. A line that only touches [top] or [bottom] is outside.
      */
     fun linesBetween(top: Float, bottom: Float): IntRange {
         if (!frame.isContinuous || !(top < bottom)) {
             return IntRange.EMPTY
         }
-        val first = countOfFirst(lines.size) { bottomsUntil[it] <= top }
-        val end = countOfFirst(lines.size) { topsFrom[it] < bottom }
-        return if (first < end) first until end else IntRange.EMPTY
+        val candidates =
+            countOfFirst(lines.size) { bottomsUntil[it] <= top } until
+                countOfFirst(lines.size) { topsFrom[it] < bottom }
+        val isBetween = { line: Int -> tops[line] < bottom && bottoms[line] > top }
+        val first = candidates.firstOrNull(isBetween) ?: return IntRange.EMPTY
+        return first..candidates.last(isBetween)
     }
 
     /** Returns the size of the annotation band of [line], which is that of its largest character. */
@@ -183,7 +204,8 @@ class DocumentLayout internal constructor(
     /**
      * Returns the last line of the body or of the note of [position] that starts at [position] or before it, or the first
      * one for a position before all of them. A position in a note that is not in the layout gives the line with the first
-     * mark of the note, or the last line without such a mark. Returns null without lines.
+     * mark of the note, or the last line without such a mark. In a layout of a note alone, a position outside the note
+     * gives the first line. Returns null without lines.
      */
     fun lineOf(position: TextPosition): Int? {
         if (lines.isEmpty()) {
@@ -196,6 +218,9 @@ class DocumentLayout internal constructor(
             if (nearest in lines.indices && lines[lineAt(nearest)].note == resolved.note) {
                 return lineAt(nearest)
             }
+        }
+        if (noteAlone != null) {
+            return 0
         }
         val firstMark = noteMarks.firstOrNull { it.mark.note == resolved.note }
         // Without a mark, the body is before all lines, and a note is after them.
@@ -229,7 +254,10 @@ class DocumentLayout internal constructor(
         return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.isInside, hit.noteOfMark?.toInt())
     }
 
-    /** Returns a rectangle without an extent along the line at [position], or null without lines. */
+    /**
+     * Returns a rectangle without an extent along the line at [position], or null without lines. In a layout of a note
+     * alone, it is at the start of the first line for a position outside the note.
+     */
     fun caret(position: TextPosition): LineRect? =
         callNative(this) { native.caret(document.resolve(position).toFfi()) }?.toPublic()
 
@@ -283,7 +311,10 @@ class PlacedNoteMark internal constructor(
     /** The place of the mark in the text. */
     val position: TextPosition,
     val line: Int,
-    /** The rectangle of the mark on the page. Across the line, it has the sides of [LayoutLine.rect]. */
+    /**
+     * The rectangle of the mark on the page. Across the line, it has the sides of [LayoutLine.rect], or those of one of
+     * the two lines of a note within the line.
+     */
     val rect: RectF
 )
 
@@ -302,7 +333,10 @@ class TextHit internal constructor(
     val line: Int,
     /** Whether the point is on a character of the line or on its annotations. */
     val isInside: Boolean,
-    /** The index of the note that the mark at the point refers to, or null away from a mark. */
+    /**
+     * The index of the note that the mark at the point refers to, or null away from a mark. It is the one of the mark
+     * even when the document has no such note.
+     */
     val noteOfMark: Int?
 )
 
@@ -310,6 +344,9 @@ class TextHit internal constructor(
 class LineRect internal constructor(
     val page: Int,
     val line: Int,
-    /** The rectangle on the page. Across the line, it has the sides of [LayoutLine.rect]. */
+    /**
+     * The rectangle on the page. Across the line, it has the sides of [LayoutLine.rect], or those of one of the two lines
+     * of a note within the line.
+     */
     val rect: RectF
 )

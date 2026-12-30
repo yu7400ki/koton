@@ -1,7 +1,9 @@
+mod blocks;
 mod builder;
 mod composer;
 mod flow;
 mod notes;
+mod page_notes;
 mod places;
 mod query;
 mod reading_order;
@@ -11,6 +13,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use self::blocks::SidesAlong;
 pub(crate) use self::builder::COUNT_LIMIT;
 use self::builder::{LayoutBuilder, check_count};
 use self::composer::{Composer, NoteStyle};
@@ -25,7 +28,7 @@ use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
 use crate::font_set::FontSet;
 use crate::geometry::{Rect, Size};
-use crate::options::{Frame, LayoutOptions, Metrics};
+use crate::options::{Frame, LayoutOptions, Metrics, NotePlacement};
 use crate::position::{PositionRange, TextPosition};
 use crate::typeset::LayoutFonts;
 
@@ -35,6 +38,8 @@ pub struct Layout(Arc<LayoutInner>);
 
 struct LayoutInner {
     document: Document,
+    /// The note that is laid out alone, if it is one.
+    note_alone: Option<usize>,
     options: LayoutOptions,
     frame: Frame,
     metrics: Metrics,
@@ -51,6 +56,8 @@ struct LayoutInner {
     images: Vec<ImageOnLine>,
     /// The marks of notes in the order of the lines.
     note_marks: Vec<MarkOnLine>,
+    /// The rows of the notes in two small lines, in the order of the lines.
+    rows: Vec<RowOnLine>,
     /// The texts of all annotations, one after another.
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
@@ -63,6 +70,7 @@ struct PlacedLine {
     rect: Rect,
     /// The indexes in [`LayoutInner::characters`].
     characters: Range<usize>,
+    sides: SidesAlong,
 }
 
 /// An image that is a line, or that is within one.
@@ -82,6 +90,21 @@ struct MarkOnLine {
     /// The coordinates along the line.
     start: f32,
     end: f32,
+    /// The coordinates of the sides across the line.
+    across: (f32, f32),
+}
+
+/// One of the two small lines of a note, or the part of it that is on a line.
+#[derive(Debug, Clone)]
+struct RowOnLine {
+    line: usize,
+    /// The indexes in the characters of the layout.
+    characters: Range<usize>,
+    /// The end of the last character along the line, and that of the longer row.
+    end: f32,
+    area_end: f32,
+    /// The coordinates of the sides across the line.
+    across: (f32, f32),
 }
 
 /// The mark of a note and its place on the page.
@@ -94,7 +117,8 @@ pub struct PlacedNoteMark<'a> {
     pub position: TextPosition,
     /// The index of the line that has the mark.
     pub line: usize,
-    /// The rectangle of the mark on the page. Across the line, it has the sides of [`Line::rect`].
+    /// The rectangle of the mark on the page. Across the line, it has the sides of [`Line::rect`], or
+    /// those of one of the two lines of a note within the line.
     pub rect: Rect,
 }
 
@@ -244,7 +268,12 @@ impl Layout {
             scale: options.note_scale(),
             indent: options.note_indent(),
         };
-        let parts = parts(document, options.note_placement());
+        let placement = match options.note_placement() {
+            // A continuous surface has no end of a page.
+            NotePlacement::PageEnd if frame.is_continuous() => NotePlacement::End,
+            placement => placement,
+        };
+        let parts = parts(document, placement);
         Self::of_parts(
             document,
             &parts,
@@ -283,10 +312,18 @@ impl Layout {
             room,
             note_style,
         );
-        let mut builder = LayoutBuilder::new(frame, metrics, room);
+        let has_page_notes = parts.iter().any(Part::has_page_notes);
+        let note_size = has_page_notes.then_some(note_style.scale * metrics.font_size);
+        let mut builder = LayoutBuilder::new(frame, metrics, room, note_size);
         place_parts(document, parts, &composer, &mut builder, count_limit)?;
+        let note_alone = match parts {
+            // Among the parts of a document are those of the body.
+            [Part::Note(note)] => Some(*note),
+            _ => None,
+        };
         let fonts = layout_fonts.into_fonts();
-        Ok(Self(Arc::new(builder.finish(document, fonts, options))))
+        let inner = builder.finish(document, note_alone, fonts, options);
+        Ok(Self(Arc::new(inner)))
     }
 
     /// Returns the document that is laid out.
@@ -378,7 +415,8 @@ impl Layout {
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
     }
 
-    /// Returns the underlines and the shapes that stand in for glyphs, in the order of the lines.
+    /// Returns the underlines, the lines before the notes of the pages, and the shapes that stand in for
+    /// glyphs, in the order of the lines.
     pub fn shapes(&self) -> impl ExactSizeIterator<Item = Shape> + '_ {
         self.0.shapes.iter().copied()
     }
@@ -418,7 +456,7 @@ impl Layout {
                 mark: &placed.mark,
                 position: line.start.with_offset(placed.mark.offset),
                 line: placed.line,
-                rect: Rect::from_sides(mode, (placed.start, placed.end), line.rect.across(mode)),
+                rect: Rect::from_sides(mode, (placed.start, placed.end), placed.across),
             }
         })
     }
@@ -492,10 +530,11 @@ impl<'a> Page<'a> {
     }
 
     /// Returns the smallest range with the lines of the body on the page. The range is empty on a page
-    /// with nothing but notes.
+    /// with nothing but notes. In a layout of a note alone, the lines are those of the note.
     pub fn range(&self) -> PositionRange {
         let inner = &self.layout.0;
-        let body = inner.reading_order.ranks_of(&inner.lines, None);
+        let note = inner.note_alone;
+        let body = inner.reading_order.ranks_of(&inner.lines, note);
         // The lines of the body have the same order on the pages.
         let rank_of = |end: usize| {
             inner
@@ -503,7 +542,7 @@ impl<'a> Page<'a> {
                 .count_before(body.clone(), |line| line < end)
         };
         let lines = self.lines();
-        let start_of = |end| self.layout.start_of_rank(rank_of(end), None);
+        let start_of = |end| self.layout.start_of_rank(rank_of(end), note);
         PositionRange::new(start_of(lines.start), start_of(lines.end))
     }
 

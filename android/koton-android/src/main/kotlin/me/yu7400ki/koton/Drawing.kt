@@ -44,7 +44,7 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
             get() =
                 when (this) {
                     FfiRole.RUBY, FfiRole.EMPHASIS -> true
-                    FfiRole.BODY, FfiRole.UNDERLINE, FfiRole.NOTE_MARK -> false
+                    FfiRole.BODY, FfiRole.UNDERLINE, FfiRole.NOTE_MARK, FfiRole.NOTE_SEPARATOR -> false
                 }
 
         private fun FfiLayout.copyGlyphs(run: Int, count: Int, lineCount: Int): Glyphs {
@@ -99,5 +99,5 @@ internal class Glyphs(val ids: IntArray, val positions: FloatArray, val lineStar
     private fun isDrawable(id: Int) = id ushr 16 == 0
 }
 
-/** A filled rectangle or ellipse, which is an underline or in place of a glyph. */
+/** A filled rectangle or ellipse, which is an underline, a line before notes, or in place of a glyph. */
 internal class Shape(val isEllipse: Boolean, val isAnnotation: Boolean, val line: Int, val rect: RectF)

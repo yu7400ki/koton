@@ -209,6 +209,7 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
         format.lines_before = u.int_in_range(0..=30)?;
         format.lines_after = u.int_in_range(0..=30)?;
     }
+    format.is_cut_in = u.ratio(1, 4)?;
     Ok(format)
 }
 
@@ -264,6 +265,7 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             Some(ScriptPosition::Superscript),
             Some(ScriptPosition::Subscript),
         ])?;
+        decoration.is_warichu = u.ratio(1, 3)?;
         let base = match base {
             Some(base) => base,
             None => text(u)?,
@@ -309,9 +311,10 @@ pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
     Ok(document)
 }
 
-const NOTE_PLACEMENTS: [NotePlacement; 3] = [
+const NOTE_PLACEMENTS: [NotePlacement; 4] = [
     NotePlacement::End,
     NotePlacement::AfterParagraph,
+    NotePlacement::PageEnd,
     NotePlacement::Hidden,
 ];
 

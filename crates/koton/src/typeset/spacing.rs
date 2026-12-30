@@ -193,6 +193,8 @@ pub(super) struct Spacing {
     pub(super) has_own_space: bool,
     /// Whether the cluster is the symbol of a unit and follows its number.
     pub(super) is_unit_of_number: bool,
+    /// Whether the cluster is a bracket around the two rows of a note.
+    pub(super) encloses_rows: bool,
     pub(super) font_size: f32,
 }
 
@@ -241,6 +243,7 @@ fn em_of_gap(before: Spacing, after: Spacing, natural: f32) -> f32 {
     let before_has_space =
         !before.has_own_space && matches!(before.class, Closing | Comma | FullStop | MiddleDot);
     let after_has_space = !after.has_own_space && matches!(after.class, Opening | MiddleDot);
+    let beside_rows = before.encloses_rows || after.encloses_rows;
     match (before_has_space, after_has_space) {
         // The space between a bracket and a middle dot is that of the dot.
         (true, true) if before.class == Closing && after.class == MiddleDot => after.font_size,
@@ -248,8 +251,9 @@ fn em_of_gap(before: Spacing, after: Spacing, natural: f32) -> f32 {
         (true, true) => before.font_size.max(after.font_size),
         (true, false) => before.font_size,
         (false, true) => after.font_size,
-        // The space between Japanese and Western characters.
-        (false, false) if before.class.is_western() => after.font_size,
+        // The space between Japanese and Western characters has a part of the size of the Japanese one,
+        // but that of the Western one beside a bracket around the rows of a note.
+        (false, false) if before.class.is_western() != beside_rows => after.font_size,
         (false, false) => before.font_size,
     }
 }
@@ -314,6 +318,7 @@ mod tests {
             class,
             has_own_space,
             is_unit_of_number: false,
+            encloses_rows: false,
             font_size: 1.0,
         }
     }

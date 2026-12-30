@@ -12,10 +12,20 @@ const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/places.j
 /// The points of a page along each axis.
 const POINTS: usize = 8;
 
-const FRAMES: [(&str, u32, u32); 3] = [
+/// The direction of the text, the characters on a line, and the lines on a page.
+type FrameSize = (&'static str, u32, u32);
+
+const FRAMES: [FrameSize; 3] = [
     ("vertical", 6, 3),
     ("horizontal", 6, 3),
     ("continuous", 6, 0),
+];
+
+/// Frames whose lines have room beside a heading.
+const WIDE_FRAMES: [FrameSize; 3] = [
+    ("vertical", 14, 5),
+    ("horizontal", 14, 5),
+    ("continuous", 14, 0),
 ];
 
 fn document() -> Document {
@@ -84,7 +94,100 @@ fn document_with_notes() -> Document {
     document
 }
 
-fn frame((kind, characters, lines): (&str, u32, u32)) -> Frame {
+/// Returns a document with notes in two small lines within a line, which has a line with a part of a
+/// note, and notes with marks, rubies, images, and the ends of lines.
+fn document_with_warichu() -> Document {
+    let small = Decoration::new().with_warichu();
+    let ruby = small.clone().with_ruby("かわ");
+    let underline = small.clone().with_underline(Underline::Solid);
+    let with_image = small
+        .clone()
+        .with_image("川𠮷", image(0, 30.0, 20.0))
+        .with_emphasis(Emphasis::Sesame);
+    let script = small
+        .clone()
+        .with_script_position(ScriptPosition::Superscript);
+    let mut document = Document::from_iter([
+        Paragraph::from("山川")
+            .warichu("（か川𠮷山、川か\u{3099}山川𠮷川）")
+            .text("𠮷川。")
+            .into(),
+        Paragraph::from("山")
+            .decorated("山川", underline)
+            .note_mark("1", 0)
+            .warichu("山")
+            .note_mark("", 1)
+            .decorated("川𠮷", ruby)
+            .text("川")
+            .into(),
+        Paragraph::new()
+            .decorated("か川𠮷\r\n山𠮷", with_image)
+            .decorated("2", script)
+            .text("山")
+            .warichu("")
+            .text("川")
+            .into(),
+    ]);
+    document.push_note(Paragraph::from("川").warichu("山𠮷か"));
+    document
+}
+
+/// Returns a document whose notes stand at the ends of its pages. The first one goes on for several pages,
+/// and the page before the end of the document has room for more lines.
+fn document_with_page_notes() -> Document {
+    let underline = Decoration::new().with_underline(Underline::Solid);
+    let mut document = Document::from_iter([
+        Paragraph::from("山")
+            .note_mark("1", 0)
+            .decorated("川𠮷", underline)
+            .text("山川山")
+            .into(),
+        Paragraph::from("か山川山川山川").note_mark("2", 1).into(),
+        Block::PageBreak,
+        Paragraph::from("川").note_mark("3", 3).into(),
+    ]);
+    document.push_note(Note::from_iter([
+        Paragraph::from("山川𠮷か\u{3099}".repeat(8).as_str()).into(),
+        Paragraph::from("川山").into(),
+        image(0, 30.0, 15.0).into(),
+    ]));
+    document.push_note(Paragraph::from("川").note_mark("4", 2).text("か"));
+    document.push_note("山𠮷");
+    document.push_note("か川");
+    document
+}
+
+/// Returns a document whose headings stand beside the lines after them: one of two lines with a note, one of
+/// three lines beside a short paragraph, and one that ends below the last line of a note.
+fn document_with_cut_ins() -> Document {
+    let heading = |text: &str| {
+        let format = ParagraphFormat::new().with_cut_in();
+        Paragraph::from(text).with_heading(2).with_format(format)
+    };
+    let underline = Decoration::new().with_underline(Underline::Solid);
+    let mut document = Document::from_iter([
+        heading("山川山𠮷川山川").note_mark("1", 0).into(),
+        Paragraph::from("か川")
+            .decorated("山𠮷", underline)
+            .ruby("川山", "かわ")
+            .text("山川か\u{3099}山川山川山")
+            .decorated(
+                "川",
+                Decoration::new().with_image("川", image(0, 30.0, 20.0)),
+            )
+            .text("山川山川山川山川山川")
+            .into(),
+        heading("山川\nか\n川𠮷").into(),
+        Paragraph::from("か川").into(),
+    ]);
+    document.push_note(Note::from_iter([
+        heading("山川").into(),
+        Paragraph::from("か𠮷").into(),
+    ]));
+    document
+}
+
+fn frame((kind, characters, lines): FrameSize) -> Frame {
     match kind {
         "vertical" => Frame::grid(WritingMode::VerticalRl, characters, lines),
         "horizontal" => Frame::grid(WritingMode::HorizontalTb, characters, lines),
@@ -289,6 +392,7 @@ fn block_text(block: &Block) -> String {
                         underline,
                         orientation,
                         script_position,
+                        is_warichu,
                         ref images,
                         ..
                     } = run.decoration;
@@ -307,6 +411,7 @@ fn block_text(block: &Block) -> String {
                             .iter()
                             .map(|(text, image)| serde_json::json!([&**text, image_text(image)]))
                             .collect::<serde_json::Value>(),
+                        is_warichu,
                     ]);
                     values.to_string()
                 })
@@ -328,6 +433,7 @@ fn block_text(block: &Block) -> String {
                 first_indent,
                 rest_indent,
                 alignment,
+                is_cut_in,
                 lines_before,
                 lines_after,
                 ..
@@ -344,6 +450,7 @@ fn block_text(block: &Block) -> String {
                 lines_before,
                 lines_after,
                 font.as_deref(),
+                is_cut_in,
             ]);
             let caption = name_text(paragraph.caption());
             let heading = paragraph.heading().map(|heading| {
@@ -520,15 +627,10 @@ fn laid_out_text(document: &Document, fonts: &FontSet) -> String {
                 format!("[{}, {}, {rect}]", line.page(), text_of_position(start))
             })
             .collect();
-        let shapes: Vec<String> = layout
-            .shapes()
-            .map(|shape| format!("[{}, {}]", shape.line, rect_text(shape.rect)))
-            .collect();
-        assert!(!shapes.is_empty(), "the document has underlines");
         format!(
-            "{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n\"lines\": [\n{}\n],\n\"shapes\": [\n{}\n],\n{}\n}}",
+            "{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n\"lines\": [\n{}\n],\n{},\n{}\n}}",
             lines_text.join(",\n"),
-            shapes.join(",\n"),
+            shapes_text(&layout),
             glyphs_text(&layout)
         )
     });
@@ -588,6 +690,7 @@ fn notes_text(font: &Font) -> String {
         for placement in [
             NotePlacement::End,
             NotePlacement::AfterParagraph,
+            NotePlacement::PageEnd,
             NotePlacement::Hidden,
         ] {
             let layout = Layout::new(&document, font, &options(placement), frame);
@@ -599,6 +702,41 @@ fn notes_text(font: &Font) -> String {
     format!(
         "{{\n{},\n\"layouts\": [\n{}\n]\n}}",
         document_text(&document),
+        layouts.join(",\n")
+    )
+}
+
+/// Returns the rectangles of the shapes, each after its line, as JSON.
+fn shapes_text(layout: &Layout) -> String {
+    let shapes = layout.shapes();
+    let shapes: Vec<String> = shapes
+        .map(|shape| format!("[{}, {}]", shape.line, rect_text(shape.rect)))
+        .collect();
+    assert!(!shapes.is_empty(), "the document has underlines");
+    format!("\"shapes\": [\n{}\n]", shapes.join(",\n"))
+}
+
+/// Returns `document` and its layouts in `frames` with the notes at `placement` as JSON.
+fn placed_text(
+    document: &Document,
+    font: &Font,
+    frames: [FrameSize; 3],
+    placement: NotePlacement,
+) -> String {
+    let options = LayoutOptions::from(OPTIONS).with_note_placement(placement);
+    let layouts = frames.map(|(kind, characters, lines)| {
+        let frame = frame((kind, characters, lines));
+        let layout = Layout::new(document, font, &options, frame).expect("a layout");
+        format!(
+            "{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n\"placement\": \"{placement:?}\",\n{},\n{},\n{}\n}}",
+            layout_text(&layout),
+            shapes_text(&layout),
+            glyphs_text(&layout)
+        )
+    });
+    format!(
+        "{{\n{},\n\"layouts\": [\n{}\n]\n}}",
+        document_text(document),
         layouts.join(",\n")
     )
 }
@@ -681,13 +819,26 @@ fn the_places_are_the_recorded_ones() {
         format!("{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n{layout}\n}}")
     });
     let text = format!(
-        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {}\n}}\n",
+        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {},\n\"withWarichu\": {},\n\"withPageNotes\": {},\n\"withCutIns\": {}\n}}\n",
         document_text(&document),
         layouts.join(",\n"),
         settings_text(&font),
         laid_out_text(&formatted_document(), &FontSet::from(&font)),
         fonts_text(),
-        notes_text(&font)
+        notes_text(&font),
+        placed_text(&document_with_warichu(), &font, FRAMES, NotePlacement::End),
+        placed_text(
+            &document_with_page_notes(),
+            &font,
+            FRAMES,
+            NotePlacement::PageEnd
+        ),
+        placed_text(
+            &document_with_cut_ins(),
+            &font,
+            WIDE_FRAMES,
+            NotePlacement::PageEnd
+        )
     );
     if std::env::var_os("KOTON_RECORD").is_some() {
         std::fs::write(PATH, text).expect("the file is writable");

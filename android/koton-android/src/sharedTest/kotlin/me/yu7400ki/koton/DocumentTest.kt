@@ -324,6 +324,33 @@ class DocumentTest {
     }
 
     @Test
+    fun aNoteWithinTheLineIsPartOfTheText() {
+        val document =
+            buildDocument {
+                paragraph {
+                    text("山")
+                    warichu("（川")
+                    decorated(scale = 2f) {
+                        warichu {
+                            ruby("山", "やま")
+                            superscript("2")
+                            warichu("）")
+                        }
+                    }
+                    text("川")
+                }
+            }
+        val paragraph = document.blocks.single() as Block.Paragraph
+        val runs = paragraph.runs
+
+        assertEquals("山（川山2）川", paragraph.text)
+        assertEquals(listOf(false, true, true, true, true, false), runs.map { it.isWarichu })
+        assertEquals(listOf(1f, 1f, 2f, 2f, 2f, 1f), runs.map { it.scale })
+        assertEquals(listOf(null, null, "やま", null, null, null), runs.map { it.ruby?.text })
+        assertEquals(ScriptPosition.Superscript, runs.single { it.scriptPosition != null }.scriptPosition)
+    }
+
+    @Test
     fun aPositionInTheTextOfAnImageStandsForItsStart() {
         val image = Block.Image("a")
         val high = "𠮷".take(1)
@@ -509,6 +536,7 @@ class DocumentTest {
                 ParagraphFormat(endIndent = 2f),
                 ParagraphFormat(firstIndent = 2f),
                 ParagraphFormat(restIndent = 2f),
+                ParagraphFormat(isCutIn = true),
                 ParagraphFormat(linesBefore = 2),
                 ParagraphFormat(linesAfter = 2),
             ) + TextAlignment.entries.map { ParagraphFormat(alignment = it) }
@@ -525,6 +553,7 @@ class DocumentTest {
                     decorated(underline = Underline.Solid),
                     document { paragraph { superscript("山川") } },
                     document { paragraph { subscript("山川") } },
+                    document { paragraph { warichu("山川") } },
                     document { paragraph { image("山川", Block.Image("a")) } },
                     document { paragraph { image("山川", Block.Image("b")) } },
                     document { paragraph { image("山川", Block.Image("a", description = "絵")) } },
