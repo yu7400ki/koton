@@ -318,6 +318,16 @@ fn japanese_breaks(text: &str) -> Vec<usize> {
     offsets
 }
 
+/// Returns whether the rules allow a break between an ideograph and `next`.
+fn breaks_after_japanese(next: char, segmenter: LineSegmenterBorrowed<'static>) -> bool {
+    let text = format!("山{next}");
+    let offset = "山".len();
+    segmenter
+        .segment_str(&text)
+        .any(|break_offset| break_offset == offset)
+        || japanese_breaks(&text).contains(&offset)
+}
+
 /// The number of characters up to which a Western word is not divided.
 const UNDIVIDED_WESTERN: usize = 12;
 
@@ -353,8 +363,9 @@ fn divides_western(run: &[char], index: usize) -> bool {
 ///
 /// Long Western words break after marks such as slashes, and long runs of
 /// dashes or ellipses break between pairs. Where the font size changes, which is
-/// at the offsets of `size_changes`, such a run ends and the next one starts.
-fn run_breaks(text: &str, size_changes: &[usize]) -> HashMap<usize, bool> {
+/// at the offsets of `size_changes`, such a run ends and the next one starts. A word ends at the
+/// offsets of `word_ends`.
+fn run_breaks(text: &str, size_changes: &[usize], word_ends: &[usize]) -> HashMap<usize, bool> {
     let characters: Vec<(usize, char, bool)> = text
         .char_indices()
         .map(|(offset, character)| {
@@ -367,7 +378,9 @@ fn run_breaks(text: &str, size_changes: &[usize]) -> HashMap<usize, bool> {
     let are_equal_marks = |left: &(usize, char, bool), right: &(usize, char, bool)| {
         left.1 == right.1 && (is_ellipsis(left.1) || is_dash_character(left.1))
     };
-    let are_western = |left: &(usize, char, bool), right: &(usize, char, bool)| left.2 && right.2;
+    let are_western = |left: &(usize, char, bool), right: &(usize, char, bool)| {
+        left.2 && right.2 && word_ends.binary_search(&right.0).is_err()
+    };
     let same_run = |left: &(usize, char, bool), right: &(usize, char, bool)| {
         are_western(left, right) || (are_equal_marks(left, right) && !changes_size(right.0))
     };
@@ -421,16 +434,27 @@ fn break_ranks(
 ) -> Vec<BreakRank> {
     let text = paragraph.as_str();
     let grapheme_breaks: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
-    let text = &*with_letters(text, &script_groups(paragraph));
+    let groups = script_groups(paragraph);
+    let text = &*with_letters(text, &groups);
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
     rule_breaks.extend(japanese_breaks(text));
+    let ends_of_japanese: Vec<usize> = groups
+        .iter()
+        .filter(|group| group.ends_like_japanese())
+        .map(|group| group.bytes.end)
+        .collect();
+    rule_breaks.retain(|offset| ends_of_japanese.binary_search(offset).is_err());
+    rule_breaks.extend(ends_of_japanese.iter().filter(|&&offset| {
+        let next = text[offset..].chars().next();
+        next.is_none_or(|next| breaks_after_japanese(next, segmenter))
+    }));
     rule_breaks.sort_unstable();
     let size_changes: Vec<usize> = clusters
         .windows(2)
         .filter(|pair| pair[0].font_size != pair[1].font_size)
         .map(|pair| pair[1].start)
         .collect();
-    let run_breaks = run_breaks(text, &size_changes);
+    let run_breaks = run_breaks(text, &size_changes, &ends_of_japanese);
     // The last cluster of the text before the current one.
     let mut last_of_text: Option<&Cluster> = None;
     let mut ranks: Vec<BreakRank> = clusters
@@ -1272,7 +1296,7 @@ mod tests {
     }
 
     fn allowed_run_breaks(text: &str) -> Vec<&str> {
-        let mut offsets: Vec<usize> = run_breaks(text, &[])
+        let mut offsets: Vec<usize> = run_breaks(text, &[], &[])
             .into_iter()
             .filter_map(|(offset, allowed)| allowed.then_some(offset))
             .collect();

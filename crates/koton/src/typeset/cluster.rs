@@ -752,7 +752,7 @@ impl<'a> ClusterBuilder<'a> {
             image.shift(style.mode, (dx, dy));
         }
         for cluster in &mut self.clusters[first_cluster..] {
-            cluster.class = CharacterClass::Western;
+            cluster.class = group.class();
             cluster.font_size = base.font_size;
             cluster.has_own_space = false;
             cluster.is_joined = group.joins(cluster.start);

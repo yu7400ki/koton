@@ -38,6 +38,21 @@ impl ScriptGroup {
     pub(super) fn joins(&self, start: usize) -> bool {
         self.bytes.start < start || self.base == Base::Previous
     }
+
+    /// Returns whether what follows the characters is set like after a Japanese character, because they
+    /// belong to one.
+    pub(super) fn ends_like_japanese(&self) -> bool {
+        self.base == Base::Previous && !self.is_in_word
+    }
+
+    /// Returns the class that the spaces beside the characters depend on.
+    pub(super) fn class(&self) -> CharacterClass {
+        if self.ends_like_japanese() {
+            CharacterClass::Ideograph
+        } else {
+            CharacterClass::Western
+        }
+    }
 }
 
 /// Returns the group in `groups` that has the character at `start`.
