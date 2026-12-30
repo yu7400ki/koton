@@ -64,7 +64,10 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
     internal fun toFfi(): FfiFrame = native
 
     companion object {
-        /** Pages of [width] by [height] pixels that hold as many lines and characters as fit. */
+        /**
+         * Pages of [width] by [height] pixels that hold as many lines and characters as fit. When punctuation may hang,
+         * the last half of an em of the length of the lines is the place for it.
+         */
         fun page(mode: WritingMode, width: Float, height: Float): LayoutFrame =
             LayoutFrame(mode, FfiFrame.Page(mode.toFfi(), width, height))
 
@@ -72,7 +75,10 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
         fun grid(mode: WritingMode, characters: Int, lines: Int): LayoutFrame =
             LayoutFrame(mode, FfiFrame.Grid(mode.toFfi(), characters.toCount(), lines.toCount()))
 
-        /** One surface of horizontal lines of [lineLength] pixels. */
+        /**
+         * One surface of horizontal lines of [lineLength] pixels. When punctuation may hang, the last half of an em is the
+         * place for it.
+         */
         fun continuous(lineLength: Float): LayoutFrame =
             LayoutFrame(WritingMode.HorizontalTb, FfiFrame.Continuous(lineLength))
 
