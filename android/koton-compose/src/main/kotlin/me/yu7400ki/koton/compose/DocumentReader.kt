@@ -40,8 +40,7 @@ import me.yu7400ki.koton.pager.TapZones
  * [ReaderFramePolicy.Default].
  * @param contentInsets the edges that the text at rest stays clear of, apart from those that a parent or [modifier] has
  * consumed. The default is [ReaderDefaults.contentInsets].
- * @param obscuredEdges the parts of the edges that controls of the app cover. It is read while drawing. By default,
- * nothing covers the edges.
+ * @param obscuredEdges what the app shows over the edges. By default, nothing covers them.
  * @param tapZones the parts of the width of a page that take taps. The default is [TapZones.Default].
  * @param labels what screen readers call the zones. The default is Japanese or English.
  * @param contentLabels what screen readers call a blank page or an image without a description. The default is Japanese

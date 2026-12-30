@@ -76,12 +76,17 @@ def tap(x: float, y: float) -> None:
     shell(f"input tap {int(width * x)} {int(height * y)}")
 
 
+def texts(shown) -> list[str]:
+    """Returns the texts of `shown` without the time, which changes by itself."""
+    return [text for text, _ in shown if text and not re.fullmatch(r"\d+:\d\d", text)]
+
+
 def page() -> list[str]:
-    """Returns the paragraphs on the screen after they stopped changing."""
+    """Returns the texts on the screen after they stopped changing."""
     before = None
     deadline = time.monotonic() + TIMEOUT
     while time.monotonic() < deadline:
-        now = [text for text, _ in nodes() if text]
+        now = texts(nodes())
         if now and now == before:
             return now
         before = now
@@ -141,7 +146,7 @@ def check() -> None:
     for _ in range(3):
         before = page()
         tap(0.1, 0.5)
-        wait_for("the next page", lambda shown: [text for text, _ in shown if text] not in ([], before))
+        wait_for("the next page", lambda shown: texts(shown) not in ([], before))
         page()
     place = page()[0].strip()[:8]
     check_reader("vertical pages", place)
@@ -154,6 +159,12 @@ def check() -> None:
         wait_for("the text without the settings", lambda shown: all(text != label for text, _ in shown))
         tap(0.5, 0.5)
         wait_for("the text without controls", lambda shown: all(text != "閉じる" for text, _ in shown))
+        if mode == "scrolled text":
+            # The line that is read is still where the lower edge of the bar was. A fling aligns it with the screen.
+            before = page()
+            shell("input swipe 500 1200 500 700 80")
+            wait_for("the text after the fling", lambda shown: texts(shown) not in ([], before))
+            place = page()[0].strip()[:8]
         check_reader(mode, place)
 
     for label, text in (

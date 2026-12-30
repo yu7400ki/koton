@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -174,81 +175,48 @@ class ScrolledDrawingTest : ReaderTest() {
     }
 
     @Test
-    fun whatCoversTheEdgesHidesTheTextAndCutLinesFadeBelow() {
+    fun nothingIsDrawnOverTheText() {
+        document = buildDocument { repeat(100) { paragraph { ruby("漢字", "かんじ") } } }
         val state = showReady(newState(TextPosition(40, 0)))
-        change { edges = ObscuredEdges(top = 90.dp, bottom = 150.dp) }
         drag(10f)
-        val image = pixels()
-        val rows = image.inkedRows()
-        assertTrue("$rows", rows.first() >= 98 && rows.last() < 650)
-        // The page covers the text around what is between the edges and their fades.
-        image.assertRows(state.uncovered(), 106..641)
-        val before = state.origin
-        change { edges = ObscuredEdges.None }
-        assertEquals(before, state.origin)
-        pixels().assertRows(state.uncovered(), 0..799)
+        for (isShown in listOf(true, false)) {
+            change { edges = ObscuredEdges(EdgeBar(90.dp, isShown), EdgeBar(150.dp, isShown), foot = 60.dp) }
+            for (distance in listOf(0f, 7f, 11f)) {
+                if (distance > 0) drag(distance)
+                pixels().assertRows(state.uncovered(), 0..799)
+            }
+        }
     }
 
     @Test
-    fun aWholeLineAtTheEdgeIsNotFaded() {
-        // The characters start at the edge without a space between the lines.
-        style = style.copy(lineHeightRatio = 1f)
-        edges = ObscuredEdges(top = 90.dp, bottom = 80.dp)
-        val state = showReady(newState(TextPosition(40, 0)))
-        val first = state.rectOf(40)
-        assertEquals(98f, first.top, 1f)
-        val last = checkNotNull(state.layout).lines.last { it.rect.bottom + state.origin.y <= 720.5f }
-        pixels().assertRows(state.uncovered(), first.top.toInt()..(last.rect.bottom + state.origin.y).toInt() - 1)
-
-        // The line that is read is cut when the text rests elsewhere.
-        drag(10f)
-        val expected = state.uncovered()
-        val image = pixels()
-        assertTrue((98..105).any { y -> (0 until 400).any { image[it, y] != expected[it, y] } })
-    }
-
-    @Test
-    fun theFootEndsTheTextOnlyWhileItGoesOn() {
+    fun theFootIsClearOfTheLastLineOfTheText() {
         hasEnd = false
         edges = ObscuredEdges(foot = 60.dp)
         val state = showReady()
-        assertTrue(pixels().inkedRows().last() < 740)
         change { state.requestScrollToEnd() }
         drag(1_000f)
-        val last = state.rectOf(199)
-        assertTrue("$last", last.bottom <= 741f)
-        drag(-30f)
+        assertEquals(740f, state.rectOf(199).bottom, 1f)
+        assertTrue(state.settled?.isTextEndShown == true)
+        drag(-5f)
         assertTrue(state.settled?.isTextEndShown == false)
-        assertTrue(pixels().inkedRows().last() < 740)
-
-        hasEnd = true
-        composeRule.waitForIdle()
-        change { state.requestScrollToStop(checkNotNull(state.progress).stopCount - 1) }
-        assertTrue(state.settled?.isTextEndShown == true && !state.isAtEnd && state.isEndVisible)
-        assertEquals(Color.Red, pixels()[Offset(200f, 797f)])
+        assertTrue(checkNotNull(state.progress).percent < 100)
     }
 
     @Test
-    fun theAnnotationsOfALineThatTheFootCutsFadeAsAWhole() {
-        document = buildDocument { repeat(100) { paragraph { ruby("漢字", "かんじ") } } }
-        edges = ObscuredEdges(foot = 60.dp)
-        val state = showReady(newState(TextPosition(10, 0)))
-        val alphas = mutableSetOf<Float>()
-        repeat(17) {
-            drag(2f)
-            val image = pixels()
-            // A line that starts below the edge has no annotation above it.
-            val cut = (11 until 100).first { state.rectOf(it).bottom > 740.5f }
-            val rect = state.rectOf(cut)
-            val band = checkNotNull(state.layout).metrics.annotationBand
-            val rows = (rect.top - band / 2).toInt() until rect.top.toInt()
-            val darkest = rows.minOf { y -> (0 until 400).minOf { image[it, y].red } }
-            alphas += darkest
-            if (rect.top >= 740f) assertEquals(1f, darkest, 0.01f)
-            // Only the opacity of the line is seen where the annotation is above the fade of the text.
-            if (rect.top <= 730f) assertEquals(1f - ((740f - rect.top) / 16).coerceAtMost(1f), darkest, 0.02f)
+    fun aDrawingThatReadsTheOriginFollowsAScroll() {
+        val origins = mutableListOf<Offset?>()
+        val state = newState(TextPosition(40, 0))
+        composeRule.setContent { Box(Modifier.drawBehind { origins += state.layoutOrigin }) { Reader(state) } }
+        composeRule.waitForIdle()
+        val before = compositions
+        for (distance in listOf(20f, 35f)) {
+            drag(distance)
+            pixels()
+            assertEquals(state.origin, origins.last())
+            assertEquals(state.origin, state.layoutOrigin)
         }
-        assertTrue("$alphas", alphas.size > 3)
+        assertEquals(2, origins.takeLastWhile { it != null }.distinct().size)
+        assertEquals(before, compositions)
     }
 
     @Test
@@ -270,17 +238,8 @@ class ScrolledDrawingTest : ReaderTest() {
             assertEquals(Color.Red, pixels()[center])
             drag(70f)
         }
-        change { edges = ObscuredEdges(top = 300.dp) }
-        assertTrue((0 until 300).all { y -> (0 until 400).all { pixelsAre(paper, it, y) } })
         change { state.requestScrollTo(TextPosition.Start) }
         composeRule.onNodeWithTag("map", useUnmergedTree = true).assertDoesNotExist()
-    }
-
-    private var lastPixels: PixelMap? = null
-
-    private fun pixelsAre(color: Color, x: Int, y: Int): Boolean {
-        val image = lastPixels ?: pixels().also { lastPixels = it }
-        return image[x, y] == color
     }
 
     @Test
@@ -329,7 +288,7 @@ class ScrolledDrawingTest : ReaderTest() {
     fun theUnderlineOfTheLastWholeLineIsNotCovered() {
         style = style.copy(fontSize = 40.sp)
         document = buildDocument { repeat(100) { paragraph { decorated(underline = Underline.Solid) { text("あ") } } } }
-        edges = ObscuredEdges(bottom = 80.dp)
+        edges = ObscuredEdges(bottom = EdgeBar(80.dp))
         val state = showReady(newState(TextPosition(40, 0)))
         val end = { line: Int -> state.rectOf(line).bottom + 4 }
         val line = (40 until 100).first { end(it) > 725 }

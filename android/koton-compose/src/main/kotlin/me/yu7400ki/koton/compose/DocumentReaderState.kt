@@ -229,6 +229,16 @@ public class DocumentReaderState(
      */
     public fun rects(range: PositionRange): List<Rect> = shown?.text?.visibleText()?.rects(range).orEmpty()
 
+    /**
+     * Where the origin of [layout] is on the reader in pixels, or null when no text is shown. During a turn, it is that
+     * of the page that the turn moves to.
+     *
+     * It changes in every frame of a scroll. Read it while drawing or placing, as in `Modifier.drawBehind`, which then
+     * runs again by itself. A composition that reads it runs again in every frame as well.
+     */
+    public val layoutOrigin: Offset?
+        get() = shown?.text?.layoutOrigin
+
     /** What plain text stands in for, or null when it does not. */
     internal val substituted: LayoutRequest?
         get() = shown?.takeIf { it.layout == null }?.request

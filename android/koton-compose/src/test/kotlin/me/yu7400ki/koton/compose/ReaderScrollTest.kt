@@ -55,9 +55,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** The distance from what covers the top of the reader to the line that is read. */
-private const val GAP = 8f
-
 /** Tests how a reader of scrolled text moves. */
 @OptIn(ExperimentalTestApi::class)
 class ReaderScrollTest : ReaderTest() {
@@ -110,7 +107,7 @@ class ReaderScrollTest : ReaderTest() {
             maxOf(before, rect.top - rect.height() * layout.metrics.run { annotationBand / characterBand })
     }
 
-    private fun DocumentReaderState.assertRead(index: Int, edge: Float = GAP) {
+    private fun DocumentReaderState.assertRead(index: Int, edge: Float = 0f) {
         assertEquals(line(index), checkNotNull(layout).run { lines[lineOf(position)!!].range.start })
         assertEquals(edge, placeOf(index), 1f)
     }
@@ -163,19 +160,20 @@ class ReaderScrollTest : ReaderTest() {
 
     @Test
     fun aJumpPutsItsLineBelowWhatCoversTheTop() {
+        edges = ObscuredEdges(top = EdgeBar(0.dp))
         val state = showReady(newState(line(20)))
         state.assertRead(20)
         change { state.requestScrollTo(TextPosition(40, 1)) }
         assertStop(TextPosition(40, 1), MoveCause.Jump, isForward = true)
         state.assertRead(40)
-        change { edges = ObscuredEdges(top = 90.dp) }
-        state.assertRead(40, 90 + GAP)
+        change { edges = ObscuredEdges(top = EdgeBar(90.dp)) }
+        state.assertRead(40, 90f)
         change { contentInsets = WindowInsets(top = 100) }
-        state.assertRead(40, 100 + GAP)
+        state.assertRead(40, 100f)
         assertEquals(1, stops.size)
         change { state.requestScrollTo(line(30)) }
         assertStop(line(30), MoveCause.Jump)
-        state.assertRead(30, 100 + GAP)
+        state.assertRead(30, 100f)
     }
 
     @Test
@@ -184,15 +182,18 @@ class ReaderScrollTest : ReaderTest() {
         drag(10f)
         val before = state.placeOf(45)
         val position = state.position
-        for (covered in listOf(ObscuredEdges(90.dp, 150.dp), ObscuredEdges.None, ObscuredEdges(foot = 40.dp))) {
+        for (covered in listOf(
+            ObscuredEdges(EdgeBar(90.dp), EdgeBar(150.dp)),
+            ObscuredEdges.None,
+            ObscuredEdges(foot = 40.dp)
+        )) {
             change { edges = covered }
             assertEquals(before, state.placeOf(45), 0f)
             assertEquals(position, state.position)
         }
         assertEquals(1, stops.size)
-        // The content insets are a part of the screen, with which the read line moves.
         change { contentInsets = WindowInsets(top = 50) }
-        assertEquals(before + 50, state.placeOf(45), 1f)
+        assertEquals(before, state.placeOf(45), 0f)
     }
 
     @Test
@@ -203,7 +204,7 @@ class ReaderScrollTest : ReaderTest() {
         assertStop(state.position, MoveCause.User, isForward = true)
         assertEquals(state.progress?.percent, stop.percent)
         assertTrue(state.position > line(30))
-        assertTrue(state.placeOf(state.position.block) <= GAP + 1 && state.placeOf(state.position.block + 1) > GAP)
+        assertTrue(state.placeOf(state.position.block) <= 1 && state.placeOf(state.position.block + 1) > 0)
         drag(-100f)
         assertEquals(2, stops.size)
         assertStop(state.position, MoveCause.User)
@@ -383,7 +384,7 @@ class ReaderScrollTest : ReaderTest() {
 
     @Test
     fun movesByScreensOfWholeLinesInBothDirections() {
-        edges = ObscuredEdges(top = 50.dp, bottom = 90.dp)
+        edges = ObscuredEdges(EdgeBar(50.dp), EdgeBar(90.dp))
         val state = showReady()
         val read = mutableListOf(state.position.block)
         var last = 0
@@ -392,7 +393,7 @@ class ReaderScrollTest : ReaderTest() {
             change { scope.launch { state.moveForward() } }
             last = state.position.block
             assertEquals(before + 1, last)
-            state.assertRead(last, 50 + GAP)
+            state.assertRead(last, 50f)
             assertStop(line(last), MoveCause.User, isForward = true)
             read += last
         }
@@ -494,15 +495,15 @@ class ReaderScrollTest : ReaderTest() {
         val state = showReady(newState(line(40)))
         drag(34f * 2 + 10)
         val position = state.position
-        val hidden = GAP - state.placeOf(position.block)
+        val hidden = -state.placeOf(position.block)
         assertTrue("$hidden", hidden in 5f..30f)
         stops.clear()
         change { style = style.copy(fontSize = 40.sp) }
         assertEquals(position, state.position)
         assertStop(position, MoveCause.Relayout)
-        assertTrue(GAP - state.placeOf(position.block) > hidden * 1.3f)
+        assertTrue(-state.placeOf(position.block) > hidden * 1.3f)
         change { style = style.copy(fontSize = ReaderStyle.Default.fontSize) }
-        assertEquals(hidden, GAP - state.placeOf(position.block), 1f)
+        assertEquals(hidden, -state.placeOf(position.block), 1f)
         assertEquals(position, state.position)
     }
 
@@ -651,7 +652,10 @@ class ReaderScrollTest : ReaderTest() {
         composeRule.waitForIdle()
         change { state.requestScrollToEnd() }
         assertEquals(20f, state.endTop, 1f)
-        change { edges = ObscuredEdges(top = 60.dp) }
+        change {
+            edges = ObscuredEdges(top = EdgeBar(60.dp))
+            state.requestScrollToEnd()
+        }
         assertEquals(60f, state.endTop, 1f)
         change { state.requestScrollToEnd(fillsScreen = true) }
         assertEquals(0f, state.endTop, 1f)
@@ -664,7 +668,7 @@ class ReaderScrollTest : ReaderTest() {
             seen += Triple(viewportHeight.value, coveredTop.value, restingTop?.value)
             Box(Modifier.fillMaxWidth().height(10.dp).testTag("end"))
         }
-        edges = ObscuredEdges(top = 60.dp)
+        edges = ObscuredEdges(top = EdgeBar(60.dp))
         val state = showReady()
         change { state.requestScrollToEnd(fillsScreen = true) }
         assertEquals(Triple(800f, 60f, 0f), seen.last())
@@ -826,6 +830,126 @@ class ReaderScrollTest : ReaderTest() {
         val rect = checkNotNull(state.layout).lines[20].rect
         assertEquals(40f, rect.height(), 0.01f)
         state.assertRead(20)
-        assertTrue(rect.top + state.origin.y > GAP + 15)
+        assertTrue(rect.top + state.origin.y > 15)
+    }
+
+    /** The top bar as an app that hides it has it. */
+    private fun bar(isShown: Boolean, height: Int = 90) = ObscuredEdges(EdgeBar(height.dp, isShown))
+
+    @Test
+    fun theTextStaysWhenABarComesOrGoesAfterAJump() {
+        edges = bar(isShown = false)
+        val state = showReady(newState(line(40)))
+        for (isShown in listOf(false, true)) {
+            if (isShown) {
+                change {
+                    edges = bar(isShown = true)
+                    contentInsets = WindowInsets(top = 0)
+                    state.requestScrollTo(line(40))
+                }
+            }
+            state.assertRead(40, if (isShown) 90f else 0f)
+            val before = state.origin
+            for (next in listOf(!isShown, isShown, !isShown)) {
+                change { edges = bar(next) }
+                assertEquals(before, state.origin)
+                change { contentInsets = WindowInsets(top = if (next) 40 else 0) }
+                assertEquals(before, state.origin)
+                change { edges = bar(next, height = 120) }
+                assertEquals(before, state.origin)
+            }
+        }
+    }
+
+    @Test
+    fun aJumpFollowsTheHeightOfItsBarUntilAScroll() {
+        // The app knows the height of its bar only after the first frame.
+        edges = bar(isShown = true, height = 0)
+        val state = showReady(newState(line(40)))
+        state.assertRead(40)
+        for (height in listOf(90, 130, 70)) {
+            change { edges = bar(isShown = true, height = height) }
+            state.assertRead(40, height.toFloat())
+        }
+        change { contentInsets = WindowInsets(top = 100) }
+        state.assertRead(40, 100f)
+        drag(10f)
+        val before = state.origin
+        change { edges = bar(isShown = true, height = 150) }
+        change { contentInsets = WindowInsets(top = 0) }
+        assertEquals(before, state.origin)
+    }
+
+    @Test
+    fun aJumpAndItsBarCanChangeInAnyOrder() {
+        val state = showReady(newState(line(20)))
+        for (isShown in listOf(true, false)) {
+            val origins = listOf(true, false).map { jumpsFirst ->
+                change {
+                    edges = bar(!isShown)
+                    state.requestScrollTo(line(20))
+                }
+                change {
+                    if (jumpsFirst) state.requestScrollTo(line(40))
+                    edges = bar(isShown)
+                    if (!jumpsFirst) state.requestScrollTo(line(40))
+                }
+                state.assertRead(40, if (isShown) 90f else 0f)
+                state.origin
+            }
+            assertEquals(origins[0], origins[1])
+        }
+    }
+
+    @Test
+    fun theLineBelowABarStaysThereOnAnotherScreen() {
+        edges = bar(isShown = true)
+        val state = showReady(newState(line(40)))
+        change { edges = bar(isShown = false) }
+        change { size = DpSize(400.dp, 600.dp) }
+        state.assertRead(40, 90f)
+        change { style = style.copy(fontSize = 30.sp) }
+        state.assertRead(40, 90f)
+    }
+
+    @Test
+    fun theEndIsOpenedBelowABarThatIsHidden() {
+        endContent = { Box(Modifier.fillMaxWidth().height(780.dp).testTag("end")) }
+        edges = bar(isShown = false)
+        val state = showReady()
+        change { state.requestScrollToEnd() }
+        assertEquals(90f, state.endTop, 1f)
+        for (isShown in listOf(true, false)) {
+            change { edges = bar(isShown) }
+            assertEquals(90f, state.endTop, 1f)
+        }
+    }
+
+    @Test
+    fun edgesWithTheSameValuesAreEqual() {
+        assertEquals(bar(isShown = true), bar(isShown = true))
+        assertEquals(bar(isShown = true).hashCode(), bar(isShown = true).hashCode())
+        assertTrue(bar(isShown = true) != bar(isShown = false))
+        assertTrue(bar(isShown = true) != bar(isShown = true, height = 91))
+        assertTrue(ObscuredEdges(foot = 1.dp) != ObscuredEdges.None)
+    }
+
+    @Test
+    fun aFlingAndAScreenFollowTheBarsAtRest() {
+        document = lines(3_000)
+        val state = showReady(newState(line(1_000)))
+        for (isShown in listOf(true, false)) {
+            change { edges = ObscuredEdges(EdgeBar(90.dp, isShown), EdgeBar(120.dp, isShown), foot = 40.dp) }
+            val top = if (isShown) 90f else 0f
+            val bottom = if (isShown) 680f else 760f
+            for (distance in listOf(211f, -170f)) {
+                fling(distance)
+                state.assertRead(state.position.block, top)
+            }
+            val lines = checkNotNull(state.layout).lines
+            val last = lines.indexOfLast { it.rect.bottom + state.origin.y <= bottom + 0.5f }
+            change { scope.launch { state.moveForward() } }
+            state.assertRead(last + 1, top)
+        }
     }
 }

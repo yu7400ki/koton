@@ -5,7 +5,6 @@ import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.pager.MoveCause
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,7 +12,7 @@ private const val EXACT = 1e-6
 
 class TextStripTest {
     private val view =
-        StripView(height = 600, topCover = 32, readingEdge = 40, bottomCover = 60, endCover = 60, beginning = 100)
+        StripView(height = 600, topCover = 40, bottomCover = 60, endCover = 60, beginning = 100)
 
     /**
      * [count] lines of [characters] each in paragraphs of 100 characters. A line starts [pitch] times the [size] of the
@@ -45,7 +44,8 @@ class TextStripTest {
     private fun strip(count: Int = 100, end: Int? = 600, view: StripView = this.view) =
         TextStrip(lines(count), end, view)
 
-    private fun TextStrip.topOfLine(line: Int) = topOf(StripAnchor.LineStart(TextPosition(line / 10, line % 10 * 10)))
+    private fun TextStrip.topOfLine(line: Int) =
+        topOf(StripAnchor.LineStart(TextPosition(line / 10, line % 10 * 10), 40))
 
     private fun TextStrip.pageAfter(top: Double) = top + pageDistance(top, forward = true)
 
@@ -54,7 +54,7 @@ class TextStripTest {
     @Test
     fun aLineIsOpenedBelowTheReadingEdgeWithoutTheLineBefore() {
         val strip = strip()
-        val top = strip.topOf(StripAnchor.LineStart(TextPosition(2, 5)))
+        val top = strip.topOf(StripAnchor.LineStart(TextPosition(2, 5), 40))
 
         // The characters of line 19 end at 19 * 34 + 20.
         assertEquals(19 * 34.0 + 20, top + 40, EXACT)
@@ -84,17 +84,6 @@ class TextStripTest {
         assertEquals(-100.0, strip.flingEnd(-20.0, -95.0), EXACT)
         assertEquals(end + 7, strip.flingEnd(end - 300, end + 7), EXACT)
         assertEquals(end + 5000, strip.flingEnd(end, end + 5000), EXACT)
-    }
-
-    @Test
-    fun theLinesAtTheEdgesOfTheScreenAreFound() {
-        val strip = strip()
-
-        // Line 20 starts at 19 * 34 + 20 = 666, and line 30 ends at 30 * 34 + 20 = 1040.
-        assertEquals(36.0, strip.lineStartIn(630.0, 30.0..40.0)!!, EXACT)
-        assertNull(strip.lineStartIn(630.0, 40.0..50.0))
-        assertEquals(410.0, strip.lineEndIn(630.0, 405.0..415.0)!!, EXACT)
-        assertNull(strip.lineEndIn(630.0, 415.0..425.0))
     }
 
     @Test
@@ -131,7 +120,7 @@ class TextStripTest {
     fun theFirstLineIsOpenedWithTheSpaceAboveIt() {
         val strip = strip()
 
-        assertEquals(-100.0, strip.topOf(StripAnchor.LineStart(TextPosition(0, 3))), EXACT)
+        assertEquals(-100.0, strip.topOf(StripAnchor.LineStart(TextPosition(0, 3), 40)), EXACT)
         assertEquals(-100.0, strip.topOf(StripAnchor.Beginning), EXACT)
         assertEquals(StripAnchor.Beginning, strip.anchorAt(-100.0))
         assertEquals(TextPosition(0, 0), strip.positionAt(-100.0))
@@ -169,8 +158,8 @@ class TextStripTest {
     fun aLineStaysInItsPlaceWhenTheReadingEdgeMoves() {
         val anchor = strip().anchorAt(1000.0)
 
-        assertEquals(1000.0, strip(view = view.copy(topCover = 100, readingEdge = 108)).topOf(anchor), EXACT)
-        val opened = strip(view = view.copy(topCover = 100, readingEdge = 108)).topOfLine(20)
+        assertEquals(1000.0, strip(view = view.copy(topCover = 108)).topOf(anchor), EXACT)
+        val opened = strip(view = view.copy(topCover = 108)).topOf(StripAnchor.LineStart(TextPosition(2, 0), 108))
         assertEquals(strip().topOfLine(20) - 68, opened, EXACT)
     }
 
@@ -191,12 +180,11 @@ class TextStripTest {
     @Test
     fun theSectionIsOpenedBelowTheCover() {
         val strip = strip()
-        assertEquals(strip.sectionStart - 32.0, strip.topOf(StripAnchor.SectionStart), EXACT)
-        assertTrue(strip.isAtEnd(strip.topOf(StripAnchor.SectionStart)))
-
-        val covered = strip(view = view.copy(topCover = 500))
-        assertEquals(covered.sectionStart - 300.0, covered.topOf(StripAnchor.SectionStart), EXACT)
-        assertTrue(covered.isAtEnd(covered.topOf(StripAnchor.SectionStart)))
+        for ((cover, top) in listOf(32 to 32.0, 500 to 300.0)) {
+            val opened = strip.topOf(StripAnchor.SectionStart(cover))
+            assertEquals(strip.sectionStart - top, opened, EXACT)
+            assertTrue(strip.isAtEnd(opened))
+        }
     }
 
     @Test
@@ -211,7 +199,7 @@ class TextStripTest {
     fun aSectionThatFillsTheScreenHidesTheText() {
         for (count in listOf(3, 100)) {
             val strip = strip(count, end = 10, view = view.copy(endFillsScreen = true))
-            val top = strip.topOf(StripAnchor.SectionStart)
+            val top = strip.topOf(StripAnchor.SectionStart(40))
             assertEquals(strip.sectionStart.toDouble(), top, EXACT)
             assertTrue(strip.isAtEnd(top))
         }
@@ -260,7 +248,7 @@ class TextStripTest {
         for (count in listOf(20, 37, 100, 1000)) {
             val strip = strip(count)
             for (stop in 0 until strip.stopCount) {
-                val top = strip.topOf(StripAnchor.LineStart(strip.positionOfStop(stop)))
+                val top = strip.topOf(StripAnchor.LineStart(strip.positionOfStop(stop), 40))
                 assertEquals(stop, strip.stopAt(top))
                 assertEquals(strip.percentOfStop(stop), strip.percentAt(top))
                 assertEquals(stop, strip.stopAt(Math.round(top).toDouble()))
@@ -274,7 +262,7 @@ class TextStripTest {
     @Test
     fun aPlaceBetweenStopsBelongsToTheNearestOne() {
         val strip = strip()
-        val top = strip.topOf(StripAnchor.LineStart(strip.positionOfStop(20)))
+        val top = strip.topOf(StripAnchor.LineStart(strip.positionOfStop(20), 40))
 
         assertEquals(20, strip.stopAt(top + 16))
         assertEquals(21, strip.stopAt(top + 18))
@@ -347,7 +335,7 @@ class TextStripTest {
             val strip = TextStrip(lines(100, pitch = pitch), 600, view)
             for (stop in 1 until strip.stopCount - 1) {
                 val position = strip.positionOfStop(stop)
-                val top = strip.topOf(StripAnchor.LineStart(position))
+                val top = strip.topOf(StripAnchor.LineStart(position, 40))
                 assertEquals("$pitch", position, strip.positionAt(top))
                 assertEquals("$pitch", stop, strip.stopAt(top))
                 val next = strip.pageAfter(top)
@@ -363,8 +351,8 @@ class TextStripTest {
         for (annotated in listOf(emptySet(), setOf(40), setOf(41), setOf(40, 41))) {
             val strips = pitches.map { TextStrip(lines(100, pitch = it, annotated = annotated), 600, view) }
             for ((from, before) in strips.withIndex()) {
-                val start = before.topOf(StripAnchor.LineStart(position))
-                val end = before.topOf(StripAnchor.LineStart(TextPosition(4, 10)))
+                val start = before.topOf(StripAnchor.LineStart(position, 40))
+                val end = before.topOf(StripAnchor.LineStart(TextPosition(4, 10), 40))
                 for (part in listOf(0.0, 0.25, 0.5, 0.75, 0.8, 0.85, 0.9, 0.95, 0.97)) {
                     val top = start + (end - start) * part
                     assertEquals(position, before.positionAt(top))
@@ -395,7 +383,7 @@ class TextStripTest {
             )
         val strip = TextStrip(lines, 600, view)
         for (line in listOf(38, 39, 40, 45, 49, 50, 70)) {
-            val top = strip.topOf(StripAnchor.LineStart(starts[line]))
+            val top = strip.topOf(StripAnchor.LineStart(starts[line], 40))
             assertEquals(starts[line], strip.positionAt(top))
             assertEquals(line, strip.readableLines(top).first)
             assertEquals(line, strip.stopAt(top))
@@ -420,7 +408,7 @@ class TextStripTest {
 
     @Test
     fun aFirstLineThatIsHigherThanTheScreenIsReadByScreens() {
-        for (view in listOf(view, view.copy(beginning = 0), view.copy(beginning = view.readingEdge))) {
+        for (view in listOf(view, view.copy(beginning = 0), view.copy(beginning = view.topCover))) {
             val strip = TextStrip(lines(100, heights = mapOf(0 to 1300.0)), 600, view)
             val beginning = -view.beginning.toDouble()
             val clear = 600.0 - 60 - 40

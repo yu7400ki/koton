@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
@@ -349,33 +350,21 @@ class DocumentReaderTest : ReaderTest() {
     }
 
     @Test
-    fun charactersThatACoveredTopCutsVanishWhenTheEdgeIsAtRest() {
+    fun aBarHidesNothingOfThePage() {
         val state = show()
-        val places = List(3) { state.rects(character(0, it)).single() }
-        fun inkedAt(index: Int) = pixels()[places[index].center] != paper
-        val top = places[1].center.y
-        change { edges = ObscuredEdges(top = top.dp, isSettled = false) }
-        assertEquals(listOf(true, true, true), List(3, ::inkedAt))
-        change { edges = ObscuredEdges(top = top.dp) }
-        assertEquals(listOf(false, false, true), List(3, ::inkedAt))
-        change { edges = ObscuredEdges(top = top.dp, isSettled = false) }
-        assertEquals(listOf(true, true, true), List(3, ::inkedAt))
-
-        change {
-            edges = ObscuredEdges(top = 300.dp)
-            style = ReaderStyle(mode = ReaderMode.HorizontalPages)
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)) {
+            change {
+                style = ReaderStyle(mode = mode)
+                edges = ObscuredEdges.None
+            }
+            val before = pixels()
+            val origin = state.layoutOrigin
+            for (isShown in listOf(true, false)) {
+                change { edges = ObscuredEdges(EdgeBar(300.dp, isShown), EdgeBar(300.dp, isShown), foot = 40.dp) }
+                assertEquals(before.boundsOf { it != paper }, pixels().boundsOf { it != paper })
+                assertEquals(origin, state.layoutOrigin)
+            }
         }
-        assertNotNull(pixels().boundsOf { it != paper }?.takeIf { it.top < 200f })
-    }
-
-    @Test
-    fun aCoveredTopThatEndsAboveTheTextHidesNoCharacter() {
-        document = Document.fromPlainText("「あ")
-        val state = show()
-        val first = state.rects(character(0, 0)).single()
-        val before = pixels().boundsOf { it != paper }
-        change { edges = ObscuredEdges(top = first.top.dp) }
-        assertEquals(before, pixels().boundsOf { it != paper })
     }
 
     @Test
@@ -439,16 +428,16 @@ class DocumentReaderTest : ReaderTest() {
         val seen = mutableListOf<Triple<Float, Float, Float?>>()
         end = { seen += Triple(viewportHeight.value, coveredTop.value, restingTop?.value) }
         contentInsets = WindowInsets(top = 30)
-        edges = ObscuredEdges(top = 50.dp)
+        edges = ObscuredEdges(EdgeBar(50.dp))
         val state = showReady()
         assertFalse(state.isEndVisible)
         change { state.requestScrollToEnd() }
         assertEquals(Triple(800f, 50f, 0f), seen.last())
         assertTrue(state.isEndVisible)
 
-        change { edges = ObscuredEdges(top = 10.dp, isSettled = false) }
-        assertEquals(50f, seen.last().second)
-        change { edges = ObscuredEdges.None }
+        change { edges = ObscuredEdges(EdgeBar(60.dp)) }
+        assertEquals(60f, seen.last().second)
+        change { edges = ObscuredEdges(EdgeBar(60.dp, isShown = false)) }
         assertEquals(30f, seen.last().second)
 
         withPausedClock {
@@ -509,5 +498,37 @@ class DocumentReaderTest : ReaderTest() {
         val whole = visible.rects(PositionRange(TextPosition.Start, document.end))
         assertEquals(visible.rects(visible.range), whole)
         assertEquals(1, visible.rects(PositionRange(start, TextPosition(start.block, start.offset + 1))).size)
+    }
+
+    @Test
+    fun theOriginAndTheRectsAndTheHitsAreOfTheSamePlaces() {
+        contentInsets = WindowInsets(left = 40, top = 70, right = 10, bottom = 20)
+        val state = showReady()
+
+        fun assertPlaces(page: Int) {
+            val layout = checkNotNull(state.layout)
+            val origin = checkNotNull(state.layoutOrigin)
+            for (line in layout.linesOf(page).map { layout.lines[it] }) {
+                val start = line.range.start
+                val found = state.rects(PositionRange(start, TextPosition(start.block, start.offset + 1))).single()
+                assertEquals(line.rect.left + origin.x, found.left, 0.01f)
+                assertEquals(line.rect.top + origin.y, found.top, 0.01f)
+                assertEquals(start, state.hitTest(found.center)?.character?.start)
+            }
+        }
+        for (mode in pageModes) {
+            change {
+                style = ReaderStyle(mode = mode)
+                state.requestScrollTo(TextPosition.Start)
+            }
+            assertPlaces(0)
+            withPausedClock {
+                composeRule.runOnUiThread { scope.launch { state.moveForward() } }
+                repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+                assertTrue(state.isMoving)
+                assertPlaces(1)
+            }
+            assertPlaces(1)
+        }
     }
 }

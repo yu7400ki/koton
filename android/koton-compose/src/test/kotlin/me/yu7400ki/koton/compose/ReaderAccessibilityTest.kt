@@ -53,6 +53,7 @@ import org.junit.Test
 class ReaderAccessibilityTest : ReaderTest() {
     private val screenReader = ScreenReader(composeRule)
     private val buttons = listOf("Next page", "Show or hide the controls", "Previous page")
+    private var edges by mutableStateOf(ObscuredEdges.None)
     private var hasControls by mutableStateOf(false)
     private var contentLabels by mutableStateOf(ReaderContentLabels.Default)
     private var imageClicks = 0
@@ -69,6 +70,7 @@ class ReaderAccessibilityTest : ReaderTest() {
             style = style,
             framePolicy = framePolicy,
             contentInsets = contentInsets,
+            obscuredEdges = { edges },
             contentLabels = contentLabels,
             onCenterTap = { centerTaps += 1 },
             image = {
@@ -617,5 +619,21 @@ class ReaderAccessibilityTest : ReaderTest() {
         change { state.requestScrollTo(state.startOf(1)) }
         assertEquals(listOf(text.substring(end, 450), "霧が晴れた。"), screenReader.read().order.take(2))
         composeRule.onAllNodes(headings).assertCountEquals(1)
+    }
+
+    @Test
+    fun linesThatABarCoversAtRestAreNotRead() {
+        document = Document.fromPlainText(List(120) { "第${it}段落" }.joinToString("\n"))
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        val state = showReady(newState(TextPosition(40, 0)))
+        for (isShown in listOf(true, false)) {
+            change { edges = ObscuredEdges(EdgeBar(90.dp, isShown), EdgeBar(120.dp, isShown), foot = 40.dp) }
+            val area = if (isShown) 90f..680f else 0f..760f
+            val origin = checkNotNull(state.layoutOrigin).y
+            val clear = checkNotNull(state.layout).lines.filter {
+                it.rect.top + origin >= area.start && it.rect.bottom + origin <= area.endInclusive
+            }
+            assertEquals(clear.map { "第${it.block}段落" }, screenReader.read().order.filter { it.startsWith("第") })
+        }
     }
 }

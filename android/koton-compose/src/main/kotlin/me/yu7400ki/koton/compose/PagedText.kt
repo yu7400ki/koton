@@ -52,6 +52,8 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
     /** Returns the page that [position] is on. */
     fun pageOf(position: TextPosition): Int = if (pageCount == 1) 0 else layout?.pageOf(position) ?: 0
 
+    override val layoutOrigin: Offset? get() = origin.takeUnless { layout == null || layout.isBlank }
+
     override fun placeOn(screen: TextScreen) {
         origin = originOn(screen)
     }

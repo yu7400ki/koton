@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.pager.MoveCause
@@ -41,6 +42,9 @@ internal sealed interface MovableText {
 
     /** The last rest of the text, which is another object after each move. It is null before the first one. */
     val lastRest: Any?
+
+    /** The place of the origin of the layout on the reader, or null when there is nothing to draw. */
+    val layoutOrigin: Offset?
 
     /** Shows the text on [screen]. */
     fun placeOn(screen: TextScreen)

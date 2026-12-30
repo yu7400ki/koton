@@ -60,7 +60,6 @@ import kotlin.math.abs
 import kotlinx.coroutines.flow.filterNotNull
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.DocumentPainter
-import me.yu7400ki.koton.TextParts as PaintedParts
 import me.yu7400ki.koton.pager.ReaderPagerLabels
 
 /** The lines of [text], which [state] follows, and [end] below them. */
@@ -92,7 +91,7 @@ internal fun ReaderScroll(
     val centerButton: @Composable (Modifier) -> Unit = { modifier ->
         if (onCenterTap != null) CenterButton(labels, onCenterTap, modifier)
     }
-    val endScope = rememberStripEndScope(state, text, look.obscuredEdges, centerButton)
+    val endScope = rememberStripEndScope(state, text, centerButton)
     Box(
         Modifier
             .fillMaxSize()
@@ -139,20 +138,7 @@ private fun StripDrawing(text: ScrolledText, look: TextLook) {
         Modifier.fillMaxSize().graphicsLayer().drawBehind {
             val visible = text.visibleText() ?: return@drawBehind
             look.drawBehindText(this, visible)
-            val bottomEdge = bottomEdgeOf(text, look.obscuredEdges())
-            val annotationAlpha = { line: Int ->
-                val rect = visible.layout.lines[line].rect
-                bottomEdge?.annotationAlpha(rect.top + visible.origin.y, rect.bottom + visible.origin.y) ?: 1f
-            }
-            val first = visible.lines.first
-            val whole = first..(visible.lines.lastOrNull { annotationAlpha(it) == 1f } ?: (first - 1))
-            drawText(visible) {
-                painter.draw(it, visible.layout, visible.lines, PaintedParts.Body)
-                painter.draw(it, visible.layout, whole, PaintedParts.Annotations)
-                for (line in whole.last + 1..visible.lines.last) {
-                    painter.draw(it, visible.layout, line..line, PaintedParts.Annotations, annotationAlpha(line))
-                }
-            }
+            drawText(visible) { painter.draw(it, visible.layout, visible.lines) }
         }
     )
 }
@@ -163,10 +149,10 @@ private class PartsOrigin {
 }
 
 /**
- * The images of [text], what screen readers read of it, and [end] after it, with the page over the edges of the screen.
+ * The images of [text], what screen readers read of it, and [end] after it.
  *
- * A scroll moves the area that has them all, and leaves the edges in their places. Screen readers scroll that area,
- * which leaves the margins of the text to the button.
+ * A scroll moves the area that has them all. Screen readers scroll that area, which leaves the margins of the text to
+ * the button.
  */
 @Composable
 private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: TextLook, end: (@Composable () -> Unit)?) {
@@ -209,9 +195,7 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
                         }
                     }
                 },
-                { TopEdge(text, look) },
-                { if (end != null && text.isEndVisible) end() },
-                { if (!text.isAtEnd) BottomEdge(text, look) }
+                { if (end != null && text.isEndVisible) end() }
             ),
         modifier =
             Modifier
@@ -219,28 +203,23 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
                     // A part that is larger than its limit would be placed in the middle of it.
                     val placeable = measurable.measure(Constraints())
                     layout(constraints.maxWidth, constraints.maxHeight) {
+                        text.keepPlace()
                         placeable.place(areaOrigin.place - IntOffset(0, text.drawnTop))
                     }
                 }.scrollsForScreenReaders(state, text)
-    ) { (parts, topEdge, endParts, bottomEdge), _ ->
+    ) { (parts, endParts), _ ->
         val (width, height) = state.area
-        val screen = Constraints.fixed(width, height)
         val endPlaceable = endParts.firstOrNull()?.measure(text.endConstraints(width, height))
         endPlaceable?.let { text.endHeight = it.height }
         val endTop = IntOffset(0, text.strip.sectionStart)
         val endBounds = endPlaceable?.let { IntRect(endTop, IntSize(it.width, it.height)) }
         val partPlaceables = parts.mapIndexed { index, part -> part.measure(bounds[index].toConstraints()) }
-        val topPlaceable = topEdge.single().measure(screen)
-        val bottomPlaceable = bottomEdge.firstOrNull()?.measure(screen)
 
         val area = (bounds + listOfNotNull(endBounds)).reduceOrNull(IntRect::union) ?: IntRect.Zero
         areaOrigin.place = area.topLeft
         layout(area.width.coerceIn(0, MAX_AREA), area.height.coerceIn(0, MAX_AREA)) {
-            val screenTop = IntOffset(0, text.drawnTop) - area.topLeft
             partPlaceables.forEachIndexed { index, part -> part.place(bounds[index].topLeft - area.topLeft) }
-            topPlaceable.place(screenTop)
             endPlaceable?.place(endTop - area.topLeft)
-            bottomPlaceable?.place(screenTop)
         }
     }
 }
@@ -289,19 +268,11 @@ private fun Modifier.scrollsForScreenReaders(state: DocumentReaderState, text: S
 private fun rememberStripEndScope(
     state: DocumentReaderState,
     text: ScrolledText,
-    obscuredEdges: () -> ObscuredEdges,
     centerButton: @Composable (Modifier) -> Unit
 ): StripEndScope {
     val density = LocalDensity.current
     val button = rememberUpdatedState(centerButton)
-    val edges by rememberUpdatedState(obscuredEdges)
-    val scope = remember(state, text, density) { StripEndScope(state, text, density, button) }
-    LaunchedEffect(scope) {
-        snapshotFlow { if (edges().isSettled) text.coveredEndTop else null }
-            .filterNotNull()
-            .collect { scope.coveredHeight = it }
-    }
-    return scope
+    return remember(state, text, density) { StripEndScope(state, text, density, button) }
 }
 
 /** The place of an end below [text]. [button] stands for a tap on the text. */
@@ -315,9 +286,6 @@ private class StripEndScope(
     private var coordinates: LayoutCoordinates? = null
     private var buttonCount by mutableIntStateOf(0)
 
-    /** The height that the edges cover at the top of the content when nothing moves. */
-    var coveredHeight by mutableIntStateOf(text.coveredEndTop)
-
     /** Marks the area of the content. */
     val area: Modifier = Modifier.onSizeChanged { size = it }.onPlaced { coordinates = it }
 
@@ -328,7 +296,7 @@ private class StripEndScope(
         get() = with(density) { state.area.height.toDp() }
 
     override val coveredTop: Dp
-        get() = with(density) { coveredHeight.toDp() }
+        get() = with(density) { text.coveredEndTop.toDp() }
 
     override val restingTop: Dp?
         get() = if (text.isEndVisible && !text.isMoving) with(density) { text.endTop.toDp() } else null

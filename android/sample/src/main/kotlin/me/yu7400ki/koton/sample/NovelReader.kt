@@ -1,5 +1,8 @@
 package me.yu7400ki.koton.sample
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -7,10 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -54,6 +59,7 @@ import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextAlignment
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.compose.DocumentReader
+import me.yu7400ki.koton.compose.EdgeBar
 import me.yu7400ki.koton.compose.ObscuredEdges
 import me.yu7400ki.koton.compose.ReaderColors
 import me.yu7400ki.koton.compose.ReaderMode
@@ -108,6 +114,7 @@ private fun NovelReader(
     val density = LocalDensity.current
     var topHeight by remember { mutableIntStateOf(0) }
     var bottomHeight by remember { mutableIntStateOf(0) }
+    val footHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 28.dp
 
     fun open(bookmark: Bookmark) {
         if (bookmark.chapter == index) {
@@ -127,7 +134,11 @@ private fun NovelReader(
             colors = colors,
             obscuredEdges = {
                 with(density) {
-                    if (showsControls) ObscuredEdges(topHeight.toDp(), bottomHeight.toDp()) else ObscuredEdges.None
+                    ObscuredEdges(
+                        top = EdgeBar(topHeight.toDp(), showsControls),
+                        bottom = EdgeBar(bottomHeight.toDp(), showsControls),
+                        foot = footHeight
+                    )
                 }
             },
             onCenterTap = {
@@ -144,37 +155,44 @@ private fun NovelReader(
                 }
             }
         )
-        if (!showsControls) return@Box
-
-        FlowRow(
-            Modifier.onSizeChanged { topHeight = it.height }.bar(colors, WindowInsetsSides.Top),
-            itemVerticalAlignment = Alignment.CenterVertically
-        ) {
-            LabelButton("閉じる", colors, onClick = onClose)
-            BasicText(chapters[index].title, Modifier.weight(1f), style = labelStyle(colors.text))
-            state.progress?.let { BasicText("${it.percent}%", Modifier.padding(12.dp), labelStyle(colors.text)) }
-        }
-        Column(
-            Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomHeight = it.height }.imePadding()
-                .bar(colors, WindowInsetsSides.Bottom)
-        ) {
-            Box(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                when (panel) {
-                    Panel.Contents -> Contents(record, colors, ::open)
-                    Panel.Search -> Search(query, hits, state.position, colors, state::requestScrollTo)
-                    Panel.Style -> StyleSettings(style, onStyleChange, colors)
-                    null -> Unit
-                }
+        FootLine(state, footHeight, scrolls = style.mode == ReaderMode.HorizontalScroll, colors)
+        AnimatedVisibility(showsControls, enter = slideInVertically { -it }, exit = slideOutVertically { -it }) {
+            FlowRow(
+                Modifier.onSizeChanged { topHeight = it.height }.bar(colors, WindowInsetsSides.Top),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                LabelButton("閉じる", colors, onClick = onClose)
+                BasicText(chapters[index].title, Modifier.weight(1f), style = labelStyle(colors.text))
+                state.progress?.let { BasicText("${it.percent}%", Modifier.padding(12.dp), labelStyle(colors.text)) }
             }
-            FlowRow {
-                for (entry in Panel.entries) {
-                    LabelButton(entry.label, colors) { panel = entry.takeIf { it != panel } }
+        }
+        AnimatedVisibility(
+            showsControls,
+            Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            Column(
+                Modifier.onSizeChanged { bottomHeight = it.height }.imePadding().bar(colors, WindowInsetsSides.Bottom)
+            ) {
+                Box(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    when (panel) {
+                        Panel.Contents -> Contents(record, colors, ::open)
+                        Panel.Search -> Search(query, hits, state.position, colors, state::requestScrollTo)
+                        Panel.Style -> StyleSettings(style, onStyleChange, colors)
+                        null -> Unit
+                    }
                 }
-                val bookmark = Bookmark(index, state.position)
-                if (bookmark in record.bookmarks) {
-                    LabelButton("しおりを外す", colors) { record.bookmarks -= bookmark }
-                } else {
-                    LabelButton("しおりを挟む", colors) { record.bookmarks += bookmark }
+                FlowRow {
+                    for (entry in Panel.entries) {
+                        LabelButton(entry.label, colors) { panel = entry.takeIf { it != panel } }
+                    }
+                    val bookmark = Bookmark(index, state.position)
+                    if (bookmark in record.bookmarks) {
+                        LabelButton("しおりを外す", colors) { record.bookmarks -= bookmark }
+                    } else {
+                        LabelButton("しおりを挟む", colors) { record.bookmarks += bookmark }
+                    }
                 }
             }
         }

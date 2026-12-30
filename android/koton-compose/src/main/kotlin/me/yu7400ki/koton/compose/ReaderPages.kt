@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -18,8 +19,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -57,7 +56,6 @@ import kotlin.math.abs
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.DocumentPainter
-import me.yu7400ki.koton.WritingMode
 import me.yu7400ki.koton.pager.InternalPagerApi
 import me.yu7400ki.koton.pager.LayeredReaderPager
 import me.yu7400ki.koton.pager.PageDirection
@@ -212,29 +210,23 @@ private fun rememberPageEndScope(
     obscuredEdges: () -> ObscuredEdges
 ): EndScope {
     val density = LocalDensity.current
-    val edges by rememberUpdatedState(obscuredEdges)
-    val scope = remember(page, state, density) {
-        PageEndScope(page, state, density, Snapshot.withoutReadObservation { edges().top })
-    }
-    LaunchedEffect(scope) { snapshotFlow { edges() }.collect { if (it.isSettled) scope.obscuredTop = it.top } }
-    return scope
+    val edges = rememberUpdatedState(obscuredEdges)
+    return remember(page, state, density) { PageEndScope(page, state, density, edges) }
 }
 
-/** The place of an end that is a page. [obscuredTop] is the height that is covered at the top when nothing moves. */
+/** The place of an end that is a page. */
 private class PageEndScope(
     page: ReaderPageScope,
     private val state: DocumentReaderState,
     private val density: Density,
-    obscuredTop: Dp
+    private val edges: State<() -> ObscuredEdges>
 ) : EndScope,
     ReaderPageScope by page {
-    var obscuredTop by mutableStateOf(obscuredTop)
-
     override val viewportHeight: Dp
         get() = with(density) { state.area.height.toDp() }
 
     override val coveredTop: Dp
-        get() = maxOf(obscuredTop, with(density) { state.area.insetTop.toDp() })
+        get() = maxOf(edges.value().top.restingHeight, with(density) { state.area.insetTop.toDp() })
 
     override val restingTop: Dp?
         get() = if (state.isAtEnd && !state.isMoving) 0.dp else null
@@ -276,22 +268,10 @@ internal fun LaidOutPage(text: VisibleText, look: TextLook) {
 @Composable
 private fun PageDrawing(text: VisibleText, look: TextLook) {
     val painter = remember(look.colors) { DocumentPainter(look.colors.text.toArgb()) }
-    val settling by rememberSettling { look.obscuredEdges().isSettled }
     Spacer(
         Modifier.fillMaxSize().graphicsLayer().drawBehind {
             look.drawBehindText(this, text)
-            // Only vertical lines have characters that start above the edge and end below it.
-            val isVertical = text.layout.frame.writingMode == WritingMode.VerticalRl
-            val cover = look.obscuredEdges().top.toPx()
-            drawText(text) {
-                if (isVertical && cover > 0f && settling > 0f) {
-                    val edge = cover - text.origin.y
-                    painter.draw(it, text.layout, text.lines, fadeBefore = edge, fadeAlpha = 1 - settling)
-                } else {
-                    // The painter measures the characters only for a place before which they fade.
-                    painter.draw(it, text.layout, text.lines)
-                }
-            }
+            drawText(text) { painter.draw(it, text.layout, text.lines) }
         }
     )
 }
