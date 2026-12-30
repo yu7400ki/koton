@@ -463,6 +463,41 @@ fn only_the_end_of_a_note_moves_with_what_follows_it() {
 }
 
 #[test]
+fn a_note_ends_a_line_where_both_rows_have_room() {
+    // Only the last character would leave a first row that is too long.
+    let paragraph = Paragraph::from("自動で正").warichu("（理由は、右の「列の」節に記述）");
+    let layout = lines_of(paragraph.text("立させる。"), VerticalRl, 5);
+    assert_parts(
+        &layout,
+        &[
+            (0, "自動で正"),
+            (1, "（"),
+            (1, "理由は、右の"),
+            (1, "「列の」節に"),
+            (2, "記"),
+            (2, "述"),
+            (2, "）立させ"),
+            (3, "る。"),
+        ],
+    );
+    let paragraph = Paragraph::from("熟語ルビは、熟語ルビの");
+    let paragraph = paragraph.warichu("（使用「する」フォントの選択）");
+    let layout = lines_of(paragraph.text("規則で"), VerticalRl, 8);
+    assert_parts(
+        &layout,
+        &[
+            (0, "熟語ルビは、熟語"),
+            (1, "ルビの（"),
+            (1, "使用「する」"),
+            (1, "フォントの"),
+            (2, "選"),
+            (2, "択"),
+            (2, "）規則で"),
+        ],
+    );
+}
+
+#[test]
 fn a_line_ends_before_a_note_without_room_for_both_rows() {
     for mode in MODES {
         let paragraph = Paragraph::from("山川森").warichu("（一二三四五六）");

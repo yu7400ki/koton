@@ -434,16 +434,18 @@ impl Warichu {
             }
         }
         // What follows the note has no room, and the next line needs a part of the note.
-        let rest = (self.start + 1..count)
-            .rev()
-            .find(|&index| self.ranks[index] <= rank)?;
-        let middle = self.first_row_end(rest, rank, measure)?;
         let row = |start, end| {
             self.content
                 .fitted_lines(start, end, measure, alignment)
                 .next()
         };
-        Some(([row(self.start, middle)?, row(middle, rest)?], rest))
+        let rests = (self.start + 1..count).rev();
+        rests
+            .filter(|&index| self.ranks[index] <= rank)
+            .find_map(|rest| {
+                let middle = self.first_row_end(rest, rank, measure)?;
+                Some(([row(self.start, middle)?, row(middle, rest)?], rest))
+            })
     }
 }
 
