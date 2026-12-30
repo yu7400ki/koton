@@ -11,16 +11,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -41,6 +46,7 @@ import org.robolectric.shadows.ShadowDialog
 private val paper = Color.White
 
 /** Tests the view of a note alone, and the window that a reader shows it in. */
+@OptIn(ExperimentalTestApi::class)
 @Config(shadows = [NoMagnifier::class])
 class DocumentNoteTest : ReaderTest() {
     private val screenReader = ScreenReader(composeRule)
@@ -57,6 +63,8 @@ class DocumentNoteTest : ReaderTest() {
     }
 
     /** A short note, a note of 40 paragraphs, and one with a mark of the first one. */
+    private var noteLabels by mutableStateOf(ReaderNoteLabels.Default)
+
     private fun withNotes(): Document = buildDocument {
         val short = note("短い注。")
         val long = note { repeat(40) { paragraph("第${it}項。" + "霧が晴れた。".repeat(6)) } }
@@ -86,7 +94,8 @@ class DocumentNoteTest : ReaderTest() {
                 Modifier.requiredSize(size).testTag("page"),
                 state,
                 selection = selection,
-                style = style
+                style = style,
+                noteLabels = noteLabels
             )
         } else {
             Box(Modifier.requiredSize(size)) {
@@ -198,6 +207,35 @@ class DocumentNoteTest : ReaderTest() {
         val handles = pixels().boundsOf { it != paper && it != Color.Black }
         assertEquals("$handles", 0f, checkNotNull(handles).left, 1f)
         assertEquals(before, selection?.range)
+        // That at the end of a line has no room at the right.
+        val end = checkNotNull(selection?.range).end
+        for (offset in end.offset..end.offset + 20) {
+            change { selection?.select(PositionRange(TextPosition(1, 0, 1), TextPosition(1, offset, 1))) }
+            val image = pixels()
+            // Only the side of the circle is there, and not the middle of one that is cut.
+            val cut = (0 until image.height).count { image[image.width - 1, it] !in listOf(paper, Color.Black) }
+            assertTrue("$offset $cut", cut < 12)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ja")
+    fun theWindowOfANoteTakesKeysAndTheNamesOfTheReader() {
+        inReader = true
+        noteLabels = ReaderNoteLabels(noteMark = "＜%s＞")
+        style = style.copy(notePlacement = NotePlacement.Hidden)
+        screenReader.turnOn()
+        val state = showReady()
+        state.tapMark(1)
+        fun isRead(text: String) =
+            composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(isRead("第0項。"))
+        composeRule.onNode(isDialog()).performKeyInput { pressKey(Key.PageDown) }
+        composeRule.waitForIdle()
+        assertTrue(!isRead("第0項。") && isRead("項。"))
+        goBackInDialog()
+        state.tapMark(2)
+        composeRule.onNodeWithText("別の注＜※＞を見よ。").fetchSemanticsNode()
     }
 
     private fun goBackInDialog() {

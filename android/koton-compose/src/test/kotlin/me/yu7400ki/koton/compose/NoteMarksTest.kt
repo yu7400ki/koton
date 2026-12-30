@@ -20,8 +20,12 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import me.yu7400ki.koton.Document
@@ -45,6 +49,7 @@ class NoteMarksTest : ReaderTest() {
     private var selection by mutableStateOf<ReaderSelection?>(null)
     private lateinit var activity: Activity
     private var centerTaps = 0
+    private var opensNotes by mutableStateOf(true)
 
     /** The note that is shown, or null without one. */
     private var shown: Int? = null
@@ -83,11 +88,16 @@ class NoteMarksTest : ReaderTest() {
             contentInsets = WindowInsets(0, 0, 0, 0),
             onCenterTap = { centerTaps += 1 },
             image = {},
-            note = { note, close ->
-                shown = note
-                this.close = close
-                Box(Modifier.fillMaxSize().testTag("note $note"))
-            }
+            note =
+                if (!opensNotes) {
+                    null
+                } else {
+                    { note, close ->
+                        shown = note
+                        this.close = close
+                        Box(Modifier.fillMaxSize().testTag("note $note"))
+                    }
+                }
         )
     }
 
@@ -168,6 +178,245 @@ class NoteMarksTest : ReaderTest() {
         tap(state.centerOfMark(9))
         assertTrue(!isShown(9))
         assertEquals(1, centerTaps)
+    }
+
+    /** A document with a small mark after 4 characters, two marks beside each other, and marks at the sides of lines. */
+    private fun documentWithSmallMarks(): Document = buildDocument {
+        val notes = List(4) { note("注$it。") }.let { it + note { paragraph { noteMark("*", it[0]) } } }
+        paragraph {
+            text("一二三四")
+            noteMark("*", notes[1])
+            text("五六七八。")
+        }
+        repeat(3) { paragraph("あ") }
+        paragraph {
+            text("一二三四")
+            noteMark("*", notes[2])
+            noteMark("*", notes[3])
+            text("五六七八。")
+        }
+        repeat(3) { paragraph("あ") }
+        paragraph {
+            noteMark("*", notes[4])
+            text("一二")
+        }
+    }
+
+    /** Taps [point], closes the note that this opens, and returns its index or null when none opened. */
+    private fun noteAt(point: Offset): Int? {
+        shown = null
+        tap(point)
+        return shown?.also { change { close() } }
+    }
+
+    private val sides = listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f))
+
+    @Test
+    fun aTapNearASmallMarkIsForIt() {
+        document = documentWithSmallMarks()
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            change { state.requestScrollTo(TextPosition.Start) }
+            // The second one is at the start of its line.
+            for (note in listOf(1, 4)) {
+                val center = state.centerOfMark(note)
+                for (side in sides) {
+                    val point = center + side * 23f
+                    if (point.x !in 0f..399f || point.y !in 0f..799f) continue
+                    assertEquals("$mode $note $side", note, noteAt(point))
+                    // The space for the rubies of a mark is a part of it.
+                    val isToRuby = if (mode == ReaderMode.VerticalPages) side.x > 0 else side.y < 0
+                    val beyond = center + side * 26f
+                    val touched = state.hitTest(beyond)?.noteOfMark
+                    if (!isToRuby) assertNull("$mode $note $side", touched)
+                    assertEquals("$mode $note $side", touched, noteAt(beyond))
+                    change { state.requestScrollTo(TextPosition.Start) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aTapBetweenTwoMarksIsForTheNearerOne() {
+        document = documentWithSmallMarks()
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            val (first, second) = state.centerOfMark(2) to state.centerOfMark(3)
+            val step = second - first
+            assertTrue("$mode $step", step.getDistance() < 24)
+            // Both are in reach.
+            val beside = if (mode == ReaderMode.VerticalPages) Offset(-21f, 0f) else Offset(0f, 21f)
+            assertEquals("$mode", 2, noteAt(first + beside))
+            assertEquals("$mode", 3, noteAt(second + beside))
+            assertEquals("$mode", 2, noteAt(first - step))
+            assertEquals("$mode", 3, noteAt(second + step))
+            assertEquals("$mode: On a mark, it is for that mark", 2, noteAt(first + step * 0.4f))
+            assertEquals("$mode", 3, noteAt(second - step * 0.4f))
+        }
+    }
+
+    @Test
+    fun aTapOnAMarkWithoutANoteIsForNoOtherMark() {
+        document = buildDocument {
+            val note = note("注の本文。")
+            paragraph {
+                text("本文")
+                noteMark("*", note)
+                noteMark("*", 9)
+            }
+        }
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            assertNull("$mode", noteAt(state.centerOfMark(9)))
+            assertEquals("$mode", 0, noteAt(state.centerOfMark(0)))
+        }
+    }
+
+    @Test
+    fun aMarkAtTheStartOfANoteTakesTapsNearIt() {
+        document = documentWithSmallMarks()
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode, notePlacement = NotePlacement.PageEnd) }
+            change { state.requestScrollTo(TextPosition.Start) }
+            val mark = checkNotNull(state.layout).noteMarks.single { it.position.note == 4 }
+            change { state.requestScrollTo(mark.position) }
+            val center = with(mark.rect) { Offset(centerX(), centerY()) } + checkNotNull(state.layoutOrigin)
+            val point = center + if (mode == ReaderMode.VerticalPages) Offset(0f, 20f) else Offset(20f, 0f)
+            assertEquals("$mode", mark.mark.note, noteAt(point))
+        }
+    }
+
+    @Test
+    fun aLongMarkTakesTapsOnAllOfIt() {
+        document = buildDocument {
+            val notes = List(2) { note("注の本文。") }
+            paragraph {
+                text("本文")
+                noteMark("（注の長い合印）", notes[0])
+                noteMark("*", notes[1])
+            }
+        }
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            val rect = state.markOf(0).rect
+            val origin = checkNotNull(state.layoutOrigin)
+            assertTrue(maxOf(rect.width(), rect.height()) > 60)
+            assertEquals("$mode", 0, noteAt(Offset(rect.left + 2, rect.top + 2) + origin))
+            assertEquals("$mode", 0, noteAt(Offset(rect.right - 2, rect.bottom - 2) + origin))
+            val beside =
+                if (mode == ReaderMode.VerticalPages) {
+                    Offset(rect.centerX() - 21, rect.top + 2)
+                } else {
+                    Offset(rect.left + 2, rect.centerY() + 21)
+                }
+            assertEquals("$mode", 0, noteAt(beside + origin))
+        }
+    }
+
+    @Test
+    fun aLongPressBesideAMarkSelectsTheText() {
+        document = documentWithSmallMarks()
+        selection = ReaderSelection()
+        val state = showReady()
+        reader.performTouchInput { longClick(state.centerOfMark(1) + Offset(0f, 18f)) }
+        composeRule.waitForIdle()
+        assertTrue(!isShown(1))
+        assertEquals(TextPosition(0, 4), selection?.range?.start)
+    }
+
+    @Test
+    @Config(qualifiers = "ja")
+    fun marksAreTextInAReaderWithoutNotes() {
+        screenReader.turnOn()
+        opensNotes = false
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            centerTaps = 0
+            tap(state.centerOfMark(1).copy(x = 200f))
+            if (mode == ReaderMode.HorizontalScroll) {
+                tap(state.centerOfMark(1))
+                assertEquals(2, centerTaps)
+            } else {
+                assertEquals(1, centerTaps)
+            }
+            assertTrue(partWith("段落1注※1").actions.none { "開く" in it.label })
+        }
+        goBack()
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test
+    fun aTapWhileTheTextMovesOpensNothing() {
+        // Each page has marks at the same places.
+        document = buildDocument {
+            val note = note("注の本文。")
+            repeat(60) { paragraph { noteMark("※", note) } }
+        }
+        val state = showReady()
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)) {
+            change { style = style.copy(mode = mode) }
+            change { state.requestScrollTo(TextPosition.Start) }
+            val mark = state.centerOfMark(0)
+            shown = null
+            withPausedClock {
+                val side = if (mode == ReaderMode.VerticalPages) 10f else 390f
+                reader.performTouchInput { click(Offset(side, 700f)) }
+                composeRule.mainClock.advanceTimeBy(64)
+                assertTrue("$mode", state.isMoving)
+                reader.performTouchInput { click(mark) }
+                composeRule.mainClock.advanceTimeByFrame()
+            }
+            assertNull("$mode", shown)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ja")
+    fun anOpenNoteAndItsParagraphAreRestored() {
+        screenReader.turnOn()
+        val tester = StateRestorationTester(composeRule)
+        lateinit var state: DocumentReaderState
+        tester.setContent {
+            state = rememberDocumentReaderState("text")
+            Reader(state)
+        }
+        composeRule.waitForIdle()
+        change { partWith("段落1").actions.single().action() }
+        assertTrue(isShown(1))
+        shown = null
+        tester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        assertTrue(isShown(1))
+        withPausedClock {
+            composeRule.runOnUiThread { close() }
+            composeRule.mainClock.advanceTimeBy(APPEARANCE_MILLIS + 200)
+            assertTrue(partWith("段落1").isFocused)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ja")
+    fun aMarkAtTheEndOfAHeadingIsReadWithIt() {
+        screenReader.turnOn()
+        document = buildDocument {
+            val note = note("注の本文。")
+            paragraph {
+                text("港の節")
+                noteMark("※", note)
+                runInHeading(2)
+                text("霧が晴れた。")
+            }
+        }
+        showReady()
+        val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        composeRule.onNodeWithText("港の節注※").assert(isHeading)
+        composeRule.onNodeWithText("霧が晴れた。").assert(!isHeading)
     }
 
     @Test

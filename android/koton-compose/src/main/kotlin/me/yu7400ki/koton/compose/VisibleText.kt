@@ -66,7 +66,7 @@ public class VisibleText internal constructor(
     }
 }
 
-private fun RectF.toRect() = Rect(left, top, right, bottom)
+internal fun RectF.toRect() = Rect(left, top, right, bottom)
 
 /** Returns this image of [layout] with the origin of that at [origin]. */
 internal fun PlacedImage.placedFrom(origin: Offset, layout: DocumentLayout): ImagePlace = ImagePlace(

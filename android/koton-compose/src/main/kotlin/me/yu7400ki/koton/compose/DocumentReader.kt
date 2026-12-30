@@ -69,7 +69,8 @@ import me.yu7400ki.koton.pager.TapZones
  * @param selectionMenu shows what the user can do with the selected text, over the whole reader. It is shown while the
  * selection rests. The default is [ReaderDefaults.SelectionMenu].
  * @param note shows the note of the given index in [Document.notes], which a tap on its mark opens, over the text. The
- * second argument closes it, as the back gesture does. The default is [ReaderDefaults.Note].
+ * second argument closes it, as the back gesture does. Null treats these taps like others. The default is
+ * [ReaderDefaults.Note].
  * @param loading shown until the first layout is ready. The default is [ReaderDefaults.Loading].
  * @param failure shown when the font or the layout failed. The second argument tries again. The default is
  * [ReaderDefaults.Failure].
@@ -103,7 +104,7 @@ public fun DocumentReader(
     image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
     imageHasControls: (Block.Image) -> Boolean = { false },
     selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) },
-    note: @Composable (note: Int, close: () -> Unit) -> Unit = { note, close ->
+    note: (@Composable (note: Int, close: () -> Unit) -> Unit)? = { note, close ->
         ReaderDefaults.Note(
             document,
             note,
@@ -112,6 +113,7 @@ public fun DocumentReader(
             selection = selection?.let { rememberReaderSelection() },
             style = style,
             colors = colors,
+            noteLabels = noteLabels,
             selectionLabels = selectionLabels,
             image = image,
             selectionMenu = selectionMenu
@@ -126,7 +128,7 @@ public fun DocumentReader(
 ) {
     val control = selection?.let { rememberSelectionControl(state, it, selectionLabels.names(), obscuredEdges) }
     var openNote by rememberSaveable(document.contentKey) { mutableStateOf<Int?>(null) }
-    val notes = rememberNoteControl(state, noteLabels.names()) { openNote = it }
+    val notes = rememberNoteControl(state, noteLabels.names(), if (note != null) ({ openNote = it }) else null)
     val look =
         TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls, control, notes)
     if (selection != null) {
@@ -177,7 +179,8 @@ public fun DocumentReader(
         }
         // The menu is beside the text and not in it, so that the gestures of the text do not take its touches.
         control?.openMenu?.let { Box(Modifier.fillMaxSize()) { selectionMenu(it) } }
-        openNote?.let { index ->
+        val index = openNote
+        if (note != null && index != null) {
             val close = {
                 openNote = null
                 notes.onClosed()

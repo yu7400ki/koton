@@ -15,8 +15,8 @@ import me.yu7400ki.koton.TextPosition
  * lack of them when it [isName]. The text of a paragraph that starts with a heading [followsHeading], which can be on
  * the same line.
  *
- * The characters are those of [range], which is in one paragraph of the body or of a note. [marks] are the marks of notes among them, and [markOfNote]
- * is the first mark of the note that they are in.
+ * The characters are those of [range], which is in one paragraph of the body or of a note. [marks] are the marks of
+ * notes among them, and [markOfNote] is the first mark of the note that they are in.
  */
 internal class SpokenPart(
     val text: String,

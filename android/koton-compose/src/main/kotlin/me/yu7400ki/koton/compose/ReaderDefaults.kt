@@ -132,6 +132,7 @@ public object ReaderDefaults {
         selection: ReaderSelection? = null,
         style: ReaderStyle = ReaderStyle.Default,
         colors: ReaderColors = ReaderDefaults.colors(),
+        noteLabels: ReaderNoteLabels = ReaderNoteLabels.Default,
         selectionLabels: ReaderSelectionLabels = ReaderSelectionLabels.Default,
         image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
         selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) }
@@ -153,7 +154,8 @@ public object ReaderDefaults {
                     selection,
                     style,
                     colors,
-                    selectionLabels = selectionLabels,
+                    noteLabels,
+                    selectionLabels,
                     image = image,
                     selectionMenu = selectionMenu
                 )
