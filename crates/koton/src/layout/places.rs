@@ -177,11 +177,6 @@ impl Places {
         self.page_count.saturating_sub(1)
     }
 
-    /// Returns whether the lines are on pages instead of a continuous surface.
-    pub(super) fn has_pages(&self) -> bool {
-        self.per_page.is_some()
-    }
-
     /// Lets the next line or image start a page, except on a continuous surface.
     pub(super) fn end_page(&mut self) {
         if self.per_page.is_some() {

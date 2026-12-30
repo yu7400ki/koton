@@ -202,7 +202,7 @@ impl<'a> LayoutBuilder<'a> {
     /// Adds `block` after those before it. A heading and what follows it wait for the text or the image
     /// that the heading belongs to.
     pub(super) fn push(&mut self, block: BlockToPlace<'a>) {
-        let waits = !self.held.is_empty() || (block.is_heading() && self.places.has_pages());
+        let waits = !self.held.is_empty() || (block.is_heading());
         if !waits {
             self.place(block);
             return;
