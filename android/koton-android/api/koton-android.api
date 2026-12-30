@@ -47,6 +47,9 @@ public final class me/yu7400ki/koton/DocumentBuilder {
 	public final fun paragraph (Lkotlin/jvm/functions/Function1;)I
 }
 
+public abstract interface annotation class me/yu7400ki/koton/DocumentDsl : java/lang/annotation/Annotation {
+}
+
 public final class me/yu7400ki/koton/DocumentKt {
 	public static final fun buildDocument (Lkotlin/jvm/functions/Function1;)Lme/yu7400ki/koton/Document;
 }

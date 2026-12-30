@@ -61,7 +61,20 @@ cd android
 ./gradlew :koton-android:connectedCheck # with a device or an emulator
 ```
 
-`android/sample` is an app with the reader and the examples. `tools/consumer` is an app with the oldest versions of the Android Gradle plugin, Gradle, and Kotlin that the libraries support. It takes the libraries from `android/build/repository`:
+The tests of the last command run with the native library of the debug build. Before a release, this command runs them on the device or the emulator with the one that apps get:
+
+```sh
+./gradlew :koton-android:connectedCheck -Pkoton.testBuildType=release
+```
+
+`android/sample` is an app with the reader and the examples. This checks it on the device or the emulator, and needs Python 3:
+
+```sh
+./gradlew :sample:assembleRelease
+python sample/check_on_device.py sample/build/outputs/apk/release/sample-release.apk
+```
+
+`tools/consumer` is an app with the oldest versions of the Android Gradle plugin, Gradle, and Kotlin that the libraries support. It takes the libraries from `android/build/repository`:
 
 ```sh
 ./gradlew publishReleasePublicationToBuildRepository

@@ -126,7 +126,12 @@ private class ContentDigest {
 
 fun buildDocument(build: DocumentBuilder.() -> Unit): Document = DocumentBuilder().apply(build).build()
 
+/** Keeps the functions of an outer builder out of the block of an inner one. */
+@DslMarker
+annotation class DocumentDsl
+
 /** Each function that appends a block returns its index. */
+@DocumentDsl
 class DocumentBuilder internal constructor() {
     private val blocks = mutableListOf<Block>()
 
@@ -153,6 +158,7 @@ class DocumentBuilder internal constructor() {
  * A `\r\n`, `\n`, or `\r` in the text ends the line there. A surrogate pair in two calls is one character with the
  * decoration of the first call.
  */
+@DocumentDsl
 class ParagraphBuilder internal constructor() {
     private val text = StringBuilder()
 

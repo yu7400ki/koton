@@ -15,6 +15,7 @@ https://github.com/notofonts/noto-cjk. The glyphs get new numbers.
 
 import argparse
 import hashlib
+import struct
 from pathlib import Path
 
 from fontTools import subset
@@ -24,6 +25,8 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTCollection, TTFont
+from fontTools.ttLib.tables.DefaultTable import DefaultTable
+from fontTools.ttLib.tables.ttProgram import Program
 from fontTools.varLib import build as build_variable
 from fontTools.varLib.builder import buildVarIdxMap
 from fontTools.varLib.varStore import OnlineVarStoreBuilder
@@ -301,6 +304,38 @@ def without_os2(font: TTFont) -> TTFont:
     return font
 
 
+def with_character_ids(font: TTFont, changed: dict[int, int]) -> TTFont:
+    """Gives the characters of `changed` other glyph ids, which can be beyond the glyphs of `font`."""
+    ids = {code: font.getGlyphID(glyph) for code, glyph in font.getBestCmap().items()} | changed
+    groups = b"".join(struct.pack(">3I", code, code, ids[code]) for code in sorted(ids))
+    table = DefaultTable("cmap")
+    # One table of format 12 for Unicode, whose glyph ids have 32 bits.
+    table.data = (
+        struct.pack(">4HI", 0, 1, 3, 10, 12)
+        + struct.pack(">2H3I", 12, 0, 16 + len(groups), 0, len(ids))
+        + groups
+    )
+    font["cmap"] = table
+    return font
+
+
+def build_wide_ids() -> TTFont:
+    """Builds a font whose `川` has an id with the lower 16 bits of that of `山`."""
+    font = build_minimal("wide-ids")
+    return with_character_ids(font, {0x5DDD: 0x10000 + font.getGlyphID("yama.kan")})
+
+
+def build_hinted() -> TTFont:
+    """Builds a font whose instructions move the upper edge of `山` down to the baseline."""
+    font = build_minimal("hinted")
+    program = Program()
+    program.fromAssembly(["SVTCA[0]", "PUSHB[3]", "1 0 2 0", "SCFS[]", "SCFS[]", "IUP[0]", "IUP[1]"])
+    font["glyf"]["yama.kan"].program = program
+    font["maxp"].maxSizeOfInstructions = len(program.getBytecode())
+    font["maxp"].maxStackElements = 4
+    return font
+
+
 def build_weights() -> TTFont:
     """Builds a font with a `wght` axis on which `A` and `a` grow wider."""
     light = build_minimal("variable")
@@ -443,6 +478,8 @@ def build_all_minimal() -> None:
             "negative-advance",
             features=(DASH_LIGATURE, HALF_WIDTH_DIGITS, NEGATIVE_ADVANCE, VERTICAL_FORMS),
         ),
+        "wide-ids": build_wide_ids(),
+        "hinted": build_hinted(),
         "variable": build_weights(),
         "cff": with_cff(build_minimal("cff"), "cff"),
         "no-origins": with_cff(build_minimal("no-origins"), "no-origins", vertical_origins=False),

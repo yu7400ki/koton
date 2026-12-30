@@ -59,13 +59,19 @@ abstract class CollectLicenses : CargoTask() {
     private class Crate(val name: String, val version: String, val license: String, val directory: File) {
         /**
          * Returns the texts of the license files, or that of the MIT License alone when the crate offers it among
-         * others. A crate without files names its licenses only in its manifest.
+         * others. A crate without files gets the text of the license that its manifest names.
          */
         fun licenseTexts(): List<String> {
             val all = directory.listFiles().orEmpty().filter { it.isFile && LICENSE_FILE.containsMatchIn(it.name) }
             val mit = all.filter { "MIT" in it.name }
             val files = if (mit.isEmpty() || " AND " in license) all else mit
-            return files.sortedBy { it.name }.map { it.readText().replace("\r\n", "\n").trim('\n') }
+            val texts = files.sortedBy { it.name }.map { it.readText() }.ifEmpty { listOf(textOfLicense()) }
+            return texts.map { it.replace("\r\n", "\n").trim('\n') }
+        }
+
+        private fun textOfLicense(): String {
+            val text = CollectLicenses::class.java.getResource("/licenses/$license.txt")
+            return checkNotNull(text) { "$name has no license file, and there is no text of $license." }.readText()
         }
     }
 

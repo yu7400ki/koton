@@ -9,6 +9,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.yu7400ki.koton.KotonException.Reason
 import me.yu7400ki.koton.ffi.FfiException
+import me.yu7400ki.koton.ffi.FfiLayout
+import me.yu7400ki.koton.ffi.FfiPosition
+import me.yu7400ki.koton.ffi.InternalException
+import me.yu7400ki.koton.ffi.NoHandle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -101,6 +105,16 @@ class LoadedFontTest {
     }
 
     @Test
+    fun theMessageHasTheGivenIndex() {
+        for (index in listOf(-1, 2)) {
+            val source = FontSource.file(testFontFile("collection.ttc"), index = index)
+            val message = assertFails(Reason.FontUnreadable) { load(source) }.message.orEmpty()
+
+            assertTrue(message, Regex("(?<!\\d)$index\\b").containsMatchIn(message))
+        }
+    }
+
+    @Test
     fun aFontWithoutARequiredTableIsUnsupported() {
         val data = testFontData("complete.ttf")
         val tag = String(data, Charsets.ISO_8859_1).indexOf("cmap")
@@ -133,6 +147,40 @@ class LoadedFontTest {
         val empty = ByteBuffer.allocateDirect(0)
 
         assertFails(Reason.Internal) { callNative { native.copyGlyphs(99u, empty, empty, empty) } }
+    }
+
+    @Test
+    fun aPanicOfALayoutIsAnInternalFailure() {
+        val layout = loadTestFont().layOut(document, options, frame)
+        val native =
+            object : FfiLayout(NoHandle) {
+                override fun tables() = layout.native.tables()
+
+                override fun copyGlyphs(
+                    run: UInt,
+                    ids: ByteBuffer,
+                    positions: ByteBuffer,
+                    lineStarts: ByteBuffer,
+                ) = layout.native.copyGlyphs(run, ids, positions, lineStarts)
+
+                override fun hitTest(
+                    page: UInt,
+                    x: Float,
+                    y: Float,
+                ) = throw InternalException("")
+
+                override fun caret(position: FfiPosition) = throw InternalException("")
+
+                override fun rects(
+                    start: FfiPosition,
+                    end: FfiPosition,
+                ) = throw InternalException("")
+            }
+        val panicking = DocumentLayout(document, layout.font, options, frame, native)
+
+        assertFails(Reason.Internal) { panicking.hitTest(0, 0f, 0f) }
+        assertFails(Reason.Internal) { panicking.caret(TextPosition.Start) }
+        assertFails(Reason.Internal) { panicking.rects(PositionRange(TextPosition.Start, document.end)) }
     }
 
     @Test
