@@ -56,6 +56,22 @@ kotlin {
     }
 }
 
+// The tests leave fonts and native libraries among the temporary files, and cannot delete a library that they loaded.
+val testFiles = layout.buildDirectory.dir("tmp/testFiles")
+
+val deleteTestFiles =
+    tasks.register<Delete>("deleteTestFiles") {
+        description = "Deletes the temporary files of the tests."
+        delete(testFiles)
+    }
+
+tasks.withType<Test>().configureEach {
+    val directory = testFiles.get().dir(name).asFile
+    systemProperty("java.io.tmpdir", directory.path)
+    doFirst { directory.mkdirs() }
+    finalizedBy(deleteTestFiles)
+}
+
 publishing {
     publications {
         register<MavenPublication>("release") {
