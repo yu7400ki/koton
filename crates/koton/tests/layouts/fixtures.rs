@@ -578,13 +578,17 @@ fn written_cases() -> Vec<Case> {
     let notes_at_end = frames
         .clone()
         .map(|frame| case("notes", ("serif", serif()), frame));
-    let notes_after_paragraphs = grids.map(|frame| {
-        let mut case = case("notes", ("serif", serif()), frame);
-        case.name += " after paragraphs";
-        case.options = case
-            .options
-            .with_note_placement(NotePlacement::AfterParagraph);
-        case
+    let placements = [
+        ("after paragraphs", NotePlacement::AfterParagraph),
+        ("at the ends of pages", NotePlacement::PageEnd),
+    ];
+    let notes_in_body = placements.into_iter().flat_map(|(name, placement)| {
+        grids.map(|frame| {
+            let mut case = case("notes", ("serif", serif()), frame);
+            case.name = format!("{} {name}", case.name);
+            case.options = case.options.with_note_placement(placement);
+            case
+        })
     });
     let images_in_text = frames
         .clone()
@@ -610,7 +614,7 @@ fn written_cases() -> Vec<Case> {
         .chain(underlines)
         .chain(ruby_parts)
         .chain(notes_at_end)
-        .chain(notes_after_paragraphs)
+        .chain(notes_in_body)
         .chain(images_in_text)
         .chain(scripts)
         .chain(warichu)

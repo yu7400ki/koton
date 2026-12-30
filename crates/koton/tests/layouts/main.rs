@@ -11,6 +11,7 @@ mod images_in_text;
 mod invariants;
 mod note_marks;
 mod notes;
+mod page_notes;
 mod places;
 mod random;
 mod recorded;

@@ -1,5 +1,6 @@
 //! The composition of the blocks of a document.
 
+use std::collections::VecDeque;
 use std::ops::Range;
 
 use icu_segmenter::LineSegmenterBorrowed;
@@ -149,6 +150,7 @@ impl<'a> Composer<'a> {
             metrics: self
                 .metrics
                 .of_paragraph(self.body_font, &format, font_size),
+            page_notes: VecDeque::new(),
             format,
             is_heading: paragraph.is_heading(),
         }

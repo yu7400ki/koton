@@ -147,7 +147,7 @@ impl StrandsBuilder {
             };
             let text_start = match glyph.role {
                 Role::Ruby | Role::NoteMark => annotation_start,
-                Role::Body | Role::Emphasis | Role::Underline => 0,
+                Role::Body | Role::Emphasis | Role::Underline | Role::NoteSeparator => 0,
             };
             let index = self.strand(glyph, orientation);
             let strand = &mut self.strands[index];

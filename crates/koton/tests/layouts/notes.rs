@@ -525,7 +525,7 @@ fn the_positions_of_a_layout_with_notes_are_valid() {
         let document = random.document_with_notes(EM);
         let options = random.options();
         for frame in random.frames(EM) {
-            for placement in PLACEMENTS {
+            for placement in PLACEMENTS.into_iter().chain([NotePlacement::PageEnd]) {
                 let options = options.clone().with_note_placement(placement);
                 let layout = Layout::new(&document, serif(), &options, frame);
                 assert_valid(&document, &layout.expect("a layout"), placement);

@@ -1,13 +1,21 @@
 //! The blocks of a document that are ready for their places.
 
+use std::collections::VecDeque;
 use std::iter::{self, Peekable};
-use std::vec;
+use std::{slice, vec};
 
 use super::places::{CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places, Together};
 use crate::document::{Image, NoteMark, ParagraphFormat};
-use crate::options::Metrics;
+use crate::options::{Metrics, WritingMode};
 use crate::position::TextPosition;
 use crate::typeset::TextLine;
+
+/// The composed blocks of the notes of a mark.
+pub(super) struct ComposedNotes<'a> {
+    /// The index of the mark in the paragraph.
+    pub(super) mark: usize,
+    pub(super) notes: Vec<Vec<BlockToPlace<'a>>>,
+}
 
 /// The composed lines of a paragraph, or a part of them.
 pub(super) struct ParagraphToPlace<'a> {
@@ -20,6 +28,8 @@ pub(super) struct ParagraphToPlace<'a> {
     pub(super) annotation_start: usize,
     /// The characters of the lines without a glyph and their offsets, in the order of the text.
     pub(super) missing_characters: Peekable<vec::IntoIter<(usize, char)>>,
+    /// The notes that belong on the pages of the lines, in the order of their marks.
+    pub(super) page_notes: VecDeque<ComposedNotes<'a>>,
     pub(super) format: ParagraphFormat,
     pub(super) metrics: Metrics,
     pub(super) is_heading: bool,
@@ -108,6 +118,29 @@ pub(super) enum BlockPlaces {
     Figure(FigurePlaces),
 }
 
+impl BlockPlaces {
+    /// Returns the same places on `page` and `shift` farther across the lines of `mode`.
+    pub(super) fn moved(self, page: usize, shift: f32, mode: WritingMode) -> Self {
+        let line = |place: LinePlace| LinePlace {
+            page,
+            distance: place.distance + shift,
+        };
+        let lines = |places: Vec<LinePlace>| places.into_iter().map(line).collect();
+        match self {
+            Self::Lines(places) => Self::Lines(lines(places)),
+            Self::Figure(places) => Self::Figure(FigurePlaces {
+                before: lines(places.before),
+                page,
+                image: places.image.shifted(match mode {
+                    WritingMode::HorizontalTb => (0.0, shift),
+                    WritingMode::VerticalRl => (-shift, 0.0),
+                }),
+                after: lines(places.after),
+            }),
+        }
+    }
+}
+
 impl<'a> BlockToPlace<'a> {
     /// Returns the last paragraph if the block ends with one.
     fn last_paragraph(&mut self) -> Option<&mut ParagraphToPlace<'a>> {
@@ -121,7 +154,7 @@ impl<'a> BlockToPlace<'a> {
     /// Returns the paragraphs of the block.
     pub(super) fn paragraphs_mut(&mut self) -> impl Iterator<Item = &mut ParagraphToPlace<'a>> {
         let [paragraph, before, after]: [&mut [ParagraphToPlace<'a>]; 3] = match self {
-            Self::Paragraph(paragraph) => [std::slice::from_mut(paragraph), &mut [], &mut []],
+            Self::Paragraph(paragraph) => [slice::from_mut(paragraph), &mut [], &mut []],
             Self::Figure(figure) => [
                 &mut [],
                 &mut figure.captions_before,
@@ -130,6 +163,53 @@ impl<'a> BlockToPlace<'a> {
             Self::EmptyLines(_) | Self::PageEnd => [&mut [], &mut [], &mut []],
         };
         paragraph.iter_mut().chain(before).chain(after)
+    }
+
+    /// Divides a paragraph after its first line with text, unless it takes the places of a number of
+    /// lines of the body on a page that `holds` it. Returns the lines after that one.
+    pub(super) fn divide_after_text(&mut self, holds: impl Fn(&[Self]) -> bool) -> Option<Self> {
+        self.divide_span(holds);
+        let Self::Paragraph(paragraph) = self else {
+            return None;
+        };
+        let count = paragraph.first_line_with_text()? + 1;
+        if paragraph.format.line_span.is_some() || count == paragraph.lines().len() {
+            return None;
+        }
+        let first = paragraph.take_lines(count);
+        Some(Self::Paragraph(std::mem::replace(paragraph, first)))
+    }
+
+    /// Lets the lines of a paragraph that takes the places of a number of lines of the body stand one
+    /// after another when no page `holds` it.
+    fn divide_span(&mut self, holds: impl Fn(&[Self]) -> bool) {
+        let has_span =
+            matches!(self, Self::Paragraph(paragraph) if paragraph.format.line_span.is_some());
+        if has_span
+            && !holds(slice::from_ref(self))
+            && let Self::Paragraph(paragraph) = self
+        {
+            paragraph.format.line_span = None;
+        }
+    }
+
+    /// Divides the block into its lines, except a figure and a paragraph that takes the places of a
+    /// number of lines of the body on a page that `holds` it.
+    pub(super) fn into_lines(
+        mut self,
+        holds: impl Fn(&[Self]) -> bool,
+    ) -> impl Iterator<Item = Self> {
+        self.divide_span(holds);
+        let mut rest = Some(self);
+        iter::from_fn(move || {
+            if let Some(Self::Paragraph(paragraph)) = &mut rest
+                && paragraph.format.line_span.is_none()
+                && paragraph.lines().len() > 1
+            {
+                return Some(Self::Paragraph(paragraph.take_lines(1)));
+            }
+            rest.take()
+        })
     }
 
     /// Removes the empty lines after the block.
@@ -234,6 +314,15 @@ impl ParagraphToPlace<'_> {
         let missing = &mut self.missing_characters;
         let missing = iter::from_fn(|| missing.next_if(|&(offset, _)| offset < end));
         let missing: Vec<_> = missing.collect();
+        let last_mark = lines.iter().rev().find_map(|line| line.note_marks.last());
+        let notes = &mut self.page_notes;
+        let of_lines =
+            |notes: &ComposedNotes<'_>| last_mark.is_some_and(|last| notes.mark <= last.mark);
+        let page_notes = iter::from_fn(|| match notes.front() {
+            Some(next) if of_lines(next) => notes.pop_front(),
+            _ => None,
+        });
+        let page_notes = page_notes.collect();
         let format = self.format.clone();
         self.format.lines_before = 0;
         Self {
@@ -243,6 +332,7 @@ impl ParagraphToPlace<'_> {
             annotation_text: String::new(),
             annotation_start: self.annotation_start,
             missing_characters: missing.into_iter().peekable(),
+            page_notes,
             format: ParagraphFormat {
                 lines_after: 0,
                 ..format

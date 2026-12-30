@@ -167,7 +167,7 @@ impl<'a> Glyph<'a> {
                 self.layout.text_of_line(line)
             }
             Role::Ruby | Role::NoteMark => self.layout.annotation_text(),
-            Role::Emphasis | Role::Underline => return None,
+            Role::Emphasis | Role::Underline | Role::NoteSeparator => return None,
         };
         text.get(range).filter(|text| !text.is_empty())
     }
@@ -187,6 +187,8 @@ pub enum Role {
     Underline,
     /// A character of the mark of a note.
     NoteMark,
+    /// The line between the body and the notes of a page.
+    NoteSeparator,
 }
 
 /// The direction of a glyph on the page.
@@ -206,7 +208,8 @@ pub struct Shape {
     pub kind: ShapeKind,
     /// What the shape is in the text.
     pub role: Role,
-    /// The index of the line that has the shape.
+    /// The index of the line that has the shape. For [`Role::NoteSeparator`], it is the first line of the
+    /// notes.
     pub line: usize,
     /// The sides of the shape on the page.
     pub rect: Rect,

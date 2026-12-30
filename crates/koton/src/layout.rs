@@ -3,6 +3,7 @@ mod builder;
 mod composer;
 mod flow;
 mod notes;
+mod page_notes;
 mod places;
 mod query;
 mod reading_order;
@@ -26,7 +27,7 @@ use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
 use crate::font_set::FontSet;
 use crate::geometry::{Rect, Size};
-use crate::options::{Frame, LayoutOptions, Metrics};
+use crate::options::{Frame, LayoutOptions, Metrics, NotePlacement};
 use crate::position::{PositionRange, TextPosition};
 use crate::typeset::LayoutFonts;
 
@@ -262,7 +263,12 @@ impl Layout {
             scale: options.note_scale(),
             indent: options.note_indent(),
         };
-        let parts = parts(document, options.note_placement());
+        let placement = match options.note_placement() {
+            // A continuous surface has no end of a page.
+            NotePlacement::PageEnd if frame.is_continuous() => NotePlacement::End,
+            placement => placement,
+        };
+        let parts = parts(document, placement);
         Self::of_parts(
             document,
             &parts,
@@ -301,7 +307,9 @@ impl Layout {
             room,
             note_style,
         );
-        let mut builder = LayoutBuilder::new(frame, metrics, room);
+        let has_page_notes = parts.iter().any(Part::has_page_notes);
+        let note_size = has_page_notes.then_some(note_style.scale * metrics.font_size);
+        let mut builder = LayoutBuilder::new(frame, metrics, room, note_size);
         place_parts(document, parts, &composer, &mut builder, count_limit)?;
         let fonts = layout_fonts.into_fonts();
         Ok(Self(Arc::new(builder.finish(document, fonts, options))))
@@ -396,7 +404,8 @@ impl Layout {
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
     }
 
-    /// Returns the underlines and the shapes that stand in for glyphs, in the order of the lines.
+    /// Returns the underlines, the lines before the notes of the pages, and the shapes that stand in for
+    /// glyphs, in the order of the lines.
     pub fn shapes(&self) -> impl ExactSizeIterator<Item = Shape> + '_ {
         self.0.shapes.iter().copied()
     }

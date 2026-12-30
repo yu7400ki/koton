@@ -74,7 +74,9 @@ impl Places {
     /// Takes places for an image and its captions, which stand together on a page between equal spaces.
     pub(in crate::layout) fn place_figure(&mut self, figure: &Figure) -> FigurePlaces {
         let Figure { before, after, .. } = figure;
-        let (along, across) = self.extent_of_image(figure.size, figure.is_last);
+        // The space after an image in the notes of a page is that after the page.
+        let is_last = figure.is_last || self.note_room.is_some();
+        let (along, across) = self.extent_of_image(figure.size, is_last);
         let (along, across) = (along * figure.scale, across * figure.scale);
         let side_before = self.side_before(before);
         let side_after = self.side_after(after);
@@ -87,7 +89,7 @@ impl Places {
             let first = before.first();
             first.map_or(0.0, |line| self.space_beside(line))
         });
-        let start = self.take_region(extent, space_before, figure.is_last);
+        let start = self.take_region(extent, space_before, is_last);
         let start = start + extent_before;
         let page = self.page();
         let place = |line: &CaptionLine, center: f32| LinePlace {
@@ -131,15 +133,16 @@ impl Places {
             after: count_after,
             scale,
         };
-        let Some(per_page) = self.per_page else {
+        let Some(per_page) = self.places_of_page() else {
             return whole(1.0);
         };
         if count_before + count_after == 0 {
             return whole(1.0);
         }
-        let (_, across) = self.extent_of_image(size, false);
+        let is_last = self.note_room.is_some();
+        let (_, across) = self.extent_of_image(size, is_last);
         let (before, after) = (self.side_before(before), self.side_after(after));
-        let page = self.region_end(per_page, false);
+        let page = self.region_end(per_page, is_last);
         let room = |lines_before: usize, lines_after: usize| {
             page - before.extents[lines_before] - after.extents[lines_after]
         };

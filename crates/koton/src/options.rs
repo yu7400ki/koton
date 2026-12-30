@@ -24,7 +24,7 @@ pub struct LayoutOptions {
     hanging_punctuation: bool,
     note_placement: NotePlacement,
     note_scale: f32,
-    note_indent: f32,
+    note_indent: Option<f32>,
 }
 
 /// The default line height as a multiple of the font size.
@@ -33,7 +33,8 @@ const LINE_HEIGHT_RATIO: f32 = 1.7;
 /// The default font size of the notes as a multiple of that of the body.
 const NOTE_SCALE: f32 = 0.8;
 
-/// The default indent of the notes as a multiple of the font size of the body.
+/// The default indent of the notes as a multiple of the font size of the body. Those at the ends of the
+/// pages have none.
 const NOTE_INDENT: f32 = 2.0;
 
 impl LayoutOptions {
@@ -48,7 +49,7 @@ impl LayoutOptions {
             hanging_punctuation: true,
             note_placement: NotePlacement::default(),
             note_scale: NOTE_SCALE,
-            note_indent: NOTE_INDENT,
+            note_indent: None,
         }
     }
 
@@ -92,9 +93,9 @@ impl LayoutOptions {
     }
 
     /// Sets the space before every line of the notes among the body as a multiple of the font size of
-    /// the body. The default is 2.
+    /// the body. The default is 0 for [`NotePlacement::PageEnd`] and 2 for the others.
     pub fn with_note_indent(mut self, indent: f32) -> Self {
-        self.note_indent = indent;
+        self.note_indent = Some(indent);
         self
     }
 
@@ -136,18 +137,24 @@ impl LayoutOptions {
 
     /// Returns the space before every line of the notes among the body.
     pub fn note_indent(&self) -> f32 {
-        self.note_indent
+        self.note_indent.unwrap_or(match self.note_placement {
+            NotePlacement::PageEnd => 0.0,
+            NotePlacement::End | NotePlacement::AfterParagraph | NotePlacement::Hidden => {
+                NOTE_INDENT
+            }
+        })
     }
 
     /// Returns an error when the font size or the indent of the notes is out of range.
     pub(crate) fn validate_notes(&self) -> Result<(), LayoutError> {
         validate_length("note_scale", self.note_scale)?;
-        if self.note_indent.is_finite() && self.note_indent >= 0.0 {
+        let note_indent = self.note_indent();
+        if note_indent.is_finite() && note_indent >= 0.0 {
             Ok(())
         } else {
             Err(LayoutError::InvalidOption {
                 name: "note_indent",
-                value: self.note_indent,
+                value: note_indent,
             })
         }
     }
@@ -188,6 +195,10 @@ pub enum NotePlacement {
     End,
     /// After the paragraph with the first mark of the note. The notes without a mark are after the body.
     AfterParagraph,
+    /// At the end of the page with the first mark of the note, below a line: at the bottom of
+    /// horizontal text, and at the left of vertical text. The lines that do not fit are on the pages
+    /// that follow. The notes without a mark are after the body, and so are all in a continuous frame.
+    PageEnd,
     /// Nowhere in the layout. [`Layout::of_note`](crate::Layout::of_note) lays a note out alone.
     Hidden,
 }
@@ -276,6 +287,10 @@ impl Frame {
             FrameKind::Page { mode, .. } | FrameKind::Grid { mode, .. } => mode,
             FrameKind::Continuous { .. } => WritingMode::HorizontalTb,
         }
+    }
+
+    pub(crate) fn is_continuous(&self) -> bool {
+        matches!(self.0, FrameKind::Continuous { .. })
     }
 
     pub(crate) fn validate(&self) -> Result<(), LayoutError> {

@@ -1,10 +1,12 @@
 //! The blocks of the body and the notes one after another.
 
+use std::iter;
+
 use super::LayoutError;
-use super::blocks::BlockToPlace;
+use super::blocks::{BlockToPlace, ComposedNotes};
 use super::builder::{LayoutBuilder, check_count};
 use super::composer::{Composer, IndexedBlock, figures};
-use super::notes::Part;
+use super::notes::{NotesOfMark, Part};
 use crate::document::{Block, Document};
 use crate::position::TextPosition;
 
@@ -21,14 +23,21 @@ pub(super) fn place_parts<'d>(
     let are_followed = are_followed(parts, &blocks);
     for ((part, blocks), is_followed) in parts.iter().zip(blocks).zip(are_followed) {
         match part {
-            Part::Body(_) | Part::BodyBeforeNotes(_) | Part::Note(_) => {
+            Part::Body(_)
+            | Part::BodyWithPageNotes(..)
+            | Part::BodyBeforeNotes(_)
+            | Part::Note(_) => {
+                let page_notes = match part {
+                    Part::BodyWithPageNotes(_, notes) => notes.as_slice(),
+                    _ => &[],
+                };
                 let run = BlockRun {
                     note: part.note(),
                     blocks: &blocks,
                     is_followed,
                     keeps_space_after: !matches!(part, Part::BodyBeforeNotes(_)),
                 };
-                run.place(composer, builder, count_limit)?;
+                run.place(document, page_notes, composer, builder, count_limit)?;
                 if run.note.is_some() {
                     builder.end_text();
                 }
@@ -38,23 +47,26 @@ pub(super) fn place_parts<'d>(
         }
         check_count(builder.count(), count_limit)?;
     }
-    Ok(())
+    builder.end_page();
+    check_count(builder.count(), count_limit)
 }
 
 /// Returns the blocks of `part` with their indexes. The page breaks of a note have no effect.
 fn blocks_of<'d>(document: &'d Document, part: &Part) -> Vec<IndexedBlock<'d>> {
     let blocks = document.blocks_of(part.note());
     match part {
-        Part::Body(range) | Part::BodyBeforeNotes(range) => {
+        Part::Body(range) | Part::BodyWithPageNotes(range, _) | Part::BodyBeforeNotes(range) => {
             range.clone().zip(&blocks[range.clone()]).collect()
         }
-        Part::Note(_) => {
-            let blocks = blocks.iter().enumerate();
-            let blocks = blocks.filter(|(_, block)| !matches!(block, Block::PageBreak));
-            blocks.collect()
-        }
+        Part::Note(_) => without_page_breaks(blocks),
         Part::EmptyLines(_) | Part::EndOfBody => Vec::new(),
     }
+}
+
+fn without_page_breaks(blocks: &[Block]) -> Vec<IndexedBlock<'_>> {
+    let blocks = blocks.iter().enumerate();
+    let blocks = blocks.filter(|(_, block)| !matches!(block, Block::PageBreak));
+    blocks.collect()
 }
 
 /// Returns the place of the last block of `blocks` that has a line or an image.
@@ -93,38 +105,22 @@ struct BlockRun<'a, 'd> {
     keeps_space_after: bool,
 }
 
-impl<'d> BlockRun<'_, 'd> {
+impl<'a, 'd> BlockRun<'a, 'd> {
+    /// Composes and places the blocks. `page_notes` are the notes of `document` that stand at the ends
+    /// of their pages.
     fn place(
         &self,
+        document: &'d Document,
+        page_notes: &[NotesOfMark],
         composer: &Composer<'_>,
         builder: &mut LayoutBuilder<'d>,
         count_limit: usize,
     ) -> Result<(), LayoutError> {
-        let last_content = last_content(self.blocks).filter(|_| !self.is_followed);
-        let mut figures = figures(self.blocks).peekable();
-        let mut next = 0;
-        while let Some(&(index, block)) = self.blocks.get(next) {
-            let mut end = next + 1;
-            let block = if let Some(figure) = figures.next_if(|figure| figure.range.start == next) {
-                end = figure.range.end;
-                let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
-                let figure = composer.figure(self.note, self.blocks, figure, is_last);
-                Some(BlockToPlace::Figure(figure))
-            } else {
-                match block {
-                    Block::Paragraph(paragraph) => {
-                        let start = TextPosition::start_of_block(self.note, index);
-                        let paragraph = composer.paragraph(start, paragraph, false);
-                        Some(BlockToPlace::Paragraph(paragraph))
-                    }
-                    // An image is a figure.
-                    Block::Image(_) | Block::PageBreak => None,
-                }
-            };
+        for block in self.compose(composer) {
             match block {
                 Some(mut block) => {
-                    if end == self.blocks.len() && !self.keeps_space_after {
-                        block.remove_space_after();
+                    if !page_notes.is_empty() {
+                        add_page_notes(document, page_notes, composer, &mut block);
                     }
                     builder.push(block);
                 }
@@ -134,9 +130,74 @@ impl<'d> BlockRun<'_, 'd> {
                     builder.end_page();
                 }
             }
-            next = end;
             check_count(builder.count(), count_limit)?;
         }
         Ok(())
+    }
+
+    /// Composes the blocks one after another. A page break gives `None`.
+    fn compose(&self, composer: &Composer<'_>) -> impl Iterator<Item = Option<BlockToPlace<'d>>> {
+        let last_content = last_content(self.blocks).filter(|_| !self.is_followed);
+        let mut figures = figures(self.blocks).peekable();
+        let mut next = 0;
+        iter::from_fn(move || {
+            let &(index, block) = self.blocks.get(next)?;
+            let mut end = next + 1;
+            let mut block =
+                if let Some(figure) = figures.next_if(|figure| figure.range.start == next) {
+                    end = figure.range.end;
+                    let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
+                    let figure = composer.figure(self.note, self.blocks, figure, is_last);
+                    Some(BlockToPlace::Figure(figure))
+                } else {
+                    match block {
+                        Block::Paragraph(paragraph) => {
+                            let start = TextPosition::start_of_block(self.note, index);
+                            let paragraph = composer.paragraph(start, paragraph, false);
+                            Some(BlockToPlace::Paragraph(paragraph))
+                        }
+                        // An image is a figure.
+                        Block::Image(_) | Block::PageBreak => None,
+                    }
+                };
+            if let Some(block) = &mut block
+                && end == self.blocks.len()
+                && !self.keeps_space_after
+            {
+                block.remove_space_after();
+            }
+            next = end;
+            Some(block)
+        })
+    }
+}
+
+/// Composes those of `page_notes` whose marks are in `block`, and adds them to its paragraphs.
+fn add_page_notes<'d>(
+    document: &'d Document,
+    page_notes: &[NotesOfMark],
+    composer: &Composer<'_>,
+    block: &mut BlockToPlace<'d>,
+) {
+    let compose = |note: usize| {
+        let run = BlockRun {
+            note: Some(note),
+            blocks: &without_page_breaks(document.blocks_of(Some(note))),
+            is_followed: false,
+            keeps_space_after: true,
+        };
+        run.compose(composer).flatten().collect()
+    };
+    for paragraph in block.paragraphs_mut() {
+        let index = paragraph.start.block;
+        let first = page_notes.partition_point(|notes| notes.block < index);
+        let of_paragraph = page_notes[first..].iter();
+        let of_paragraph = of_paragraph.take_while(|notes| notes.block == index);
+        paragraph.page_notes = of_paragraph
+            .map(|notes| ComposedNotes {
+                mark: notes.mark,
+                notes: notes.notes.iter().copied().map(compose).collect(),
+            })
+            .collect();
     }
 }
