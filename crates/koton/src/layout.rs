@@ -1,4 +1,5 @@
 mod builder;
+mod composer;
 mod places;
 mod query;
 mod strands;
@@ -7,22 +8,19 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use self::builder::{
-    BlockToPlace, COUNT_LIMIT, FigureToPlace, LayoutBuilder, ParagraphToPlace, check_count,
-};
+use self::builder::{BlockToPlace, COUNT_LIMIT, LayoutBuilder, check_count};
+use self::composer::{Composer, figures};
 pub use self::query::{Hit, LineRect};
 pub(crate) use self::strands::Strand;
 use self::strands::Strands;
-use crate::document::{Block, Caption, Document, Image, NoteMark, Paragraph};
+use crate::document::{Block, Document, Image, NoteMark, Paragraph};
 use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
 use crate::font_set::FontSet;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, LayoutOptions, Metrics};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{
-    FontSizes, LayoutFonts, LineFormat, TextStyle, compose_paragraph, line_segmenter,
-};
+use crate::typeset::LayoutFonts;
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -111,28 +109,6 @@ pub struct MissingCharacter {
     pub position: TextPosition,
 }
 
-fn is_caption(block: &Block, caption: Caption) -> bool {
-    matches!(block, Block::Paragraph(paragraph) if paragraph.caption() == Some(caption))
-}
-
-/// Returns the images of `blocks` with their indexes, each after the range of itself and its captions.
-fn figures(blocks: &[Block]) -> impl Iterator<Item = (Range<usize>, usize, &Image)> {
-    blocks.iter().enumerate().filter_map(|(index, block)| {
-        let Block::Image(image) = block else {
-            return None;
-        };
-        let before = blocks[..index].iter().rev();
-        let count_before = before
-            .take_while(|block| is_caption(block, Caption::OfNext))
-            .count();
-        let after = blocks[index + 1..].iter();
-        let count_after = after
-            .take_while(|block| is_caption(block, Caption::OfPrevious))
-            .count();
-        Some((index - count_before..index + 1 + count_after, index, image))
-    })
-}
-
 /// Returns the first error in the values of `paragraph`, which is the block at `index`, and in its
 /// names of `fonts`.
 fn check_paragraph(
@@ -191,8 +167,8 @@ impl Layout {
     }
 
     /// Lays `document` out unless it has more than `count_limit` bytes, lines, or glyphs.
-    fn with_count_limit<'a>(
-        document: &'a Document,
+    fn with_count_limit(
+        document: &Document,
         fonts: &FontSet,
         options: &LayoutOptions,
         frame: Frame,
@@ -217,67 +193,27 @@ impl Layout {
         check_count(byte_count, count_limit)?;
 
         let room = frame.line_room(options);
-        let measure = frame.measure(room, &metrics);
-        let sizes = FontSizes::new(metrics.font_size, frame.largest_size(measure, &metrics));
-        let segmenter = line_segmenter();
         let blocks = document.blocks();
         let last_content = blocks
             .iter()
             .rposition(|block| !matches!(block, Block::PageBreak));
-        let compose = |index: usize, paragraph: &'a Paragraph, has_figure: bool| {
-            let mut format = paragraph.format().clone();
-            if has_figure {
-                format.line_span = None;
-            }
-            let alignment = options.line_alignment(format.alignment, room);
-            let font_size = sizes.scaled(sizes.body, format.scale);
-            let style = TextStyle {
-                font: fonts.body(),
-                fonts: layout_fonts.unnamed().with_name(format.font.as_deref()),
-                sizes,
-                font_size,
-                mode: frame.writing_mode(),
-                has_ligatures: true,
-            };
-            let line_format = LineFormat::new(&format, measure, font_size, alignment);
-            ParagraphToPlace {
-                block: index,
-                note_marks: paragraph.note_marks(),
-                composed: compose_paragraph(style, paragraph, line_format, segmenter),
-                metrics: metrics.of_paragraph(fonts.body(), &format, font_size),
-                format,
-                is_heading: paragraph.heading().is_some()
-                    && paragraph.run_in_heading_end().is_none(),
-            }
-        };
-        let compose_captions = |indexes: Range<usize>| {
-            let captions = indexes.filter_map(|index| match &blocks[index] {
-                Block::Paragraph(paragraph) => Some(compose(index, paragraph, true)),
-                Block::Image(_) | Block::PageBreak => None,
-            });
-            captions.collect()
-        };
+        let composer = Composer::new(fonts.body(), &layout_fonts, options, frame, metrics, room);
         let mut builder = LayoutBuilder::new(frame, metrics, room);
         let mut next = 0;
         let mut figures = figures(blocks).peekable();
         while let Some(block) = blocks.get(next) {
-            if let Some((range, index, image)) = figures.next_if(|(range, ..)| range.start == next)
-            {
-                next = range.end;
-                builder.push(BlockToPlace::Figure(FigureToPlace {
-                    block: index,
-                    image,
-                    captions_before: compose_captions(range.start..index),
-                    captions_after: compose_captions(index + 1..range.end),
-                    is_before_image: matches!(blocks.get(range.end), Some(Block::Image(_))),
-                    is_last: last_content.is_some_and(|last| range.contains(&last)),
-                }));
+            if let Some(figure) = figures.next_if(|figure| figure.range.start == next) {
+                next = figure.range.end;
+                let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
+                let figure = composer.figure(blocks, figure, is_last);
+                builder.push(BlockToPlace::Figure(figure));
                 check_count(builder.count(), count_limit)?;
                 continue;
             }
             match block {
                 Block::Paragraph(paragraph) => {
-                    builder.push(BlockToPlace::Paragraph(compose(next, paragraph, false)));
+                    let paragraph = composer.paragraph(next, paragraph, false);
+                    builder.push(BlockToPlace::Paragraph(paragraph));
                 }
                 // An image is a figure.
                 Block::Image(_) => {}
