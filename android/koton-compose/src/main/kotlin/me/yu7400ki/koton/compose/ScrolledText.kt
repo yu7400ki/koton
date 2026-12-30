@@ -508,7 +508,7 @@ private class LaidOutLines(val layout: DocumentLayout) {
 }
 
 /** The height of the space for an underline below a line, in relation to that of its characters. */
-private const val UNDERLINE_SPACE = 0.1
+internal const val UNDERLINE_SPACE = 0.1
 
 /** Returns the height of the annotations above [line], which is in proportion to its largest character. */
 private fun DocumentLayout.annotationBandOf(line: LayoutLine): Double = when {

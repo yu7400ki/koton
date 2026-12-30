@@ -301,6 +301,21 @@ class ScrolledDrawingTest : ReaderTest() {
     }
 
     @Test
+    fun anUnderlineIsInTheMiddleOfTheSpaceThatTheReaderKeepsForIt() {
+        style = style.copy(fontSize = 300.sp)
+        // The last underline of a text is higher when its line ends the layout.
+        document = buildDocument {
+            paragraph { decorated(underline = Underline.Solid) { text("\u3000") } }
+            paragraph("\u3000")
+        }
+        val line = showReady().rectOf(0)
+        val stroke = checkNotNull(pixels().boundsOf { it == ink })
+        val above = stroke.top - line.bottom
+        val below = line.bottom + line.height * UNDERLINE_SPACE - stroke.bottom
+        assertEquals(above.toDouble(), below, 2.0)
+    }
+
+    @Test
     fun theRubyOfALargeFirstLineOfAPageIsDrawnWhole() {
         hasEnd = false
         document = buildDocument {
