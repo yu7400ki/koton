@@ -3,7 +3,8 @@
 //! The lines of the body stand at places that are one line height apart. An image takes one or more of
 //! them, and the space around a paragraph one for each empty line. The lines of a paragraph with
 //! another font size or line height stand between the places, and the body after it is at a place
-//! again.
+//! again. A paragraph can also take the places of a number of lines of the body and stand in the middle
+//! of them.
 
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
@@ -23,6 +24,14 @@ pub(super) struct LinePlace {
     pub(super) page: usize,
     /// The distance across the lines from the first place of the page.
     pub(super) distance: f32,
+}
+
+/// A line that needs a place.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LineToPlace {
+    pub(super) reach: LineReach,
+    /// Whether the line is not the first one of the text between two line ends.
+    pub(super) is_continued: bool,
 }
 
 /// The distance across the lines from the first place of a page.
@@ -65,6 +74,54 @@ impl LineOnPage {
     fn center(&self, body: &Metrics) -> f32 {
         body.annotation_band + self.distance(body) + self.metrics.character_band / 2.0
     }
+}
+
+/// The lines of a paragraph one after another, without regard to what is around them.
+struct Stack {
+    /// The distances from the start of the characters of the first line to the center of each line.
+    centers: Vec<f32>,
+    /// The distance from the start of the characters of the first line to the end of the last one.
+    extent: f32,
+    /// How far the annotations of the first line are before its characters.
+    overhang: f32,
+}
+
+impl Stack {
+    /// Stacks lines that are `line_height` apart, or more where larger characters need it.
+    fn new(line_height: f32, reaches: impl Iterator<Item = LineReach>) -> Self {
+        let mut stack = Self {
+            centers: Vec::new(),
+            extent: 0.0,
+            overhang: 0.0,
+        };
+        let mut previous: Option<LineReach> = None;
+        for reach in reaches {
+            let center = match (previous, stack.centers.last()) {
+                (Some(previous), Some(center)) => {
+                    let least = least_between_centers(previous, reach);
+                    center + least.map_or(line_height, |least| least.max(line_height))
+                }
+                _ => {
+                    let start_of_annotations = reach.annotations.max(reach.large);
+                    stack.overhang = (start_of_annotations - reach.characters).max(0.0);
+                    reach.characters
+                }
+            };
+            stack.centers.push(center);
+            stack.extent = center + reach.characters;
+            previous = Some(reach);
+        }
+        stack
+    }
+}
+
+/// Returns the least distance between the centers of two lines that follow each other without an
+/// overlap, or `None` when neither has a character that is larger than the others of its paragraph.
+fn least_between_centers(before: LineReach, after: LineReach) -> Option<f32> {
+    let of_after = (after.large > 0.0).then_some(before.characters + after.large);
+    let of_before =
+        (before.large > 0.0).then(|| before.characters + after.characters.max(after.annotations));
+    of_after.into_iter().chain(of_before).reduce(f32::max)
 }
 
 /// Gives places to lines and images in the order of the text.
@@ -127,25 +184,128 @@ impl Places {
         }
     }
 
-    /// Places the lines of a paragraph that have `metrics` and reach as far as `reaches`, with the
-    /// empty lines of `format` around them.
+    /// Places the `lines` of a paragraph, which have `metrics`, with the empty lines of `format` around
+    /// them.
     pub(super) fn place_paragraph(
         &mut self,
         format: &ParagraphFormat,
         metrics: Metrics,
-        reaches: impl Iterator<Item = LineReach>,
+        lines: impl Iterator<Item = LineToPlace> + Clone,
     ) -> Vec<LinePlace> {
         self.left_before = format.lines_before as usize;
-        let places = reaches.map(|reach| {
-            let distance = self.take_line(metrics, reach);
-            LinePlace {
-                page: self.page(),
-                distance,
-            }
+        let in_span = format
+            .line_span
+            .and_then(|span| self.take_span(span, metrics, lines.clone()));
+        let places = in_span.unwrap_or_else(|| {
+            let places = lines.map(|line| {
+                let distance = self.take_line(metrics, line.reach);
+                LinePlace {
+                    page: self.page(),
+                    distance,
+                }
+            });
+            places.collect()
         });
-        let places = places.collect();
         self.left_after = format.lines_after as usize;
         places
+    }
+
+    /// Takes the places of `span` lines of the body, or of more if `lines` need them, and puts the
+    /// lines in the middle. Returns `None` when a page does not hold the lines in this way.
+    fn take_span(
+        &mut self,
+        span: u32,
+        metrics: Metrics,
+        lines: impl Iterator<Item = LineToPlace> + Clone,
+    ) -> Option<Vec<LinePlace>> {
+        let stack = Stack::new(metrics.line_height, lines.clone().map(|line| line.reach));
+        let count = self.count_of_span(span, metrics, &stack, lines)?;
+        let before = std::mem::take(&mut self.left_before);
+        let after = std::mem::take(&mut self.left_after);
+        let mut first = self.place_of_body(before.saturating_add(after));
+        if let Some(per_page) = self.per_page
+            && first.saturating_add(count) > per_page
+        {
+            self.end_page();
+            first = before.min(per_page - count);
+        }
+        self.start_content();
+        self.taken = first.saturating_add(count);
+        // What follows has the distance from the span that it has from a line of the body.
+        self.previous = Some(LineOnPage {
+            metrics: self.metrics,
+            reach: self.plain_reach(),
+            distance: Distance::Place(self.taken - 1),
+        });
+        let margin = (self.extent_of_span(count) - stack.extent) / 2.0;
+        let start = first as f32 * self.metrics.line_height + margin;
+        let page = self.page();
+        let places = stack.centers.iter().map(|center| LinePlace {
+            page,
+            distance: start + center - metrics.character_band / 2.0,
+        });
+        Some(places.collect())
+    }
+
+    /// Returns the number of places for `lines`, which form `stack`: `span` or the least greater one
+    /// that holds them, or `None` when that of a page does not.
+    ///
+    /// The annotations of the first line reach over the start of the span as far as those of the body
+    /// reach between two lines. The space beside lines that continue others is as large as without the
+    /// breaks between them, unless a page does not have it.
+    fn count_of_span(
+        &self,
+        span: u32,
+        metrics: Metrics,
+        stack: &Stack,
+        lines: impl Iterator<Item = LineToPlace>,
+    ) -> Option<usize> {
+        let between_lines = self.metrics.line_height - self.metrics.character_band;
+        let overhang_limit = between_lines.min(self.metrics.annotation_band).max(0.0);
+        let needed =
+            |stack: &Stack| stack.extent + 2.0 * (stack.overhang - overhang_limit).max(0.0);
+        let count_for = |extent: f32| {
+            let rest = extent - self.metrics.character_band - self.tolerance();
+            let more = (rest / self.metrics.line_height).ceil().max(0.0) as usize;
+            more.saturating_add(1).max(span as usize)
+        };
+
+        let mut whole_lines: Vec<LineReach> = Vec::new();
+        for line in lines {
+            match whole_lines.last_mut() {
+                Some(whole) if line.is_continued => *whole = whole.union(line.reach),
+                _ => whole_lines.push(line.reach),
+            }
+        }
+        let count = if whole_lines.len() == stack.centers.len() {
+            count_for(needed(stack))
+        } else {
+            let whole = Stack::new(metrics.line_height, whole_lines.into_iter());
+            let margins = self.extent_of_span(count_for(needed(&whole))) - whole.extent;
+            count_for(needed(stack).max(stack.extent + margins))
+        };
+        match self.per_page {
+            Some(per_page) if count > per_page => {
+                let room = self.extent_of_span(per_page) + self.tolerance();
+                (needed(stack) <= room).then_some(per_page)
+            }
+            _ => Some(count),
+        }
+    }
+
+    /// Returns the distance from the start of the characters of the first of `count` places to the end
+    /// of those of the last one.
+    fn extent_of_span(&self, count: usize) -> f32 {
+        count.saturating_sub(1) as f32 * self.metrics.line_height + self.metrics.character_band
+    }
+
+    /// Returns how far a line of the body reaches that has neither larger characters nor annotations.
+    fn plain_reach(&self) -> LineReach {
+        LineReach {
+            characters: self.metrics.character_band / 2.0,
+            large: 0.0,
+            annotations: 0.0,
+        }
     }
 
     /// Returns the extent of the lines and the images of the last page across the lines.
@@ -244,12 +404,7 @@ impl Places {
     /// Returns the first place where a line of the body without large characters and annotations can
     /// stand after `spaces` empty places.
     fn place_of_body(&self, spaces: usize) -> usize {
-        let plain = LineReach {
-            characters: self.metrics.character_band / 2.0,
-            large: 0.0,
-            annotations: 0.0,
-        };
-        let line = self.next_line(self.metrics, plain, spaces);
+        let line = self.next_line(self.metrics, self.plain_reach(), spaces);
         let place = match line.distance {
             Distance::Place(place) => place,
             Distance::Row { first, .. } => self.place_from(first),
@@ -310,10 +465,7 @@ impl Places {
             let start = self.taken as f32 * self.metrics.line_height;
             return (reach.large > 0.0).then_some(start + reach.large - to_center);
         };
-        let of_this = (reach.large > 0.0).then_some(line.reach.characters + reach.large);
-        let of_previous = (line.reach.large > 0.0)
-            .then(|| line.reach.characters + reach.characters.max(reach.annotations));
-        let between_centers = of_this.into_iter().chain(of_previous).reduce(f32::max)?;
+        let between_centers = least_between_centers(line.reach, reach)?;
         Some(line.center(&self.metrics) + between_centers - to_center)
     }
 

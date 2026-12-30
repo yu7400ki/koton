@@ -143,6 +143,13 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
         format.line_height_ratio = Some(scale(u)?);
     }
     if u.arbitrary()? {
+        format.line_span = Some(if u.ratio(1, 8)? {
+            u.arbitrary()?
+        } else {
+            u.int_in_range(0..=8)?
+        });
+    }
+    if u.arbitrary()? {
         format.indent = indent(u)?;
         format.end_indent = indent(u)?;
         format.first_indent = indent(u)?;

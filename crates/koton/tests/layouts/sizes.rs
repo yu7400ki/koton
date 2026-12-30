@@ -1,54 +1,16 @@
 //! Where characters and lines of different sizes stand.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, Item, Layout, LayoutError, LayoutOptions, Line,
-    Paragraph, ParagraphFormat, Point, PositionRange, Rect, Role, TextPosition, WritingMode,
+    Block, Decoration, Document, Emphasis, Frame, Item, Layout, LayoutError, Line, Paragraph,
+    ParagraphFormat, Point, PositionRange, Rect, Role, TextPosition, WritingMode,
 };
 
 use crate::fixtures::{fonts, serif};
 use crate::random::Random;
-
-const EM: f32 = 16.0;
-const LINE_HEIGHT: f32 = 1.7;
-const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
-
-fn options() -> LayoutOptions {
-    LayoutOptions::new(EM).with_line_height(LINE_HEIGHT * EM)
-}
-
-fn lay_out<const N: usize>(paragraphs: [Paragraph; N], frame: Frame) -> Layout {
-    let document = Document::from_iter(paragraphs.map(Into::into));
-    Layout::new(&document, &serif(), &options(), frame).expect("the document is laid out")
-}
-
-fn body() -> Paragraph {
-    Paragraph::from("山")
-}
-
-fn scaled(text: &str, scale: f32) -> Paragraph {
-    Paragraph::from(text).with_format(ParagraphFormat::new().with_scale(scale))
-}
+use crate::support::*;
 
 fn scale(scale: f32) -> Decoration {
     Decoration::new().with_scale(scale)
-}
-
-/// Returns the sides of `rect` across the lines, from the start of its page.
-fn across(layout: &Layout, rect: Rect) -> (f32, f32) {
-    match layout.frame().writing_mode() {
-        WritingMode::HorizontalTb => (rect.top, rect.bottom),
-        WritingMode::VerticalRl => {
-            let width = layout.page_size().width;
-            (width - rect.right, width - rect.left)
-        }
-    }
-}
-
-fn page_extent(layout: &Layout) -> f32 {
-    match layout.frame().writing_mode() {
-        WritingMode::HorizontalTb => layout.page_size().height,
-        WritingMode::VerticalRl => layout.page_size().width,
-    }
 }
 
 fn along(rect: Rect, mode: WritingMode) -> (f32, f32) {
@@ -63,37 +25,6 @@ fn start_of(layout: &Layout, offset: usize) -> f32 {
     let position = |offset| TextPosition { block: 0, offset };
     let rects = layout.rects(PositionRange::new(position(offset), position(offset + 3)));
     along(rects[0].rect, layout.frame().writing_mode()).0 / EM
-}
-
-fn is_near(a: f32, b: f32) -> bool {
-    (a - b).abs() < 0.01
-}
-
-/// Checks the page of each line and its sides across the lines, in ems from the place of the first
-/// line of the body on a page.
-fn assert_places<const N: usize>(
-    paragraphs: [Paragraph; N],
-    lines: u32,
-    expected: &[(usize, f32, f32)],
-) {
-    for mode in MODES {
-        let layout = lay_out(paragraphs.clone(), Frame::grid(mode, 7, lines));
-        let band = layout.metrics().annotation_band;
-        let actual: Vec<_> = layout
-            .lines()
-            .map(|line| {
-                let (start, end) = across(&layout, line.rect());
-                (line.page(), (start - band) / EM, (end - band) / EM)
-            })
-            .collect();
-        let is_equal = |(a, b): (&(usize, f32, f32), &(usize, f32, f32))| {
-            a.0 == b.0 && is_near(a.1, b.1) && is_near(a.2, b.2)
-        };
-        assert!(
-            actual.len() == expected.len() && actual.iter().zip(expected).all(is_equal),
-            "{mode:?}: {actual:?} are not at {expected:?}"
-        );
-    }
 }
 
 #[test]
@@ -652,7 +583,10 @@ fn lines_of_the_body_stand_at_the_places_of_a_plain_document() {
                     continue;
                 };
                 let format = paragraph.format();
-                if format.scale != 1.0 || format.line_height_ratio.is_some() {
+                let is_between_places = format.scale != 1.0
+                    || format.line_height_ratio.is_some()
+                    || format.line_span.is_some();
+                if is_between_places {
                     others += 1;
                     continue;
                 }

@@ -30,6 +30,15 @@ fn plain(metrics: &Metrics) -> LineReach {
     }
 }
 
+/// Returns `count` lines of characters with `metrics`.
+fn plain_lines(metrics: &Metrics, count: usize) -> impl Iterator<Item = LineToPlace> + Clone {
+    let line = LineToPlace {
+        reach: plain(metrics),
+        is_continued: false,
+    };
+    std::iter::repeat_n(line, count)
+}
+
 /// Takes a place for a line of the body and returns its index on the page.
 fn take_line(places: &mut Places) -> usize {
     let metrics = places.metrics;
@@ -275,7 +284,7 @@ fn take_paragraph(
         ..ParagraphFormat::default()
     };
     let metrics = places.metrics;
-    let lines = places.place_paragraph(&format, metrics, (0..lines).map(|_| plain(&metrics)));
+    let lines = places.place_paragraph(&format, metrics, plain_lines(&metrics, lines));
     let place = |line: &LinePlace| (line.page, (line.distance / metrics.line_height) as usize);
     lines.iter().map(place).collect()
 }

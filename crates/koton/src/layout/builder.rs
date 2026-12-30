@@ -1,6 +1,6 @@
 //! The assembly of a layout from its blocks.
 
-use super::places::{LinePlace, Places};
+use super::places::{LinePlace, LineToPlace, Places};
 use super::{LayoutError, LayoutInner, LineImage, MissingCharacter, PlacedCharacter, PlacedLine};
 use crate::document::{Document, Image, ParagraphFormat};
 use crate::drawing::{GlyphOrientation, PlacedGlyph, Role, Shape, Strand};
@@ -86,8 +86,11 @@ impl LayoutBuilder {
                 character,
                 position: TextPosition { block, offset },
             }));
-        let reaches = paragraph.lines.iter().map(|line| line.reach);
-        let places = self.places.place_paragraph(format, metrics, reaches);
+        let lines = paragraph.lines.iter().map(|line| LineToPlace {
+            reach: line.reach,
+            is_continued: line.is_continued,
+        });
+        let places = self.places.place_paragraph(format, metrics, lines);
         for (line, LinePlace { page, distance }) in paragraph.lines.into_iter().zip(places) {
             self.enter_page(page);
             let origin = self

@@ -244,9 +244,13 @@ pub struct ParagraphFormat {
     /// The font size as a multiple of that of the body.
     pub scale: f32,
     /// The distance between the starts of two lines as a multiple of the font size of the paragraph.
-    /// With `None`, it is that of the body for a `scale` of 1, and leaves half of the font size
-    /// between the characters of two lines for others.
+    /// With `None`, it is that of the body for a `scale` of 1 without a `line_span`, and leaves half
+    /// of the font size between the characters of two lines for others.
     pub line_height_ratio: Option<f32>,
+    /// The number of lines of the body that the paragraph takes the place of. It stands in the middle
+    /// of them, and takes more when it does not fit or has several lines. 0 stands for 1. With `None`,
+    /// its lines follow those before it.
+    pub line_span: Option<u32>,
     /// The space before the start of every line as a multiple of the font size of the body.
     pub indent: f32,
     /// The space after the end of every line as a multiple of the font size of the body.
@@ -271,6 +275,7 @@ impl Default for ParagraphFormat {
         Self {
             scale: 1.0,
             line_height_ratio: None,
+            line_span: None,
             indent: 0.0,
             end_indent: 0.0,
             first_indent: 0.0,
@@ -298,6 +303,12 @@ impl ParagraphFormat {
     /// paragraph.
     pub fn with_line_height_ratio(mut self, ratio: f32) -> Self {
         self.line_height_ratio = Some(ratio);
+        self
+    }
+
+    /// Sets the number of lines of the body that the paragraph takes the place of.
+    pub fn with_line_span(mut self, lines: u32) -> Self {
+        self.line_span = Some(lines);
         self
     }
 

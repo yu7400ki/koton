@@ -59,6 +59,8 @@ impl ComposedParagraph {
 pub(crate) struct TextLine {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
+    /// Whether the line is not the first one of the text between two line ends.
+    pub(crate) is_continued: bool,
     /// The distance from the edge of the page to the start of the line, from which the glyphs, the
     /// shapes, and the characters are measured.
     pub(crate) start: f32,
@@ -83,6 +85,7 @@ impl TextLine {
         };
         Self {
             start_byte: 0,
+            is_continued: false,
             start: 0.0,
             glyphs: Vec::new(),
             shapes: Vec::new(),
@@ -107,6 +110,15 @@ pub(crate) struct LineReach {
 }
 
 impl LineReach {
+    /// Returns the reach of a line with the characters of two lines of one paragraph.
+    pub(crate) fn union(self, other: Self) -> Self {
+        Self {
+            characters: self.characters.max(other.characters),
+            large: self.large.max(other.large),
+            annotations: self.annotations.max(other.annotations),
+        }
+    }
+
     /// Adds a character with `style` in a line with the style `line`.
     pub(super) fn add(
         &mut self,
@@ -469,7 +481,11 @@ pub(super) fn break_paragraph(
         });
         let line = clustered.with_aligned_ruby(line, format.alignment, measure);
         start = line.end();
-        lines.push(line.place(style, &clustered, text, area, format.alignment));
+        let is_continued = !lines.is_empty();
+        lines.push(TextLine {
+            is_continued,
+            ..line.place(style, &clustered, text, area, format.alignment)
+        });
     }
     ComposedParagraph {
         lines,

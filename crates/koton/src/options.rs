@@ -441,7 +441,7 @@ impl Metrics {
                     line_height
                 }
             }
-            None if has_body_size => self.line_height,
+            None if has_body_size && format.line_span.is_none() => self.line_height,
             None => font.character_band(font_size) + font_size / 2.0,
         };
         Self {
