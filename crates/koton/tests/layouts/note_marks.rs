@@ -549,6 +549,56 @@ fn a_mark_without_characters_has_no_point() {
 }
 
 #[test]
+fn a_mark_does_not_turn_the_characters_of_a_word() {
+    let orientations = |paragraph: Paragraph| -> Vec<_> {
+        let layout = lines_of(&paragraph, WritingMode::VerticalRl, 20);
+        let runs = runs_of(&layout, Role::Body);
+        let glyphs = runs.iter().flat_map(|run| {
+            let orientation = run.orientation();
+            run.glyphs()
+                .map(move |glyph| (glyph.text().map(str::to_owned), orientation))
+        });
+        glyphs.collect()
+    };
+    let paragraphs = |before: &str, after: &str| {
+        let before = Paragraph::from("山").text(before);
+        let marked = before.clone().note_mark("1", 0).text(after).text("川");
+        let whole = before.clone().text(after).text("川");
+        let emphasis = Decoration::new().with_emphasis(Emphasis::Standard);
+        let decorated = before.decorated(after, emphasis).text("川");
+        [marked, whole, decorated].map(orientations)
+    };
+    for (word, is_upright) in [
+        ("123", true),
+        ("OECD", true),
+        ("ABCDEFGH", false),
+        ("word", false),
+        ("12345", false),
+        ("A1", false),
+        ("a-b", false),
+    ] {
+        for index in 1..word.len() {
+            let (before, after) = word.split_at(index);
+            let [marked, whole, decorated] = paragraphs(before, after);
+            assert_eq!(marked, whole, "{before}, {after}");
+            assert_eq!(marked, decorated, "{before}, {after}");
+            for (text, orientation) in marked {
+                if text.is_some_and(|text| text.is_ascii()) {
+                    let stands = orientation == GlyphOrientation::Upright;
+                    assert_eq!(stands, is_upright, "{before}, {after}");
+                }
+            }
+        }
+    }
+    // Characters that share one em do not when something is between them.
+    for (before, after) in [("1", "2"), ("!", "?"), ("10!", "!")] {
+        let [marked, whole, decorated] = paragraphs(before, after);
+        assert_ne!(marked, whole, "{before}, {after}");
+        assert_eq!(marked, decorated, "{before}, {after}");
+    }
+}
+
+#[test]
 fn a_mark_without_characters_changes_nothing() {
     let mut random = Random::new(41);
     for _ in 0..200 {
