@@ -111,6 +111,16 @@ pub fn rebuilt(
     paragraph: &Paragraph,
     mut decorate: impl FnMut(Decoration) -> Decoration,
 ) -> Paragraph {
+    with_decorations(paragraph, |copy, text, decoration| {
+        copy.decorated(text, decorate(decoration))
+    })
+}
+
+/// Returns `paragraph` whose runs are appended by `append`, which gets the text and the decoration.
+pub fn with_decorations(
+    paragraph: &Paragraph,
+    mut append: impl FnMut(Paragraph, &str, Decoration) -> Paragraph,
+) -> Paragraph {
     let text = paragraph.as_str();
     let mut copy = Paragraph::new().with_format(paragraph.format().clone());
     if let Some(caption) = paragraph.caption() {
@@ -118,7 +128,7 @@ pub fn rebuilt(
     }
     let heading = paragraph.heading();
     for run in paragraph.runs() {
-        copy = copy.decorated(&text[run.bytes.clone()], decorate(run.decoration.clone()));
+        copy = append(copy, &text[run.bytes.clone()], run.decoration.clone());
         if let Some(heading) = heading
             .as_ref()
             .filter(|title| title.bytes.end == run.bytes.end)

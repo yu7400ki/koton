@@ -25,9 +25,9 @@ pub(crate) struct LineGlyph {
     pub(crate) placement: GlyphPlacement,
     pub(crate) role: Role,
     /// The bytes that the glyph stands for: of the paragraph for the body, and of
-    /// [`ComposedParagraph::ruby_text`] for ruby.
+    /// [`ComposedParagraph::annotation_text`] for ruby and the marks of notes.
     ///
-    /// [`ComposedParagraph::ruby_text`]: super::line_break::ComposedParagraph::ruby_text
+    /// [`ComposedParagraph::annotation_text`]: super::line_break::ComposedParagraph::annotation_text
     pub(crate) text: Range<usize>,
 }
 
@@ -149,7 +149,10 @@ impl TextStyle<'_> {
 fn emphasis_bounds(kind: ClusterKind, text: &str) -> Vec<usize> {
     match kind {
         ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
-        ClusterKind::Dash(_) | ClusterKind::UprightGroup => vec![0, text.len()],
+        ClusterKind::Dash(_)
+        | ClusterKind::UprightGroup
+        | ClusterKind::NoteMark(_)
+        | ClusterKind::Image(_) => vec![0, text.len()],
     }
 }
 

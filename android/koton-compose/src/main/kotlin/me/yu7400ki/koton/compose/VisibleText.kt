@@ -9,6 +9,7 @@ import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.PlacedImage
 import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TextPosition
 
 /** The text that `drawBehindText` draws behind. The origin of the drawing is that of [rects]. */
 public class VisibleText internal constructor(
@@ -16,18 +17,19 @@ public class VisibleText internal constructor(
     public val layout: DocumentLayout,
     /** The lines of the page, or those of which a part is on the screen. */
     public val lines: IntRange,
-    /** The text of [lines]. */
+    /** The text of [lines] in the body, or an empty range when all of them are in notes. */
     public val range: PositionRange,
     /** The place of the origin of the page. */
     internal val origin: Offset
 ) {
     /**
-     * Returns the rectangles of the characters of [range] on [lines], in the order of the text. For a range outside of
-     * [VisibleText.range], it returns an empty list at once.
+     * Returns the rectangles of the characters of [range] on [lines], in the order of the text. For a range in the body
+     * outside of [VisibleText.range], it returns an empty list at once.
      */
     public fun rects(range: PositionRange): List<Rect> {
         // Apps ask for every mark in a text, of which most are on other lines.
-        if (range.end <= this.range.start || range.start >= this.range.end) return emptyList()
+        val isInBody = range.start.note == null
+        if (isInBody && (range.end <= this.range.start || range.start >= this.range.end)) return emptyList()
         return textOfLines.flatMap { shown ->
             val start = maxOf(range.start, shown.start)
             val end = minOf(range.end, shown.end)
@@ -54,7 +56,8 @@ public class VisibleText internal constructor(
     }
 
     /** Returns the images on [lines] with their places on the reader. */
-    internal fun images(): List<ImagePlace> = layout.images.filter { it.line in lines }.map { it.placedFrom(origin) }
+    internal fun images(): List<ImagePlace> =
+        layout.images.filter { it.line in lines }.map { it.placedFrom(origin, layout) }
 
     internal companion object {
         /** Returns the text of [lines] with the origin of their page at [origin], or null without a line. */
@@ -65,9 +68,23 @@ public class VisibleText internal constructor(
 
 private fun RectF.toRect() = Rect(left, top, right, bottom)
 
-/** Returns this image with the origin of its layout at [origin]. */
-internal fun PlacedImage.placedFrom(origin: Offset): ImagePlace =
-    ImagePlace(image, line, rect.toRect().translate(origin).roundToIntRect())
+/** Returns this image of [layout] with the origin of that at [origin]. */
+internal fun PlacedImage.placedFrom(origin: Offset, layout: DocumentLayout): ImagePlace = ImagePlace(
+    image,
+    position,
+    line,
+    rect.toRect().translate(origin).roundToIntRect(),
+    isInText = layout.document.blockAt(position) is Block.Paragraph
+)
 
-/** An image on [line], which covers [bounds] of the reader. */
-internal class ImagePlace(val image: Block.Image, val line: Int, val bounds: IntRect)
+/**
+ * An image at [position] on [line], which covers [bounds] of the reader. One that [isInText] is in the place of
+ * characters, which screen readers read.
+ */
+internal class ImagePlace(
+    val image: Block.Image,
+    val position: TextPosition,
+    val line: Int,
+    val bounds: IntRect,
+    val isInText: Boolean
+)

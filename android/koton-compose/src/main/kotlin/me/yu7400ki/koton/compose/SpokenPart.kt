@@ -47,6 +47,7 @@ internal fun readingOf(
     firstLine: Int
 ): Reading {
     val names = look.names
+    val images = images.filter { !it.isInText }
     val canBeRead =
         spoken.isNotEmpty() || images.any { it.image.description != null || look.imageHasControls(it.image) }
     return when {
@@ -61,10 +62,13 @@ internal fun readingOf(
  * Returns what screen readers read of the characters of this text: a part for each paragraph with a visible character,
  * and one more for the heading that the paragraph starts with.
  */
-internal fun VisibleText.spokenParts(): List<SpokenPart> = lines.groupBy { layout.lines[it].block }.flatMap {
-    val paragraph = layout.document.blocks[it.key] as? Block.Paragraph ?: return@flatMap emptyList()
+internal fun VisibleText.spokenParts(): List<SpokenPart> = lines.groupBy {
+    layout.lines[it].run { note to block }
+}.flatMap {
+    val (note, block) = it.key
     val range = PositionRange(layout.lines[it.value.first()].range.start, layout.lines[it.value.last()].range.end)
-    val headingEnd = TextPosition(it.key, paragraph.heading?.end ?: 0)
+    val paragraph = layout.document.blockAt(range.start) as? Block.Paragraph ?: return@flatMap emptyList()
+    val headingEnd = TextPosition(block, paragraph.heading?.end ?: 0, note)
     val hasText = headingEnd < range.end && headingEnd.offset < paragraph.text.length
     val isHeading = headingEnd > range.start
     if (isHeading && hasText) {

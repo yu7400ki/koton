@@ -6,8 +6,8 @@ use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::annotation::takes_emphasis;
 use super::character_class::{
-    CharacterClass, classify, classify_upright, is_rotated, is_shared_quotation_mark,
-    is_unit_of_number, japanese_dashes,
+    CharacterClass, Dash, classify, classify_upright, dashes, is_rotated, is_shared_quotation_mark,
+    is_unit_of_number,
 };
 use super::dash::DashGlyphs;
 use super::fonts::{DrawingFont, TextFonts, TextUnit, is_sideways_cluster};
@@ -15,10 +15,14 @@ use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_group, place_run};
 use super::ruby::Ruby;
 use super::script::ShapingScript;
+use super::script_position::{Base, ScriptGroup, group_at, script_groups, with_letters};
+use super::sized_image::SizedImage;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
-use super::word::{Orientation, oriented_parts};
-use crate::document::{Decoration, Emphasis, Paragraph, TextOrientation};
+use super::word::{Orientation, OrientedPart, character_in_word, oriented_parts};
+use crate::document::{
+    Decoration, Emphasis, Image, ImageInText, NoteMark, Paragraph, ScriptPosition, TextOrientation,
+};
 use crate::options::WritingMode;
 
 /// The glyphs of characters that a line never divides or spaces apart.
@@ -37,6 +41,9 @@ pub(super) struct Cluster {
     pub(super) has_own_space: bool,
     /// Whether the cluster is the symbol of a unit and follows its number.
     pub(super) is_unit_of_number: bool,
+    /// Whether the cluster and the text before it are a character and its superscript or subscript, or
+    /// parts of these. No space is between them.
+    pub(super) is_joined: bool,
     pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
     pub(super) emphasis: Option<Emphasis>,
@@ -52,6 +59,10 @@ pub(super) enum ClusterKind {
     Dash(usize),
     /// Characters set side by side in one em of a vertical line.
     UprightGroup,
+    /// A part of the mark with this index in those of the paragraph. It has none of the text.
+    NoteMark(usize),
+    /// The image with this index in [`ClusteredParagraph::images`].
+    Image(usize),
 }
 
 /// A glyph and its place from the start of the extent of its cluster.
@@ -62,7 +73,8 @@ pub(super) struct ClusterGlyph {
     pub(super) glyph_id: u32,
     pub(super) size: f32,
     pub(super) placement: GlyphPlacement,
-    /// The bytes of the paragraph that the glyph stands for.
+    /// The bytes that the glyph stands for: of the paragraph, or of
+    /// [`ClusteredParagraph::annotation_text`] for the mark of a note.
     pub(super) text: Range<usize>,
 }
 
@@ -81,13 +93,14 @@ pub(super) struct ClusteredParagraph {
     pub(super) rubies: Vec<Ruby>,
     /// The words whose parts have rubies of their own, without the spaces that they start with.
     pub(super) words: Vec<Range<usize>>,
-    /// The texts of the rubies, one after another.
-    pub(super) ruby_text: String,
+    /// The texts of the annotations, one after another.
+    pub(super) annotation_text: String,
     /// The characters without a glyph and their offsets, in the order of the text. Those of a
     /// ruby have the offset of its base.
     pub(super) missing_characters: Vec<(usize, char)>,
     /// What draws the dashes of each font and size.
     pub(super) dashes: Vec<DashGlyphs>,
+    pub(super) images: Vec<SizedImage>,
     /// The start of the text that follows a heading on the same line.
     pub(super) heading_end: Option<usize>,
     pub(super) body_size: f32,
@@ -95,6 +108,17 @@ pub(super) struct ClusteredParagraph {
 }
 
 impl Cluster {
+    /// Returns the index of the mark that the cluster is a part of.
+    pub(super) fn note_mark(&self) -> Option<usize> {
+        match self.kind {
+            ClusterKind::NoteMark(mark) => Some(mark),
+            ClusterKind::Plain
+            | ClusterKind::Dash(_)
+            | ClusterKind::UprightGroup
+            | ClusterKind::Image(_) => None,
+        }
+    }
+
     /// Returns whether the cluster is one em of a Japanese dash.
     pub(super) fn is_dash(&self) -> bool {
         matches!(self.kind, ClusterKind::Dash(_))
@@ -112,6 +136,17 @@ impl Cluster {
 }
 
 impl ClusteredParagraph {
+    /// Shrinks the images that are longer than `length`.
+    pub(super) fn shrink_images(&mut self, length: f32) {
+        for cluster in &mut self.clusters {
+            if let ClusterKind::Image(index) = cluster.kind {
+                let image = &mut self.images[index];
+                image.shrink_to(length);
+                cluster.extent = image.length;
+            }
+        }
+    }
+
     /// Returns the start of each part of `cluster` that has a box of its own.
     pub(super) fn character_starts(&self, cluster: &Cluster) -> &[usize] {
         let index_of = |byte| self.character_starts.partition_point(|&start| start < byte);
@@ -136,6 +171,9 @@ impl ClusteredParagraph {
     }
 }
 
+/// A character that no word of half-width characters has.
+const WORD_DIVIDER: char = '漢';
+
 /// How the glyphs of a piece are shaped and placed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Setting {
@@ -149,6 +187,8 @@ enum Setting {
     Group,
     /// As one em of a Japanese dash.
     Dash,
+    /// The image with this index in those of the paragraph.
+    Image(usize),
 }
 
 /// A part of the text that becomes a cluster unless a ligature joins it with others.
@@ -161,6 +201,8 @@ struct Piece {
     setting: Setting,
     /// The class that determines the space around the piece.
     class: CharacterClass,
+    /// Whether the piece is a dash that belongs to the Western character beside it.
+    is_western_dash: bool,
     script: ShapingScript,
     font: DrawingFont,
 }
@@ -173,14 +215,28 @@ impl Piece {
             first,
             before,
             after,
+            is_western_dash,
             ..
         } = self;
         self.class = match self.setting {
             Setting::Dash => CharacterClass::Inseparable,
+            _ if is_western_dash => CharacterClass::WesternMark,
             Setting::Group | Setting::Upright => classify_upright(first, before, after),
-            Setting::Horizontal | Setting::Sideways => classify(first, before, after, mode),
+            Setting::Horizontal | Setting::Sideways | Setting::Image(_) => {
+                classify(first, before, after, mode)
+            }
         };
         self.script = ShapingScript::of(first, self.class);
+    }
+
+    /// Draws a Japanese dash with the glyph of its character.
+    fn replace_dash(&mut self, mode: WritingMode) {
+        if self.setting == Setting::Dash {
+            self.setting = match mode {
+                WritingMode::HorizontalTb => Setting::Horizontal,
+                WritingMode::VerticalRl => Setting::Upright,
+            };
+        }
     }
 
     fn unit(&self) -> TextUnit {
@@ -202,7 +258,8 @@ fn in_text_order(missing: impl Iterator<Item = (usize, char)>) -> Vec<(usize, ch
     missing
 }
 
-/// A run, or a part of one that has a ruby of its own.
+/// A run, or a part of one that has a ruby of its own or is beside a mark.
+#[derive(Clone)]
 struct RunPart<'a> {
     bytes: Range<usize>,
     decoration: &'a Decoration,
@@ -212,8 +269,40 @@ struct RunPart<'a> {
     ends_word: bool,
 }
 
-/// Divides the runs of `paragraph` at the ends of the parts that have rubies.
+/// Divides the runs of `paragraph` at the ends of the parts that have rubies and at the marks of
+/// notes.
 fn run_parts(paragraph: &Paragraph) -> Vec<RunPart<'_>> {
+    let run_parts = ruby_parts(paragraph);
+    if paragraph.note_marks().is_empty() {
+        return run_parts;
+    }
+    let marks = paragraph.note_marks().iter();
+    let mut offsets = marks
+        .filter(|mark| mark.is_visible())
+        .map(|mark| mark.offset)
+        .peekable();
+    let mut divided = Vec::with_capacity(run_parts.len());
+    for part in run_parts {
+        let Range { mut start, end } = part.bytes;
+        while let Some(offset) = offsets.next_if(|&offset| offset < end) {
+            if start < offset {
+                divided.push(RunPart {
+                    bytes: start..offset,
+                    ..part.clone()
+                });
+                start = offset;
+            }
+        }
+        divided.push(RunPart {
+            bytes: start..end,
+            ..part
+        });
+    }
+    divided
+}
+
+/// Divides the runs of `paragraph` at the ends of the parts that have rubies.
+fn ruby_parts(paragraph: &Paragraph) -> Vec<RunPart<'_>> {
     let mut run_parts: Vec<RunPart<'_>> = Vec::with_capacity(paragraph.runs().len());
     for run in paragraph.runs() {
         let decoration = &run.decoration;
@@ -259,14 +348,15 @@ fn run_parts(paragraph: &Paragraph) -> Vec<RunPart<'_>> {
     run_parts
 }
 
-/// Splits the text of `paragraph`, which has the runs `runs`, into the pieces that are set in one
-/// way each.
+/// Splits the text of `paragraph`, which has the superscripts and subscripts `groups` and the runs `runs`,
+/// into the pieces that are set in one way each.
 ///
 /// No piece crosses the end of a run. A heading and the text after it on the same line do not form words
 /// together.
 fn split_pieces(
     fonts: TextFonts<'_>,
     paragraph: &Paragraph,
+    groups: &[ScriptGroup],
     runs: &[RunPart<'_>],
     mode: WritingMode,
 ) -> Vec<Piece> {
@@ -274,99 +364,186 @@ fn split_pieces(
     let run_ends: Vec<usize> = runs.iter().map(|run| run.bytes.end).collect();
     let mut boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     boundaries.extend(&run_ends);
+    let images = paragraph.images().iter();
+    boundaries.extend(images.flat_map(|image| [image.bytes.start, image.bytes.end]));
     boundaries.sort_unstable();
     boundaries.dedup();
     let end_of_heading = paragraph
         .run_in_heading_end()
         .and_then(|end| boundaries.binary_search(&end).ok());
-    let split = |boundaries: &[usize]| split_part(fonts, text, runs, mode, &run_ends, boundaries);
-    match end_of_heading {
+    let rule_text = with_letters(text, groups);
+    let splitter = Splitter {
+        fonts,
+        text: &rule_text,
+        groups,
+        runs,
+        run_ends: &run_ends,
+        mode,
+    };
+    let mut pieces = match end_of_heading {
         Some(index) => {
-            let mut pieces = split(&boundaries[..=index]);
-            pieces.extend(split(&boundaries[index..]));
+            let mut pieces = splitter.split(&boundaries[..=index]);
+            pieces.extend(splitter.split(&boundaries[index..]));
             pieces
         }
-        None => split(&boundaries),
+        None => splitter.split(&boundaries),
+    };
+    for group in groups {
+        // Each character in a word stands like the word.
+        let splitter = Splitter {
+            text,
+            groups: &[],
+            mode: if group.is_in_word {
+                WritingMode::HorizontalTb
+            } else {
+                mode
+            },
+            ..splitter
+        };
+        let index_of = |byte| boundaries.partition_point(|&boundary| boundary < byte);
+        let mut of_group =
+            splitter.split(&boundaries[index_of(group.bytes.start)..=index_of(group.bytes.end)]);
+        let index_of = |byte| pieces.partition_point(|piece| piece.start < byte);
+        let in_text = index_of(group.bytes.start)..index_of(group.bytes.end);
+        for piece in &mut of_group {
+            piece.replace_dash(splitter.mode);
+        }
+        if group.is_in_word {
+            for (piece, in_word) in of_group.iter_mut().zip(&pieces[in_text.clone()]) {
+                piece.setting = in_word.setting;
+                piece.classify(mode);
+            }
+        }
+        pieces.splice(in_text, of_group);
     }
+    for (index, image) in paragraph.images().iter().enumerate() {
+        let start = image.bytes.start;
+        if let Ok(piece) = pieces.binary_search_by_key(&start, |piece| piece.start) {
+            pieces[piece].setting = Setting::Image(index);
+        }
+    }
+    pieces
 }
 
-/// Splits the text between the first and the last of `boundaries`, which a piece has at both ends.
-fn split_part(
-    fonts: TextFonts<'_>,
-    text: &str,
-    runs: &[RunPart<'_>],
+/// What the pieces of a text depend on.
+#[derive(Clone, Copy)]
+struct Splitter<'a> {
+    fonts: TextFonts<'a>,
+    text: &'a str,
+    groups: &'a [ScriptGroup],
+    runs: &'a [RunPart<'a>],
+    run_ends: &'a [usize],
     mode: WritingMode,
-    run_ends: &[usize],
-    boundaries: &[usize],
-) -> Vec<Piece> {
-    let (Some(&part_start), Some(&part_end)) = (boundaries.first(), boundaries.last()) else {
-        return Vec::new();
-    };
-    let text = &text[..part_end];
-    let firsts: Vec<char> = boundaries[..boundaries.len() - 1]
-        .iter()
-        .filter_map(|&start| text[start..].chars().next())
-        .collect();
-    let dashes = japanese_dashes(&firsts);
-    let piece = |characters: Range<usize>, setting: Setting| {
-        let (start, end) = (boundaries[characters.start], boundaries[characters.end]);
-        let first = firsts[characters.start];
-        let is_dash = dashes[characters.start] && end - start == first.len_utf8();
-        let mut piece = Piece {
-            start,
-            end,
-            first,
-            before: text[part_start..start].chars().next_back(),
-            after: text[end..].chars().next(),
-            setting: if is_dash { Setting::Dash } else { setting },
-            class: CharacterClass::Symbol,
-            script: ShapingScript::Japanese,
-            font: fonts.body(),
+}
+
+impl Splitter<'_> {
+    /// Splits the text between the first and the last of `boundaries`, which a piece has at both ends.
+    fn split(&self, boundaries: &[usize]) -> Vec<Piece> {
+        let (Some(&part_start), Some(&part_end)) = (boundaries.first(), boundaries.last()) else {
+            return Vec::new();
         };
-        piece.classify(mode);
-        piece
-    };
-    if mode == WritingMode::HorizontalTb {
-        return (0..firsts.len())
-            .map(|index| piece(index..index + 1, Setting::Horizontal))
-            .collect();
-    }
-    let run_at = |start: usize| &runs[run_ends.partition_point(|&end| end <= start)];
-    let is_sideways: Vec<bool> = boundaries
-        .windows(2)
-        .map(|bounds| {
-            is_sideways_cluster(&text[bounds[0]..bounds[1]], || {
-                fonts.with_name(run_at(bounds[0]).decoration.font.as_deref())
-            })
-        })
-        .collect();
-    let is_divided = |characters: &Range<usize>| {
-        let inner = &boundaries[characters.start + 1..characters.end];
-        inner
+        let text = &self.text[..part_end];
+        let firsts: Vec<char> = boundaries[..boundaries.len() - 1]
             .iter()
-            .any(|start| run_ends.binary_search(start).is_ok())
-    };
-    let setting = |(&first, &start): (&char, &usize)| {
-        let run = run_at(start);
-        // A space has the same width in each orientation.
-        let is_set = is_rotated(first) && !first.is_whitespace();
-        match run.decoration.orientation.filter(|_| is_set)? {
-            TextOrientation::Upright => Some(Orientation::Upright),
-            TextOrientation::Sideways => Some(Orientation::Sideways),
-        }
-    };
-    let settings: Vec<_> = firsts.iter().zip(boundaries).map(setting).collect();
-    oriented_parts(&firsts, &is_sideways, &settings, is_divided)
-        .into_iter()
-        .map(|part| {
-            let setting = match part.orientation {
-                Orientation::Upright => Setting::Upright,
-                Orientation::Sideways => Setting::Sideways,
-                Orientation::Group => Setting::Group,
+            .filter_map(|&start| text[start..].chars().next())
+            .collect();
+        let dashes = dashes(&firsts);
+        let piece = |characters: Range<usize>, setting: Setting| {
+            let (start, end) = (boundaries[characters.start], boundaries[characters.end]);
+            let first = firsts[characters.start];
+            let dash = dashes[characters.start];
+            let is_dash = dash == Some(Dash::Japanese) && end - start == first.len_utf8();
+            let mut piece = Piece {
+                start,
+                end,
+                first,
+                before: text[part_start..start].chars().next_back(),
+                after: text[end..].chars().next(),
+                setting: if is_dash { Setting::Dash } else { setting },
+                class: CharacterClass::Symbol,
+                is_western_dash: dash == Some(Dash::Western),
+                script: ShapingScript::Japanese,
+                font: self.fonts.body(),
             };
-            piece(part.characters, setting)
-        })
-        .collect()
+            piece.classify(self.mode);
+            piece
+        };
+        if self.mode == WritingMode::HorizontalTb {
+            return (0..firsts.len())
+                .map(|index| piece(index..index + 1, Setting::Horizontal))
+                .collect();
+        }
+        self.oriented_parts(boundaries, &firsts)
+            .into_iter()
+            .map(|part| {
+                let setting = match part.orientation {
+                    Orientation::Upright => Setting::Upright,
+                    Orientation::Sideways => Setting::Sideways,
+                    Orientation::Group => Setting::Group,
+                };
+                piece(part.characters, setting)
+            })
+            .collect()
+    }
+
+    /// Returns the parts of a vertical line that stand in one way each. `firsts` has the first character
+    /// after each of `boundaries` except the last one.
+    fn oriented_parts(&self, boundaries: &[usize], firsts: &[char]) -> Vec<OrientedPart> {
+        let run_at = |start: usize| {
+            let index = self.run_ends.partition_point(|&end| end <= start);
+            &self.runs[index]
+        };
+        let is_sideways: Vec<bool> = boundaries
+            .windows(2)
+            .map(|bounds| {
+                is_sideways_cluster(&self.text[bounds[0]..bounds[1]], || {
+                    let name = run_at(bounds[0]).decoration.font.as_deref();
+                    self.fonts.with_name(name)
+                })
+            })
+            .collect();
+        let is_divided = |characters: &Range<usize>| {
+            let inner = &boundaries[characters.start + 1..characters.end];
+            inner
+                .iter()
+                .any(|start| self.run_ends.binary_search(start).is_ok())
+        };
+        let setting = |(&first, &start): (&char, &usize)| {
+            let run = run_at(start);
+            // A space has the same width in each orientation.
+            let is_set = is_rotated(first) && !first.is_whitespace();
+            match run.decoration.orientation.filter(|_| is_set)? {
+                TextOrientation::Upright => Some(Orientation::Upright),
+                TextOrientation::Sideways => Some(Orientation::Sideways),
+            }
+        };
+        let mut settings: Vec<_> = firsts.iter().zip(boundaries).map(setting).collect();
+        let clusters = boundaries.windows(2);
+        let mut characters: Vec<char> = clusters
+            .map(|bounds| character_in_word(&self.text[bounds[0]..bounds[1]]))
+            .collect();
+        for group in self.groups {
+            let index_of = |byte| boundaries.partition_point(|&boundary| boundary < byte);
+            let Range { start, end } = index_of(group.bytes.start)..index_of(group.bytes.end);
+            if start == end || end > characters.len() {
+                continue;
+            }
+            if group.is_in_word {
+                // The setting of the base is that of the word.
+                let base = match group.base {
+                    Base::Next => settings.get(end),
+                    Base::Previous | Base::None => {
+                        start.checked_sub(1).map(|index| &settings[index])
+                    }
+                };
+                let setting = base.copied().flatten();
+                settings[start..end].fill(setting);
+            } else {
+                characters[start..end].fill(WORD_DIVIDER);
+            }
+        }
+        oriented_parts(&characters, &is_sideways, &settings, is_divided)
+    }
 }
 
 /// Shapes pieces and collects their clusters.
@@ -378,9 +555,73 @@ struct ClusterBuilder<'a> {
     longest_ligature: f32,
     missing_characters: Vec<(usize, char)>,
     dashes: Vec<DashGlyphs>,
+    images: Vec<SizedImage>,
+    annotation_text: String,
 }
 
-impl ClusterBuilder<'_> {
+impl<'a> ClusterBuilder<'a> {
+    fn new(style: TextStyle<'a>, text: &'a str, piece_count: usize) -> Self {
+        Self {
+            style,
+            text,
+            clusters: Vec::with_capacity(piece_count),
+            glyphs: Vec::with_capacity(piece_count),
+            longest_ligature: 0.0,
+            missing_characters: Vec::new(),
+            dashes: Vec::new(),
+            images: Vec::new(),
+            annotation_text: String::new(),
+        }
+    }
+
+    /// Adds the clusters of `mark`, which is at `index` in those of its paragraph. It is beside the
+    /// last cluster, or beside a character with the style `first` when there is none.
+    fn push_note_mark(&mut self, index: usize, mark: &NoteMark, first: TextStyle<'_>) {
+        let size = self.clusters.last().map(|cluster| cluster.font_size);
+        let base = first.with_size(size.unwrap_or(first.font_size));
+        let style = base.note_mark();
+        let text = mark.characters();
+        let paragraph = Paragraph::from(text.as_str());
+        let mut pieces = split_pieces(
+            style.fonts,
+            &paragraph,
+            &[],
+            &run_parts(&paragraph),
+            style.mode,
+        );
+        for piece in &mut pieces {
+            piece.replace_dash(style.mode);
+        }
+        let mut parts = ClusterBuilder::new(style, &text, pieces.len());
+        parts.push_pieces(&mut pieces);
+
+        let text_start = self.annotation_text.len();
+        self.annotation_text.push_str(&text);
+        let (dx, dy) = style.offset_to_annotation_side(base);
+        let first_glyph = self.glyphs.len();
+        let glyphs = parts.glyphs.into_iter().map(|glyph| ClusterGlyph {
+            placement: glyph.placement.shifted(dx, dy),
+            text: text_start + glyph.text.start..text_start + glyph.text.end,
+            ..glyph
+        });
+        self.glyphs.extend(glyphs);
+        let clusters = parts.clusters.into_iter().map(|cluster| Cluster {
+            start: mark.offset,
+            end: mark.offset,
+            class: CharacterClass::NoteMark,
+            font_size: base.font_size,
+            has_own_space: false,
+            is_unit_of_number: false,
+            glyphs: first_glyph + cluster.glyphs.start..first_glyph + cluster.glyphs.end,
+            kind: ClusterKind::NoteMark(index),
+            ..cluster
+        });
+        self.clusters.extend(clusters);
+        let missing = parts.missing_characters.into_iter();
+        self.missing_characters
+            .extend(missing.map(|(_, character)| (mark.offset, character)));
+    }
+
     /// Adds a cluster for `piece`. `glyphs` are relative to the start of its extent.
     fn push(
         &mut self,
@@ -400,6 +641,7 @@ impl ClusterBuilder<'_> {
             extent,
             has_own_space,
             is_unit_of_number: is_unit_of_number(piece.before, piece.first),
+            is_joined: false,
             glyphs: first_glyph..self.glyphs.len(),
             kind,
             emphasis: None,
@@ -456,6 +698,96 @@ impl ClusterBuilder<'_> {
                     text: piece.start + glyph.text.start..piece.start + glyph.text.end,
                 }),
         );
+    }
+
+    /// Adds the clusters of `pieces`, which are a run, with `images` in the place of some of them.
+    fn push_run(&mut self, mut pieces: &mut [Piece], images: &[ImageInText]) {
+        let image_of = |piece: &Piece| match piece.setting {
+            Setting::Image(index) => Some(index),
+            _ => None,
+        };
+        while let Some((place, image)) = pieces
+            .iter()
+            .enumerate()
+            .find_map(|(place, piece)| Some((place, image_of(piece)?)))
+        {
+            let (before, from_image) = pieces.split_at_mut(place);
+            self.push_pieces(before);
+            let (of_image, after) = from_image.split_at_mut(1);
+            self.push_image(&of_image[0], &images[image].image);
+            pieces = after;
+        }
+        self.push_pieces(pieces);
+    }
+
+    /// Adds a cluster for `piece`, which `image` is in the place of.
+    fn push_image(&mut self, piece: &Piece, image: &Image) {
+        let kind = ClusterKind::Image(self.images.len());
+        let image = SizedImage::new(image, self.style);
+        let length = image.length;
+        self.images.push(image);
+        self.push(piece, kind, length, false, std::iter::empty());
+    }
+
+    /// Adds the clusters of `pieces`, which are a run of the superscripts or subscripts `group` with
+    /// `style`. The character that they belong to has the style `base`.
+    fn push_script(
+        &mut self,
+        pieces: &mut [Piece],
+        images: &[ImageInText],
+        group: &ScriptGroup,
+        position: ScriptPosition,
+        style: TextStyle<'a>,
+        base: TextStyle<'a>,
+    ) {
+        let first_cluster = self.clusters.len();
+        let (first_glyph, first_image) = (self.glyphs.len(), self.images.len());
+        self.style = style;
+        self.push_run(pieces, images);
+        let (dx, dy) = style.offset_to_script(base, position);
+        for glyph in &mut self.glyphs[first_glyph..] {
+            glyph.placement = glyph.placement.shifted(dx, dy);
+        }
+        for image in &mut self.images[first_image..] {
+            image.shift(style.mode, (dx, dy));
+        }
+        for cluster in &mut self.clusters[first_cluster..] {
+            cluster.class = CharacterClass::Western;
+            cluster.font_size = base.font_size;
+            cluster.has_own_space = false;
+            cluster.is_joined = group.joins(cluster.start);
+        }
+    }
+
+    /// Adds the clusters of `pieces`, which are a run or a part of one, with the fonts for them.
+    fn push_pieces(&mut self, pieces: &mut [Piece]) {
+        let units = pieces.iter().map(Piece::unit);
+        if let Some(fonts) = self.style.fonts.of_units(self.text, units) {
+            for (piece, font) in pieces.iter_mut().zip(fonts) {
+                piece.font = font;
+                piece.script = font.script_of(piece.class, piece.script);
+            }
+        }
+        let mut pieces = &*pieces;
+        while let Some(first) = pieces.first() {
+            let length = match first.setting {
+                Setting::Dash | Setting::Group => 1,
+                setting => pieces
+                    .iter()
+                    .position(|piece| {
+                        (piece.setting, piece.script, piece.font)
+                            != (setting, first.script, first.font)
+                    })
+                    .unwrap_or(pieces.len()),
+            };
+            let (segment, rest) = pieces.split_at(length);
+            match first.setting {
+                Setting::Dash => self.push_dash(first),
+                Setting::Group => self.push_group(first),
+                _ => self.push_shaped(segment),
+            }
+            pieces = rest;
+        }
     }
 
     /// Shapes `pieces`, which share a setting, a script, and a font, together and adds a cluster for
@@ -546,57 +878,63 @@ impl ClusterBuilder<'_> {
 pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> ClusteredParagraph {
     let text = paragraph.as_str();
     let runs = run_parts(paragraph);
-    let mut pieces = split_pieces(style.fonts, paragraph, &runs, style.mode);
-    let mut builder = ClusterBuilder {
-        style,
-        text,
-        clusters: Vec::with_capacity(pieces.len()),
-        glyphs: Vec::with_capacity(pieces.len()),
-        longest_ligature: 0.0,
-        missing_characters: Vec::new(),
-        dashes: Vec::new(),
-    };
+    let groups = script_groups(paragraph);
+    let mut pieces = split_pieces(style.fonts, paragraph, &groups, &runs, style.mode);
+    let mut builder = ClusterBuilder::new(style, text, pieces.len());
     let character_starts = pieces.iter().map(|piece| piece.start).collect();
-    let mut ruby_text = String::new();
     let mut rubies: Vec<Ruby> = Vec::new();
     let mut words: Vec<Range<usize>> = Vec::new();
     // The start of the current word and its first ruby.
     let mut word_start: Option<(usize, usize)> = None;
+    let marks = paragraph.note_marks().iter().enumerate();
+    let mut marks = marks.filter(|(_, mark)| mark.is_visible()).peekable();
+    let size_of = |run: &RunPart<'_>| style.sizes.scaled(style.font_size, run.decoration.scale);
+    // The size of the box that the annotations of a run are beside. That of a superscript or a subscript
+    // is the box of its base.
+    let box_size = |run: &RunPart<'_>| {
+        let size = size_of(run);
+        if run.decoration.script_position.is_none() {
+            return size;
+        }
+        let base = group_at(&groups, run.bytes.start).and_then(|group| {
+            let index = match group.base {
+                Base::Previous => runs.partition_point(|run| run.bytes.end < group.bytes.start),
+                Base::Next => runs.partition_point(|run| run.bytes.end <= group.bytes.end),
+                Base::None => return None,
+            };
+            runs.get(index)
+        });
+        let of_script = style.with_size(size).script().font_size;
+        base.map_or(style.font_size, size_of).max(of_script)
+    };
+    // The marks at the start of a paragraph are beside the character after them.
+    let first_run = runs.iter().find(|run| !run.bytes.is_empty());
+    let first_style = style.with_size(first_run.map_or(style.font_size, box_size));
     let mut remaining = pieces.as_mut_slice();
     for run in &runs {
-        let style = style
+        while let Some((index, mark)) = marks.next_if(|(_, mark)| mark.offset <= run.bytes.start) {
+            builder.push_note_mark(index, mark, first_style);
+        }
+        let run_style = style
             .with_font_name(run.decoration.font.as_deref())
-            .with_size(style.sizes.scaled(style.font_size, run.decoration.scale));
+            .with_size(size_of(run));
+        let style = run_style.with_size(box_size(run));
         builder.style = style;
         let first_cluster = builder.clusters.len();
         let end = remaining.partition_point(|piece| piece.start < run.bytes.end);
         let (pieces, rest) = remaining.split_at_mut(end);
         remaining = rest;
-        if let Some(fonts) = style.fonts.of_units(text, pieces.iter().map(Piece::unit)) {
-            for (piece, font) in pieces.iter_mut().zip(fonts) {
-                piece.font = font;
-                piece.script = font.script_of(piece.class, piece.script);
-            }
-        }
-        let mut pieces = &*pieces;
-        while let Some(first) = pieces.first() {
-            let length = match first.setting {
-                Setting::Dash | Setting::Group => 1,
-                setting => pieces
-                    .iter()
-                    .position(|piece| {
-                        (piece.setting, piece.script, piece.font)
-                            != (setting, first.script, first.font)
-                    })
-                    .unwrap_or(pieces.len()),
-            };
-            let (segment, rest) = pieces.split_at(length);
-            match first.setting {
-                Setting::Dash => builder.push_dash(first),
-                Setting::Group => builder.push_group(first),
-                _ => builder.push_shaped(segment),
-            }
-            pieces = rest;
+        let group = group_at(&groups, run.bytes.start);
+        match run.decoration.script_position.zip(group) {
+            Some((position, group)) => builder.push_script(
+                pieces,
+                paragraph.images(),
+                group,
+                position,
+                run_style.script(),
+                style,
+            ),
+            None => builder.push_run(pieces, paragraph.images()),
         }
         let end_cluster = builder.clusters.len();
         let run_clusters = &mut builder.clusters[first_cluster..];
@@ -625,9 +963,9 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 cluster.ruby = Some(rubies.len());
             }
             let clusters = first_cluster + indent..end_cluster;
-            let start = ruby_text.len();
-            ruby_text.extend(ruby.split(['\r', '\n']));
-            let ruby = Ruby::shape(style, &ruby_text, start, clusters);
+            let start = builder.annotation_text.len();
+            builder.annotation_text.extend(ruby.split(['\r', '\n']));
+            let ruby = Ruby::shape(style, &builder.annotation_text, start, clusters);
             let missing = in_text_order(ruby.glyphs.iter().filter_map(|glyph| glyph.missing));
             builder.missing_characters.extend(
                 missing
@@ -651,7 +989,17 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             words.push(start..clusters.len());
         }
     }
-    let clusters = builder.clusters;
+    for (index, mark) in marks {
+        builder.push_note_mark(index, mark, first_style);
+    }
+    let mut clusters = builder.clusters;
+    for group in groups.iter().filter(|group| group.base == Base::Next) {
+        let base = clusters.partition_point(|cluster| cluster.start < group.bytes.end);
+        // A mark between them already has no space after it.
+        if let Some(base) = clusters.get_mut(base) {
+            base.is_joined = true;
+        }
+    }
     let heading_end = paragraph.run_in_heading_end();
     let mut gaps: Vec<Gap> = clusters
         .iter()
@@ -660,8 +1008,19 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             let Some(previous) = index.checked_sub(1).map(|index| &clusters[index]) else {
                 return Gap::default();
             };
+            if let Some(mark) = cluster.note_mark() {
+                return match previous.note_mark() {
+                    Some(previous) if previous != mark => {
+                        Gap::fixed(style.with_size(cluster.font_size).space_between_marks())
+                    }
+                    _ => Gap::default(),
+                };
+            }
             if Some(cluster.start) == heading_end && !cluster.class.is_space() {
                 return Gap::fixed(style.font_size);
+            }
+            if cluster.is_joined {
+                return Gap::default();
             }
             let gap = gap_between(previous.spacing(), cluster.spacing());
             if cluster.ruby.is_some() && cluster.ruby == previous.ruby {
@@ -687,9 +1046,10 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         character_starts,
         rubies,
         words,
-        ruby_text,
+        annotation_text: builder.annotation_text,
         missing_characters,
         dashes: builder.dashes,
+        images: builder.images,
         heading_end,
         body_size: style.sizes.body,
         mode: style.mode,

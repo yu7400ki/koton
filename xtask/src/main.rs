@@ -59,14 +59,14 @@ fn main() -> ExitCode {
     }
 }
 
-/// The directories of the crates to publish.
-const PUBLISHED: &[&str] = &["crates/koton", "crates/koton-ffi"];
+/// The directories of the crates whose licenses are given with their packages or their libraries.
+const DISTRIBUTED: &[&str] = &["crates/koton", "crates/koton-ffi"];
 
 const LICENSES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE"];
 
 fn check() -> Result<(), String> {
     CHECKS.iter().try_for_each(|arguments| cargo(arguments))?;
-    PUBLISHED.iter().try_for_each(|path| check_licenses(path))
+    DISTRIBUTED.iter().try_for_each(|path| check_licenses(path))
 }
 
 /// Checks that the package of the crate at `path` has the licenses of the repository.

@@ -6,7 +6,7 @@ use super::annotation::{LineGlyph, LineShape, place_emphasis};
 use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
 use super::dash::DashPart;
-use super::line_break::{LineCharacter, TextLine};
+use super::line_break::{LineCharacter, LineNoteMark, PlacedImageInText, TextLine};
 use super::line_format::{Alignment, LineArea};
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
@@ -223,15 +223,16 @@ impl ClusteredParagraph {
     }
 
     /// Returns the ways to fit a line of the clusters from `start` to `end` into `measure`. The one
-    /// with a hanging mark is the last. Without a `justification`, a line keeps its natural spaces.
+    /// with a hanging mark is the last. Lines that are not justified keep their natural spaces.
     pub(super) fn fitted_lines(
         &self,
         start: usize,
         end: usize,
         measure: Measure,
-        justification: Option<Justification>,
+        alignment: Alignment,
     ) -> impl Iterator<Item = FittedLine> + use<> {
-        let line = self.compose(start, end, measure);
+        let justification = alignment.justification();
+        let line = self.compose(start, end, measure, alignment);
         let lines = if measure.holds(line.length) {
             let growth = if justification.is_none() || end == self.clusters.len() {
                 0.0
@@ -265,17 +266,31 @@ impl ClusteredParagraph {
 
     /// Returns the line of the clusters from `start` to `end`, which can be too long, with its
     /// natural spaces.
-    pub(super) fn unadjusted_line(&self, start: usize, end: usize, measure: Measure) -> FittedLine {
-        let line = self.compose(start, end, measure);
+    pub(super) fn unadjusted_line(
+        &self,
+        start: usize,
+        end: usize,
+        measure: Measure,
+        alignment: Alignment,
+    ) -> FittedLine {
+        let line = self.compose(start, end, measure, alignment);
         line.changed(Method::Natural, 0.0, measure)
     }
 
-    /// Composes the line of the clusters from `start` to `end`.
-    fn compose(&self, start: usize, end: usize, measure: Measure) -> ComposedLine {
-        let text_end = if end == self.clusters.len() {
-            TextEnd::Paragraph
-        } else {
-            TextEnd::Line
+    /// Composes the line of the clusters from `start` to `end`. The end of a paragraph has the room that
+    /// the last line leaves only when the lines start at the same place.
+    fn compose(
+        &self,
+        start: usize,
+        end: usize,
+        measure: Measure,
+        alignment: Alignment,
+    ) -> ComposedLine {
+        let text_end = match alignment {
+            Alignment::Justify(_) | Alignment::Start if end == self.clusters.len() => {
+                TextEnd::Paragraph
+            }
+            _ => TextEnd::Line,
         };
         self.compose_between(start, end, TextStart::Line, text_end, measure)
     }
@@ -299,7 +314,7 @@ impl ClusteredParagraph {
         let line = if measure.holds(centered.length_with_ruby()) {
             centered
         } else {
-            self.compose_between(start, end, TextStart::Line, TextEnd::Line, measure)
+            self.compose(start, end, measure, alignment)
         };
         line.changed(Method::Natural, 0.0, measure)
     }
@@ -548,6 +563,7 @@ impl ComposedLine {
             let cluster = &paragraph.clusters[index];
             let style = line_style.with_size(cluster.font_size);
             let (first_glyph, first_shape) = (line.glyphs.len(), line.shapes.len());
+            let first_image = line.images.len();
             position += gap.width;
             let part = underlined
                 .peek()
@@ -593,6 +609,21 @@ impl ComposedLine {
                     DashPart::Nothing => {}
                 }
             }
+            let role = match cluster.kind {
+                ClusterKind::NoteMark(_) => Role::NoteMark,
+                ClusterKind::Plain
+                | ClusterKind::Dash(_)
+                | ClusterKind::UprightGroup
+                | ClusterKind::Image(_) => Role::Body,
+            };
+            if let ClusterKind::Image(image) = cluster.kind {
+                let image = &paragraph.images[image];
+                line.images.push(PlacedImageInText {
+                    image: image.image.clone(),
+                    start_byte: cluster.start,
+                    rect: image.rect(style.mode, position),
+                });
+            }
             line.glyphs.extend(
                 paragraph.glyphs[cluster.glyphs.clone()]
                     .iter()
@@ -601,7 +632,7 @@ impl ComposedLine {
                         glyph_id: glyph.glyph_id,
                         size: glyph.size,
                         placement: glyph.placement.shifted(dx, dy),
-                        role: Role::Body,
+                        role,
                         text: glyph.text.clone(),
                     }),
             );
@@ -639,6 +670,19 @@ impl ComposedLine {
                 }
                 for shape in &mut line.shapes[first_shape..] {
                     shape.rect = shape.rect.shifted((dx, dy));
+                }
+                for image in &mut line.images[first_image..] {
+                    image.rect = image.rect.shifted((dx, dy));
+                }
+            }
+            if let Some(mark) = cluster.note_mark() {
+                let end = position + cluster.extent;
+                match line.note_marks.last_mut() {
+                    Some(last) if last.mark == mark => last.end = end,
+                    _ => {
+                        let start = add_character(cluster.start, position);
+                        line.note_marks.push(LineNoteMark { mark, start, end });
+                    }
                 }
             }
             let starts = paragraph.character_starts(cluster);
@@ -861,6 +905,30 @@ mod tests {
         assert_eq!(changes(5.0), Some(vec![1.0; 5]));
         assert_eq!(changes(10.25), Some(vec![2.0; 5]));
         assert_eq!(changes(10.375), None);
+    }
+
+    /// JLREQ 3.1.11.
+    #[test]
+    fn a_dash_between_western_characters_stays_beside_them() {
+        for font in test_fonts() {
+            for mode in [HorizontalTb, VerticalRl] {
+                for dash in ["—", "―", "─"] {
+                    let text = format!("山Ab{dash}cd山");
+                    // The starts from the first letter, on the last line and on a filled one.
+                    let starts = |text: &str, ems| {
+                        let line = compose(&font, text, ems, mode).swap_remove(0);
+                        let starts = line.starts();
+                        let word: Vec<f32> =
+                            starts[1..6].iter().map(|start| start - starts[1]).collect();
+                        (line.text, word)
+                    };
+                    let (_, natural) = starts(&text, 20.0);
+                    let (line, filled) = starts(&format!("{text}「山」"), 6.0);
+                    assert_eq!(line, text);
+                    assert_close(&filled, &natural, &format!("{text} {mode:?}"));
+                }
+            }
+        }
     }
 
     /// JLREQ 3.1.5.

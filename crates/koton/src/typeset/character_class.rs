@@ -39,6 +39,8 @@ pub(super) enum CharacterClass {
     /// Half-width marks that end a Western phrase, such as brackets and stops.
     WesternClosing,
     WesternSpace,
+    /// The mark of a note.
+    NoteMark,
 }
 
 const OPENING: &str = "「『（［｛〔【〈《〝〘〖｟";
@@ -233,12 +235,20 @@ pub(super) fn classify_upright(
     }
 }
 
-/// Returns whether each of `characters` is part of a Japanese dash.
+/// The text that a dash belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dash {
+    Japanese,
+    /// A dash of one character beside a Western one.
+    Western,
+}
+
+/// Returns the dash that each of `characters` is a part of.
 ///
-/// A dash of one character between Western characters, and a line that joins
-/// other box drawings, keep their own glyphs.
-pub(super) fn japanese_dashes(characters: &[char]) -> Vec<bool> {
-    let mut dashes = vec![false; characters.len()];
+/// A Western dash and a line that joins other box drawings, which is not a dash, keep their own
+/// glyphs.
+pub(super) fn dashes(characters: &[char]) -> Vec<Option<Dash>> {
+    let mut dashes = vec![None; characters.len()];
     let mut start = 0usize;
     while start < characters.len() {
         if !is_dash_character(characters[start]) {
@@ -261,7 +271,12 @@ pub(super) fn japanese_dashes(characters: &[char]) -> Vec<bool> {
         let joins = texts.any(|(_, character)| is_box_drawing(character));
         let in_western =
             end - start == 1 && neighbors.any(|(before, character)| is_western(before, character));
-        dashes[start..end].fill(!joins && !in_western);
+        let dash = if in_western {
+            Dash::Western
+        } else {
+            Dash::Japanese
+        };
+        dashes[start..end].fill((!joins).then_some(dash));
         start = end;
     }
     dashes
@@ -339,13 +354,25 @@ mod tests {
 
     #[test]
     fn dashes_between_western_letters_are_not_japanese() {
-        let dashes = |text: &str| japanese_dashes(&text.chars().collect::<Vec<_>>());
-        assert_eq!(dashes("あ——い"), [false, true, true, false]);
-        assert_eq!(dashes("―"), [true]);
-        assert_eq!(dashes("a—b"), [false, false, false]);
-        assert_eq!(dashes("f′—あ"), [false; 4]);
-        assert_eq!(dashes("5′—あ"), [false, false, true, false]);
-        assert_eq!(dashes("┌──┐"), [false; 4]);
+        let (japanese, western) = (Some(Dash::Japanese), Some(Dash::Western));
+        for (text, expected) in [
+            ("あ——い", &[None, japanese, japanese, None][..]),
+            ("―", &[japanese]),
+            ("a—b", &[None, western, None]),
+            ("a—あ", &[None, western, None]),
+            ("あ—b", &[None, western, None]),
+            ("a——b", &[None, japanese, japanese, None]),
+            ("f′—あ", &[None, None, western, None]),
+            ("5′—あ", &[None, None, japanese, None]),
+            ("┌──┐", &[None; 4]),
+            ("a─┐", &[None; 3]),
+        ] {
+            assert_eq!(
+                dashes(&text.chars().collect::<Vec<_>>()),
+                expected,
+                "{text}"
+            );
+        }
     }
 
     #[test]

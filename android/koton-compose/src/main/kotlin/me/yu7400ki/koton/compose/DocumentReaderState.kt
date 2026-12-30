@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Rect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.KotonException
@@ -387,17 +388,11 @@ public class DocumentReaderState(
         internal fun saver(acceptsKey: (String) -> Boolean): Saver<DocumentReaderState, Any> = listSaver(
             save = { state ->
                 val place = state.place
-                listOf(
-                    state.key,
-                    place.position.block,
-                    place.position.offset,
-                    place.isAtEnd,
-                    place.endFillsScreen
-                )
+                listOf(state.key, place.position.toSaved(), place.isAtEnd, place.endFillsScreen)
             },
-            restore = { (key, block, offset, isAtEnd, endFillsScreen) ->
+            restore = { (key, savedPosition, isAtEnd, endFillsScreen) ->
                 if (acceptsKey(key as String)) {
-                    val position = TextPosition(block as Int, offset as Int)
+                    val position = positionOf(savedPosition)
                     DocumentReaderState(key, position).apply {
                         lastPlace = Place(position, isAtEnd as Boolean, endFillsScreen as Boolean)
                     }
@@ -445,7 +440,22 @@ private fun Place.within(document: Document): Place = copy(position = document.n
 
 /** Returns the position in this document that [position] stands for. */
 internal fun Document.nearest(position: TextPosition): TextPosition {
-    if (position.block !in blocks.indices) return end
-    val start = TextPosition(position.block, 0)
-    return TextPosition(position.block, text(PositionRange(start, position)).length)
+    val note = position.note
+    val blocks = blocksIn(note) ?: return end
+    val isInBlock = position.block in blocks.indices
+    val block = if (isInBlock) position.block else maxOf(blocks.lastIndex, 0)
+    val offset = if (isInBlock) position.offset else Int.MAX_VALUE
+    val before = PositionRange(TextPosition(block, 0, note), TextPosition(block, offset, note))
+    return TextPosition(block, text(before).length, note)
+}
+
+/** Returns the blocks of the body, or those of [note]. Returns null for a note that this document lacks. */
+internal fun Document.blocksIn(note: Int?): List<Block>? = if (note == null) blocks else notes.getOrNull(note)?.blocks
+
+/** Returns this position as a value that can be saved, which [positionOf] turns back. */
+internal fun TextPosition.toSaved(): List<Int?> = arrayListOf(block, offset, note)
+
+internal fun positionOf(saved: Any?): TextPosition {
+    val (block, offset, note) = (saved as List<*>).map { it as Int? }
+    return TextPosition(checkNotNull(block), checkNotNull(offset), note)
 }

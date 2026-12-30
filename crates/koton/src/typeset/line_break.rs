@@ -1,6 +1,7 @@
 //! The division of a paragraph into lines.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness};
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter, LineSegmenterBorrowed};
@@ -11,46 +12,60 @@ use super::character_class::{
 };
 use super::cluster::{Cluster, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
-use super::line_format::LineFormat;
+use super::line_format::{Alignment, LineFormat};
+use super::script_position::{script_groups, with_letters};
 use super::style::TextStyle;
-use crate::document::Paragraph;
+use crate::document::{Image, NoteMark, Paragraph};
 use crate::drawing::Role;
+use crate::geometry::Rect;
 use crate::options::{LineAdjustment, WritingMode};
 
 /// A paragraph that is divided into lines.
 #[derive(Debug, Default)]
 pub(crate) struct ComposedParagraph {
     pub(crate) lines: Vec<TextLine>,
-    /// The texts of the rubies, one after another.
-    pub(crate) ruby_text: String,
+    /// The texts of the annotations, one after another.
+    pub(crate) annotation_text: String,
     /// The characters without a glyph and their offsets, in the order of the text. Those of a
     /// ruby have the offset of its base.
     pub(crate) missing_characters: Vec<(usize, char)>,
 }
 
 impl ComposedParagraph {
-    /// Adds the lines of `next`, whose text starts at `start`.
-    pub(super) fn append(&mut self, mut next: Self, start: usize) {
-        let ruby_start = self.ruby_text.len();
+    /// Adds the lines of `next`, whose marks of notes follow `mark_count` others. `offset_of` returns
+    /// the offset in the text of this paragraph of one in that of `next`.
+    pub(super) fn append(
+        &mut self,
+        mut next: Self,
+        mark_count: usize,
+        offset_of: impl Fn(usize) -> usize,
+    ) {
+        let annotation_start = self.annotation_text.len();
         for line in &mut next.lines {
-            line.start_byte += start;
+            line.start_byte = offset_of(line.start_byte);
             for character in &mut line.characters {
-                character.start_byte += start;
+                character.start_byte = offset_of(character.start_byte);
+            }
+            for image in &mut line.images {
+                image.start_byte = offset_of(image.start_byte);
             }
             for glyph in &mut line.glyphs {
-                let shift = match glyph.role {
-                    Role::Body => start,
-                    Role::Ruby => ruby_start,
-                    Role::Emphasis | Role::Underline => 0,
+                let Range { start, end } = glyph.text;
+                glyph.text = match glyph.role {
+                    Role::Body => offset_of(start)..offset_of(end),
+                    Role::Ruby | Role::NoteMark => annotation_start + start..annotation_start + end,
+                    Role::Emphasis | Role::Underline => start..end,
                 };
-                glyph.text = glyph.text.start + shift..glyph.text.end + shift;
+            }
+            for note_mark in &mut line.note_marks {
+                note_mark.mark += mark_count;
             }
         }
         self.lines.append(&mut next.lines);
-        self.ruby_text.push_str(&next.ruby_text);
+        self.annotation_text.push_str(&next.annotation_text);
         let missing = next.missing_characters.into_iter();
         self.missing_characters
-            .extend(missing.map(|(offset, character)| (offset + start, character)));
+            .extend(missing.map(|(offset, character)| (offset_of(offset), character)));
     }
 }
 
@@ -71,6 +86,10 @@ pub(crate) struct TextLine {
     /// The characters in the order of the text. Each of them ends where the next one starts,
     /// and the last one at the end of the line.
     pub(crate) characters: Vec<LineCharacter>,
+    /// The marks of notes in the order of the text.
+    pub(crate) note_marks: Vec<LineNoteMark>,
+    /// The images in the order of the text.
+    pub(crate) images: Vec<PlacedImageInText>,
     /// The distance to the end of the last character, without the spaces that the line
     /// ends with.
     pub(crate) extent: f32,
@@ -89,6 +108,8 @@ impl TextLine {
             glyphs: Vec::new(),
             shapes: Vec::new(),
             characters: Vec::new(),
+            note_marks: Vec::new(),
+            images: Vec::new(),
             extent: 0.0,
             reach: LineReach::of_characters(characters),
         }
@@ -186,13 +207,33 @@ impl LineReach {
     }
 }
 
-/// The start of the box of a character.
+/// The start of the box of a character, or of a mark before the character at the same offset.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LineCharacter {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
     /// The distance from the start of the line.
     pub(crate) start: f32,
+}
+
+/// An image in the place of characters.
+#[derive(Debug, Clone)]
+pub(crate) struct PlacedImageInText {
+    pub(crate) image: Image,
+    /// The start of the characters in the text of the paragraph.
+    pub(crate) start_byte: usize,
+    /// The place from the start of the line.
+    pub(crate) rect: Rect,
+}
+
+/// The mark of a note, or the part of it that is on a line.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineNoteMark {
+    /// The index in the marks of the paragraph.
+    pub(crate) mark: usize,
+    /// The distance from the start of the line.
+    pub(crate) start: f32,
+    pub(crate) end: f32,
 }
 
 const LINE_HEAD_PROHIBITED: &str = "、。，．・：；？！）］｝」』）〕】〉》”’｠｣｡､･ー〜～‐－ゝゞヽヾ々‼⁇⁈⁉゠〙〗〟ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
@@ -369,7 +410,7 @@ enum BreakRank {
 
 /// Returns the rank of the break before each cluster and of the one after the last.
 fn break_ranks(
-    text: &str,
+    paragraph: &Paragraph,
     ClusteredParagraph {
         clusters,
         heading_end,
@@ -377,24 +418,49 @@ fn break_ranks(
     }: &ClusteredParagraph,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> Vec<BreakRank> {
+    let text = paragraph.as_str();
+    let grapheme_breaks: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
+    let text = &*with_letters(text, &script_groups(paragraph));
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
     rule_breaks.extend(japanese_breaks(text));
     rule_breaks.sort_unstable();
-    let grapheme_breaks: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     let size_changes: Vec<usize> = clusters
         .windows(2)
         .filter(|pair| pair[0].font_size != pair[1].font_size)
         .map(|pair| pair[1].start)
         .collect();
     let run_breaks = run_breaks(text, &size_changes);
+    // The last cluster of the text before the current one.
+    let mut last_of_text: Option<&Cluster> = None;
     let mut ranks: Vec<BreakRank> = clusters
         .iter()
         .enumerate()
         .map(|(index, cluster)| {
-            let Some(previous) = index.checked_sub(1).map(|index| &clusters[index]) else {
-                return BreakRank::Rule;
-            };
             let offset = cluster.start;
+            let is_mark = cluster.note_mark().is_some();
+            let previous = last_of_text;
+            if !is_mark {
+                last_of_text = Some(cluster);
+            }
+            if index == 0 {
+                return BreakRank::Rule;
+            }
+            if is_mark {
+                let before = text[..offset].chars().next_back();
+                return if before.is_some_and(is_line_end_prohibited) {
+                    BreakRank::Forbidden
+                } else {
+                    BreakRank::Permissible
+                };
+            }
+            // A line does not end after the marks at the start of the text.
+            let Some(previous) = previous else {
+                return if misplaces_character(text, offset) {
+                    BreakRank::Forbidden
+                } else {
+                    BreakRank::Permissible
+                };
+            };
             let in_ruby_base = cluster.ruby.is_some() && cluster.ruby == previous.ruby;
             let in_full_width_word = previous.class == CharacterClass::FullWidthWestern
                 && cluster.class == CharacterClass::FullWidthWestern;
@@ -410,7 +476,9 @@ fn break_ranks(
             if grapheme_breaks.binary_search(&offset).is_err() {
                 BreakRank::Never
             } else if starts_text_of_heading
-                || (run_break == Some(true) || in_upright_number) && !in_ruby_base
+                || (run_break == Some(true) || in_upright_number)
+                    && !in_ruby_base
+                    && !cluster.is_joined
             {
                 BreakRank::Rule
             } else if in_dash || is_forbidden_break(text, offset) {
@@ -420,6 +488,7 @@ fn break_ranks(
                 && !in_ruby_base
                 && !in_full_width_word
                 && !cluster.is_unit_of_number
+                && !cluster.is_joined
             {
                 BreakRank::Rule
             } else {
@@ -440,14 +509,14 @@ fn candidates(
     start: usize,
     farthest: usize,
     measure: Measure,
-    justification: Option<Justification>,
+    alignment: Alignment,
 ) -> Vec<FittedLine> {
     let mut candidates = Vec::new();
     for end in (start + 1..=farthest).rev() {
         if ranks[end] != rank {
             continue;
         }
-        candidates.extend(paragraph.fitted_lines(start, end, measure, justification));
+        candidates.extend(paragraph.fitted_lines(start, end, measure, alignment));
         let last = candidates.last();
         if last.is_some_and(|line| line.method() == Method::Natural) {
             break;
@@ -479,6 +548,33 @@ fn choose_line(
     }
 }
 
+/// Adds the marks of `paragraph` without a character to `lines`, each after the character before it.
+fn add_invisible_marks(lines: &mut [TextLine], paragraph: &Paragraph) {
+    for (index, mark) in paragraph.note_marks().iter().enumerate() {
+        if mark.is_visible() {
+            continue;
+        }
+        let next = lines.partition_point(|line| line.start_byte < mark.offset);
+        let Some(line) = lines.get_mut(next.saturating_sub(1)) else {
+            return;
+        };
+        let characters = &line.characters;
+        let next = characters.partition_point(|character| character.start_byte < mark.offset);
+        let place = characters
+            .get(next)
+            .map_or(line.extent, |character| character.start);
+        let before = line.note_marks.partition_point(|other| other.mark < index);
+        line.note_marks.insert(
+            before,
+            LineNoteMark {
+                mark: index,
+                start: place,
+                end: place,
+            },
+        );
+    }
+}
+
 /// Composes `paragraph`, which has no line end in its text, into lines at the places of `format`.
 pub(super) fn break_paragraph(
     style: TextStyle<'_>,
@@ -487,13 +583,15 @@ pub(super) fn break_paragraph(
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let text = paragraph.as_str();
-    if text.is_empty() {
+    if text.is_empty() && !paragraph.note_marks().iter().any(NoteMark::is_visible) {
+        let mut line = TextLine {
+            start: format.area(0).line_start(0.0, format.alignment),
+            ..TextLine::new(style)
+        };
+        add_invisible_marks(std::slice::from_mut(&mut line), paragraph);
         return ComposedParagraph {
-            lines: vec![TextLine {
-                start: format.area(0).line_start(0.0, format.alignment),
-                ..TextLine::new(style)
-            }],
-            ruby_text: String::new(),
+            lines: vec![line],
+            annotation_text: String::new(),
             missing_characters: Vec::new(),
         };
     }
@@ -501,7 +599,10 @@ pub(super) fn break_paragraph(
     if clustered.longest_ligature > format.least_length() {
         clustered = cluster_paragraph(style.without_ligatures(), paragraph);
     }
-    let ranks = break_ranks(text, &clustered, segmenter);
+    if !clustered.images.is_empty() {
+        clustered.shrink_images(format.least_length());
+    }
+    let ranks = break_ranks(paragraph, &clustered, segmenter);
 
     let justification = format.alignment.justification();
     let mut lines = Vec::new();
@@ -524,7 +625,7 @@ pub(super) fn break_paragraph(
                 start,
                 farthest,
                 measure,
-                justification,
+                format.alignment,
             );
             choose_line(lines, justification)
         })
@@ -532,7 +633,7 @@ pub(super) fn break_paragraph(
             let end = (start + 1..ranks.len())
                 .find(|&end| ranks[end] != BreakRank::Never)
                 .unwrap_or(clustered.clusters.len());
-            clustered.unadjusted_line(start, end, measure)
+            clustered.unadjusted_line(start, end, measure, format.alignment)
         });
         let line = clustered.with_aligned_ruby(line, format.alignment, measure);
         start = line.end();
@@ -542,9 +643,10 @@ pub(super) fn break_paragraph(
             ..line.place(style, &clustered, text, area, format.alignment)
         });
     }
+    add_invisible_marks(&mut lines, paragraph);
     ComposedParagraph {
         lines,
-        ruby_text: clustered.ruby_text,
+        annotation_text: clustered.annotation_text,
         missing_characters: clustered.missing_characters,
     }
 }
@@ -681,7 +783,7 @@ mod tests {
         let text = paragraph.as_str();
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
         let clustered = cluster_paragraph(style, paragraph);
-        let ranks = break_ranks(text, &clustered, line_segmenter());
+        let ranks = break_ranks(paragraph, &clustered, line_segmenter());
         let measure = Measure::of_characters(characters, TEST_FONT_SIZE);
         let length = f64::from(measure.length);
         let lines = lines_of(paragraph, measure, Some(Justification::default()));
@@ -749,7 +851,8 @@ mod tests {
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
         let paragraph = cluster_paragraph(style, &Paragraph::from("あいう"));
         let measure = Measure::of_characters(3, TEST_FONT_SIZE);
-        let lines = [3, 2, 1].map(|end| paragraph.unadjusted_line(0, end, measure));
+        let lines =
+            [3, 2, 1].map(|end| paragraph.unadjusted_line(0, end, measure, Alignment::Start));
         let line = choose_line(lines.into(), Some(Justification::default()));
         assert_eq!(line.map(|line| line.end()), Some(3));
     }
@@ -1244,7 +1347,7 @@ mod tests {
         let text = paragraph.as_str();
         let font = test_font();
         let clustered = cluster_paragraph(text_style(&font, TEST_FONT_SIZE, mode), paragraph);
-        let ranks = break_ranks(text, &clustered, line_segmenter());
+        let ranks = break_ranks(paragraph, &clustered, line_segmenter());
         let clusters = clustered.clusters.iter().zip(&ranks).enumerate();
         clusters
             .map(|(index, (cluster, &rank))| {

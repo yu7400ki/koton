@@ -229,6 +229,120 @@ class DocumentTest {
     }
 
     @Test
+    fun aPositionInANoteStandsForTheNearestOneInIt() {
+        val document =
+            buildDocument {
+                paragraph("山")
+                note("川𠮷")
+                note {}
+                note { image("a") }
+            }
+        val cases =
+            listOf(
+                TextPosition(0, 2, 0) to TextPosition(0, 1, 0),
+                TextPosition(0, 9, 0) to TextPosition(0, 3, 0),
+                TextPosition(0, -1, 0) to TextPosition(0, 0, 0),
+                TextPosition(1, 0, 0) to TextPosition(0, 3, 0),
+                TextPosition(4, 4, 1) to TextPosition(0, 0, 1),
+                TextPosition(0, 1, 2) to TextPosition(0, 0, 2),
+                TextPosition(0, 0, 3) to document.end,
+                TextPosition(0, 0, -1) to document.end,
+            )
+
+        for ((position, expected) in cases) {
+            assertEquals("$position", expected, document.resolve(position))
+            val blocks = document.blocksOf(expected.note)
+            assertEquals("$position", blocks.getOrNull(expected.block), document.blockAt(position))
+        }
+        assertEquals("川𠮷", document.text(PositionRange(TextPosition(0, 0, 0), TextPosition(9, 0, 0))))
+        assertEquals("", document.text(PositionRange(TextPosition.Start, TextPosition(0, 3, 0))))
+    }
+
+    @Test
+    fun thePositionsOfTheBodyAreBeforeThoseOfTheNotes() {
+        val positions =
+            listOf(TextPosition(0, 1), TextPosition(1, 0), TextPosition(0, 0, 0), TextPosition(0, 1, 0), TextPosition(0, 0, 1))
+
+        assertEquals(positions, positions.shuffled().sorted())
+        assertEquals(positions.size, positions.toSet().size)
+        val (inBody, _, inFirst, laterInFirst, inSecond) = positions
+        for ((a, b) in listOf(inBody to inFirst, laterInFirst to inSecond)) {
+            for (range in listOf(PositionRange(a, b), PositionRange(b, a))) {
+                assertEquals(a to a, range.start to range.end)
+            }
+        }
+        assertEquals(laterInFirst, PositionRange(laterInFirst, inFirst).end)
+    }
+
+    @Test
+    fun aMarkIsBesideTheCharactersBeforeIt() {
+        val (high, low) = "𠮷".map { it.toString() }
+        val document =
+            buildDocument {
+                paragraph {
+                    assertEquals(0, this@buildDocument.note("一"))
+                    noteMark("1", 0)
+                    text("山")
+                    noteMark("", 7)
+                    text("川$high")
+                    noteMark("2", 0)
+                    text(low)
+                    superscript { noteMark("3", 1) }
+                }
+                assertEquals(1, note { paragraph("二") })
+            }
+        val paragraph = document.blocks.single() as Block.Paragraph
+
+        assertEquals("山川𠮷", paragraph.text)
+        assertEquals(listOf(run(0, 4)), paragraph.runs)
+        val marks = listOf(NoteMark(0, "1", 0), NoteMark(1, "", 7), NoteMark(4, "2", 0), NoteMark(4, "3", 1))
+        assertEquals(marks, paragraph.noteMarks)
+        assertEquals(listOf("一", "二"), document.notes.map { (it.blocks.single() as Block.Paragraph).text })
+    }
+
+    @Test
+    fun scriptsAndImagesReachWhatTheBlockAppends() {
+        val (one, two) = List(2) { Block.Image("$it", 3f, 4f) }
+        val runs =
+            runsOf {
+                superscript("1")
+                decorated(images = mapOf("川" to one)) {
+                    text("2")
+                    image("川", two)
+                    superscript { subscript { text("3") } }
+                    decorated(images = emptyMap()) { subscript("4") }
+                }
+                text("5")
+            }
+
+        assertEquals(
+            listOf(ScriptPosition.Superscript, null, null, ScriptPosition.Subscript, ScriptPosition.Subscript, null),
+            runs.map { it.scriptPosition },
+        )
+        val ofOne = mapOf("川" to one)
+        assertEquals(listOf(emptyMap(), ofOne, mapOf("川" to two), ofOne, emptyMap(), emptyMap()), runs.map { it.images })
+    }
+
+    @Test
+    fun aPositionInTheTextOfAnImageStandsForItsStart() {
+        val image = Block.Image("a")
+        val high = "𠮷".take(1)
+        val document =
+            buildDocument {
+                paragraph {
+                    decorated(images = mapOf("川" to image, "川川" to image, high to image, "" to image)) {
+                        text("𠮷川川川")
+                    }
+                    image("山\r", image)
+                    text("\n川川")
+                }
+            }
+
+        val starts = (0..10).map { document.resolve(TextPosition(0, it)).offset }
+        assertEquals(listOf(0, 0, 2, 2, 4, 5, 5, 7, 8, 9, 10), starts)
+    }
+
+    @Test
     fun theTextOfARangeHasALineForEachParagraph() {
         fun text(
             a: TextPosition,
@@ -278,6 +392,42 @@ class DocumentTest {
     }
 
     @Test
+    fun imagesInTextAndInNotesGetTheirSize() {
+        fun document(width: Float?, height: Float?) =
+            buildDocument {
+                val images = mapOf("山" to Block.Image("a", width, height, "絵"), "川" to Block.Image("b"))
+                paragraph {
+                    decorated(images = images) { ruby("山川", "やまかわ") }
+                    noteMark("1", 0)
+                    runInHeading(2)
+                }
+                note {
+                    image("a", width, height)
+                    caption(Caption.OfPrevious) { image("川", Block.Image("a", width, height)) }
+                }
+            }
+
+        val resized = document(null, null).withImageSize("a", 3f, 4f)
+
+        assertEquals(document(3f, 4f), resized)
+        assertNotEquals(document(null, null), resized)
+        assertEquals(document(null, null).contentKey, resized.contentKey)
+    }
+
+    @Test
+    fun theOrderOfTheImagesOfATextIsNotAPartOfTheContent() {
+        val images = listOf("山" to Block.Image("a"), "川" to Block.Image("b"))
+        val (first, second) =
+            listOf(images, images.reversed()).map {
+                buildDocument { paragraph { decorated(images = it.toMap()) { text("山川") } } }
+            }
+
+        assertEquals(first, second)
+        assertEquals(first.hashCode(), second.hashCode())
+        assertEquals(first.contentKey, second.contentKey)
+    }
+
+    @Test
     fun differentContentsHaveDifferentKeys() {
         val documents =
             listOf(
@@ -308,12 +458,32 @@ class DocumentTest {
                 buildDocument { image("a", description = "") },
                 buildDocument { image("a", description = "a") },
                 buildDocument { image("aa") },
+                buildDocument { note("一二") },
+                buildDocument { note {} },
+                buildDocument {
+                    note {}
+                    note {}
+                },
+                buildDocument {
+                    note("一")
+                    note("二")
+                },
+                buildDocument {
+                    note {
+                        paragraph("一")
+                        paragraph("二")
+                    }
+                },
+                buildDocument {
+                    paragraph("一")
+                    note("二")
+                },
             )
 
         assertEquals(documents.size, documents.map { it.contentKey }.toSet().size)
         for (document in documents) {
             assertTrue(document.contentKey, Regex("[0-9a-f]{64}").matches(document.contentKey))
-            assertEquals(document.contentKey, Document(document.blocks).contentKey)
+            assertEquals(document.contentKey, Document(document.blocks, document.notes).contentKey)
         }
     }
 
@@ -353,6 +523,21 @@ class DocumentTest {
                     decorated(font = "gothic"),
                     decorated(scale = 2f),
                     decorated(underline = Underline.Solid),
+                    document { paragraph { superscript("山川") } },
+                    document { paragraph { subscript("山川") } },
+                    document { paragraph { image("山川", Block.Image("a")) } },
+                    document { paragraph { image("山川", Block.Image("b")) } },
+                    document { paragraph { image("山川", Block.Image("a", description = "絵")) } },
+                    document { paragraph { decorated(images = mapOf("山" to Block.Image("a"))) { text("山川") } } },
+                    documentWithMark("1", 0),
+                    documentWithMark("2", 0),
+                    documentWithMark("1", 1),
+                    document {
+                        paragraph {
+                            noteMark("1", 0)
+                            text("山川")
+                        }
+                    },
                     document { paragraph { ruby("山川", "やまかわ") } },
                     document { paragraph { ruby("山" to "やま", "川" to "かわ") } },
                     document { paragraph { ruby("山" to "やまか", "川" to "わ") } },
@@ -374,6 +559,16 @@ class DocumentTest {
         }
         assertEquals(ParagraphFormat.Default, ParagraphFormat())
         assertEquals(ParagraphFormat.Default.hashCode(), ParagraphFormat().hashCode())
+    }
+
+    private fun documentWithMark(
+        text: String,
+        note: Int,
+    ) = buildDocument {
+        paragraph {
+            text("山川")
+            noteMark(text, note)
+        }
     }
 
     @Test

@@ -1,12 +1,12 @@
 [package]
 name = "koton-ffi"
-description = "The boundary between the layout of koton and its library for Android"
+description = "The boundary that only koton-android uses, which is not for direct use from Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-include = ["/src", "/uniffi.toml", "/LICENSE-*"]
+publish = false
 
 [lib]
 crate-type = ["cdylib", "lib"]

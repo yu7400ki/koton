@@ -4,10 +4,13 @@ import android.content.res.Resources
 import android.graphics.fonts.Font
 import androidx.annotation.WorkerThread
 import java.io.IOException
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import me.yu7400ki.koton.ffi.FfiFont
 import me.yu7400ki.koton.ffi.FfiFonts
 import me.yu7400ki.koton.ffi.FfiLayout
 import me.yu7400ki.koton.ffi.FfiNamedFonts
+import me.yu7400ki.koton.ffi.FfiPart
 import me.yu7400ki.koton.ffi.FfiSubstitution
 import me.yu7400ki.koton.ffi.FfiVariation
 
@@ -21,14 +24,29 @@ class LoadedFont private constructor(
     private val native: FfiFonts
 ) {
     @Throws(KotonException::class)
-    fun metrics(options: LayoutOptions): LayoutMetrics = callNative { native.metrics(options.toFfi()) }.toPublic()
+    fun metrics(options: LayoutOptions): LayoutMetrics = callNative(this) { native.metrics(options.toFfi()) }.toPublic()
 
     @WorkerThread
     @Throws(KotonException::class)
-    fun layOut(document: Document, options: LayoutOptions, frame: LayoutFrame): DocumentLayout = callNative {
-        val layout = FfiLayout(document.toFfi(), native, options.toFfi(), frame.toFfi())
-        DocumentLayout(document, this, options, frame, layout)
-    }
+    fun layOut(document: Document, options: LayoutOptions, frame: LayoutFrame): DocumentLayout =
+        layOut(document, FfiPart.Whole, options, frame)
+
+    /**
+     * Lays the note at [note] out alone in [frame], with the font size of [options] as the size of its text. A document
+     * without the note gives a layout without lines.
+     */
+    @WorkerThread
+    @Throws(KotonException::class)
+    fun layOutNote(document: Document, note: Int, options: LayoutOptions, frame: LayoutFrame): DocumentLayout =
+        // A negative index becomes one beyond all notes.
+        layOut(document, FfiPart.Note(note.toUInt()), options, frame)
+
+    private fun layOut(document: Document, part: FfiPart, options: LayoutOptions, frame: LayoutFrame) =
+        callNative(this) {
+            val converted = ConvertedDocument(document)
+            val layout = FfiLayout(converted.native, part, native, options.toFfi(), frame.toFfi())
+            DocumentLayout(document, this, options, frame, layout, converted.images)
+        }
 
     companion object {
         @WorkerThread
@@ -47,11 +65,9 @@ class LoadedFont private constructor(
     }
 }
 
-/** Opens each source once. */
 private class FontLoader {
     /** The fonts in the order of those of a layout, where a font stands once for each place that it has. */
     val faces = mutableListOf<FontFace>()
-    private val opened = mutableMapOf<FontSource, FontFace>()
 
     fun load(font: FontSpec): FfiFonts = when (font) {
         is FontSet -> load(font, font.named)
@@ -69,35 +85,47 @@ private class FontLoader {
                 val fonts = if (font is FontSet) load(font, emptyMap()) else load(font)
                 FfiNamedFonts(name.replaceLoneSurrogates(), fonts)
             }
-        return callNative { FfiFonts(body, latin, set.latinScale, fallbacks, sets) }
+        return callNative(faces) { FfiFonts(body, latin, set.latinScale, fallbacks, sets) }
     }
 
     private fun open(source: FontSource): FfiFont {
-        val face = opened.getOrPut(source) { FontFace.of(source) }
+        val face = OpenFaces.of(source)
         faces += face
         return face.native
     }
 }
 
-/** One of the fonts of a [LoadedFont]. */
-class FontFace private constructor(val androidFont: Font, internal val native: FfiFont) {
-    /** What the layout does in place of the glyphs and values that the font lacks. */
-    val substitutions: Set<FontSubstitution> = native.substitutions().mapTo(mutableSetOf()) { it.toPublic() }
+/** The fonts that are in use anywhere in the process. Any thread can use it. */
+private object OpenFaces {
+    /** A face refers to the key of its entry, so that the entry exists for as long as the face. */
+    private val faces = WeakHashMap<Any, WeakReference<FontFace>>()
 
-    internal val ink = GlyphInk(androidFont)
+    /** Returns the font of [source] that is in use, or opens it. */
+    fun of(source: FontSource): FontFace = source.orNotFound { find() }.use { found ->
+        inUse(found.key)?.let { return it }
+        // The lock is not held here, so that one slow source does not hold up the others.
+        val face = FontFace.of(source, found)
+        synchronized(faces) {
+            inUse(found.key) ?: face.also {
+                // An entry without its face can have another object as its key.
+                faces.remove(found.key)
+                faces[found.key] = WeakReference(it)
+            }
+        }
+    }
+
+    private fun inUse(key: Any): FontFace? = synchronized(faces) { faces[key]?.get() }
+}
+
+/** One of the fonts of a [LoadedFont]. */
+class FontFace private constructor(private val key: Any, val androidFont: Font, internal val native: FfiFont) {
+    /** What the layout does in place of the glyphs and values that the font lacks. */
+    val substitutions: Set<FontSubstitution> =
+        callNative(androidFont) { native.substitutions() }.mapTo(mutableSetOf()) { it.toPublic() }
 
     internal companion object {
-        fun of(source: FontSource): FontFace {
-            val font =
-                try {
-                    source.open()
-                } catch (e: IOException) {
-                    throw notFound(source, e)
-                } catch (e: Resources.NotFoundException) {
-                    throw notFound(source, e)
-                } catch (e: SecurityException) {
-                    throw notFound(source, e)
-                }
+        fun of(source: FontSource, found: FoundFont): FontFace {
+            val font = source.orNotFound { found.open() }
             if (font.ttcIndex < 0) {
                 throw KotonException(
                     KotonException.Reason.FontUnreadable,
@@ -107,13 +135,25 @@ class FontFace private constructor(val androidFont: Font, internal val native: F
             // Another user of the font can have moved the position of its buffer.
             val data = font.buffer.duplicate().apply { clear() }
             val variations = font.axes.orEmpty().map { FfiVariation(it.tag, it.styleValue) }
-            return callNative(source) { FontFace(font, FfiFont(data, font.ttcIndex.toUInt(), variations)) }
+            val native = callNative(font, source) { FfiFont(data, font.ttcIndex.toUInt(), variations) }
+            return FontFace(found.key, font, native)
         }
-
-        private fun notFound(source: FontSource, cause: Exception) =
-            KotonException(KotonException.Reason.FontNotFound, "$source cannot be opened.", cause)
     }
 }
+
+/** Calls [block], whose failures to read the font become those of [LoadedFont.load]. */
+private inline fun <T> FontSource.orNotFound(block: FontSource.() -> T): T = try {
+    block()
+} catch (e: IOException) {
+    throw notFound(e)
+} catch (e: Resources.NotFoundException) {
+    throw notFound(e)
+} catch (e: SecurityException) {
+    throw notFound(e)
+}
+
+private fun FontSource.notFound(cause: Exception) =
+    KotonException(KotonException.Reason.FontNotFound, "$this cannot be opened.", cause)
 
 enum class FontSubstitution {
     EmphasisMark,

@@ -118,7 +118,7 @@ internal fun ReaderPages(
             // Screen readers find what is placed last, so the text is above the buttons.
             ScreenReaderButtons()
             val scrolls = Modifier.scrollsPages(state, pages, hasEnd = end != null)
-            SubstituteText(substituted, state.position.block, look, scrolls)
+            SubstituteText(substituted, substituted.conditions.document.blockInBody(state.position), look, scrolls)
             Box(Modifier.fillMaxSize()) { overlay(page) }
         } else {
             pages.rememberTextOn(page)?.let { PageDrawing(it, look) }
@@ -337,8 +337,8 @@ private fun PageImages(
     modifier: Modifier = Modifier
 ) {
     for (placed in images) {
-        key(placed.line) {
-            val semantics = if (isRead) Modifier else Modifier.clearAndSetSemantics {}
+        key(placed.position) {
+            val semantics = if (isRead && !placed.isInText) Modifier else Modifier.clearAndSetSemantics {}
             Box(parts.placeOf(placed.bounds).then(modifier).then(semantics), propagateMinConstraints = true) {
                 val name = parts.reading.nameOf(placed.image)
                 VisibleImage(placed.image, name, look, parts.orderOf(placed.line), Modifier)

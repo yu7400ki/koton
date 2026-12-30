@@ -1,5 +1,6 @@
 package me.yu7400ki.koton
 
+import java.lang.ref.Reference
 import me.yu7400ki.koton.ffi.FfiException
 import me.yu7400ki.koton.ffi.InternalException
 
@@ -21,14 +22,15 @@ class KotonException(
         FontUnsupported,
 
         /**
-         * A length or a scale of the options, the frame, or the fonts is not a finite positive number, a count is less
-         * than 1, or the value of a font axis is not finite.
+         * A length or a scale of the options, the frame, or the fonts is not a finite positive number, the scale of a Latin
+         * font makes its characters too large for finite positions, a count is less than 1, or the value of a font axis is
+         * not finite.
          */
         InvalidOption,
 
         /**
-         * A length or a scale in the document is not finite, is negative, or is 0 where it has to be positive, or a count
-         * or a level is not in its range.
+         * A length or a scale in the document is not finite, is negative, or is 0 where it has to be positive, or a count,
+         * a level, or the index of a note is not in its range.
          */
         InvalidDocument,
 
@@ -46,13 +48,22 @@ class KotonException(
     }
 }
 
-/** Runs [block], which calls the native library, and turns its exceptions into those of the public API. */
-internal inline fun <T> callNative(source: FontSource? = null, block: () -> T): T = try {
+/**
+ * Runs [block], which calls the native library, and turns its exceptions into those of the public API.
+ *
+ * The native library reads the data of the fonts in the memory of the Android fonts. [holder] refers to all of those
+ * that the call uses, and they stay there until it returns.
+ *
+ * @param source the font that is loaded, if any.
+ */
+internal inline fun <T> callNative(holder: Any, source: FontSource? = null, block: () -> T): T = try {
     block()
 } catch (e: FfiException) {
     throw e.toPublic(source)
 } catch (e: InternalException) {
     throw KotonException(KotonException.Reason.Internal, e.message, e)
+} finally {
+    Reference.reachabilityFence(holder)
 }
 
 /** @param source the font that is loaded, if any. */

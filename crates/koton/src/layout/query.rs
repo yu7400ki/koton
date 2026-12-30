@@ -2,7 +2,8 @@
 
 use std::ops::Range;
 
-use super::{Layout, PlacedCharacter, PlacedLine};
+use super::{Layout, LayoutInner, MarkOnLine, PlacedCharacter, PlacedLine};
+use crate::document::Block;
 use crate::geometry::{Point, Rect};
 use crate::options::WritingMode;
 use crate::position::{PositionRange, TextPosition};
@@ -20,6 +21,8 @@ pub struct Hit {
     pub line: usize,
     /// Whether the point is on a character of the line or on its annotations.
     pub is_inside: bool,
+    /// The index of the note that the mark at the point refers to, or `None` away from a mark.
+    pub note_of_mark: Option<usize>,
 }
 
 /// A rectangle of a caret or of characters on one line.
@@ -44,19 +47,42 @@ enum LinePart {
 }
 
 impl Layout {
-    /// Returns the last page that starts at `position` or before it, or the first page for a position
-    /// before all pages. Returns `None` without pages.
+    /// Returns the page of the line that [`Layout::line_of`] returns.
     pub fn page_of(&self, position: TextPosition) -> Option<usize> {
         self.line_of(position).map(|line| self.0.lines[line].page)
     }
 
-    /// Returns the last line that starts at `position` or before it, or the first line for a position
-    /// before all lines. Returns `None` without lines.
+    /// Returns the last line of the body or of the note of `position` that starts at `position` or
+    /// before it, or the first one for a position before all of them. A position in a note that is not
+    /// in the layout gives the line with the first mark of the note, or the last line without such a
+    /// mark. Returns `None` without lines.
     pub fn line_of(&self, position: TextPosition) -> Option<usize> {
         let position = self.document().resolve(position);
-        let lines = &self.0.lines;
-        let end = lines.partition_point(|line| line.start <= position);
-        (!lines.is_empty()).then(|| end.saturating_sub(1))
+        let LayoutInner {
+            lines,
+            reading_order,
+            ..
+        } = &*self.0;
+        let of_note = reading_order.ranks_of(lines, position.note);
+        if of_note.is_empty() {
+            let first_mark = self.first_mark_of(position.note);
+            // Without a mark, the body is before all lines, and a note is after them.
+            let rank = match position.note {
+                Some(_) => lines.len().saturating_sub(1),
+                None => 0,
+            };
+            return first_mark
+                .map(|mark| mark.line)
+                .or_else(|| reading_order.line(rank));
+        }
+        let end = reading_order.count_before(of_note.clone(), |line| lines[line].start <= position);
+        reading_order.line(end.saturating_sub(1).max(of_note.start))
+    }
+
+    /// Returns the first mark of `note` in the layout.
+    fn first_mark_of(&self, note: Option<usize>) -> Option<&MarkOnLine> {
+        let marks = &self.0.note_marks;
+        marks.iter().find(|mark| Some(mark.mark.note) == note)
     }
 
     /// Returns the position nearest to `point` on `page`, or `None` without such a page.
@@ -81,28 +107,36 @@ impl Layout {
             let distance = (along - coordinate).abs();
             distance.total_cmp(&(along - other).abs())
         });
-        let block = placed.start.block;
-        let position = TextPosition {
-            block,
-            offset: nearest.map_or(placed.start.offset, |(offset, _)| offset),
-        };
-        let character = self.character_at(line, along).map_or(
-            PositionRange::new(position, position),
-            |character| {
-                let at = |offset| TextPosition { block, offset };
+        let at = |offset| placed.start.with_offset(offset);
+        let position = nearest.map_or(placed.start, |(offset, _)| at(offset));
+        let character = self
+            .character_at(line, along)
+            .map_or(PositionRange::new(position, position), |character| {
                 PositionRange::new(at(character.start), at(character.end))
-            },
-        );
+            });
+        let is_inside = part != LinePart::Outside && start < end && start <= along && along <= end;
         Some(Hit {
             position,
             character,
             line,
-            is_inside: part != LinePart::Outside && start < end && start <= along && along <= end,
+            is_inside,
+            note_of_mark: is_inside.then(|| self.note_of_mark(line, along)).flatten(),
         })
     }
 
+    /// Returns the note of the mark of `line` at the coordinate `along` it.
+    fn note_of_mark(&self, line: usize, along: f32) -> Option<usize> {
+        let marks = &self.0.note_marks;
+        let first = marks.partition_point(|mark| mark.line < line);
+        let mark = marks[first..]
+            .iter()
+            .take_while(|mark| mark.line == line)
+            .find(|mark| mark.start < mark.end && mark.start <= along && along <= mark.end);
+        mark.map(|mark| mark.mark.note)
+    }
+
     /// Returns the bytes of the character of `line` that is nearest to the coordinate `along` it.
-    /// Characters without a width are left out.
+    /// Characters without a width and the marks of notes are left out.
     fn character_at(&self, line: usize, along: f32) -> Option<Range<usize>> {
         let placed = &self.0.lines[line];
         let (_, line_end) = placed.rect.along(self.frame().writing_mode());
@@ -110,16 +144,20 @@ impl Layout {
         let starts = characters.iter().map(|character| character.start);
         let ends = starts.clone().skip(1).chain([line_end]);
         let mut found = None;
+        let line_end_offset = self.line_end(line).offset;
+        let next_offset = |index: usize| {
+            characters
+                .get(index + 1)
+                .map_or(line_end_offset, PlacedCharacter::offset)
+        };
         for (index, (start, end)) in starts.zip(ends).enumerate() {
-            if start < end && (found.is_none() || start <= along) {
+            let is_mark = characters[index].offset() == next_offset(index);
+            if start < end && !is_mark && (found.is_none() || start <= along) {
                 found = Some(index);
             }
         }
         let index = found?;
-        let end = characters
-            .get(index + 1)
-            .map_or(self.line_end(line).offset, PlacedCharacter::offset);
-        Some(characters[index].offset()..end)
+        Some(characters[index].offset()..next_offset(index))
     }
 
     /// Returns the part of `line` at the coordinate `across` the lines, and the distance to the
@@ -129,13 +167,10 @@ impl Layout {
         let mode = self.frame().writing_mode();
         let (start, end) = self.0.lines[line].rect.across(mode);
         // An image has no annotations.
-        let band = match self
-            .0
-            .images
-            .binary_search_by_key(&line, |image| image.line)
-        {
-            Ok(_) => 0.0,
-            Err(_) => end - start,
+        let block = self.document().block_at(self.0.lines[line].start);
+        let band = match block {
+            Some(Block::Image(_)) => 0.0,
+            Some(Block::Paragraph(_) | Block::PageBreak) | None => end - start,
         };
         let (line_start, line_end) = match mode {
             WritingMode::HorizontalTb => (start - band, end),
@@ -159,7 +194,11 @@ impl Layout {
         let placed = &self.0.lines[line];
         let mode = self.frame().writing_mode();
         let (start, end) = placed.rect.along(mode);
-        let coordinate = if position <= placed.start {
+        let coordinate = if position.note != placed.start.note {
+            // The line has the mark of the note.
+            let mark = self.first_mark_of(position.note);
+            mark.map_or(end, |mark| mark.start)
+        } else if position <= placed.start {
             start
         } else if position >= self.line_end(line) {
             end
@@ -179,7 +218,7 @@ impl Layout {
     }
 
     /// Returns the rectangles of the characters of `range`, in the order of the text. Characters that
-    /// follow each other on a line share one.
+    /// follow each other on a line share one, with the marks of notes between them.
     ///
     /// An invisible character can have no space of its own. [`Document::text`] returns every
     /// character of a range.
@@ -191,8 +230,9 @@ impl Layout {
         let (Some(first), Some(last)) = (self.line_of(start), self.line_of(end)) else {
             return Vec::new();
         };
-        (first..=last)
-            .filter_map(|line| self.rect_in_line(line, start, end))
+        let order = &self.0.reading_order;
+        (order.rank(first)..=order.rank(last))
+            .filter_map(|rank| self.rect_in_line(order.line(rank)?, start, end))
             .collect()
     }
 
@@ -231,13 +271,12 @@ impl Layout {
 
     /// Returns the position after the last character of the line at `index` in its block.
     fn line_end(&self, index: usize) -> TextPosition {
-        let block = self.0.lines[index].start.block;
-        match self.0.lines.get(index + 1) {
-            Some(next) if next.start.block == block => next.start,
-            _ => TextPosition {
-                block,
-                offset: self.text_of_line(index).len(),
-            },
+        let start = self.0.lines[index].start;
+        let order = &self.0.reading_order;
+        let next = order.line(order.rank(index) + 1);
+        match next.map(|next| self.0.lines[next].start) {
+            Some(next) if next.shares_block(start) => next,
+            _ => start.with_offset(self.text_of_line(index).len()),
         }
     }
 }

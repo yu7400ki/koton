@@ -21,6 +21,7 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
                             face = faces[run.fontIndex.toInt()],
                             size = run.size,
                             isAnnotation = run.role.isAnnotation,
+                            isNoteMark = run.role == FfiRole.NOTE_MARK,
                             isSideways = run.orientation == FfiGlyphOrientation.SIDEWAYS,
                             glyphs =
                                 layout.copyGlyphs(it, run.glyphCount.toInt(), lineCount).withoutThoseBeyondCanvas()
@@ -32,7 +33,6 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
                         Shape(
                             isEllipse = shape.isEllipse,
                             isAnnotation = shape.role.isAnnotation,
-                            isUnderline = shape.role == FfiRole.UNDERLINE,
                             line = shape.line.toInt(),
                             rect = shape.rect.toPublic()
                         )
@@ -44,7 +44,7 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
             get() =
                 when (this) {
                     FfiRole.RUBY, FfiRole.EMPHASIS -> true
-                    FfiRole.BODY, FfiRole.UNDERLINE -> false
+                    FfiRole.BODY, FfiRole.UNDERLINE, FfiRole.NOTE_MARK -> false
                 }
 
         private fun FfiLayout.copyGlyphs(run: Int, count: Int, lineCount: Int): Glyphs {
@@ -68,6 +68,7 @@ internal class GlyphRun(
     val face: FontFace,
     val size: Float,
     val isAnnotation: Boolean,
+    val isNoteMark: Boolean,
     val isSideways: Boolean,
     val glyphs: Glyphs
 )
@@ -99,10 +100,4 @@ internal class Glyphs(val ids: IntArray, val positions: FloatArray, val lineStar
 }
 
 /** A filled rectangle or ellipse, which is an underline or in place of a glyph. */
-internal class Shape(
-    val isEllipse: Boolean,
-    val isAnnotation: Boolean,
-    val isUnderline: Boolean,
-    val line: Int,
-    val rect: RectF
-)
+internal class Shape(val isEllipse: Boolean, val isAnnotation: Boolean, val line: Int, val rect: RectF)

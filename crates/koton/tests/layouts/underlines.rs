@@ -219,7 +219,7 @@ fn ruby_does_not_cover_the_underline_of_its_neighbor() {
         let ruby = base.with_ruby("かかか");
         let parts = [("か", neighbor.clone()), ("山", ruby), ("か", neighbor)];
         let layout = lay_out_parts(&parts, mode);
-        let position = |offset| TextPosition { block: 0, offset };
+        let position = |offset| TextPosition::new(0, offset);
         let rects = layout.rects(PositionRange::new(position(6), position(9)));
         along(rects[0].rect, mode).0 / EM
     };
@@ -492,10 +492,7 @@ fn underlines_of_any_document_are_beside_their_characters() {
                     }
                 }
                 for part in parts {
-                    let position = |offset| TextPosition {
-                        block: line.block(),
-                        offset,
-                    };
+                    let position = |offset| TextPosition::new(line.block(), offset);
                     let range = PositionRange::new(position(part.start), position(part.end));
                     let rects = layout.rects(range);
                     let rects: Vec<_> = rects

@@ -168,7 +168,7 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
         }
     val spoken = reading.parts
     val origin = text.originAt(0)
-    val images = text.visibleImages.map { it.placedFrom(origin) }
+    val images = text.visibleImages.map { it.placedFrom(origin, text.layout) }
     val bounds = spoken.map { it.bounds } + images.map { it.bounds }
     // The parts are read before the button, which has an order of 1.
     val order = { line: Int -> (line - text.layout.lines.size).toFloat() }
@@ -180,8 +180,8 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
                     for (part in spoken) key(part.key) { SpokenText(part, order(part.firstLine)) }
                     for (placed in images) {
                         // An image that is cut is read when it is whole.
-                        val isRead = readable != null && placed.line in readable.lines
-                        key(placed.line) {
+                        val isRead = readable != null && placed.line in readable.lines && !placed.isInText
+                        key(placed.position) {
                             val semantics = if (isRead) Modifier else Modifier.clearAndSetSemantics { }
                             Box(semantics, propagateMinConstraints = true) {
                                 VisibleImage(

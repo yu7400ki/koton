@@ -4,30 +4,37 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
- * A text as a sequence of blocks. Two documents with equal blocks are equal.
+ * A text as a sequence of blocks. Two documents with equal blocks and notes are equal.
+ *
+ * @param notes the texts that marks in the body or in other notes refer to.
  */
-class Document(blocks: List<Block>) {
+class Document(blocks: List<Block>, notes: List<Note> = emptyList()) {
+    /** The blocks of the body. */
     val blocks: List<Block> = blocks.toList()
+    val notes: List<Note> = notes.toList()
 
-    /** The position after the last character of the last block. */
-    val end: TextPosition
-        get() = if (blocks.isEmpty()) TextPosition.Start else TextPosition(blocks.lastIndex, blocks.last().text.length)
+    /** The position after the last character of the last block of the body. */
+    val end: TextPosition get() = endOf(null)
 
     /**
      * A name of the content. In one version of koton, equal contents have the same one, and it can change in another
      * version. Documents that differ only in the sizes of images have the same one.
      */
-    val contentKey: String by lazy { ContentDigest().apply { blocks.forEach(::add) }.toHex() }
+    val contentKey: String by lazy { ContentDigest().apply { addAll(blocks, notes) }.toHex() }
 
-    /** Returns the block that [position] is in, or null in a document without blocks. */
-    fun blockAt(position: TextPosition): Block? = blocks.getOrNull(resolve(position).block)
+    /** Returns the block that [position] is in, or null when the body or the note has no blocks. */
+    fun blockAt(position: TextPosition): Block? = resolve(position).let { blocksOf(it.note).getOrNull(it.block) }
 
-    /** Returns the text of [range] without ruby. `\n` stands between two paragraphs. Images and page breaks have no text. */
+    /**
+     * Returns the text of [range] without ruby and the marks of notes. `\n` stands between two paragraphs. Blocks that
+     * are images and page breaks have no text.
+     */
     fun text(range: PositionRange): String {
         // The positions that the ends stand for can have another order.
         val resolved = PositionRange(resolve(range.start), resolve(range.end))
         val start = resolved.start
         val end = resolved.end
+        val blocks = blocksOf(start.note)
         return (start.block..end.block)
             .mapNotNull { index -> (blocks.getOrNull(index) as? Block.Paragraph)?.let { index to it.text } }
             .joinToString("\n") { (index, text) ->
@@ -39,20 +46,40 @@ class Document(blocks: List<Block>) {
     }
 
     /** Returns the document with [width] and [height] as the size of each image named [key]. */
-    fun withImageSize(key: String, width: Float, height: Float): Document = Document(
-        blocks.map { if (it is Block.Image && it.key == key) Block.Image(key, width, height, it.description) else it }
-    )
+    fun withImageSize(key: String, width: Float, height: Float): Document {
+        val resize = { image: Block.Image ->
+            if (image.key == key) Block.Image(key, width, height, image.description) else image
+        }
+        return Document(
+            blocks.map { it.withImages(resize) },
+            notes.map { note -> Note(note.blocks.map { it.withImages(resize) }) }
+        )
+    }
+
+    /** Returns the blocks of the body, or those of [note]. A note that the document lacks has none. */
+    internal fun blocksOf(note: Int?): List<Block> =
+        if (note == null) blocks else notes.getOrNull(note)?.blocks.orEmpty()
+
+    /** Returns the position after the last character of the body or of [note]. */
+    internal fun endOf(note: Int?): TextPosition {
+        val blocks = blocksOf(note)
+        return TextPosition(blocks.lastIndex.coerceAtLeast(0), blocks.lastOrNull()?.text.orEmpty().length, note)
+    }
 
     /** Returns the position in the document that [position] stands for. */
     internal fun resolve(position: TextPosition): TextPosition {
-        val text = (blocks.getOrNull(position.block) ?: return end).text
-        val offset = position.offset.coerceIn(0, text.length)
-        return TextPosition(position.block, if (text.hasCharacterAcross(offset)) offset - 1 else offset)
+        val note = position.note
+        if (note != null && note !in notes.indices) {
+            return end
+        }
+        val block = blocksOf(note).getOrNull(position.block) ?: return endOf(note)
+        val offset = if (block is Block.Paragraph) block.startOfCharacterAt(position.offset) else 0
+        return TextPosition(position.block, offset, note)
     }
 
-    override fun equals(other: Any?): Boolean = other is Document && other.blocks == blocks
+    override fun equals(other: Any?): Boolean = other is Document && other.blocks == blocks && other.notes == notes
 
-    override fun hashCode(): Int = blocks.hashCode()
+    override fun hashCode(): Int = 31 * blocks.hashCode() + notes.hashCode()
 
     companion object {
         /**
@@ -70,7 +97,32 @@ class Document(blocks: List<Block>) {
     }
 }
 
+/** A text that marks in the body or in other notes refer to. */
+class Note(blocks: List<Block>) {
+    val blocks: List<Block> = blocks.toList()
+
+    override fun equals(other: Any?): Boolean = other is Note && other.blocks == blocks
+
+    override fun hashCode(): Int = blocks.hashCode()
+}
+
 private val Block.text: String get() = (this as? Block.Paragraph)?.text.orEmpty()
+
+/** Returns the block with what [change] returns for each image in it, or that is the block. */
+private fun Block.withImages(change: (Block.Image) -> Block.Image): Block = when {
+    this is Block.Image -> change(this)
+
+    this is Block.Paragraph && runs.any { it.images.isNotEmpty() } -> {
+        val runs =
+            runs.map { run ->
+                val images = run.images.mapValues { change(it.value) }
+                TextRun(run.start, run.end, run.decoration.copy(images = images))
+            }
+        Block.Paragraph(text, runs, noteMarks, givenHeading, caption, format)
+    }
+
+    else -> this
+}
 
 /** Returns whether [offset] is in a surrogate pair or between a carriage return and its line feed. */
 private fun String.hasCharacterAcross(offset: Int): Boolean =
@@ -79,19 +131,11 @@ private fun String.hasCharacterAcross(offset: Int): Boolean =
 private fun String.hasSurrogatePairAcross(offset: Int): Boolean =
     offset in 1 until length && this[offset - 1].isHighSurrogate() && this[offset].isLowSurrogate()
 
-/** The hash of blocks. A mark of the type before each value keeps the hashes of different blocks apart. */
+/** The hash of values. A mark of the type before each one keeps the hashes of different values apart. */
 private class ContentDigest {
     private val digest = MessageDigest.getInstance("SHA-256")
 
-    fun add(block: Block) {
-        when (block) {
-            is Block.Paragraph -> addAll("paragraph", *block.values.toTypedArray())
-            is Block.Image -> addAll("image", block.key, block.description)
-            else -> addAll("pageBreak")
-        }
-    }
-
-    private fun addAll(vararg values: Any?) = values.forEach(::add)
+    fun addAll(vararg values: Any?) = values.forEach(::add)
 
     private fun add(value: Any?) {
         when (value) {
@@ -109,6 +153,18 @@ private class ContentDigest {
                 add('l', value.size)
                 value.forEach(::add)
             }
+
+            is Map<*, *> -> add(value.entries.sortedBy { it.key as String }.flatMap { listOf(it.key, it.value) })
+
+            is Block.Paragraph -> addAll("paragraph", *value.values.toTypedArray())
+
+            is Block.Image -> addAll("image", value.key, value.description)
+
+            is Block.PageBreak -> add("pageBreak")
+
+            is Note -> add(value.blocks)
+
+            is NoteMark -> add(value.values)
 
             is ParagraphFormat -> add(value.values)
 
@@ -184,7 +240,11 @@ abstract class BlocksBuilder internal constructor() {
         build: ParagraphBuilder.() -> Unit
     ): Int = append(ParagraphBuilder().apply(build).build(format, target))
 
-    /** Appends an image of [width] by [height] pixels, or of an unknown size when either is null. */
+    /**
+     * Appends an image of [width] by [height] pixels, or of an unknown size when either is null.
+     *
+     * @param description what the image shows, which screen readers read out.
+     */
     fun image(key: String, width: Float? = null, height: Float? = null, description: String? = null): Int =
         append(Block.Image(key, width, height, description))
 
@@ -198,8 +258,21 @@ abstract class BlocksBuilder internal constructor() {
 }
 
 class DocumentBuilder internal constructor() : BlocksBuilder() {
-    internal fun build() = Document(blocks)
+    private val notes = mutableListOf<Note>()
+
+    /** Adds a note of one paragraph and returns its index for [ParagraphBuilder.noteMark]. */
+    fun note(text: String, format: ParagraphFormat = ParagraphFormat.Default): Int = note { paragraph(text, format) }
+
+    /** Adds a note and returns its index for [ParagraphBuilder.noteMark]. */
+    fun note(build: BlocksBuilder.() -> Unit): Int {
+        notes += Note(NoteBuilder().apply(build).blocks)
+        return notes.lastIndex
+    }
+
+    internal fun build() = Document(blocks, notes)
 }
+
+private class NoteBuilder : BlocksBuilder()
 
 /**
  * A `\r\n`, `\n`, or `\r` in the text ends the line there. A surrogate pair in two calls is one character with the
@@ -211,8 +284,9 @@ class ParagraphBuilder internal constructor() {
 
     /** The runs cover [text] in order. Two runs without a decoration are adjacent only at the end of [heading]. */
     private val runs = mutableListOf<TextRun>()
+    private val noteMarks = mutableListOf<NoteMark>()
 
-    /** The values of the enclosing calls of [decorated]. */
+    /** The values of the enclosing calls of the functions with a block. */
     private var decoration = Decoration.None
 
     private var heading: Heading? = null
@@ -233,6 +307,38 @@ class ParagraphBuilder internal constructor() {
     fun emphasis(base: String, mark: Emphasis = Emphasis.Standard) = append(base, decoration.copy(emphasis = mark))
 
     /**
+     * Appends [text], which [image] is drawn in the place of. The image is one character with the height of a character
+     * in horizontal lines, and with its width in vertical ones.
+     */
+    fun image(text: String, image: Block.Image) = append(text, decoration.copy(images = mapOf(text to image)))
+
+    /**
+     * Appends [text] as small characters at the upper side of the characters around it. In vertical lines, it is the
+     * right side.
+     */
+    fun superscript(text: String) = superscript { text(text) }
+
+    fun superscript(build: ParagraphBuilder.() -> Unit) =
+        decorated(decoration.copy(scriptPosition = ScriptPosition.Superscript), build)
+
+    /**
+     * Appends [text] as small characters at the lower side of the characters around it. In vertical lines, it is the
+     * left side.
+     */
+    fun subscript(text: String) = subscript { text(text) }
+
+    fun subscript(build: ParagraphBuilder.() -> Unit) =
+        decorated(decoration.copy(scriptPosition = ScriptPosition.Subscript), build)
+
+    /**
+     * Appends a mark that refers to the note at [note]. The mark is not a part of the text. With an empty [text], the
+     * note belongs to this place and nothing is drawn.
+     */
+    fun noteMark(text: String, note: Int) {
+        noteMarks += NoteMark(this.text.length, text, note)
+    }
+
+    /**
      * Appends what [build] appends, with the given decorations. A null keeps the decoration outside of [build].
      *
      * @param font the name of the fonts in [FontSet.named].
@@ -241,6 +347,8 @@ class ParagraphBuilder internal constructor() {
      * @param underline the line along the characters.
      * @param orientation how letters, digits, and signs of half the width stand in vertical lines. Without one, it
      * depends on the word that they are in.
+     * @param images the images that are drawn in the place of characters, each with the characters. Where the
+     * characters of two images overlap, the first one is drawn, and the longer one of two with the same start.
      */
     fun decorated(
         font: String? = null,
@@ -248,17 +356,25 @@ class ParagraphBuilder internal constructor() {
         emphasis: Emphasis? = null,
         underline: Underline? = null,
         orientation: TextOrientation? = null,
+        images: Map<String, Block.Image>? = null,
         build: ParagraphBuilder.() -> Unit
     ) {
         val outer = decoration
-        decoration =
+        val inner =
             outer.copy(
                 font = font ?: outer.font,
                 scale = scale ?: outer.scale,
                 emphasis = emphasis ?: outer.emphasis,
                 underline = underline ?: outer.underline,
-                orientation = orientation ?: outer.orientation
+                orientation = orientation ?: outer.orientation,
+                images = images?.toMap() ?: outer.images
             )
+        decorated(inner, build)
+    }
+
+    private fun decorated(inner: Decoration, build: ParagraphBuilder.() -> Unit) {
+        val outer = decoration
+        decoration = inner
         try {
             build(this)
         } finally {
@@ -295,8 +411,10 @@ class ParagraphBuilder internal constructor() {
                 val ruby = run.ruby?.withBasesOf(text, run.start, boundary)
                 TextRun(boundary(run.start), boundary(run.end), run.decoration.copy(ruby = ruby))
             }
+        val noteMarks = noteMarks.map { NoteMark(boundary(it.offset), it.text, it.note) }
         val heading = heading?.takeIf { caption == null }?.let { Heading(it.level, it.start, boundary(it.end)) }
-        return Block.Paragraph(text, runs.filter { it.isDecorated || it.start < it.end }, heading, caption, format)
+        val visibleRuns = runs.filter { it.isDecorated || it.start < it.end }
+        return Block.Paragraph(text, visibleRuns, noteMarks, heading, caption, format)
     }
 }
 
@@ -363,9 +481,11 @@ class ParagraphFormat(
 abstract class Block internal constructor() {
     /** Text that starts on a line of its own. */
     class Paragraph internal constructor(
-        /** The text without ruby. */
+        /** The text without ruby and the marks of notes. */
         val text: String,
         val runs: List<TextRun>,
+        /** The marks of notes in the order of the text. */
+        val noteMarks: List<NoteMark>,
         /** The heading as it was given, whose title can be empty. */
         internal val givenHeading: Heading?,
         /** Which block the paragraph is the caption of. */
@@ -375,23 +495,43 @@ abstract class Block internal constructor() {
         /** The heading that the paragraph is or starts with. */
         val heading: Heading? get() = givenHeading?.takeIf { it.start < it.end }
 
-        internal val values get() = listOf(text, runs, givenHeading, caption, format)
+        /** The places in [text] that images are drawn in, in their order. */
+        private val placesOfImages: List<IntRange> = runs.flatMap { it.placesOfImages(text) }
+
+        internal val values get() = listOf(text, runs, noteMarks, givenHeading, caption, format)
+
+        /**
+         * Returns the start of the character that [offset] is in. A carriage return with its line feed is one
+         * character, and so is the text of an image.
+         */
+        internal fun startOfCharacterAt(offset: Int): Int {
+            val inText = offset.coerceIn(0, text.length)
+            val image = placesOfImages.firstOrNull { inText <= it.last + 1 }
+            return when {
+                image != null && inText in image -> image.first
+                image != null && inText == image.last + 1 -> inText
+                text.hasCharacterAcross(inText) -> inText - 1
+                else -> inText
+            }
+        }
 
         override fun equals(other: Any?): Boolean = other is Paragraph && other.values == values
 
         override fun hashCode(): Int = values.hashCode()
     }
 
-    class Image internal constructor(
-        /** The name by which the app finds the image again. */
-        val key: String,
-        /** The width in pixels, or null while it is unknown. */
-        val width: Float?,
-        /** The height in pixels, or null while it is unknown. */
-        val height: Float?,
-        /** What the image shows, which screen readers read out. */
-        val description: String?
-    ) : Block() {
+    /**
+     * An image between two paragraphs, or in the place of characters.
+     *
+     * @param key the name by which the app finds the image again.
+     * @param width the width in pixels, or null while it is unknown. In the place of characters, only the ratio to
+     * [height] matters.
+     * @param height the height in pixels, or null while it is unknown.
+     * @param description what the image shows, which screen readers read out. In the place of characters, null stands
+     * for the characters.
+     */
+    class Image(val key: String, val width: Float? = null, val height: Float? = null, val description: String? = null) :
+        Block() {
         private val values get() = listOf(key, width, height, description)
 
         override fun equals(other: Any?): Boolean = other is Image && other.values == values
@@ -404,6 +544,22 @@ abstract class Block internal constructor() {
 
         override fun hashCode(): Int = 0
     }
+}
+
+/** A mark in a paragraph that refers to a note. */
+class NoteMark internal constructor(
+    /** The number of UTF-16 units of the paragraph before the mark. */
+    val offset: Int,
+    /** The characters of the mark. */
+    val text: String,
+    /** The index of the note in [Document.notes]. A document can lack the note. */
+    val note: Int
+) {
+    internal val values get() = listOf(offset, text, note)
+
+    override fun equals(other: Any?): Boolean = other is NoteMark && other.values == values
+
+    override fun hashCode(): Int = values.hashCode()
 }
 
 /** The title of a part of a document, from [start] to [end] in UTF-16 units of the paragraph. */
@@ -436,6 +592,9 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
 
     /** The font size as a multiple of that of the paragraph. */
     val scale: Float get() = decoration.scale
+
+    /** Whether the characters are a superscript or a subscript. The font size is then that of [scale] times 0.6. */
+    val scriptPosition: ScriptPosition? get() = decoration.scriptPosition
     val ruby: Ruby? get() = decoration.ruby
     val emphasis: Emphasis? get() = decoration.emphasis
     val underline: Underline? get() = decoration.underline
@@ -443,9 +602,33 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
     /** How letters, digits, and signs of half the width stand in vertical lines, or null when it depends on their word. */
     val orientation: TextOrientation? get() = decoration.orientation
 
+    /** The images that are drawn in the place of characters, each with the characters. */
+    val images: Map<String, Block.Image> get() = decoration.images
+
     internal val isDecorated: Boolean get() = decoration != Decoration.None
 
-    internal val values get() = listOf(start, end, font, scale, ruby, emphasis, underline, orientation)
+    internal val values
+        get() = listOf(start, end, font, scale, scriptPosition, ruby, emphasis, underline, orientation, images)
+
+    /** Returns the places in [text], which is that of the paragraph, in which the layout puts [images]. */
+    internal fun placesOfImages(text: String): List<IntRange> {
+        if (images.isEmpty()) {
+            return emptyList()
+        }
+        // The layout has the same texts.
+        val base = text.substring(start, end).replaceLoneSurrogates()
+        val replaced = images.keys.map { it.replaceLoneSurrogates() }.filter { it.isNotEmpty() }
+        return buildList {
+            var offset = 0
+            while (offset < base.length) {
+                val length = replaced.filter { base.startsWith(it, offset) }.maxOfOrNull { it.length }
+                if (length != null) {
+                    add(start + offset until start + offset + length)
+                }
+                offset += length ?: 1
+            }
+        }
+    }
 
     override fun equals(other: Any?): Boolean = other is TextRun && other.values == values
 
@@ -456,10 +639,12 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
 internal data class Decoration(
     val font: String? = null,
     val scale: Float = 1f,
+    val scriptPosition: ScriptPosition? = null,
     val ruby: Ruby? = null,
     val emphasis: Emphasis? = null,
     val underline: Underline? = null,
-    val orientation: TextOrientation? = null
+    val orientation: TextOrientation? = null,
+    val images: Map<String, Block.Image> = emptyMap()
 ) {
     companion object {
         val None = Decoration()
@@ -575,6 +760,15 @@ enum class Emphasis {
 
     /** `△`, U+25B3. */
     WhiteTriangle
+}
+
+/** The side of the characters around it that a small character is at. */
+enum class ScriptPosition {
+    /** The upper side of horizontal lines, and the right side of vertical ones. */
+    Superscript,
+
+    /** The lower side of horizontal lines, and the left side of vertical ones. */
+    Subscript
 }
 
 /** A line along the characters: at the right of vertical ones, and below horizontal ones. */

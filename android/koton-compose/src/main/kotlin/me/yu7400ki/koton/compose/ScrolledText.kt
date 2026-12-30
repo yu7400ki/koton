@@ -554,19 +554,22 @@ internal const val UNDERLINE_SPACE = 0.1
 
 /** Returns the height of the annotations above [line], which is in proportion to its largest character. */
 private fun DocumentLayout.annotationBandOf(line: LayoutLine): Double = when {
-    document.blocks[line.block] is Block.Image -> 0.0
+    document.blockAt(line.range.start) is Block.Image -> 0.0
     else -> line.rect.height().toDouble() * metrics.annotationBand / metrics.characterBand
 }
 
 /** Returns the lines with a character of a run that [matches]. A ruby with an emphasis mark fills the band of its line. */
 private fun DocumentLayout.linesWith(matches: (TextRun) -> Boolean): Set<Int> = buildSet {
-    document.blocks.forEachIndexed { block, content ->
-        if (content !is Block.Paragraph) return@forEachIndexed
-        for (run in content.runs) {
-            if (!matches(run) || run.start == run.end) continue
-            val first = lineOf(TextPosition(block, run.start)) ?: continue
-            val last = lineOf(TextPosition(block, run.end - 1)) ?: continue
-            addAll(first..last)
+    for (note in listOf(null) + document.notes.indices) {
+        document.blocksIn(note).orEmpty().forEachIndexed { block, content ->
+            if (content !is Block.Paragraph) return@forEachIndexed
+            for (run in content.runs) {
+                if (!matches(run) || run.start == run.end) continue
+                val first = lineOf(TextPosition(block, run.start, note)) ?: continue
+                val last = lineOf(TextPosition(block, run.end - 1, note)) ?: continue
+                // The lines between two of a paragraph can be those of notes, and a hidden note has none.
+                addAll((first..last).filter { lines[it].note == note })
+            }
         }
     }
 }

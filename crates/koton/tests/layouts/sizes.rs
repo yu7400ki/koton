@@ -11,7 +11,7 @@ use crate::support::*;
 
 /// Returns the start in ems of the character at `offset` along its line.
 fn start_of(layout: &Layout, offset: usize) -> f32 {
-    let position = |offset| TextPosition { block: 0, offset };
+    let position = |offset| TextPosition::new(0, offset);
     let rects = layout.rects(PositionRange::new(position(offset), position(offset + 3)));
     along(rects[0].rect, layout.frame().writing_mode()).0 / EM
 }

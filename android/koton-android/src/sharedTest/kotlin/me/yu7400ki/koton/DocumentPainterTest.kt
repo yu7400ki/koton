@@ -6,9 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import kotlin.math.abs
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,112 +117,50 @@ class DocumentPainterTest {
     }
 
     @Test
-    fun multipliesTheOpacityOfTheInk() {
+    fun drawsWithTheColorAndTheOpacityOfTheInk() {
         val layout = layOut(WritingMode.VerticalRl)
         val rect = layout.lines[1].rect
         val bitmap = newBitmap(layout)
 
-        DocumentPainter(0x80_FF_00_00.toInt()).draw(Canvas(bitmap), layout, 1..1, alpha = 0.5f)
+        DocumentPainter(0x80_FF_00_00.toInt()).draw(Canvas(bitmap), layout, 1..1)
 
         val pixel = bitmap.getPixel(rect.centerX().toInt(), rect.top.toInt() + 20)
-        assertEquals(0x40.toFloat(), Color.alpha(pixel).toFloat(), 1f)
+        assertEquals(0x80.toFloat(), Color.alpha(pixel).toFloat(), 1f)
         assertTrue(Color.red(pixel) > 250 && Color.blue(pixel) == 0)
     }
 
     @Test
-    fun opacitiesOutsideTheRangeCountAsItsEnds() {
-        val layout = layOut(WritingMode.VerticalRl)
-        val values = listOf(Float.NaN, Float.NEGATIVE_INFINITY, -1f, 0f, 0.5f, 1f, 2f, Float.POSITIVE_INFINITY)
-        val clamped = listOf(0f, 0f, 0f, 0f, 0.5f, 1f, 1f, 1f)
-
-        for ((alpha, clampedAlpha) in values.zip(clamped)) {
-            for ((fadeAlpha, clampedFadeAlpha) in values.zip(clamped)) {
-                val expected = draw(layout, 0..0, alpha = clampedAlpha, fadeBefore = 60f, fadeAlpha = clampedFadeAlpha)
-                val actual = draw(layout, 0..0, alpha = alpha, fadeBefore = 60f, fadeAlpha = fadeAlpha)
-
-                assertTrue("$alpha $fadeAlpha", expected.sameAs(actual))
-            }
-        }
-    }
-
-    @Test
-    fun fadesTheCharactersWhoseInkStartsBefore() {
+    fun onlyTheMarksOfNotesHaveTheirOwnInk() {
         val document =
             buildDocument {
                 paragraph {
-                    text("「")
-                    ruby("川", "あ")
-                    text("12")
-                    emphasis("山")
-                    text("Aa")
-                }
-                paragraph("山山山山山山山山、")
-            }
-        for (mode in WritingMode.entries) {
-            for (name in listOf("complete.ttf", "no-emphasis-marks.ttf")) {
-                val layout = loadTestFont(name).layOut(document, options, frame(mode))
-                for ((line, parts, count) in listOf(
-                    Triple(0, TextParts.Body, if (mode == WritingMode.VerticalRl) 6 else 7),
-                    Triple(0, TextParts.Annotations, 2),
-                    Triple(1, TextParts.Body, 9),
-                )) {
-                    val message = "$mode $name $line $parts"
-                    val inks = inksAlong(draw(layout, line..line, parts), mode)
-                    assertEquals(message, count, inks.size)
-                    for ((index, ink) in inks.withIndex()) {
-                        for ((threshold, faded) in listOf(ink.first - 0.5f to index, ink.first + 1.5f to index + 1)) {
-                            val bitmap = draw(layout, line..line, parts, fadeBefore = threshold, fadeAlpha = 0.5f)
-
-                            val strengths = inksAlong(bitmap, mode).map { it.strength }
-                            val expected = inks.indices.map { if (it < faded) 0x80 else 0xFF }
-                            assertTrue(
-                                "$message $threshold: $strengths",
-                                strengths.size == count && strengths.zip(expected).all { (a, b) -> abs(a - b) <= 1 },
-                            )
-                        }
-                    }
+                    text("山――")
+                    noteMark("川", 0)
+                    ruby("山", "あ")
                 }
             }
-        }
-    }
-
-    @Test
-    fun anUnderlineFadesUpToTheFirstCharacterThatDoesNot() {
-        val document =
-            buildDocument {
-                paragraph { decorated(underline = Underline.Solid) { ruby("山山山", "あ") } }
-                paragraph("山山山")
-            }
+        // The font lacks the dashes, which a line stands in for.
+        val font = loadTestFont("no-dash-characters.ttf")
         for (mode in WritingMode.entries) {
             val layout = font.layOut(document, options, frame(mode))
-            val line = layout.drawing.shapes.single { it.isUnderline }.rect
-            val start = if (mode == WritingMode.VerticalRl) line.top else line.left
-            val characters = inksAlong(draw(layout, 1..1), mode)
-
-            assertNull(ink(draw(layout, 1..1, TextParts.Annotations)))
-            fun strengths(fadeBefore: Float): List<Int> {
-                val bitmap = draw(layout, 0..0, TextParts.Body, fadeBefore = fadeBefore, fadeAlpha = 0.5f)
-                return List(characters.size * 40) {
-                    val along = (start + it).toInt()
-                    when (mode) {
-                        WritingMode.VerticalRl -> bitmap.getPixel(line.centerX().toInt(), along)
-                        WritingMode.HorizontalTb -> bitmap.getPixel(along, line.centerY().toInt())
-                    }.let(Color::alpha)
-                }
+            val mark = layout.noteMarks.single().rect
+            val draw = { painter: DocumentPainter, parts: TextParts ->
+                newBitmap(layout).also { painter.draw(Canvas(it), layout, 0..0, parts) }
             }
 
-            // The line can cover a part of its pixels across it.
-            val full = strengths(Float.NEGATIVE_INFINITY).distinct().single()
-            for ((index, character) in characters.withIndex()) {
-                val strengths = strengths(character.first - 0.5f)
-                val change = strengths.indexOfFirst { it == full }
-                val expected = character.first - start.toInt()
+            assertEquals(1, layout.drawing.shapes.size)
+            val bitmap = draw(DocumentPainter(Color.BLACK, noteMarkInk = Color.RED), TextParts.All)
+            val inks =
+                List(bitmap.width * bitmap.height) { it % bitmap.width to it / bitmap.width }
+                    .filter { (x, y) -> Color.alpha(bitmap.getPixel(x, y)) > 100 }
+                    .groupBy({ (x, y) -> mark.contains(x.toFloat(), y.toFloat()) }) { (x, y) -> bitmap.getPixel(x, y) }
+            assertTrue("$mode", inks.getValue(true).all { Color.red(it) > 250 })
+            assertTrue("$mode", inks.getValue(false).all { Color.red(it) == 0 })
+            assertNull(ink(draw(DocumentPainter(Color.TRANSPARENT, Color.RED), TextParts.Annotations)))
 
-                assertTrue("$mode $index $change $expected", abs(change - expected) <= 1)
-                assertTrue(strengths.drop(change).all { it == full })
-                assertTrue(strengths.take(maxOf(change - 1, 0)).all { abs(it - full / 2) <= 1 })
-            }
-            assertNull(ink(draw(layout, 0..0, fadeBefore = Float.POSITIVE_INFINITY)))
+            val black = draw(DocumentPainter(Color.BLACK), TextParts.All)
+            assertTrue(black.sameAs(draw(DocumentPainter(Color.BLACK, Color.BLACK), TextParts.All)))
+            assertFalse(black.sameAs(bitmap))
         }
     }
 
@@ -268,41 +203,7 @@ class DocumentPainterTest {
                 canvas.restore()
             }
             assertTrue("$mode", expected.sameAs(draw(layout, 0..0)))
-            assertEquals("$mode", 4, inksAlong(expected, mode).size)
-            for ((index, ink) in inksAlong(expected, mode).withIndex()) {
-                val bitmap = draw(layout, 0..0, fadeBefore = ink.first + 1.5f, fadeAlpha = 0.5f)
-                val isFaded = inksAlong(bitmap, mode).map { it.strength < 0xF0 }
-                assertEquals("$mode $index", List(4) { it <= index }, isFaded)
-            }
-        }
-    }
-
-    @Test
-    fun aCharacterWithItsOriginBeforeTheLineIsWholeAtTheStartOfTheLine() {
-        val document = buildDocument { paragraph("「山」") }
-        for (mode in WritingMode.entries) {
-            val layout = font.layOut(document, options, frame(mode))
-
-            assertTrue(draw(layout, 0..0).sameAs(draw(layout, 0..0, fadeBefore = 0f)))
-        }
-    }
-
-    @Test
-    fun fadesWhileOtherThreadsLayOutAndDrawWithTheFont() {
-        val expected = draw(layOut(WritingMode.VerticalRl), 0..0, fadeBefore = 60f, fadeAlpha = 0.5f)
-        val threads = Executors.newFixedThreadPool(4)
-        try {
-            repeat(10) {
-                val font = loadTestFont()
-                val layouts = List(8) { Callable { font.layOut(document, options, frame(WritingMode.VerticalRl)) } }
-                val drawings =
-                    layouts.map { threads.submit(it) }.map {
-                        threads.submit(Callable { draw(it.get(), 0..0, fadeBefore = 60f, fadeAlpha = 0.5f) })
-                    }
-                assertTrue(drawings.all { it.get().sameAs(expected) })
-            }
-        } finally {
-            threads.shutdown()
+            assertNotNull(ink(expected))
         }
     }
 
@@ -389,18 +290,8 @@ class DocumentPainterTest {
     private fun newBitmap(layout: DocumentLayout): Bitmap =
         Bitmap.createBitmap(layout.pageWidth.toInt() + 1, layout.pageHeight.toInt() + 1, Bitmap.Config.ARGB_8888)
 
-    private fun draw(
-        layout: DocumentLayout,
-        lines: IntRange,
-        parts: TextParts = TextParts.All,
-        alpha: Float = 1f,
-        fadeBefore: Float = Float.NEGATIVE_INFINITY,
-        fadeAlpha: Float = 0f,
-    ): Bitmap =
-        newBitmap(layout).also {
-            val painter = DocumentPainter(Color.BLACK)
-            painter.draw(Canvas(it), layout, lines, parts, alpha, fadeBefore, fadeAlpha)
-        }
+    private fun draw(layout: DocumentLayout, lines: IntRange, parts: TextParts = TextParts.All): Bitmap =
+        newBitmap(layout).also { DocumentPainter(Color.BLACK).draw(Canvas(it), layout, lines, parts) }
 
     /** Returns the smallest rectangle with all pixels that are not transparent, or null without one. */
     private fun ink(bitmap: Bitmap): Rect? {
@@ -416,33 +307,5 @@ class DocumentPainterTest {
             right++
             bottom++
         }
-    }
-
-    /** The ink of characters between two distances along their line, and its greatest opacity. */
-    private data class InkAlong(val first: Int, val last: Int, val strength: Int)
-
-    /** Returns the parts along the lines that have ink, which space separates. */
-    private fun inksAlong(bitmap: Bitmap, mode: WritingMode): List<InkAlong> {
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val isVertical = mode == WritingMode.VerticalRl
-        val strengths = IntArray(if (isVertical) bitmap.height else bitmap.width)
-        for ((index, pixel) in pixels.withIndex()) {
-            val along = if (isVertical) index / bitmap.width else index % bitmap.width
-            strengths[along] = maxOf(strengths[along], Color.alpha(pixel))
-        }
-        val inks = mutableListOf<InkAlong>()
-        for ((along, strength) in strengths.withIndex()) {
-            val previous = inks.lastOrNull()
-            when {
-                strength == 0 -> {}
-
-                previous?.last == along - 1 ->
-                    inks[inks.lastIndex] = previous.copy(last = along, strength = maxOf(previous.strength, strength))
-
-                else -> inks += InkAlong(along, along, strength)
-            }
-        }
-        return inks
     }
 }

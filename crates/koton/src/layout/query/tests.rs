@@ -9,7 +9,7 @@ const EM: f32 = TEST_FONT_SIZE;
 const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
 
 fn position(block: usize, offset: usize) -> TextPosition {
-    TextPosition { block, offset }
+    TextPosition::new(block, offset)
 }
 
 /// Lays `blocks` out in lines of `characters` characters and the place of a hanging mark.
@@ -800,7 +800,7 @@ fn an_image_is_a_line_without_characters() {
             panic!("{images:?} is not one image");
         };
         assert_eq!(
-            (&*image.image.key, image.block, image.line),
+            (&*image.image.key, image.position.block, image.line),
             ("image", 1, 1)
         );
         let line = layout.line(1).expect("the image");

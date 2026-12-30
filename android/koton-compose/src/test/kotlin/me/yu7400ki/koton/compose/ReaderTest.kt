@@ -219,7 +219,7 @@ abstract class ReaderTest {
     protected fun DocumentReaderState.pageOfPosition(): Int = checkNotNull(checkNotNull(layout).pageOf(position))
 
     protected fun DocumentReaderState.startOf(page: Int): TextPosition =
-        checkNotNull(checkNotNull(layout).run { rangeOf(linesOf(page)) }).start
+        checkNotNull(checkNotNull(layout).startOf(page))
 
     protected val DocumentReaderState.lastPage: Int get() = checkNotNull(layout).pageCount - 1
 

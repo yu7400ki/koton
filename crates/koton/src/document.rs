@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -10,6 +11,7 @@ use crate::position::{PositionRange, TextPosition};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Document {
     blocks: Vec<Block>,
+    notes: Vec<Note>,
 }
 
 impl Document {
@@ -31,30 +33,51 @@ impl Document {
         document
     }
 
-    /// Appends `block` and returns its index.
+    /// Appends `block` to the body and returns its index.
     pub fn push(&mut self, block: impl Into<Block>) -> usize {
         self.blocks.push(block.into());
         self.blocks.len() - 1
     }
 
-    /// Returns the blocks in their order.
+    /// Adds a note and returns its index, which does not depend on the blocks of the body.
+    pub fn push_note(&mut self, note: impl Into<Note>) -> usize {
+        self.notes.push(note.into());
+        self.notes.len() - 1
+    }
+
+    /// Returns the blocks of the body in their order.
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
 
-    /// Returns the block that `position` is in, or `None` in a document without blocks.
-    pub fn block_at(&self, position: TextPosition) -> Option<&Block> {
-        self.blocks.get(self.resolve(position).block)
+    /// Returns the notes in the order in which they were added.
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
     }
 
-    /// Returns the text of `range` without ruby. `\n` stands between two paragraphs.
-    /// Images and page breaks have no text.
+    /// Returns the blocks of the note at the index `note`, or those of the body. A note that does not
+    /// exist has none.
+    pub(crate) fn blocks_of(&self, note: Option<usize>) -> &[Block] {
+        match note {
+            Some(note) => self.notes.get(note).map_or(&[], Note::blocks),
+            None => &self.blocks,
+        }
+    }
+
+    /// Returns the block that `position` is in, or `None` when the body or the note has no blocks.
+    pub fn block_at(&self, position: TextPosition) -> Option<&Block> {
+        let position = self.resolve(position);
+        self.blocks_of(position.note).get(position.block)
+    }
+
+    /// Returns the text of `range` without ruby and the marks of notes. `\n` stands between two
+    /// paragraphs. Blocks that are images and page breaks have no text.
     pub fn text(&self, range: PositionRange) -> String {
         let start = self.resolve(range.start());
         let end = self.resolve(range.end());
         let mut text = String::new();
         let mut is_first = true;
-        let blocks = self.blocks.iter().enumerate();
+        let blocks = self.blocks_of(start.note).iter().enumerate();
         for (index, block) in blocks.skip(start.block).take(end.block - start.block + 1) {
             let Block::Paragraph(paragraph) = block else {
                 continue;
@@ -79,17 +102,56 @@ impl Document {
         text
     }
 
-    /// Returns the position after the last character of the last block.
+    /// Returns the position after the last character of the last block of the body.
     pub fn end(&self) -> TextPosition {
-        match self.blocks.last() {
-            Some(block) => TextPosition {
-                block: self.blocks.len() - 1,
-                offset: match block {
-                    Block::Paragraph(paragraph) => paragraph.as_str().len(),
-                    Block::Image(_) | Block::PageBreak => 0,
-                },
+        self.end_of(None)
+    }
+
+    /// Returns the position after the last character of the note at the index `note`, or of the body.
+    pub(crate) fn end_of(&self, note: Option<usize>) -> TextPosition {
+        let blocks = self.blocks_of(note);
+        TextPosition {
+            note,
+            block: blocks.len().saturating_sub(1),
+            offset: match blocks.last() {
+                Some(Block::Paragraph(paragraph)) => paragraph.as_str().len(),
+                Some(Block::Image(_) | Block::PageBreak) | None => 0,
             },
-            None => TextPosition::default(),
+        }
+    }
+}
+
+/// A text that marks in the body or in other notes refer to.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Note {
+    blocks: Vec<Block>,
+}
+
+impl Note {
+    /// Returns the blocks in their order.
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+}
+
+impl From<&str> for Note {
+    fn from(text: &str) -> Self {
+        Paragraph::from(text).into()
+    }
+}
+
+impl From<Paragraph> for Note {
+    fn from(paragraph: Paragraph) -> Self {
+        Self {
+            blocks: vec![paragraph.into()],
+        }
+    }
+}
+
+impl FromIterator<Block> for Note {
+    fn from_iter<I: IntoIterator<Item = Block>>(blocks: I) -> Self {
+        Self {
+            blocks: blocks.into_iter().collect(),
         }
     }
 }
@@ -109,6 +171,7 @@ impl FromIterator<Block> for Document {
     fn from_iter<I: IntoIterator<Item = Block>>(blocks: I) -> Self {
         Self {
             blocks: blocks.into_iter().collect(),
+            notes: Vec::new(),
         }
     }
 }
@@ -144,6 +207,10 @@ pub struct Paragraph {
     /// The runs cover `text` in order. Two runs without a decoration are adjacent only at the end of a
     /// heading.
     runs: Vec<Run>,
+    /// The marks in the order of their offsets.
+    note_marks: Vec<NoteMark>,
+    /// The images in the place of characters, in the order of the text.
+    images: Vec<ImageInText>,
     format: ParagraphFormat,
     role: ParagraphRole,
 }
@@ -177,11 +244,64 @@ impl Paragraph {
         self.decorated(base, Decoration::new().with_emphasis(Emphasis::Standard))
     }
 
+    /// Appends `text`, which `image` is drawn in the place of. The image is one character with the
+    /// height of a character in horizontal lines, and with its width in vertical ones.
+    pub fn image(self, text: &str, image: Image) -> Self {
+        self.decorated(text, Decoration::new().with_image(text, image))
+    }
+
+    /// Appends `text` as small characters at the upper side of the characters around it. In vertical
+    /// lines, it is the right side.
+    pub fn superscript(self, text: &str) -> Self {
+        let decoration = Decoration::new().with_script_position(ScriptPosition::Superscript);
+        self.decorated(text, decoration)
+    }
+
+    /// Appends `text` as small characters at the lower side of the characters around it. In vertical
+    /// lines, it is the left side.
+    pub fn subscript(self, text: &str) -> Self {
+        let decoration = Decoration::new().with_script_position(ScriptPosition::Subscript);
+        self.decorated(text, decoration)
+    }
+
+    /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
+    /// empty `text`, the note belongs to this place and nothing is drawn.
+    pub fn note_mark(self, text: &str, note: usize) -> Self {
+        let offset = self.text.len();
+        self.with_note_mark(NoteMark {
+            offset,
+            text: text.into(),
+            note,
+        })
+    }
+
+    /// Adds `mark`, whose offset is in the text and not less than those of the other marks.
+    pub(crate) fn with_note_mark(mut self, mark: NoteMark) -> Self {
+        self.note_marks.push(mark);
+        self
+    }
+
+    pub(crate) fn with_image_in_text(mut self, image: ImageInText) -> Self {
+        self.images.push(image);
+        self
+    }
+
     /// Appends `base` with `decoration`.
     pub fn decorated(mut self, base: &str, mut decoration: Decoration) -> Self {
         if let Some(ruby) = &mut decoration.ruby {
             ruby.match_base(base);
         }
+        let start = self.text.len();
+        let images = images_in(base, &decoration.images);
+        self.images.extend(images.map(|(bytes, image)| ImageInText {
+            bytes: start + bytes.start..start + bytes.end,
+            image: image.clone(),
+        }));
+        self.with_run(base, decoration)
+    }
+
+    /// Appends a run with `base`, whose images are not looked for.
+    pub(crate) fn with_run(mut self, base: &str, decoration: Decoration) -> Self {
         let start = self.text.len();
         self.text.push_str(base);
         let end = self.text.len();
@@ -262,12 +382,22 @@ impl Paragraph {
         (end < self.text.len()).then_some(end)
     }
 
+    /// Returns whether the whole paragraph is a heading.
+    pub(crate) fn is_heading(&self) -> bool {
+        self.heading().is_some() && self.run_in_heading_end().is_none()
+    }
+
+    /// Returns whether the paragraph has nothing but spaces.
+    pub(crate) fn is_blank(&self) -> bool {
+        self.images.is_empty() && self.text.chars().all(char::is_whitespace)
+    }
+
     /// Returns the font, the font size, and where the lines stand.
     pub fn format(&self) -> &ParagraphFormat {
         &self.format
     }
 
-    /// Returns the text without ruby.
+    /// Returns the text without ruby and the marks of notes.
     pub fn as_str(&self) -> &str {
         &self.text
     }
@@ -275,6 +405,16 @@ impl Paragraph {
     /// Returns the parts of the text with their decorations, in the order of the text.
     pub fn runs(&self) -> &[Run] {
         &self.runs
+    }
+
+    /// Returns the marks of notes in the order of the text.
+    pub fn note_marks(&self) -> &[NoteMark] {
+        &self.note_marks
+    }
+
+    /// Returns the images in the place of characters in the order of the text.
+    pub(crate) fn images(&self) -> &[ImageInText] {
+        &self.images
     }
 
     /// Returns the first value of the paragraph that is not a length or a scale: the offset of the
@@ -493,6 +633,18 @@ pub struct Heading {
     pub bytes: Range<usize>,
 }
 
+/// A mark in a [`Paragraph`] that refers to a note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NoteMark {
+    /// The number of bytes of [`Paragraph::as_str`] before the mark.
+    pub offset: usize,
+    /// The characters of the mark.
+    pub text: Arc<str>,
+    /// The index of the note in [`Document::notes`]. A document can lack the note.
+    pub note: usize,
+}
+
 /// A part of the text of a paragraph with one decoration.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -513,6 +665,9 @@ pub struct Decoration {
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the paragraph.
     pub scale: f32,
+    /// Whether the characters are a superscript or a subscript. The font size is then that of `scale`
+    /// times 0.6.
+    pub script_position: Option<ScriptPosition>,
     /// The text beside the characters.
     pub ruby: Option<Ruby>,
     /// The mark beside each character.
@@ -522,6 +677,8 @@ pub struct Decoration {
     /// How letters, digits, and signs of half the width stand in vertical lines. With `None`, it
     /// depends on the word that they are in.
     pub orientation: Option<TextOrientation>,
+    /// The images that are drawn in the place of characters, each with the characters.
+    pub images: Vec<(Arc<str>, Image)>,
 }
 
 impl Default for Decoration {
@@ -529,10 +686,12 @@ impl Default for Decoration {
         Self {
             font: None,
             scale: 1.0,
+            script_position: None,
             ruby: None,
             emphasis: None,
             underline: None,
             orientation: None,
+            images: Vec::new(),
         }
     }
 }
@@ -552,6 +711,12 @@ impl Decoration {
     /// Sets the font size as a multiple of that of the paragraph.
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.scale = scale;
+        self
+    }
+
+    /// Makes the characters a superscript or a subscript.
+    pub fn with_script_position(mut self, position: ScriptPosition) -> Self {
+        self.script_position = Some(position);
         self
     }
 
@@ -588,6 +753,42 @@ impl Decoration {
         self.orientation = Some(orientation);
         self
     }
+
+    /// Draws `image` in the place of every `text` in the run. Where the texts of two images overlap,
+    /// the first one in the run is drawn, and the longer one of two with the same start.
+    pub fn with_image(mut self, text: &str, image: Image) -> Self {
+        self.images.push((text.into(), image));
+        self
+    }
+}
+
+/// An image in the place of characters of a paragraph.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ImageInText {
+    /// The bytes of the characters.
+    pub(crate) bytes: Range<usize>,
+    pub(crate) image: Image,
+}
+
+/// Returns the images that are in the place of their texts in `base`.
+fn images_in<'a>(
+    base: &'a str,
+    images: &'a [(Arc<str>, Image)],
+) -> impl Iterator<Item = (Range<usize>, &'a Image)> {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        let mut starts = base[start..].char_indices().filter(|_| !images.is_empty());
+        let (bytes, image) = starts.find_map(|(offset, _)| {
+            let start = start + offset;
+            let images = images
+                .iter()
+                .filter(|(text, _)| !text.is_empty() && base[start..].starts_with(&**text));
+            let (text, image) = images.min_by_key(|(text, _)| Reverse(text.len()))?;
+            Some((start..start + text.len(), image))
+        })?;
+        start = bytes.end;
+        Some((bytes, image))
+    })
 }
 
 /// The text beside the characters of a [`Run`].
@@ -658,6 +859,18 @@ impl Ruby {
         }
     }
 
+    /// Returns the ruby with other bases, which `base_of` returns for the bytes of the run that each
+    /// part has.
+    pub(crate) fn with_bases(&self, base_of: impl Fn(Range<usize>) -> String) -> Option<Self> {
+        if self.parts.is_empty() {
+            return Some(self.clone());
+        }
+        let bases = self.parts.iter().map(|part| base_of(part.base_bytes()));
+        let bases: Vec<String> = bases.collect();
+        let parts = bases.iter().zip(&*self.parts);
+        Self::from_parts(parts.map(|(base, part)| (&**base, &self.text[part.bytes.clone()])))
+    }
+
     /// Returns the ruby of the characters in `range` of the run. The ruby of a part whose characters
     /// start before `end_of_others` belongs to others of them.
     pub(crate) fn within(&self, range: Range<usize>, end_of_others: usize) -> Option<Self> {
@@ -721,6 +934,16 @@ pub enum Emphasis {
     WhiteTriangle,
 }
 
+/// The side of the characters around it that a small character is at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ScriptPosition {
+    /// The upper side of horizontal lines, and the right side of vertical ones.
+    Superscript,
+    /// The lower side of horizontal lines, and the left side of vertical ones.
+    Subscript,
+}
+
 /// A line along the characters: at the right of vertical ones, and below horizontal ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -739,15 +962,17 @@ pub enum TextOrientation {
     Sideways,
 }
 
-/// An image between two paragraphs.
+/// An image between two paragraphs, or in the place of characters.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Image {
     /// The name by which the caller finds the image again.
     pub key: Arc<str>,
-    /// The size in layout units, or `None` while it is unknown.
+    /// The size in layout units, or `None` while it is unknown. In the place of characters, only the
+    /// ratio of the two lengths matters.
     pub size: Option<Size>,
-    /// What the image shows, for readers who do not see it.
+    /// What the image shows, for readers who do not see it. In the place of characters, `None` stands
+    /// for the characters.
     pub description: Option<Arc<str>>,
 }
 
@@ -817,13 +1042,53 @@ mod tests {
         assert_eq!(document.push(Image::new("image", None)), 1);
         assert_eq!(document.push(Block::PageBreak), 2);
         assert_eq!(document.blocks().len(), 3);
-        assert_eq!(
-            document.end(),
-            TextPosition {
-                block: 2,
-                offset: 0
-            }
+        assert_eq!(document.end(), TextPosition::new(2, 0));
+    }
+
+    #[test]
+    fn a_document_has_notes_beside_its_blocks() {
+        let mut document = Document::new();
+        assert_eq!(document.push_note("一の注"), 0);
+        assert_eq!(document.push_note(Paragraph::from("二の注")), 1);
+        let note = Note::from_iter([
+            Paragraph::from("三").into(),
+            Block::PageBreak,
+            Paragraph::from("の注").into(),
+        ]);
+        assert_eq!(document.push_note(note), 2);
+        assert!(document.blocks().is_empty());
+        assert_eq!(document.end(), TextPosition::default());
+        assert_eq!(document.block_at(TextPosition::default()), None);
+        let at = |note, block| document.block_at(TextPosition::in_note(note, block, 0));
+        assert_eq!(at(1, 0), Some(&Paragraph::from("二の注").into()));
+        assert_eq!(at(2, 1), Some(&Block::PageBreak));
+
+        document.push(Paragraph::from("一"));
+        let whole = PositionRange::new(document.end(), TextPosition::default());
+        assert_eq!(document.text(whole), "一");
+        let note = |block, offset| TextPosition::in_note(2, block, offset);
+        let range = PositionRange::new(note(0, 0), note(2, 3));
+        assert_eq!(document.text(range), "三\nの");
+        let first = PositionRange::new(
+            TextPosition::in_note(0, 0, 3),
+            TextPosition::in_note(0, usize::MAX, 0),
         );
+        assert_eq!(document.text(first), "の注");
+    }
+
+    #[test]
+    fn a_mark_is_beside_the_text() {
+        let paragraph = Paragraph::from("山")
+            .note_mark("1", 4)
+            .text("川")
+            .note_mark("", 0);
+        assert_eq!(paragraph.as_str(), "山川");
+        assert_eq!(paragraph.runs().len(), 1);
+        let marks = paragraph.note_marks().iter();
+        let marks: Vec<_> = marks
+            .map(|mark| (mark.offset, &*mark.text, mark.note))
+            .collect();
+        assert_eq!(marks, [(3, "1", 4), (6, "", 0)]);
     }
 
     #[test]
@@ -965,7 +1230,7 @@ mod tests {
             Block::from(Paragraph::from("三四")),
         ]);
         assert_eq!(document.text(whole(&document)), "一二\n\n三四");
-        let at = |block, offset| TextPosition { block, offset };
+        let at = TextPosition::new;
         for (from, to, expected) in [
             (at(0, 3), at(0, 6), "二"),
             (at(0, 3), at(4, 3), "二\n\n三"),

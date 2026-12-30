@@ -69,8 +69,7 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
         layout?.takeUnless { it.isBlank }?.run { VisibleText.of(this, linesOf(page), origin) }
 
     /** Returns the start of [page], or null when there is nothing to draw. */
-    private fun startOf(page: Int): TextPosition? =
-        layout?.takeUnless { it.isBlank }?.run { rangeOf(linesOf(page))?.start }
+    private fun startOf(page: Int): TextPosition? = layout?.takeUnless { it.isBlank }?.startOf(page)
 
     /** Returns [position] when it is on [page], and otherwise the start of the page. */
     private fun positionOn(page: Int, position: TextPosition): TextPosition =

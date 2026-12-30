@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::font::Font;
-use crate::layout::LayoutError;
+use crate::layout::{COUNT_LIMIT, LayoutError};
 use crate::options::validate_length;
 
 /// The fonts of a document. A [`Font`] can take its place where there is only one.
@@ -87,13 +87,24 @@ impl FontSet {
             .find_map(|(other, fonts)| (other == name).then_some(fonts))
     }
 
-    /// Returns an error when the scale of a Latin font is not a finite positive number.
-    pub(crate) fn validate(&self) -> Result<(), LayoutError> {
+    /// Returns an error when the scale of a Latin font is not a finite positive number, or makes the
+    /// characters larger than `font_size` and so large that a line of them can have no finite length.
+    pub(crate) fn validate(&self, font_size: f32) -> Result<(), LayoutError> {
+        // The most glyphs of a layout, each with the greatest advance that a font can have.
+        let ems = COUNT_LIMIT as f32 * f32::from(u16::MAX);
+        let is_too_large = |scale: f32| scale > 1.0 && !(scale * font_size * ems).is_finite();
         let named = self.named.iter().map(|(_, fonts)| fonts);
         std::iter::once(self)
             .chain(named)
             .filter_map(|fonts| fonts.latin_scale)
-            .try_for_each(|scale| validate_length("latin_scale", scale))
+            .try_for_each(|scale| {
+                let name = "latin_scale";
+                validate_length(name, scale)?;
+                if is_too_large(scale) {
+                    return Err(LayoutError::InvalidOption { name, value: scale });
+                }
+                Ok(())
+            })
     }
 
     /// Returns the names and their fonts in the order of [`Layout::fonts`](crate::Layout::fonts).

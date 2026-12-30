@@ -82,15 +82,14 @@ public class ReaderSelection {
         /** Saves the range of a [ReaderSelection] and the content that it is in. */
         public val Saver: Saver<ReaderSelection, Any> = listSaver(
             save = { selection ->
-                val ends = selection.range?.run { listOf(start.block, start.offset, end.block, end.offset) }
-                ends?.let { listOf<Any?>(selection.contentKey) + it }.orEmpty()
+                selection.range?.run { listOf(selection.contentKey, start.toSaved(), end.toSaved()) }.orEmpty()
             },
             restore = { saved ->
                 ReaderSelection().apply {
                     if (saved.isNotEmpty()) {
-                        val (startBlock, startOffset, endBlock, endOffset) = saved.drop(1).map { it as Int }
-                        contentKey = saved.first() as String?
-                        range = PositionRange(TextPosition(startBlock, startOffset), TextPosition(endBlock, endOffset))
+                        val (key, start, end) = saved
+                        contentKey = key as String?
+                        range = PositionRange(positionOf(start), positionOf(end))
                     }
                 }
             }
@@ -102,13 +101,13 @@ private fun PositionRange.within(document: Document) = PositionRange(document.ne
 
 /** Returns the word that [character] of a paragraph is in, or [character] when it is a space or a punctuation mark. */
 internal fun Document.wordOf(character: PositionRange): PositionRange {
-    val block = character.start.block
+    val start = character.start
     val words = BreakIterator.getWordInstance(ULocale.JAPANESE)
-    words.setText((blocks[block] as Block.Paragraph).text)
-    val end = words.following(character.start.offset)
+    words.setText((blockAt(start) as Block.Paragraph).text)
+    val end = words.following(start.offset)
     if (words.ruleStatus < BreakIterator.WORD_NONE_LIMIT) return character
     return PositionRange(
-        TextPosition(block, words.previous()),
-        TextPosition(block, maxOf(end, character.end.offset))
+        TextPosition(start.block, words.previous(), start.note),
+        TextPosition(start.block, maxOf(end, character.end.offset), start.note)
     )
 }

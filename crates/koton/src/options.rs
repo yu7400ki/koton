@@ -22,10 +22,19 @@ pub struct LayoutOptions {
     alignment: TextAlignment,
     line_adjustment: LineAdjustment,
     hanging_punctuation: bool,
+    note_placement: NotePlacement,
+    note_scale: f32,
+    note_indent: f32,
 }
 
 /// The default line height as a multiple of the font size.
 const LINE_HEIGHT_RATIO: f32 = 1.7;
+
+/// The default font size of the notes as a multiple of that of the body.
+const NOTE_SCALE: f32 = 0.8;
+
+/// The default indent of the notes as a multiple of the font size of the body.
+const NOTE_INDENT: f32 = 2.0;
 
 impl LayoutOptions {
     /// Makes options with a line height of 1.7 times `font_size`, and with lines that end at the
@@ -37,6 +46,9 @@ impl LayoutOptions {
             alignment: TextAlignment::default(),
             line_adjustment: LineAdjustment::default(),
             hanging_punctuation: true,
+            note_placement: NotePlacement::default(),
+            note_scale: NOTE_SCALE,
+            note_indent: NOTE_INDENT,
         }
     }
 
@@ -66,6 +78,26 @@ impl LayoutOptions {
         self
     }
 
+    /// Sets where the notes stand.
+    pub fn with_note_placement(mut self, placement: NotePlacement) -> Self {
+        self.note_placement = placement;
+        self
+    }
+
+    /// Sets the font size of the notes among the body as a multiple of that of the body. The default
+    /// is 0.8.
+    pub fn with_note_scale(mut self, scale: f32) -> Self {
+        self.note_scale = scale;
+        self
+    }
+
+    /// Sets the space before every line of the notes among the body as a multiple of the font size of
+    /// the body. The default is 2.
+    pub fn with_note_indent(mut self, indent: f32) -> Self {
+        self.note_indent = indent;
+        self
+    }
+
     /// Returns the length of one em.
     pub fn font_size(&self) -> f32 {
         self.font_size
@@ -90,6 +122,34 @@ impl LayoutOptions {
     /// Returns whether a comma or a full stop may stand beyond the end of a line.
     pub fn hanging_punctuation(&self) -> bool {
         self.hanging_punctuation
+    }
+
+    /// Returns where the notes stand.
+    pub fn note_placement(&self) -> NotePlacement {
+        self.note_placement
+    }
+
+    /// Returns the font size of the notes among the body as a multiple of that of the body.
+    pub fn note_scale(&self) -> f32 {
+        self.note_scale
+    }
+
+    /// Returns the space before every line of the notes among the body.
+    pub fn note_indent(&self) -> f32 {
+        self.note_indent
+    }
+
+    /// Returns an error when the font size or the indent of the notes is out of range.
+    pub(crate) fn validate_notes(&self) -> Result<(), LayoutError> {
+        validate_length("note_scale", self.note_scale)?;
+        if self.note_indent.is_finite() && self.note_indent >= 0.0 {
+            Ok(())
+        } else {
+            Err(LayoutError::InvalidOption {
+                name: "note_indent",
+                value: self.note_indent,
+            })
+        }
     }
 
     /// Returns where lines with `room` end in a paragraph with its own alignment `of_paragraph`.
@@ -117,6 +177,19 @@ impl LayoutOptions {
             0.0
         }
     }
+}
+
+/// Where the notes of a document stand.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum NotePlacement {
+    /// After the body.
+    #[default]
+    End,
+    /// After the paragraph with the first mark of the note. The notes without a mark are after the body.
+    AfterParagraph,
+    /// Nowhere in the layout. [`Layout::of_note`](crate::Layout::of_note) lays a note out alone.
+    Hidden,
 }
 
 /// Where the lines of a paragraph end.

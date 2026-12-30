@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
@@ -75,6 +77,7 @@ class ReaderAccessibilityTest : ReaderTest() {
             onCenterTap = { centerTaps += 1 },
             image = {
                 Box(Modifier.fillMaxSize()) {
+                    SideEffect { shownImages += it.key }
                     var isPressed by rememberSaveable { mutableStateOf(false) }
                     val press = {
                         imageClicks += 1
@@ -92,6 +95,9 @@ class ReaderAccessibilityTest : ReaderTest() {
 
     @Before
     fun turnOnTheScreenReader() = screenReader.turnOn()
+
+    /** The keys of the images that were composed. */
+    private val shownImages = mutableSetOf<String>()
 
     private val illustrated = buildDocument {
         paragraph {
@@ -664,5 +670,55 @@ class ReaderAccessibilityTest : ReaderTest() {
         assertEquals(0f, range().value(), 0f)
         assertFalse(scrollDown(forward = false))
         assertEquals(TextPosition.Start, state.position)
+    }
+
+    @Test
+    fun theParagraphsOfNotesAreReadAfterTheBody() {
+        document = buildDocument {
+            val first = note("初めの注。")
+            val second = note {
+                paragraph("次の注。")
+                heading(2, "注の見出し")
+            }
+            paragraph {
+                text("少年は灯台")
+                noteMark("一", first)
+                text("を見た。")
+            }
+            paragraph {
+                text("霧が晴れた。")
+                noteMark("二", second)
+            }
+        }
+        show()
+        for (mode in ReaderMode.entries) {
+            change { style = ReaderStyle(mode = mode) }
+            val text = listOf("少年は灯台を見た。", "霧が晴れた。", "初めの注。", "次の注。", "注の見出し")
+            assertEquals("$mode", text, screenReader.read().order.take(text.size))
+            composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertCountEquals(1)
+        }
+    }
+
+    @Test
+    fun imagesInTheTextAreReadAsTheirCharacters() {
+        hasControls = true
+        document = buildDocument {
+            paragraph {
+                text("船が")
+                image("舩", Block.Image("old", 10f, 10f, "異体字"))
+                text("と")
+                image("鴎", Block.Image("gull", 10f, 10f))
+                text("を見た。")
+            }
+        }
+        show()
+        for (mode in ReaderMode.entries) {
+            change { style = ReaderStyle(mode = mode) }
+            val order = screenReader.read().order
+            assertEquals("$mode", "船が舩と鴎を見た。", order.first())
+            assertTrue("$mode $order", order.none { "button of" in it || it == "異体字" })
+            assertEquals(setOf("old", "gull"), shownImages)
+            shownImages.clear()
+        }
     }
 }

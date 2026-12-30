@@ -12,15 +12,19 @@ mod line;
 mod line_break;
 mod line_format;
 mod measures;
+mod note_mark;
 mod orientation;
 mod outline;
 #[cfg(test)]
 mod random_text_tests;
 mod ruby;
 mod script;
+mod script_position;
 mod section;
 mod shape;
+mod sized_image;
 mod spacing;
+mod stand_in;
 mod style;
 #[cfg(test)]
 mod substitution_tests;

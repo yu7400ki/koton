@@ -25,16 +25,22 @@ class ReadingRecord {
     val bookmarks = mutableStateListOf<Bookmark>()
 
     companion object {
-        /** Saves the chapter, the number of positions, and three numbers for each position and bookmark. */
+        /** Saves the chapter, the number of positions, and four numbers for each position and bookmark. */
         val Saver: Saver<ReadingRecord, IntArray> =
             Saver(
                 save = { record ->
                     val places = record.positions.map { Bookmark(it.key, it.value) } + record.bookmarks
-                    val numbers = places.flatMap { listOf(it.chapter, it.position.block, it.position.offset) }
+                    val numbers =
+                        places.flatMap { (chapter, position) ->
+                            listOf(chapter, position.block, position.offset, position.note ?: -1)
+                        }
                     intArrayOf(record.chapter, record.positions.size) + numbers
                 },
                 restore = { saved ->
-                    val places = saved.drop(2).chunked(3) { Bookmark(it[0], TextPosition(it[1], it[2])) }
+                    val places =
+                        saved.drop(2).chunked(4) { (chapter, block, offset, note) ->
+                            Bookmark(chapter, TextPosition(block, offset, note.takeIf { it >= 0 }))
+                        }
                     ReadingRecord().apply {
                         chapter = saved[0]
                         places.take(saved[1]).associateTo(positions) { it.chapter to it.position }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use icu_properties::CodePointMapData;
 use icu_properties::props::VerticalOrientation;
 
-use super::character_class::{CharacterClass, is_invisible};
+use super::character_class::{CharacterClass, is_dash_character, is_invisible};
 use super::script::ShapingScript;
 use crate::font::Font;
 use crate::font_set::FontSet;
@@ -269,14 +269,14 @@ impl<'a> TextFonts<'a> {
             .find(|set| set.latin == Some(index))
             .map(|set| set.latin_scale);
         let is_western = is_western(class);
-        let scale =
-            if !is_western || (class == CharacterClass::WesternMark && font.is_full_width(first)) {
-                1.0
-            } else {
-                latin_scale
-                    .flatten()
-                    .unwrap_or_else(|| scale_of_capitals(font, &self.fonts[body]))
-            };
+        let is_symbol = class == CharacterClass::WesternMark && !is_dash_character(first);
+        let scale = if !is_western || (is_symbol && font.is_full_width(first)) {
+            1.0
+        } else {
+            latin_scale
+                .flatten()
+                .unwrap_or_else(|| scale_of_capitals(font, &self.fonts[body]))
+        };
         let is_on_baseline = is_western || class == CharacterClass::Symbol;
         DrawingFont {
             index,

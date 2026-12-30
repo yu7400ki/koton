@@ -21,8 +21,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.roundToIntRect
 import kotlin.math.ceil
 import me.yu7400ki.koton.Block
+import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.Koton
 import me.yu7400ki.koton.TextAlignment
+import me.yu7400ki.koton.TextPosition
 
 /**
  * Returns whether plain text stands in for a layout.
@@ -36,6 +38,13 @@ internal fun usesSubstitute(isPreview: Boolean, machine: String?, isAvailable: (
 /** Whether this process has nothing to lay text out with, but can show plain text. */
 internal val hasOnlySubstitute: Boolean by lazy {
     usesSubstitute(isPreview = false, System.getProperty("java.vm.name")) { Koton.isAvailable }
+}
+
+/** Returns the index of the block of the body with [position], or with the first mark of the note that it is in. */
+internal fun Document.blockInBody(position: TextPosition): Int {
+    val note = position.note ?: return position.block
+    val block = blocks.indexOfFirst { (it as? Block.Paragraph)?.noteMarks?.any { mark -> mark.note == note } == true }
+    return maxOf(block, 0)
 }
 
 /**

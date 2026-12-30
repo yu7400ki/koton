@@ -188,6 +188,13 @@ impl Places {
         }
     }
 
+    /// Leaves `count` more places empty after the last line, as far as its page has them.
+    pub(super) fn leave_empty(&mut self, count: usize) {
+        if self.has_content {
+            self.left_after = self.left_after.saturating_add(count);
+        }
+    }
+
     /// Places the `lines` of a paragraph, which have `metrics`, with the empty lines of `format` around
     /// them.
     pub(super) fn place_paragraph(
