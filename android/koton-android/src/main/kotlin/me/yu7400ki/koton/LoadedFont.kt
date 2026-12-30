@@ -29,7 +29,7 @@ class LoadedFont private constructor(
     @WorkerThread
     @Throws(KotonException::class)
     fun layOut(document: Document, options: LayoutOptions, frame: LayoutFrame): DocumentLayout =
-        layOut(document, null, options, frame)
+        layOut(document, FfiPart.Whole, null, options, frame)
 
     /**
      * Lays the note at [note] out alone in [frame], with the font size of [options] as the size of its text. A document
@@ -37,18 +37,40 @@ class LoadedFont private constructor(
      */
     @WorkerThread
     @Throws(KotonException::class)
-    fun layOutNote(document: Document, note: Int, options: LayoutOptions, frame: LayoutFrame): DocumentLayout =
-        layOut(document, note, options, frame)
+    fun layOutNote(document: Document, note: Int, options: LayoutOptions, frame: LayoutFrame): DocumentLayout {
+        val alone = PositionRange(TextPosition(0, 0, note), document.endOf(note))
+        // A negative index becomes one beyond all notes.
+        return layOut(document, FfiPart.Note(note.toUInt()), alone, options, frame)
+    }
 
-    /** Lays out [noteAlone], or the whole document with null. */
-    private fun layOut(document: Document, noteAlone: Int?, options: LayoutOptions, frame: LayoutFrame) =
-        callNative(this) {
-            // A negative index becomes one beyond all notes.
-            val part = noteAlone?.let { FfiPart.Note(it.toUInt()) } ?: FfiPart.Whole
-            val converted = ConvertedDocument(document)
-            val layout = FfiLayout(converted.native, part, native, options.toFfi(), frame.toFfi())
-            DocumentLayout(document, this, options, frame, noteAlone, layout, converted.images)
-        }
+    /**
+     * Lays the block that [position] is in out alone in [frame]. A position without a block gives a layout without lines.
+     */
+    @WorkerThread
+    @Throws(KotonException::class)
+    fun layOutBlock(
+        document: Document,
+        position: TextPosition,
+        options: LayoutOptions,
+        frame: LayoutFrame
+    ): DocumentLayout {
+        val start = document.resolve(position).run { TextPosition(block, 0, note) }
+        val alone = PositionRange(start, document.resolve(TextPosition(start.block, Int.MAX_VALUE, start.note)))
+        return layOut(document, FfiPart.Block(start.toFfi()), alone, options, frame)
+    }
+
+    /** Lays out [part], which has the text [alone] when it is not the whole document. */
+    private fun layOut(
+        document: Document,
+        part: FfiPart,
+        alone: PositionRange?,
+        options: LayoutOptions,
+        frame: LayoutFrame
+    ) = callNative(this) {
+        val converted = ConvertedDocument(document)
+        val layout = FfiLayout(converted.native, part, native, options.toFfi(), frame.toFfi())
+        DocumentLayout(document, this, options, frame, alone, layout, converted.images)
+    }
 
     companion object {
         @WorkerThread

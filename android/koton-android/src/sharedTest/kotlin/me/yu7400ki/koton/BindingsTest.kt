@@ -20,6 +20,7 @@ import me.yu7400ki.koton.ffi.FfiPart
 import me.yu7400ki.koton.ffi.FfiRun
 import me.yu7400ki.koton.ffi.FfiScriptPosition
 import me.yu7400ki.koton.ffi.FfiSubstitution
+import me.yu7400ki.koton.ffi.FfiTableRules
 import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiUnderline
 import me.yu7400ki.koton.ffi.FfiWritingMode
@@ -78,8 +79,38 @@ class BindingsTest {
         assertSameNames(FfiTextOrientation.entries, TextOrientation.entries, TextOrientation::toFfi)
         assertSameNames(FfiEmphasis.entries, Emphasis.entries, Emphasis::toFfi)
         assertSameNames(FfiUnderline.entries, Underline.entries, Underline::toFfi)
+        assertSameNames(FfiTableRules.entries, TableRules.entries, TableRules::toFfi)
         assertSameNames(FfiCaption.entries, Caption.entries, Caption::toFfi)
         assertSameNames(FontSubstitution.entries, FfiSubstitution.entries, FfiSubstitution::toPublic)
+    }
+
+    @Test
+    fun aTableCrossesWithItsValues() {
+        val document =
+            buildDocument {
+                table(
+                    headerColumns = 1,
+                    alignments = listOf(TextAlignment.End),
+                    scale = 0.5f,
+                    rules = TableRules.Grid,
+                    spansColumns = true,
+                ) {
+                    row("三", "四")
+                    headerRow("一", "二")
+                    row("五")
+                }
+            }
+
+        val table = (ConvertedDocument(document).native.blocks.single() as FfiBlock.Table).table
+
+        val textsOf = { rows: List<List<FfiParagraph>> -> rows.map { row -> row.map { cell -> cell.runs.joinToString("") { it.text } } } }
+        assertEquals(listOf(listOf("一", "二")), textsOf(table.headerRows))
+        assertEquals(listOf(listOf("三", "四"), listOf("五", "")), textsOf(table.rows))
+        assertEquals(1u, table.headerColumns)
+        assertEquals(listOf(FfiAlignment.END, FfiAlignment.START), table.alignments)
+        assertEquals(0.5f, table.scale)
+        assertEquals(FfiTableRules.GRID, table.rules)
+        assertTrue(table.spansColumns)
     }
 
     /** Asserts that [convert] turns [values] into [converted], which have the same names in another case. */

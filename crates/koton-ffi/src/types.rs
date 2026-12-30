@@ -6,8 +6,8 @@ use std::sync::Arc;
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Frame, GlyphOrientation, Image, LayoutError,
     LayoutOptions, LineAdjustment, Metrics, Note, NotePlacement, Paragraph, ParagraphFormat, Rect,
-    Role, ScriptPosition, Size, Substitution, TextAlignment, TextOrientation, Underline,
-    WritingMode,
+    Role, ScriptPosition, Size, Substitution, Table, TableRules, TextAlignment, TextOrientation,
+    Underline, WritingMode,
 };
 
 use crate::offsets::{Utf16Cursor, to_byte, to_u32};
@@ -79,7 +79,13 @@ pub enum FfiFrame {
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum FfiPart {
     Whole,
-    Note { index: u32 },
+    Note {
+        index: u32,
+    },
+    /// The block that the position is in.
+    Block {
+        position: FfiPosition,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
@@ -92,6 +98,7 @@ pub struct FfiDocument {
 pub enum FfiBlock {
     Paragraph { paragraph: FfiParagraph },
     Image { image: FfiImage },
+    Table { table: FfiTable },
     PageBreak,
 }
 
@@ -148,6 +155,25 @@ pub struct FfiImage {
     pub id: u32,
     pub width: Option<f32>,
     pub height: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTable {
+    pub header_rows: Vec<Vec<FfiParagraph>>,
+    pub rows: Vec<Vec<FfiParagraph>>,
+    pub header_columns: u32,
+    pub alignments: Vec<FfiAlignment>,
+    pub scale: f32,
+    pub rules: FfiTableRules,
+    pub spans_columns: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiTableRules {
+    Rows,
+    Header,
+    Grid,
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -253,9 +279,12 @@ pub struct FfiLists {
     pub missing: Vec<FfiMissingCharacter>,
 }
 
+/// `repeated_to` is `None` in a line that is not repeated. For others, it is the end of the line in its
+/// block in UTF-16 units.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiLine {
     pub start: FfiPosition,
+    pub repeated_to: Option<u32>,
     pub rect: FfiRect,
 }
 
@@ -276,6 +305,7 @@ pub enum FfiRole {
     Underline,
     NoteMark,
     NoteSeparator,
+    TableRule,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -300,7 +330,7 @@ pub struct FfiPlacedImage {
     pub rect: FfiRect,
 }
 
-/// `index` is the number of marks before it in its paragraph.
+/// `index` is the number of marks before it in its paragraph or cell.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiPlacedNoteMark {
     pub index: u32,
@@ -604,7 +634,48 @@ impl From<FfiBlock> for Block {
         match block {
             FfiBlock::Paragraph { paragraph } => Paragraph::from(paragraph).into(),
             FfiBlock::Image { image } => Image::from(image).into(),
+            FfiBlock::Table { table } => Table::from(table).into(),
             FfiBlock::PageBreak => Self::PageBreak,
+        }
+    }
+}
+
+impl From<FfiTable> for Table {
+    fn from(table: FfiTable) -> Self {
+        let FfiTable {
+            header_rows,
+            rows,
+            header_columns,
+            alignments,
+            scale,
+            rules,
+            spans_columns,
+        } = table;
+        let mut table = Self::new()
+            .with_header_columns(header_columns as usize)
+            .with_alignments(alignments.into_iter().map(TextAlignment::from))
+            .with_scale(scale)
+            .with_rules(rules.into());
+        if spans_columns {
+            table = table.with_column_span();
+        }
+        for row in header_rows {
+            table = table.header_row(row);
+        }
+        for row in rows {
+            table = table.row(row);
+        }
+        table
+    }
+}
+
+impl From<FfiTableRules> for TableRules {
+    fn from(rules: FfiTableRules) -> Self {
+        match rules {
+            FfiTableRules::Rows => Self::Rows,
+            FfiTableRules::Header => Self::Header,
+            FfiTableRules::Grid => Self::Grid,
+            FfiTableRules::None => Self::None,
         }
     }
 }
@@ -740,6 +811,7 @@ impl From<Role> for FfiRole {
             Role::Underline => Self::Underline,
             Role::NoteMark => Self::NoteMark,
             Role::NoteSeparator => Self::NoteSeparator,
+            Role::TableRule => Self::TableRule,
             _ => Self::Body,
         }
     }

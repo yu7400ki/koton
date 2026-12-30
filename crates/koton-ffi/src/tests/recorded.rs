@@ -28,6 +28,13 @@ const WIDE_FRAMES: [FrameSize; 3] = [
     ("continuous", 14, 0),
 ];
 
+/// Frames in which the columns of a table with several characters each do not fit beside each other.
+const TABLE_FRAMES: [FrameSize; 3] = [
+    ("vertical", 8, 5),
+    ("horizontal", 8, 5),
+    ("continuous", 8, 0),
+];
+
 fn document() -> Document {
     Document::from_iter([
         Paragraph::new()
@@ -187,6 +194,67 @@ fn document_with_cut_ins() -> Document {
     document
 }
 
+/// Returns a document with a table whose columns are in two parts with other lines in the column that names
+/// the rows, one whose rows go on for several pages, one with a row that is higher than a page, one without
+/// cells, and one in a note.
+fn document_with_tables() -> Document {
+    let underline = || Decoration::new().with_underline(Underline::Solid);
+    let in_text = |index| Decoration::new().with_image("川", image(index, 30.0, 20.0));
+    let mut name = Paragraph::from("山川𠮷山か\u{3099}川")
+        .note_mark("1", 0)
+        .text("山");
+    name = name
+        .decorated("川山", underline())
+        .decorated("川", in_text(0));
+    let marked = Paragraph::from("山")
+        .ruby("川𠮷", "かわ")
+        .note_mark("2", 1)
+        .emphasis("山川");
+    let end = ParagraphFormat::new().with_alignment(TextAlignment::End);
+    let divided = Table::new()
+        .header_row(["か", "山", "川", "山川"])
+        .row([
+            name,
+            marked,
+            Paragraph::from("山\r\n川\n"),
+            Paragraph::from("川山川").with_format(end),
+        ])
+        .row([Paragraph::new(), Paragraph::from("山\"")])
+        .with_header_columns(1)
+        .with_alignments([TextAlignment::Start, TextAlignment::Center])
+        .with_scale(1.0)
+        .with_rules(TableRules::Grid);
+    let mut long = Table::new().header_row(["𠮷", "か"]);
+    for count in 1..=4 {
+        long = long.row([&*"山".repeat(count), "川"]);
+    }
+    let high = Table::new()
+        .row([&*"山川".repeat(12), "か𠮷か𠮷か𠮷"])
+        .row(["川", "山"])
+        .with_rules(TableRules::Header);
+    let mut document = Document::from_iter([
+        Paragraph::from("山").with_caption(Caption::OfNext).into(),
+        divided.into(),
+        Paragraph::from("川𠮷。").into(),
+        long.into(),
+        high.with_scale(1.25).into(),
+        Table::new().into(),
+        Paragraph::from("山").into(),
+    ]);
+    document.push_note("山川".repeat(12).as_str());
+    let table = Table::new().row([
+        Paragraph::from("山")
+            .note_mark("3", 0)
+            .decorated("𠮷", underline()),
+        Paragraph::from("川").decorated("川", in_text(1)),
+    ]);
+    document.push_note(Note::from_iter([
+        Paragraph::from("山").into(),
+        table.with_rules(TableRules::None).into(),
+    ]));
+    document
+}
+
 fn frame((kind, characters, lines): FrameSize) -> Frame {
     match kind {
         "vertical" => Frame::grid(WritingMode::VerticalRl, characters, lines),
@@ -216,10 +284,7 @@ fn asked_positions(document: &Document) -> Vec<(FfiPosition, TextPosition)> {
     for note in columns(document) {
         let blocks = blocks_of(document, note);
         for (block, content) in blocks.iter().enumerate() {
-            let text = match content {
-                Block::Paragraph(paragraph) => paragraph.as_str(),
-                _ => "",
-            };
+            let text = text_of(content);
             let mut offsets = Vec::new();
             for (offset, character) in text.char_indices() {
                 offsets.extend(std::iter::repeat_n(offset, character.len_utf16()));
@@ -261,8 +326,9 @@ fn rect_text(rect: koton::Rect) -> String {
     format!("{left:?}, {top:?}, {right:?}, {bottom:?}")
 }
 
-/// Returns the values of `layout` as JSON, with one array of numbers for each question.
-fn layout_text(layout: &Layout) -> String {
+/// Returns the values of `layout` as JSON, with one array of numbers for each question. The rectangles are those of
+/// one of `share` ranges.
+fn layout_text(layout: &Layout, share: usize) -> String {
     let document = layout.document();
     let position_text = |position| text_of_position(in_utf16(document, position));
     let range_text = |range: PositionRange| {
@@ -326,7 +392,7 @@ fn layout_text(layout: &Layout) -> String {
         let ends = positions.iter().skip(index).step_by(7);
         ends.map(move |end| (start, end))
     });
-    let rects = pairs.map(|((start, from), (end, to))| {
+    let rects = pairs.step_by(share).map(|((start, from), (end, to))| {
         let rects = layout.rects(PositionRange::new(*from, *to));
         let rects: String = rects
             .into_iter()
@@ -375,6 +441,30 @@ fn ruby_text(ruby: &koton::Ruby) -> serde_json::Value {
 fn image_text(image: &Image) -> serde_json::Value {
     let size = image.size.expect("the image has a size");
     serde_json::json!([&*image.key, size.width, size.height])
+}
+
+fn table_text(table: &Table) -> String {
+    let rows = (0..table.row_count()).map(|row| {
+        let cells = (0..table.column_count()).filter_map(|column| table.cell(row, column));
+        let cells = cells.map(|cell| block_text(&Block::from(cell.paragraph.clone())));
+        format!("[{}]", cells.collect::<Vec<_>>().join(",\n"))
+    });
+    let rows: Vec<String> = rows.collect();
+    let alignments = table.alignments().iter();
+    let alignments: serde_json::Value = alignments
+        .map(|alignment| name_text(Some(alignment)))
+        .collect();
+    let values = serde_json::json!([
+        table.header_rows(),
+        table.header_columns(),
+        alignments,
+        table.scale(),
+        name_text(Some(table.rules())),
+    ]);
+    format!(
+        "{{ \"rows\": [{}], \"table\": {values} }}",
+        rows.join(",\n")
+    )
 }
 
 fn block_text(block: &Block) -> String {
@@ -463,6 +553,7 @@ fn block_text(block: &Block) -> String {
             )
         }
         Block::Image(image) => format!("{{ \"image\": {} }}", image_text(image)),
+        Block::Table(table) => table_text(table),
         _ => "{ \"pageBreak\": true }".to_owned(),
     }
 }
@@ -681,7 +772,7 @@ fn notes_text(font: &Font) -> String {
             "{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n\"placement\": \"{:?}\",\n\"note\": {},\n{},\n{}\n}}",
             layout.options().note_placement(),
             index_text(note),
-            layout_text(&layout),
+            layout_text(&layout, 1),
             glyphs_text(&layout)
         ));
     };
@@ -712,7 +803,7 @@ fn shapes_text(layout: &Layout) -> String {
     let shapes: Vec<String> = shapes
         .map(|shape| format!("[{}, {}]", shape.line, rect_text(shape.rect)))
         .collect();
-    assert!(!shapes.is_empty(), "the document has underlines");
+    assert!(!shapes.is_empty(), "the document has shapes");
     format!("\"shapes\": [\n{}\n]", shapes.join(",\n"))
 }
 
@@ -729,7 +820,7 @@ fn placed_text(
         let layout = Layout::new(document, font, &options, frame).expect("a layout");
         format!(
             "{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n\"placement\": \"{placement:?}\",\n{},\n{},\n{}\n}}",
-            layout_text(&layout),
+            layout_text(&layout, 1),
             shapes_text(&layout),
             glyphs_text(&layout)
         )
@@ -737,6 +828,40 @@ fn placed_text(
     format!(
         "{{\n{},\n\"layouts\": [\n{}\n]\n}}",
         document_text(document),
+        layouts.join(",\n")
+    )
+}
+
+/// Returns the document with tables, and the layouts of the whole of it and of single tables, as JSON.
+fn tables_text(font: &Font) -> String {
+    let document = document_with_tables();
+    let options = LayoutOptions::from(OPTIONS).with_note_placement(NotePlacement::PageEnd);
+    let mut layouts = Vec::new();
+    for (kind, characters, lines) in TABLE_FRAMES {
+        let frame = frame((kind, characters, lines));
+        let in_body = TextPosition::new(1, 4);
+        let in_note = TextPosition::in_note(1, 1, 0);
+        for block in [None, Some(in_body), Some(in_note)] {
+            let layout = match block {
+                Some(position) => Layout::of_block(&document, position, font, &options, frame),
+                None => Layout::new(&document, font, &options, frame),
+            };
+            let layout = layout.expect("a layout");
+            let repeated = layout.lines().filter(|line| line.is_repeated());
+            let repeated: Vec<usize> = repeated.map(|line| line.index()).collect();
+            let block = block.map(|position| text_of_position(in_utf16(&document, position)));
+            layouts.push(format!(
+                "{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n\"placement\": \"PageEnd\",\n\"block\": [{}],\n\"repeated\": {repeated:?},\n{},\n{},\n{}\n}}",
+                block.unwrap_or_default(),
+                layout_text(&layout, 11),
+                shapes_text(&layout),
+                glyphs_text(&layout)
+            ));
+        }
+    }
+    format!(
+        "{{\n{},\n\"layouts\": [\n{}\n]\n}}",
+        document_text(&document),
         layouts.join(",\n")
     )
 }
@@ -815,11 +940,11 @@ fn the_places_are_the_recorded_ones() {
     let layouts = FRAMES.map(|(kind, characters, lines)| {
         let frame = frame((kind, characters, lines));
         let layout = Layout::new(&document, &font, &OPTIONS.into(), frame).expect("a layout");
-        let layout = layout_text(&layout);
+        let layout = layout_text(&layout, 1);
         format!("{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n{layout}\n}}")
     });
     let text = format!(
-        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {},\n\"withWarichu\": {},\n\"withPageNotes\": {},\n\"withCutIns\": {}\n}}\n",
+        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {},\n\"withWarichu\": {},\n\"withPageNotes\": {},\n\"withCutIns\": {},\n\"withTables\": {}\n}}\n",
         document_text(&document),
         layouts.join(",\n"),
         settings_text(&font),
@@ -838,7 +963,8 @@ fn the_places_are_the_recorded_ones() {
             &font,
             WIDE_FRAMES,
             NotePlacement::PageEnd
-        )
+        ),
+        tables_text(&font)
     );
     if std::env::var_os("KOTON_RECORD").is_some() {
         std::fs::write(PATH, text).expect("the file is writable");

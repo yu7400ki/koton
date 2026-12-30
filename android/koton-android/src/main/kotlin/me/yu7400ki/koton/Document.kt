@@ -29,20 +29,35 @@ class Document(blocks: List<Block>, notes: List<Note> = emptyList()) {
      * Returns the text of [range] without ruby and the marks of notes. `\n` stands between two paragraphs. Blocks that
      * are images and page breaks have no text.
      */
-    fun text(range: PositionRange): String {
+    fun text(range: PositionRange): String =
+        joinText(range) { block, start, end -> block.text.orEmpty().substring(start, end) }
+
+    /**
+     * Returns the text of [range] in the form that spreadsheets paste. It is that of [text], and where the range has
+     * more than one cell of a table, a cell with `\t`, `\n`, `\r`, or `"` stands in `"`, with each `"` in it doubled.
+     */
+    fun textForCopy(range: PositionRange): String = joinText(range) { block, start, end ->
+        if (block is Block.Table) block.textForCopy(start, end) else block.text.orEmpty().substring(start, end)
+    }
+
+    /** Joins what [textOf] returns for the part of each block with a text in [range]. */
+    private fun joinText(range: PositionRange, textOf: (Block, start: Int, end: Int) -> String): String {
         // The positions that the ends stand for can have another order.
         val resolved = PositionRange(resolve(range.start), resolve(range.end))
         val start = resolved.start
         val end = resolved.end
         val blocks = blocksOf(start.note)
         return (start.block..end.block)
-            .mapNotNull { index -> (blocks.getOrNull(index) as? Block.Paragraph)?.let { index to it.text } }
-            .joinToString("\n") { (index, text) ->
-                text.substring(
-                    if (index == start.block) start.offset else 0,
-                    if (index == end.block) end.offset else text.length
-                )
-            }
+            .mapNotNull { index ->
+                val block = blocks.getOrNull(index)
+                block?.text?.let { text ->
+                    textOf(
+                        block,
+                        if (index == start.block) start.offset else 0,
+                        if (index == end.block) end.offset else text.length
+                    )
+                }
+            }.joinToString("\n")
     }
 
     /** Returns the document with [width] and [height] as the size of each image named [key]. */
@@ -73,8 +88,25 @@ class Document(blocks: List<Block>, notes: List<Note> = emptyList()) {
             return end
         }
         val block = blocksOf(note).getOrNull(position.block) ?: return endOf(note)
-        val offset = if (block is Block.Paragraph) block.startOfCharacterAt(position.offset) else 0
+        val offset =
+            when (block) {
+                is Block.Paragraph -> block.startOfCharacterAt(position.offset)
+
+                is Block.Table ->
+                    block.cellAt(position.offset)?.run {
+                        start + paragraph.startOfCharacterAt(position.offset - start)
+                    } ?: 0
+
+                else -> 0
+            }
         return TextPosition(position.block, offset, note)
+    }
+
+    /** Returns the paragraph or the cell of a table that [position] is in, or null in other blocks. */
+    internal fun paragraphAt(position: TextPosition): Block.Paragraph? = when (val block = blockAt(position)) {
+        is Block.Paragraph -> block
+        is Block.Table -> block.cellAt(position.offset)?.paragraph
+        else -> null
     }
 
     override fun equals(other: Any?): Boolean = other is Document && other.blocks == blocks && other.notes == notes
@@ -106,22 +138,33 @@ class Note(blocks: List<Block>) {
     override fun hashCode(): Int = blocks.hashCode()
 }
 
-private val Block.text: String get() = (this as? Block.Paragraph)?.text.orEmpty()
+/** The text of the block, or null for a block that cannot have any. */
+private val Block.text: String?
+    get() =
+        when (this) {
+            is Block.Paragraph -> text
+            is Block.Table -> text
+            else -> null
+        }
 
 /** Returns the block with what [change] returns for each image in it, or that is the block. */
-private fun Block.withImages(change: (Block.Image) -> Block.Image): Block = when {
-    this is Block.Image -> change(this)
-
-    this is Block.Paragraph && runs.any { it.images.isNotEmpty() } -> {
-        val runs =
-            runs.map { run ->
-                val images = run.images.mapValues { change(it.value) }
-                TextRun(run.start, run.end, run.decoration.copy(images = images))
-            }
-        Block.Paragraph(text, runs, noteMarks, givenHeading, caption, format)
-    }
-
+private fun Block.withImages(change: (Block.Image) -> Block.Image): Block = when (this) {
+    is Block.Image -> change(this)
+    is Block.Paragraph -> withImages(change)
+    is Block.Table -> withParagraphs { it.withImages(change) }
     else -> this
+}
+
+private fun Block.Paragraph.withImages(change: (Block.Image) -> Block.Image): Block.Paragraph {
+    if (runs.all { it.images.isEmpty() }) {
+        return this
+    }
+    val runs =
+        runs.map { run ->
+            val images = run.images.mapValues { change(it.value) }
+            TextRun(run.start, run.end, run.decoration.copy(images = images))
+        }
+    return Block.Paragraph(text, runs, noteMarks, givenHeading, caption, format)
 }
 
 /** Returns whether [offset] is in a surrogate pair or between a carriage return and its line feed. */
@@ -161,6 +204,8 @@ private class ContentDigest {
             is Block.Paragraph -> addAll("paragraph", *value.values.toTypedArray())
 
             is Block.Image -> addAll("image", value.key, value.description)
+
+            is Block.Table -> addAll("table", *value.values.toTypedArray())
 
             is Block.PageBreak -> add("pageBreak")
 
@@ -232,7 +277,7 @@ abstract class BlocksBuilder internal constructor() {
         }
     )
 
-    /** Appends the caption of the image at [target]. Without one there, it is set like a paragraph. */
+    /** Appends the caption of the image or the table at [target]. Without one there, it is set like a paragraph. */
     fun caption(target: Caption, text: String, format: ParagraphFormat = ParagraphFormat.Default): Int =
         caption(target, format) { text(text) }
 
@@ -249,6 +294,25 @@ abstract class BlocksBuilder internal constructor() {
      */
     fun image(key: String, width: Float? = null, height: Float? = null, description: String? = null): Int =
         append(Block.Image(key, width, height, description))
+
+    /**
+     * Appends a table.
+     *
+     * @param headerColumns the number of columns at the start that name the rows. When the columns do not fit beside
+     * each other, those that name the rows stand again before the ones that follow below.
+     * @param alignments where the lines end in the cells of each column, from the first one. The others are
+     * [TextAlignment.Start]. The format of the cell comes first.
+     * @param scale the font size as a multiple of that of the body.
+     * @param spansColumns whether the table stands across all columns of the page.
+     */
+    fun table(
+        headerColumns: Int = 0,
+        alignments: List<TextAlignment> = emptyList(),
+        scale: Float = 0.8f,
+        rules: TableRules = TableRules.Rows,
+        spansColumns: Boolean = false,
+        build: TableBuilder.() -> Unit
+    ): Int = append(TableBuilder().apply(build).build(headerColumns, alignments, scale, rules, spansColumns))
 
     /** Ends the page that has a line or an image. The next block starts a page. */
     fun pageBreak(): Int = append(Block.PageBreak())
@@ -275,6 +339,63 @@ class DocumentBuilder internal constructor() : BlocksBuilder() {
 }
 
 private class NoteBuilder : BlocksBuilder()
+
+/** A row with fewer cells than another one has empty cells at its end. */
+@DocumentDsl
+class TableBuilder internal constructor() {
+    private val headerRows = mutableListOf<List<Block.Paragraph>>()
+    private val rows = mutableListOf<List<Block.Paragraph>>()
+
+    /** Appends a row after the other ones. A `\n` in a cell ends the line there. */
+    fun row(vararg cells: String) = row { cells.forEach { cell(it) } }
+
+    fun row(build: RowBuilder.() -> Unit) {
+        rows += RowBuilder().apply(build).cells
+    }
+
+    /**
+     * Appends a row to those that name the columns, which stand before the others and again at the start of each page of
+     * the table.
+     */
+    fun headerRow(vararg cells: String) = headerRow { cells.forEach { cell(it) } }
+
+    fun headerRow(build: RowBuilder.() -> Unit) {
+        headerRows += RowBuilder().apply(build).cells
+    }
+
+    internal fun build(
+        headerColumns: Int,
+        alignments: List<TextAlignment>,
+        scale: Float,
+        rules: TableRules,
+        spansColumns: Boolean
+    ): Block.Table {
+        val rows = headerRows + rows
+        val columnCount = rows.maxOfOrNull { it.size } ?: 0
+        return Block.Table(
+            paragraphs = rows.flatMap { row -> List(columnCount) { row.getOrElse(it) { Block.Paragraph.Empty } } },
+            rowCount = rows.size,
+            columnCount = columnCount,
+            headerRows = headerRows.size,
+            headerColumns = headerColumns.coerceAtMost(columnCount),
+            alignments = List(columnCount) { alignments.getOrElse(it) { TextAlignment.Start } },
+            scale = scale,
+            rules = rules,
+            spansColumns = spansColumns
+        )
+    }
+}
+
+@DocumentDsl
+class RowBuilder internal constructor() {
+    internal val cells = mutableListOf<Block.Paragraph>()
+
+    fun cell(text: String, format: ParagraphFormat = ParagraphFormat.Default) = cell(format) { text(text) }
+
+    fun cell(format: ParagraphFormat = ParagraphFormat.Default, build: ParagraphBuilder.() -> Unit) {
+        cells += ParagraphBuilder().apply(build).build(format)
+    }
+}
 
 /**
  * A `\r\n`, `\n`, or `\r` in the text ends the line there. A surrogate pair in two calls is one character with the
@@ -494,7 +615,7 @@ class ParagraphFormat(
 }
 
 abstract class Block internal constructor() {
-    /** Text that starts on a line of its own. */
+    /** Text that starts on a line of its own, or that is in a cell of a table. */
     class Paragraph internal constructor(
         /** The text without ruby and the marks of notes. */
         val text: String,
@@ -533,6 +654,10 @@ abstract class Block internal constructor() {
         override fun equals(other: Any?): Boolean = other is Paragraph && other.values == values
 
         override fun hashCode(): Int = values.hashCode()
+
+        internal companion object {
+            val Empty = Paragraph("", emptyList(), emptyList(), null, null, ParagraphFormat.Default)
+        }
     }
 
     /**
@@ -558,11 +683,137 @@ abstract class Block internal constructor() {
         override fun hashCode(): Int = values.hashCode()
     }
 
+    /** Text in rows and columns. */
+    class Table internal constructor(
+        /** Those of the cells of the rows one after another. All rows have [columnCount] cells. */
+        private val paragraphs: List<Paragraph>,
+        /** The number of rows, with those that name the columns. */
+        val rowCount: Int,
+        val columnCount: Int,
+        /** The number of rows at the start that name the columns. */
+        val headerRows: Int,
+        /** The number of columns at the start that name the rows. */
+        val headerColumns: Int,
+        /** Where the lines end in the cells of each column. */
+        val alignments: List<TextAlignment>,
+        val scale: Float,
+        val rules: TableRules,
+        val spansColumns: Boolean
+    ) : Block() {
+        /** The start of each cell in [text]. */
+        private val starts = IntArray(paragraphs.size)
+
+        /**
+         * The text of the cells from the first row to the last one, with `\t` between two cells of a row and `\n`
+         * between two rows.
+         */
+        val text: String =
+            buildString {
+                paragraphs.forEachIndexed { index, paragraph ->
+                    if (index > 0) {
+                        append(if (index % columnCount == 0) '\n' else '\t')
+                    }
+                    starts[index] = length
+                    append(paragraph.text)
+                }
+            }
+
+        internal val values
+            get() =
+                listOf(
+                    paragraphs,
+                    rowCount,
+                    columnCount,
+                    headerRows,
+                    headerColumns,
+                    alignments,
+                    scale,
+                    rules,
+                    spansColumns
+                )
+
+        /** Returns the cell, or null outside the table. */
+        fun cell(row: Int, column: Int): TableCell? =
+            if (row in 0 until rowCount && column in 0 until columnCount) cellOf(row * columnCount + column) else null
+
+        /**
+         * Returns the cell with the character at [offset] in [text], or with the end before it. Returns null without
+         * cells.
+         */
+        fun cellAt(offset: Int): TableCell? {
+            val index = starts.binarySearch(offset.coerceAtLeast(0))
+            return if (starts.isEmpty()) null else cellOf(if (index < 0) -index - 2 else index)
+        }
+
+        private fun cellOf(index: Int): TableCell {
+            val paragraph = paragraphs[index]
+            val start = starts[index]
+            return TableCell(index / columnCount, index % columnCount, start, start + paragraph.text.length, paragraph)
+        }
+
+        /** Returns the table with what [change] returns for each cell. */
+        internal fun withParagraphs(change: (Paragraph) -> Paragraph): Table = Table(
+            paragraphs.map(change),
+            rowCount,
+            columnCount,
+            headerRows,
+            headerColumns,
+            alignments,
+            scale,
+            rules,
+            spansColumns
+        )
+
+        /** Returns the part of [text] in the form of [Document.textForCopy]. */
+        internal fun textForCopy(start: Int, end: Int): String {
+            val cells = starts.indices.map(::cellOf).filter { it.start <= end && start <= it.end }
+            if (cells.size < 2) {
+                return text.substring(start, end)
+            }
+            return buildString {
+                for ((index, cell) in cells.withIndex()) {
+                    if (index > 0) {
+                        // The separator before the cell.
+                        append(text[cell.start - 1])
+                    }
+                    val part = text.substring(maxOf(cell.start, start), minOf(cell.end, end))
+                    append(if (part.any { it in "\t\n\r\"" }) "\"${part.replace("\"", "\"\"")}\"" else part)
+                }
+            }
+        }
+
+        override fun equals(other: Any?): Boolean = other is Table && other.values == values
+
+        override fun hashCode(): Int = values.hashCode()
+    }
+
     class PageBreak internal constructor() : Block() {
         override fun equals(other: Any?): Boolean = other is PageBreak
 
         override fun hashCode(): Int = 0
     }
+}
+
+/** A cell of a table, from [start] to [end] in UTF-16 units of [Block.Table.text]. */
+class TableCell internal constructor(
+    val row: Int,
+    val column: Int,
+    val start: Int,
+    val end: Int,
+    val paragraph: Block.Paragraph
+)
+
+/** The rules of a table. */
+enum class TableRules {
+    /** Before the first row, between two rows, and after the last row. */
+    Rows,
+
+    /** Before the first row, after the rows that name the columns, and after the last row. */
+    Header,
+
+    /** Around every cell. */
+    Grid,
+    None
 }
 
 /** A mark in a paragraph that refers to a note. */
@@ -595,7 +846,7 @@ class Heading internal constructor(
     override fun hashCode(): Int = values.hashCode()
 }
 
-/** The image that a paragraph is the caption of. The two share a page when they fit. */
+/** The image or the table that a paragraph is the caption of. The two share a page when they fit. */
 enum class Caption {
     /** The block before the paragraph. Only other captions of it may stand between the two. */
     OfPrevious,

@@ -28,6 +28,22 @@ public final class me/yu7400ki/koton/Block$Paragraph : me/yu7400ki/koton/Block {
 	public fun hashCode ()I
 }
 
+public final class me/yu7400ki/koton/Block$Table : me/yu7400ki/koton/Block {
+	public final fun cell (II)Lme/yu7400ki/koton/TableCell;
+	public final fun cellAt (I)Lme/yu7400ki/koton/TableCell;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlignments ()Ljava/util/List;
+	public final fun getColumnCount ()I
+	public final fun getHeaderColumns ()I
+	public final fun getHeaderRows ()I
+	public final fun getRowCount ()I
+	public final fun getRules ()Lme/yu7400ki/koton/TableRules;
+	public final fun getScale ()F
+	public final fun getSpansColumns ()Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+}
+
 public abstract class me/yu7400ki/koton/BlocksBuilder {
 	public final fun caption (Lme/yu7400ki/koton/Caption;Ljava/lang/String;Lme/yu7400ki/koton/ParagraphFormat;)I
 	public final fun caption (Lme/yu7400ki/koton/Caption;Lme/yu7400ki/koton/ParagraphFormat;Lkotlin/jvm/functions/Function1;)I
@@ -44,6 +60,8 @@ public abstract class me/yu7400ki/koton/BlocksBuilder {
 	public final fun paragraph (Lme/yu7400ki/koton/ParagraphFormat;Lkotlin/jvm/functions/Function1;)I
 	public static synthetic fun paragraph$default (Lme/yu7400ki/koton/BlocksBuilder;Ljava/lang/String;Lme/yu7400ki/koton/ParagraphFormat;ILjava/lang/Object;)I
 	public static synthetic fun paragraph$default (Lme/yu7400ki/koton/BlocksBuilder;Lme/yu7400ki/koton/ParagraphFormat;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)I
+	public final fun table (ILjava/util/List;FLme/yu7400ki/koton/TableRules;ZLkotlin/jvm/functions/Function1;)I
+	public static synthetic fun table$default (Lme/yu7400ki/koton/BlocksBuilder;ILjava/util/List;FLme/yu7400ki/koton/TableRules;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)I
 }
 
 public final class me/yu7400ki/koton/Caption : java/lang/Enum {
@@ -66,6 +84,7 @@ public final class me/yu7400ki/koton/Document {
 	public final fun getNotes ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun text (Lme/yu7400ki/koton/PositionRange;)Ljava/lang/String;
+	public final fun textForCopy (Lme/yu7400ki/koton/PositionRange;)Ljava/lang/String;
 	public final fun withImageSize (Ljava/lang/String;FF)Lme/yu7400ki/koton/Document;
 }
 
@@ -249,6 +268,7 @@ public final class me/yu7400ki/koton/LayoutLine {
 	public final fun getPage ()I
 	public final fun getRange ()Lme/yu7400ki/koton/PositionRange;
 	public final fun getRect ()Landroid/graphics/RectF;
+	public final fun isRepeated ()Z
 }
 
 public final class me/yu7400ki/koton/LayoutMetrics {
@@ -293,6 +313,7 @@ public final class me/yu7400ki/koton/LoadedFont {
 	public synthetic fun <init> (Ljava/util/List;Lme/yu7400ki/koton/ffi/FfiFonts;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFaces ()Ljava/util/List;
 	public final fun layOut (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/LayoutOptions;Lme/yu7400ki/koton/LayoutFrame;)Lme/yu7400ki/koton/DocumentLayout;
+	public final fun layOutBlock (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/TextPosition;Lme/yu7400ki/koton/LayoutOptions;Lme/yu7400ki/koton/LayoutFrame;)Lme/yu7400ki/koton/DocumentLayout;
 	public final fun layOutNote (Lme/yu7400ki/koton/Document;ILme/yu7400ki/koton/LayoutOptions;Lme/yu7400ki/koton/LayoutFrame;)Lme/yu7400ki/koton/DocumentLayout;
 	public final fun metrics (Lme/yu7400ki/koton/LayoutOptions;)Lme/yu7400ki/koton/LayoutMetrics;
 }
@@ -399,6 +420,13 @@ public final class me/yu7400ki/koton/PositionRange {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class me/yu7400ki/koton/RowBuilder {
+	public final fun cell (Ljava/lang/String;Lme/yu7400ki/koton/ParagraphFormat;)V
+	public final fun cell (Lme/yu7400ki/koton/ParagraphFormat;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun cell$default (Lme/yu7400ki/koton/RowBuilder;Ljava/lang/String;Lme/yu7400ki/koton/ParagraphFormat;ILjava/lang/Object;)V
+	public static synthetic fun cell$default (Lme/yu7400ki/koton/RowBuilder;Lme/yu7400ki/koton/ParagraphFormat;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+}
+
 public final class me/yu7400ki/koton/Ruby {
 	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
@@ -422,6 +450,31 @@ public final class me/yu7400ki/koton/ScriptPosition : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/ScriptPosition;
 	public static fun values ()[Lme/yu7400ki/koton/ScriptPosition;
+}
+
+public final class me/yu7400ki/koton/TableBuilder {
+	public final fun headerRow (Lkotlin/jvm/functions/Function1;)V
+	public final fun headerRow ([Ljava/lang/String;)V
+	public final fun row (Lkotlin/jvm/functions/Function1;)V
+	public final fun row ([Ljava/lang/String;)V
+}
+
+public final class me/yu7400ki/koton/TableCell {
+	public final fun getColumn ()I
+	public final fun getEnd ()I
+	public final fun getParagraph ()Lme/yu7400ki/koton/Block$Paragraph;
+	public final fun getRow ()I
+	public final fun getStart ()I
+}
+
+public final class me/yu7400ki/koton/TableRules : java/lang/Enum {
+	public static final field Grid Lme/yu7400ki/koton/TableRules;
+	public static final field Header Lme/yu7400ki/koton/TableRules;
+	public static final field None Lme/yu7400ki/koton/TableRules;
+	public static final field Rows Lme/yu7400ki/koton/TableRules;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/TableRules;
+	public static fun values ()[Lme/yu7400ki/koton/TableRules;
 }
 
 public final class me/yu7400ki/koton/TextAlignment : java/lang/Enum {

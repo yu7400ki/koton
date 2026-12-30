@@ -257,6 +257,26 @@ class LoadedFontTest {
                 noteMark("2", -1)
             }
         }
+        for (scale in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            position(1, 0) { table(scale = scale) { row("山") } }
+        }
+        position(1, 0) { table(headerColumns = -1) { row("山") } }
+        for (append in listOf<RowBuilder.() -> Unit>(
+            { cell { decorated(scale = 0f) { text("山") } } },
+            { cell("山", ParagraphFormat(indent = -1f)) },
+            { cell("山", ParagraphFormat(linesBefore = -1)) },
+            { cell { noteMark("1", -1) } },
+        )) {
+            position(1, 6) {
+                table {
+                    row {
+                        cell("𠮷")
+                        append()
+                    }
+                    headerRow("山")
+                }
+            }
+        }
         loadTestFont().layOut(buildDocument { heading(255, "山") }, options, frame)
         assertNull(assertFails(Reason.InvalidOption) { loadTestFont().metrics(LayoutOptions(0f)) }.position)
     }
@@ -308,6 +328,69 @@ class LoadedFontTest {
             assertNull(layout.lineOf(TextPosition(0, 0, 0)))
         }
         assertEquals(1, loadTestFont().layOutNote(document, 0, options, frame).lines.size)
+    }
+
+    @Test
+    fun aBlockAloneHasTheSizeOfItsPart() {
+        val document =
+            buildDocument {
+                paragraph("山川")
+                pageBreak()
+                table(scale = 1f) { row("山") }
+                note { paragraph("川") }
+                note {}
+            }
+        val font = loadTestFont()
+        for ((position, block) in listOf(
+            TextPosition.Start to TextPosition.Start,
+            TextPosition(0, 1) to TextPosition.Start,
+            TextPosition(2, 0) to TextPosition(2, 0),
+            TextPosition(9, 0) to TextPosition(2, 0),
+            TextPosition(-1, 0) to TextPosition(2, 0),
+            TextPosition(0, 0, note = 0) to TextPosition(0, 0, note = 0),
+        )) {
+            val layout = font.layOutBlock(document, position, options, frame)
+            assertEquals("$position", block, layout.lines.single().range.start)
+            assertEquals("$position", options.fontSize, layout.drawing.runs.single().size)
+        }
+        for ((document, position) in listOf(
+            document to TextPosition(1, 0),
+            document to TextPosition(0, 0, note = 1),
+            Document(emptyList()) to TextPosition.Start,
+        )) {
+            val layout = font.layOutBlock(document, position, options, frame)
+            assertTrue(layout.isBlank)
+            assertEquals(0, layout.pageCount)
+            assertNull(layout.lineOf(position))
+            assertNull(layout.rangeOf(0..0))
+        }
+        val exception =
+            assertFails(Reason.InvalidDocument) {
+                val invalid =
+                    buildDocument {
+                        paragraph("山")
+                        paragraph("山", ParagraphFormat(indent = -1f))
+                    }
+                font.layOutBlock(invalid, TextPosition.Start, options, frame)
+            }
+        assertEquals(TextPosition(1, 0), exception.position)
+    }
+
+    @Test
+    fun aHiddenNoteWithoutAMarkIsAtTheLastLine() {
+        val document =
+            buildDocument {
+                note("山")
+                table {
+                    headerRow("山")
+                    repeat(30) { row("川") }
+                }
+            }
+        val options = LayoutOptions(20f, notePlacement = NotePlacement.Hidden)
+        val layout = loadTestFont().layOut(document, options, LayoutFrame.grid(WritingMode.VerticalRl, 10, 10))
+
+        assertTrue(layout.lines.any { it.isRepeated })
+        assertEquals(layout.lines.lastIndex, layout.lineOf(TextPosition(0, 0, note = 0)))
     }
 
     @Test

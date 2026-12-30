@@ -4,8 +4,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use koton::{
     Block, Caption, Decoration, Emphasis, Frame, Image, LayoutOptions, Note, NotePlacement,
-    Paragraph, ParagraphFormat, Role, ScriptPosition, Size, TextAlignment, TextOrientation,
-    TextPosition, Underline, WritingMode,
+    Paragraph, ParagraphFormat, Role, ScriptPosition, Size, Table, TableRules, TextAlignment,
+    TextOrientation, TextPosition, Underline, WritingMode,
 };
 
 use super::*;
@@ -288,6 +288,41 @@ fn documents() -> (FfiDocument, Document) {
                 run("。", None, None),
             ])
         }),
+        FfiBlock::Table {
+            table: FfiTable {
+                header_rows: vec![cells(&["名𠮷", "数"])],
+                rows: vec![
+                    vec![
+                        FfiParagraph {
+                            note_marks: vec![note_mark(2, "1", 0), note_mark(2, "2", 1)],
+                            ..paragraph(vec![run("𠮷野川山", None, None)])
+                        },
+                        paragraph(vec![run("山川り。".repeat(9).as_str(), None, None)]),
+                        FfiParagraph {
+                            format: FfiParagraphFormat {
+                                indent: 0.5,
+                                ..FORMAT
+                            },
+                            ..paragraph(vec![
+                                run("山\n", None, None),
+                                FfiRun {
+                                    images: vec![replacement("川", 4)],
+                                    ..run("川𠮷", Some("かわ"), None)
+                                },
+                            ])
+                        },
+                    ],
+                    cells(&["", "𠮷"]),
+                    Vec::new(),
+                    cells(&["𠮷\n野", "12"]),
+                ],
+                header_columns: 1,
+                alignments: vec![FfiAlignment::Center, FfiAlignment::End],
+                scale: 0.75,
+                rules: FfiTableRules::Grid,
+                spans_columns: true,
+            },
+        },
     ];
     let notes = vec![
         vec![
@@ -305,6 +340,17 @@ fn documents() -> (FfiDocument, Document) {
             },
             run("O𠮷。", None, None),
         ]))],
+        vec![FfiBlock::Table {
+            table: FfiTable {
+                header_rows: Vec::new(),
+                rows: vec![cells(&["𠮷", "川"])],
+                header_columns: 0,
+                alignments: Vec::new(),
+                scale: 1.0,
+                rules: FfiTableRules::None,
+                spans_columns: false,
+            },
+        }],
         Vec::new(),
     ];
     let both = Decoration::new()
@@ -390,6 +436,32 @@ fn documents() -> (FfiDocument, Document) {
             )
             .text("。")
             .into(),
+        Table::new()
+            .header_row(["名𠮷", "数"])
+            .row([
+                Paragraph::from("𠮷")
+                    .note_mark("1", 0)
+                    .note_mark("2", 1)
+                    .text("野川山"),
+                Paragraph::from("山川り。".repeat(9).as_str()),
+                Paragraph::from("山\n")
+                    .decorated(
+                        "川𠮷",
+                        Decoration::new()
+                            .with_ruby("かわ")
+                            .with_image("川", image("4")),
+                    )
+                    .with_format(ParagraphFormat::new().with_indent(0.5)),
+            ])
+            .row(["", "𠮷", ""])
+            .row(["", "", ""])
+            .row(["𠮷\n野", "12", ""])
+            .with_header_columns(1)
+            .with_alignments([TextAlignment::Center, TextAlignment::End])
+            .with_scale(0.75)
+            .with_rules(TableRules::Grid)
+            .with_column_span()
+            .into(),
     ]);
     let paragraph = Paragraph::from("𠮷野").note_mark("2", 1).text("の星𠮷");
     document.push_note(Note::from_iter([
@@ -397,11 +469,22 @@ fn documents() -> (FfiDocument, Document) {
         Image::new("3", size(40.0, 20.0)).into(),
     ]));
     document.push_note(Paragraph::from("H").subscript("2").text("O𠮷。"));
+    let table = Table::new().row(["𠮷", "川"]).with_scale(1.0);
+    document.push_note(Note::from_iter([table.with_rules(TableRules::None).into()]));
     document.push_note(Note::default());
     (FfiDocument { blocks, notes }, document)
 }
 
-/// Returns the layouts of the document and of its notes in each frame, with those of `koton`.
+/// Returns a cell with each of `texts`.
+fn cells(texts: &[&str]) -> Vec<FfiParagraph> {
+    let cells = texts.iter();
+    cells
+        .map(|text| paragraph(vec![run(text, None, None)]))
+        .collect()
+}
+
+/// Returns the layouts of the document, of its notes, and of single blocks in each frame, with those of
+/// `koton`.
 fn layouts(data: &[u8]) -> Vec<(Arc<FfiLayout>, Layout)> {
     let (fonts, of_koton) = font_sets(data);
     let placements = [
@@ -412,7 +495,16 @@ fn layouts(data: &[u8]) -> Vec<(Arc<FfiLayout>, Layout)> {
     ];
     let whole = placements.map(|placement| (FfiPart::Whole, placement));
     let notes = [0, 1].map(|index| (FfiPart::Note { index }, FfiNotePlacement::End));
-    let parts = whole.into_iter().chain(notes);
+    let block = |note, block, offset| FfiPart::Block {
+        position: FfiPosition {
+            note,
+            block,
+            offset,
+        },
+    };
+    let blocks = [block(None, 13, 9), block(Some(2), 0, 0), block(None, 0, 3)];
+    let blocks = blocks.map(|part| (part, FfiNotePlacement::End));
+    let parts = whole.into_iter().chain(notes).chain(blocks);
     let layouts = parts.flat_map(|(part, note_placement)| {
         let options = FfiOptions {
             note_placement,
@@ -430,6 +522,13 @@ fn layouts(data: &[u8]) -> Vec<(Arc<FfiLayout>, Layout)> {
                 FfiPart::Note { index } => Layout::of_note(
                     &document,
                     index as usize,
+                    of_koton,
+                    &options_of_koton,
+                    frame_of_koton,
+                ),
+                FfiPart::Block { position } => Layout::of_block(
+                    &document,
+                    from_utf16(&document, position),
                     of_koton,
                     &options_of_koton,
                     frame_of_koton,
@@ -456,12 +555,19 @@ fn columns(document: &Document) -> impl Iterator<Item = Option<usize>> {
     std::iter::once(None).chain((0..document.notes().len()).map(Some))
 }
 
+/// Returns the text of `block`, which is empty for one that cannot have any.
+fn text_of(block: &Block) -> &str {
+    match block {
+        Block::Paragraph(paragraph) => paragraph.as_str(),
+        Block::Table(table) => table.as_str(),
+        _ => "",
+    }
+}
+
 /// Returns `position` in UTF-16 units, counted from the start of the block.
 fn in_utf16(document: &Document, position: TextPosition) -> FfiPosition {
-    let units = match &blocks_of(document, position.note)[position.block] {
-        Block::Paragraph(paragraph) => paragraph.as_str()[..position.offset].encode_utf16().count(),
-        _ => 0,
-    };
+    let text = text_of(&blocks_of(document, position.note)[position.block]);
+    let units = text[..position.offset].encode_utf16().count();
     FfiPosition {
         note: position.note.map(|note| note as u32),
         block: position.block as u32,
@@ -476,10 +582,7 @@ fn positions(document: &Document) -> Vec<TextPosition> {
         blocks.map(move |(block, content)| (note, block, content))
     });
     let positions = blocks.flat_map(|(note, block, content)| {
-        let text = match content {
-            Block::Paragraph(paragraph) => paragraph.as_str(),
-            _ => "",
-        };
+        let text = text_of(content);
         (0..=text.len())
             .filter(|&offset| text.is_char_boundary(offset))
             .map(move |offset| TextPosition {
@@ -587,7 +690,7 @@ fn a_title_ends_at_the_last_run_that_it_has_room_for() {
 
 #[test]
 fn the_lists_have_the_values_of_the_layout() {
-    let [mut shapes, mut inner_marks] = [0; 2];
+    let [mut shapes, mut inner_marks, mut repeated_lines, mut rules] = [0; 4];
     for data in [SERIF, COMPLETE, NO_DASH, NO_MARKS] {
         for (layout, expected) in layouts(data) {
             let document = expected.document();
@@ -610,7 +713,11 @@ fn the_lists_have_the_values_of_the_layout() {
             assert_eq!(lists.lines.len(), expected.line_count());
             for (line, expected) in lists.lines.iter().zip(expected.lines()) {
                 let start = in_utf16(document, expected.range().start());
+                let end = in_utf16(document, expected.range().end());
                 assert_eq!(line.start, start);
+                let repeated_to = expected.is_repeated().then_some(end.offset);
+                assert_eq!(line.repeated_to, repeated_to);
+                repeated_lines += usize::from(expected.is_repeated());
                 assert_eq!(line.rect, expected.rect().into());
             }
 
@@ -637,6 +744,8 @@ fn the_lists_have_the_values_of_the_layout() {
                 .collect();
             assert_eq!(actual_shapes, expected_shapes);
             shapes += expected_shapes.len();
+            let is_rule = |shape: &&FfiShape| shape.role == FfiRole::TableRule;
+            rules += lists.shapes.iter().filter(is_rule).count();
 
             let images = lists.images.iter();
             let images: Vec<_> = images
@@ -657,8 +766,13 @@ fn the_lists_have_the_values_of_the_layout() {
                 .map(|mark| {
                     let FfiPosition { note, block, .. } = mark.position;
                     let blocks = blocks_of(document, note.map(|note| note as usize));
-                    let Block::Paragraph(paragraph) = &blocks[block as usize] else {
-                        panic!("{mark:?} is not in a paragraph");
+                    let position = from_utf16(document, mark.position);
+                    let paragraph = match &blocks[block as usize] {
+                        Block::Paragraph(paragraph) => paragraph,
+                        Block::Table(table) => {
+                            table.cell_at(position.offset).expect("a cell").paragraph
+                        }
+                        block => panic!("{mark:?} is in {block:?}"),
                     };
                     let of_document = &paragraph.note_marks()[mark.index as usize];
                     (of_document, mark.position, mark.line, mark.rect)
@@ -695,6 +809,8 @@ fn the_lists_have_the_values_of_the_layout() {
     }
     assert!(shapes > 0, "no font needs a shape");
     assert!(inner_marks > 0, "no paragraph has several marks");
+    assert!(repeated_lines > 0, "no line is repeated");
+    assert!(rules > 0, "no table has rules");
 }
 
 #[test]
@@ -821,7 +937,7 @@ fn a_position_outside_the_document_stands_for_the_nearest_one() {
         (None, last, u32::MAX, end),
         (None, last + 1, 0, end),
         (None, u32::MAX, u32::MAX, end),
-        (Some(3), 0, 0, end),
+        (Some(4), 0, 0, end),
         (Some(u32::MAX), 0, 0, end),
         (Some(1), 0, u32::MAX, end_of_note),
         (Some(1), 1, 0, end_of_note),
@@ -1062,6 +1178,40 @@ fn an_error_of_the_document_has_the_position_of_its_value() {
 }
 
 #[test]
+fn an_error_of_a_table_has_the_position_of_the_cell() {
+    let zero = FfiRun {
+        scale: 0.0,
+        ..run("川", None, None)
+    };
+    let rows = |last| vec![cells(&["野", "𠮷"]), vec![last]];
+    for (scale, rows, offset) in [
+        (0.0, rows(paragraph(Vec::new())), 0),
+        (1.0, rows(paragraph(vec![run("𠮷", None, None), zero])), 11),
+    ] {
+        let table = FfiTable {
+            header_rows: vec![cells(&["𠮷"])],
+            rows,
+            header_columns: 0,
+            alignments: Vec::new(),
+            scale,
+            rules: FfiTableRules::Rows,
+            spans_columns: false,
+        };
+        let blocks = vec![FfiBlock::PageBreak, FfiBlock::Table { table }];
+        let error = FfiError::InvalidDocument {
+            detail: "`scale` cannot be 0".to_owned(),
+            position: FfiPosition {
+                note: None,
+                block: 1,
+                offset,
+            },
+        };
+        let result = layout_of(blocks, &only(SERIF), OPTIONS, FRAMES[0].clone());
+        assert_eq!(result.expect_err("an invalid value"), error);
+    }
+}
+
+#[test]
 fn a_set_has_its_fonts_in_their_places() {
     let (fonts, expected) = font_sets(SERIF);
     let fonts_of = |fonts: &FontSet| -> Vec<Vec<u8>> {
@@ -1148,6 +1298,14 @@ fn the_values_have_the_names_of_those_of_koton() {
         assert_same_name(Emphasis::from(emphasis), emphasis);
     }
     assert_same_name(Underline::from(FfiUnderline::Solid), FfiUnderline::Solid);
+    for rules in [
+        FfiTableRules::Rows,
+        FfiTableRules::Header,
+        FfiTableRules::Grid,
+        FfiTableRules::None,
+    ] {
+        assert_same_name(TableRules::from(rules), rules);
+    }
     for caption in [FfiCaption::OfPrevious, FfiCaption::OfNext] {
         assert_same_name(Caption::from(caption), caption);
     }
@@ -1158,6 +1316,7 @@ fn the_values_have_the_names_of_those_of_koton() {
         Role::Underline,
         Role::NoteMark,
         Role::NoteSeparator,
+        Role::TableRule,
     ] {
         assert_same_name(role, FfiRole::from(role));
     }
