@@ -14,7 +14,9 @@ import me.yu7400ki.koton.test.R
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,6 +110,17 @@ class OpenFontsTest {
             val fonts = listOf(context, other, context).map { LoadedFont.load(source(it)).faces.single() }
             assertNotSame(fonts[0], fonts[1])
             assertSame(fonts[0], fonts[2])
+        }
+    }
+
+    @Test
+    fun aContextForAnotherPackageHasTheFilesOfThatPackage() {
+        val other = context.createPackageContext("com.android.shell", 0)
+        assertNull(other.applicationContext)
+
+        for (source in listOf(FontSource.asset(other, "variable.ttf"), FontSource.resource(other, 0x7F_FF_FF_FF))) {
+            val exception = assertThrows(KotonException::class.java) { LoadedFont.load(source) }
+            assertEquals(KotonException.Reason.FontNotFound, exception.reason)
         }
     }
 

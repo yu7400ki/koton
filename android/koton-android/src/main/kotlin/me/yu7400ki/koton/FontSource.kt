@@ -75,8 +75,9 @@ abstract class FontSource : FontSpec() {
             index: Int = 0,
             variations: List<FontVariationAxis> = emptyList()
         ): FontSource {
-            val assets = context.applicationContext.assets
-            val packageName = context.applicationContext.packageName
+            val application = context.applicationContextOrThis
+            val assets = application.assets
+            val packageName = application.packageName
             return NamedFontSource("asset", path, index, variations.toList()) {
                 FoundFile(packageName) { Font.Builder(assets, path) }
             }
@@ -88,8 +89,9 @@ abstract class FontSource : FontSpec() {
             index: Int = 0,
             variations: List<FontVariationAxis> = emptyList()
         ): FontSource {
-            val resources = context.applicationContext.resources
-            val packageName = context.applicationContext.packageName
+            val application = context.applicationContextOrThis
+            val resources = application.resources
+            val packageName = application.packageName
             return NamedFontSource("resource", id, index, variations.toList()) {
                 // The configuration decides which file the resource is.
                 val value = TypedValue().also { resources.getValue(id, it, true) }
@@ -100,8 +102,11 @@ abstract class FontSource : FontSpec() {
         }
 
         /**
-         * The font in [file]. To update it, write the new font to another file, and rename that one to the path of
-         * [file]. The next [LoadedFont.load] opens the new font.
+         * The font in [file], which may not be written to while the font is in use.
+         *
+         * Write a new version of the font to another file. A source of the path of that file changes the text on the
+         * screen to the new version. The new file can also be renamed to the path of [file], and the next
+         * [LoadedFont.load] of an equal source opens it.
          */
         fun file(file: File, index: Int = 0, variations: List<FontVariationAxis> = emptyList()): FontSource =
             NamedFontSource("file", file, index, variations.toList()) { openFile(file) }
@@ -119,6 +124,9 @@ abstract class FontSource : FontSpec() {
         }
     }
 }
+
+/** The context of the application, which a context for the files of another package lacks. */
+private val Context.applicationContextOrThis: Context get() = applicationContext ?: this
 
 /**
  * A font that [open] opens until this is closed.
