@@ -1,8 +1,8 @@
 //! The marks that refer to notes. Lengths are in ems. A `1` is 0.55 of its font size wide.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, GlyphRun, Layout, Paragraph, Point,
-    PositionRange, Role, TextPosition, Underline, WritingMode,
+    Block, Decoration, Document, Emphasis, Frame, GlyphOrientation, GlyphRun, Layout, Paragraph,
+    Point, PositionRange, Role, TextPosition, Underline, WritingMode,
 };
 
 use crate::fixtures::serif;
@@ -365,6 +365,37 @@ fn marked(document: &Document, mut mark: impl FnMut(Paragraph) -> Paragraph) -> 
         other => other.clone(),
     });
     Document::from_iter(blocks)
+}
+
+#[test]
+fn the_line_ends_of_a_mark_are_left_out() {
+    for mode in MODES {
+        let drawn = |text: &str| -> Vec<_> {
+            let layout = lines_of(&Paragraph::from("山").note_mark(text, 0), mode, 9);
+            assert!(layout.missing_characters().is_empty());
+            let runs = runs_of(&layout, Role::NoteMark);
+            let glyphs = runs.iter().flat_map(GlyphRun::glyphs);
+            let glyphs = glyphs.map(|glyph| (glyph.id(), glyph.origin()));
+            glyphs.collect()
+        };
+        assert_eq!(drawn("\n1\r\n2\r"), drawn("12"));
+    }
+}
+
+#[test]
+fn a_mark_without_characters_does_not_divide_a_word() {
+    let layout = |mark: &str| {
+        let paragraph = Paragraph::from("山1").note_mark(mark, 0).text("2山");
+        lines_of(&paragraph, WritingMode::VerticalRl, 9)
+    };
+    let orientations = |mark: &str| -> Vec<_> {
+        let layout = layout(mark);
+        let runs = runs_of(&layout, Role::Body);
+        runs.iter().map(GlyphRun::orientation).collect()
+    };
+    // Two digits are upright side by side.
+    assert_eq!(orientations(""), [GlyphOrientation::Upright]);
+    assert_eq!(orientations("a").len(), 2);
 }
 
 #[test]
