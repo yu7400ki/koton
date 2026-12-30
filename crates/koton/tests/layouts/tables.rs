@@ -1135,6 +1135,30 @@ fn a_point_finds_the_cell_in_the_parts_of_a_row() {
 }
 
 #[test]
+fn a_page_with_only_repeated_lines_starts_with_the_next_line() {
+    // The columns do not fit beside each other, and the repeated one is longer than two pages.
+    let long = "川\n".repeat(30) + "川";
+    for mode in MODES {
+        let others = std::iter::repeat_n(Paragraph::from("山川森林"), 12);
+        let cells = std::iter::once(Paragraph::from(&*long)).chain(others);
+        let table = Table::new().with_header_columns(1).row(cells);
+        let document = Document::from_iter([Block::from(table), Paragraph::from("名").into()]);
+        let layout = Layout::new(&document, serif(), &options(), grid(mode, 8)).expect("a layout");
+        let is_repeated = |page: &koton::Page<'_>| {
+            let mut lines = page.lines();
+            lines.all(|line| layout.line(line).expect("a line").is_repeated())
+        };
+        assert!(layout.pages().any(|page| is_repeated(&page)), "{mode:?}");
+        for page in layout.pages() {
+            let start = layout.page_of(page.start()).expect("a page");
+            assert!(start >= page.index(), "{mode:?} {}", page.index());
+            assert_eq!(start > page.index(), is_repeated(&page));
+        }
+        assert!(layout.pages().map(|page| page.start()).is_sorted());
+    }
+}
+
+#[test]
 fn a_point_finds_the_part_of_a_row_in_its_column() {
     let caption = Paragraph::from("森").with_caption(Caption::OfNext);
     let table = Table::new().row(["山", &*("川\n".repeat(19) + "川")]);

@@ -583,9 +583,9 @@ impl<'a> Page<'a> {
 
     /// Returns the start of the first line that is not repeated, which can be in a note.
     /// [`Layout::page_of`] returns this page for it, or a later one when the page starts with a line of
-    /// nothing but a mark of a note.
+    /// nothing but a mark of a note, or has only repeated lines.
     pub fn start(&self) -> TextPosition {
-        let lines = &self.layout.0.lines[self.lines()];
+        let lines = &self.layout.0.lines[self.lines().start..];
         let first = lines.iter().find(|line| line.repeated_to.is_none());
         first.unwrap_or(&lines[0]).start
     }
