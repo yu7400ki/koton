@@ -20,22 +20,6 @@ const EM: f32 = 20.0;
 const RUBY_EM: f32 = EM / 2.0;
 const TOLERANCE: f32 = EM * 0.015;
 
-struct Random(u64);
-
-impl Random {
-    fn below(&mut self, limit: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 33) as usize % limit
-    }
-
-    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
-        items[self.below(items.len())]
-    }
-}
-
 const LETTERS: &[&str] = &[
     "あ",
     "い",
@@ -76,6 +60,8 @@ const WESTERN: &[&str] = &[
 struct TestRun {
     text: String,
     ruby: String,
+    /// Whether the run is a part of a word with the one before it, whose decoration it has.
+    continues_word: bool,
     emphasis: bool,
     underline: bool,
 }
@@ -96,6 +82,7 @@ fn random_runs(random: &mut Random) -> Vec<TestRun> {
             TestRun {
                 text,
                 ruby: "かきくけこさ".chars().take(ruby_length).collect(),
+                continues_word: false,
                 emphasis: random.below(6) == 0,
                 underline: random.below(6) == 0,
             }
@@ -103,19 +90,38 @@ fn random_runs(random: &mut Random) -> Vec<TestRun> {
         .collect()
 }
 
-fn paragraph(runs: &[TestRun]) -> Paragraph {
-    runs.iter().fold(Paragraph::new(), |paragraph, run| {
-        let mut decoration = Decoration::new();
-        if !run.ruby.is_empty() {
-            decoration = decoration.with_ruby(&run.ruby);
+/// Returns runs some of which are words of several parts with rubies.
+fn random_words(random: &mut Random) -> Vec<TestRun> {
+    let mut runs: Vec<TestRun> = Vec::new();
+    for mut run in random_runs(random) {
+        if let Some(previous) = runs.last()
+            && random.below(2) == 0
+        {
+            run.continues_word = true;
+            run.emphasis = previous.emphasis;
+            run.underline = previous.underline;
         }
+        runs.push(run);
+    }
+    runs
+}
+
+fn paragraph(runs: &[TestRun]) -> Paragraph {
+    let words = runs.chunk_by(|_, next| next.continues_word);
+    words.fold(Paragraph::new(), |paragraph, word| {
+        let run = &word[0];
+        let text: String = word.iter().map(|run| run.text.as_str()).collect();
+        let parts = word
+            .iter()
+            .map(|run| (run.text.as_str(), run.ruby.as_str()));
+        let mut decoration = Decoration::new().with_ruby_parts(parts);
         if run.emphasis {
             decoration = decoration.with_emphasis(Emphasis::Standard);
         }
         if run.underline {
             decoration = decoration.with_underline(Underline::Solid);
         }
-        paragraph.decorated(&run.text, decoration)
+        paragraph.decorated(&text, decoration)
     })
 }
 
@@ -200,7 +206,10 @@ fn check_rubies(
             let letters = run.text.trim_start();
             let indented = !letters.is_empty() && letters != run.text;
             let adjacent = index == previous_index + 1 && !indented;
-            let space = match (long || previous_long, adjacent) {
+            let in_word = runs[previous_index + 1..=index]
+                .iter()
+                .all(|run| run.continues_word);
+            let space = match (!in_word && (long || previous_long), adjacent) {
                 (false, _) => 0.0,
                 (true, true) => RUBY_EM / 2.0,
                 (true, false) => RUBY_EM,
@@ -281,6 +290,11 @@ fn check_ruby_ends(
             along(placed.placement) - along(clustered.glyphs[glyph].placement),
         )
     };
+    // Whether the cluster at `index` belongs to the word of `ruby`, whose rubies cover it.
+    let is_in_word = |ruby: &Ruby, index: usize| {
+        let word = ruby.word.map(|word| &clustered.words[word]);
+        word.is_some_and(|word| word.contains(&index))
+    };
     // Whether the cluster at `index` has something where the ruby would cover it.
     let is_annotated = |ruby: &Ruby, index: usize| {
         let (cluster, base) = (&clustered.clusters[index], &clustered.clusters[ruby.first]);
@@ -306,7 +320,9 @@ fn check_ruby_ends(
                 let (line, start) = cluster_start(ruby.end);
                 let neighbor = &clustered.clusters[ruby.end];
                 let covered = starts[starts.len() - 1] + RUBY_EM - start;
-                let limit = if is_annotated(ruby, ruby.end) {
+                let limit = if is_in_word(ruby, ruby.end) {
+                    RUBY_EM
+                } else if is_annotated(ruby, ruby.end) {
                     0.0
                 } else {
                     neighbor.class.ruby_overhang(false) * EM
@@ -320,7 +336,9 @@ fn check_ruby_ends(
                 let (line, start) = cluster_start(ruby.first - 1);
                 let neighbor = &clustered.clusters[ruby.first - 1];
                 let covered = start + neighbor.extent - starts[0];
-                let limit = if is_annotated(ruby, ruby.first - 1) {
+                let limit = if is_in_word(ruby, ruby.first - 1) {
+                    RUBY_EM
+                } else if is_annotated(ruby, ruby.first - 1) {
                     0.0
                 } else {
                     neighbor.class.ruby_overhang(true) * EM
@@ -331,7 +349,17 @@ fn check_ruby_ends(
                 );
             }
         }
+        // A ruby that is longer than the part of its base on its line moves the others of its word.
+        let word = clustered.rubies.iter();
+        let mut word = word.filter(|other| ruby.word.is_some() && other.word == ruby.word);
+        let is_moved = word.any(|other| {
+            let (line, start) = cluster_start(other.first);
+            let (end_line, last_start) = cluster_start(other.end - 1);
+            let base = last_start + clustered.clusters[other.end - 1].extent - start;
+            line != end_line || other.extent > base - TOLERANCE
+        });
         if first_line != last_line
+            || is_moved
             || last.class.is_space()
             || matches!(last.class, CharacterClass::Comma | CharacterClass::FullStop)
             || ruby.extent > base_end - base_start
@@ -363,10 +391,15 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
         .iter()
         .map(|run| {
             let line = if run.underline { "_" } else { "" };
-            match (run.ruby.as_str(), run.emphasis) {
+            let described = match (run.ruby.as_str(), run.emphasis) {
                 ("", false) => format!("{line}{}{line}", run.text),
                 ("", true) => format!("{line}*{}*{line}", run.text),
                 (ruby, _) => format!("{line}{{{}|{ruby}}}{line}", run.text),
+            };
+            if run.continues_word {
+                format!("+{described}")
+            } else {
+                described
             }
         })
         .collect();
@@ -610,10 +643,25 @@ fn every_line_is_complete_and_keeps_its_ruby_apart() {
 }
 
 #[test]
+fn the_rubies_of_a_word_stay_in_order_beside_their_parts() {
+    let mut random = Random(23);
+    let fonts = test_fonts();
+    for _ in 0..800 {
+        let runs = random_words(&mut random);
+        let limit = EM * (3 + random.below(12)) as f32 + random.below(20) as f32;
+        let font = &fonts[usize::from(random.below(4) == 0)];
+        for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+            check(font, &runs, limit, mode);
+        }
+    }
+}
+
+#[test]
 fn spaces_between_bases_do_not_bring_rubies_together() {
     let run = |text: &str, ruby: &str| TestRun {
         text: text.to_owned(),
         ruby: ruby.to_owned(),
+        continues_word: false,
         emphasis: false,
         underline: false,
     };

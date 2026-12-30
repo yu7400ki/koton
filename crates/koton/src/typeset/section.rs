@@ -20,13 +20,13 @@ struct Section<'a> {
 
 /// Divides `paragraph` at the line ends of its text.
 ///
-/// A ruby stands over the first section that has a character of its base.
+/// A ruby stands over the characters of its base in the first section that has some.
 fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
     let text = paragraph.as_str();
     let mut sections = Vec::new();
     let runs = paragraph.runs();
-    // Whether a section before the current one has a part of the run.
-    let mut is_continued = vec![false; runs.len()];
+    // The end of the characters of each run in the sections before the current one, from its start.
+    let mut ends_before = vec![0; runs.len()];
     let mut start = 0;
     loop {
         let line_end = find_line_end(&text[start..])
@@ -45,9 +45,9 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
         let mut section = Paragraph::new();
         let heading_end = paragraph.run_in_heading_end().filter(|&end| end > start);
         let first = runs.partition_point(|run| run.bytes.end < start);
-        let following = runs[first..].iter().zip(&mut is_continued[first..]);
-        for (run, is_continued) in following.take_while(|(run, _)| run.bytes.start <= end) {
-            let part = &text[run.bytes.start.max(start)..run.bytes.end.min(end)];
+        let following = runs[first..].iter().zip(&mut ends_before[first..]);
+        for (run, end_before) in following.take_while(|(run, _)| run.bytes.start <= end) {
+            let part = run.bytes.start.max(start)..run.bytes.end.min(end);
             if part.is_empty() && !run.bytes.is_empty() {
                 continue;
             }
@@ -55,11 +55,12 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
                 section = section.with_run_in_heading(1);
             }
             let mut decoration = run.decoration.clone();
-            if *is_continued {
-                decoration.ruby = None;
-            }
-            *is_continued = true;
-            section = section.decorated(part, decoration);
+            let in_run = part.start - run.bytes.start..part.end - run.bytes.start;
+            decoration.ruby = decoration
+                .ruby
+                .and_then(|ruby| ruby.within(in_run.clone(), *end_before));
+            *end_before = in_run.end;
+            section = section.decorated(&text[part], decoration);
         }
         sections.push(Section {
             start,

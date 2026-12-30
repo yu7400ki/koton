@@ -218,6 +218,31 @@ fn document_of_rubies() -> Document {
     Document::from_iter([paragraph.into()])
 }
 
+/// Returns a document of words whose parts have rubies.
+fn document_of_ruby_parts() -> Document {
+    let paragraph = Paragraph::new()
+        .ruby_parts([("山", "かき"), ("川", "かきか")])
+        .text("か")
+        .ruby_parts([("川", "かき"), ("山", "かきか")])
+        .text("山")
+        .ruby_parts([("山", "かきか"), ("川", "かきか")])
+        .ruby("山", "かきか")
+        .text("か")
+        .ruby_parts([("山", "か"), ("か", ""), ("川山", "かき")])
+        .text("山か。")
+        .ruby_parts([
+            ("山", "かきかきか"),
+            ("か", ""),
+            ("川", "かきか"),
+            ("か", ""),
+        ])
+        .text("、山")
+        .ruby_parts([("12", "かき"), ("山", "info")])
+        .text("か")
+        .ruby_parts([("川", "か"), ("山", "かきか")]);
+    Document::from_iter([paragraph.into()])
+}
+
 /// Returns a document of paragraphs that have a format.
 fn document_of_formats() -> Document {
     let format = ParagraphFormat::new;
@@ -383,6 +408,7 @@ fn written_cases() -> Vec<Case> {
             "blocks" => document_of_all_blocks(),
             "words" => document_of_words(),
             "rubies" => document_of_rubies(),
+            "ruby parts" => document_of_ruby_parts(),
             "formats" => document_of_formats(),
             "sizes" => document_of_sizes(),
             "headings" => document_of_headings(),
@@ -404,6 +430,9 @@ fn written_cases() -> Vec<Case> {
         [("serif", serif()), ("sans", sans())].map(|font| case("words", font, frame))
     });
     let rubies = grids.map(|frame| case("rubies", ("serif", serif()), frame));
+    let ruby_parts = frames
+        .clone()
+        .map(|frame| case("ruby parts", ("serif", serif()), frame));
     let formats = frames
         .clone()
         .map(|frame| case("formats", ("serif", serif()), frame));
@@ -429,6 +458,7 @@ fn written_cases() -> Vec<Case> {
         .chain(headings)
         .chain(captions)
         .chain(underlines)
+        .chain(ruby_parts)
         .collect()
 }
 

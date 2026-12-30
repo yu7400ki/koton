@@ -164,13 +164,24 @@ impl Paragraph {
         self.decorated(base, Decoration::new().with_ruby(ruby))
     }
 
+    /// Appends a word with a ruby beside each of its parts. A part is a base and its ruby. A line
+    /// can end between two parts, and each ruby stays with its base.
+    pub fn ruby_parts<'a>(self, parts: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let parts: Vec<(&str, &str)> = parts.into_iter().collect();
+        let base: String = parts.iter().map(|&(base, _)| base).collect();
+        self.decorated(&base, Decoration::new().with_ruby_parts(parts))
+    }
+
     /// Appends `base` with an emphasis mark beside each character.
     pub fn emphasis(self, base: &str) -> Self {
         self.decorated(base, Decoration::new().with_emphasis(Emphasis::Standard))
     }
 
     /// Appends `base` with `decoration`.
-    pub fn decorated(mut self, base: &str, decoration: Decoration) -> Self {
+    pub fn decorated(mut self, base: &str, mut decoration: Decoration) -> Self {
+        if let Some(ruby) = &mut decoration.ruby {
+            ruby.match_base(base);
+        }
         let start = self.text.len();
         self.text.push_str(base);
         let end = self.text.len();
@@ -514,7 +525,17 @@ impl Decoration {
 
     /// Sets the ruby beside all characters of the run together. An empty `ruby` is no ruby.
     pub fn with_ruby(mut self, ruby: &str) -> Self {
-        self.ruby = (!ruby.is_empty()).then(|| Ruby { text: ruby.into() });
+        self.ruby = Ruby::from_parts([("", ruby)]);
+        self
+    }
+
+    /// Sets a ruby beside each part of the run. A part is a base and its ruby. When the bases together
+    /// are not the text of the run, the rubies stand beside all its characters together.
+    pub fn with_ruby_parts<'a>(
+        mut self,
+        parts: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Self {
+        self.ruby = Ruby::from_parts(parts);
         self
     }
 
@@ -542,12 +563,101 @@ impl Decoration {
 pub struct Ruby {
     /// The text, which is never empty.
     text: Arc<str>,
+    /// At least two parts, or none.
+    parts: Arc<[RubyPart]>,
+}
+
+/// A part of a word and the ruby beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RubyPart {
+    /// The characters that the ruby belongs to.
+    pub base: Arc<str>,
+    /// The bytes of [`Ruby::as_str`], which are empty for a part without a ruby.
+    pub bytes: Range<usize>,
+    /// The start of `base` from that of the word.
+    start: usize,
+}
+
+impl RubyPart {
+    /// Returns the bytes of the base from the start of the word.
+    pub(crate) fn base_bytes(&self) -> Range<usize> {
+        self.start..self.start + self.base.len()
+    }
 }
 
 impl Ruby {
+    /// Returns the ruby of `parts`, or `None` when no part has one. The ruby of a part without a base
+    /// belongs to the part before it, or to the first one with a base.
+    fn from_parts<'a>(parts: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<Self> {
+        let mut text = String::new();
+        let mut with_base: Vec<RubyPart> = Vec::new();
+        for (base, ruby) in parts {
+            let start = text.len();
+            text.push_str(ruby);
+            if !base.is_empty() {
+                let previous = with_base.last();
+                with_base.push(RubyPart {
+                    base: base.into(),
+                    bytes: previous.map_or(0, |_| start)..text.len(),
+                    start: previous.map_or(0, |previous| previous.base_bytes().end),
+                });
+            } else if let Some(previous) = with_base.last_mut() {
+                previous.bytes.end = text.len();
+            }
+        }
+        if with_base.len() < 2 {
+            with_base.clear();
+        }
+        (!text.is_empty()).then(|| Self {
+            text: text.into(),
+            parts: with_base.into(),
+        })
+    }
+
+    /// Joins the parts unless their bases together are `base`.
+    fn match_base(&mut self, base: &str) {
+        let mut rest = Some(base);
+        for part in &*self.parts {
+            rest = rest.and_then(|rest| rest.strip_prefix(&*part.base));
+        }
+        if !self.parts.is_empty() && rest != Some("") {
+            self.parts = Arc::default();
+        }
+    }
+
+    /// Returns the ruby of the characters in `range` of the run. The ruby of a part whose characters
+    /// start before `end_of_others` belongs to others of them.
+    pub(crate) fn within(&self, range: Range<usize>, end_of_others: usize) -> Option<Self> {
+        if self.parts.is_empty() {
+            return (end_of_others == 0).then(|| self.clone());
+        }
+        let first = self
+            .parts
+            .partition_point(|part| part.base_bytes().end <= range.start);
+        let parts = self.parts[first..].iter();
+        Self::from_parts(parts.take_while(|part| part.start < range.end).map(|part| {
+            let base = part.base_bytes();
+            let characters =
+                range.start.max(base.start) - base.start..range.end.min(base.end) - base.start;
+            let ruby = if part.start < end_of_others {
+                ""
+            } else {
+                &self.text[part.bytes.clone()]
+            };
+            (&part.base[characters], ruby)
+        }))
+    }
+
     /// Returns the whole text.
     pub fn as_str(&self) -> &str {
         &self.text
+    }
+
+    /// Returns the parts of a word with the ruby of each, in the order of the text. A ruby beside all
+    /// characters of the run together has none.
+    pub fn parts(&self) -> &[RubyPart] {
+        &self.parts
     }
 }
 
@@ -721,6 +831,65 @@ mod tests {
                 (12..15, both),
             ]
         );
+    }
+
+    #[test]
+    fn the_parts_of_a_word_are_those_with_a_base() {
+        let word = |parts: &[(&str, &str)]| Paragraph::new().ruby_parts(parts.iter().copied());
+        let capital = word(&[("東", "とう"), ("京", "きょう")]);
+        assert_eq!(capital.as_str(), "東京");
+        let ruby = capital.runs()[0].decoration.ruby.as_ref().unwrap();
+        assert_eq!(ruby.as_str(), "とうきょう");
+        let parts: Vec<_> = ruby
+            .parts()
+            .iter()
+            .map(|part| (&*part.base, &ruby.as_str()[part.bytes.clone()]))
+            .collect();
+        assert_eq!(parts, [("東", "とう"), ("京", "きょう")]);
+
+        for (parts, expected) in [
+            // The ruby of a part without a base is that of a part beside it.
+            (
+                &[
+                    ("", "と"),
+                    ("東", "う"),
+                    ("", "きょ"),
+                    ("京", "う"),
+                    ("", ""),
+                ][..],
+                &[("東", "とうきょ"), ("京", "う")][..],
+            ),
+            (
+                &[("", "と"), ("", "う"), ("東", ""), ("京", "")],
+                &[("東", "とう"), ("京", "")],
+            ),
+        ] {
+            assert_eq!(word(parts), word(expected), "{parts:?}");
+        }
+        assert_eq!(
+            word(&[("東京", "とうきょう")]),
+            Paragraph::new().ruby("東京", "とうきょう")
+        );
+        assert_eq!(
+            word(&[("", "と"), ("", "う")]),
+            Paragraph::new().ruby("", "とう")
+        );
+        assert_eq!(word(&[("東", ""), ("京", "")]), Paragraph::from("東京"));
+        assert_eq!(word(&[]), Paragraph::new());
+        assert_ne!(capital, Paragraph::new().ruby("東京", "とうきょう"));
+    }
+
+    #[test]
+    fn parts_that_are_not_the_text_have_their_rubies_together() {
+        let decoration = Decoration::new().with_ruby_parts([("東", "とう"), ("京", "きょう")]);
+        let word = Paragraph::new().ruby_parts([("東", "とう"), ("京", "きょう")]);
+        assert_eq!(Paragraph::new().decorated("東京", decoration.clone()), word);
+        for base in ["東", "東京都", "京東", ""] {
+            assert_eq!(
+                Paragraph::new().decorated(base, decoration.clone()),
+                Paragraph::new().ruby(base, "とうきょう"),
+            );
+        }
     }
 
     #[test]

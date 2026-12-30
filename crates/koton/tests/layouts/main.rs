@@ -10,6 +10,7 @@ mod invariants;
 mod places;
 mod random;
 mod recorded;
+mod ruby_parts;
 mod sizes;
 mod spans;
 mod support;

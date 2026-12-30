@@ -17,7 +17,7 @@ use super::script::ShapingScript;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
-use crate::document::{Emphasis, Paragraph, TextOrientation};
+use crate::document::{Decoration, Emphasis, Paragraph, TextOrientation};
 use crate::font::Font;
 use crate::options::WritingMode;
 
@@ -76,6 +76,8 @@ pub(super) struct ClusteredParagraph {
     /// The start of each part of the text that has a box of its own.
     pub(super) character_starts: Vec<usize>,
     pub(super) rubies: Vec<Ruby>,
+    /// The words whose parts have rubies of their own, without the spaces that they start with.
+    pub(super) words: Vec<Range<usize>>,
     /// The texts of the rubies, one after another.
     pub(super) ruby_text: String,
     /// The characters without a glyph and their offsets, in the order of the text. Those of a
@@ -187,12 +189,75 @@ fn in_text_order(missing: impl Iterator<Item = (usize, char)>) -> Vec<(usize, ch
     missing
 }
 
-/// Splits the text of `paragraph` into the pieces that are set in one way each.
+/// A run, or a part of one that has a ruby of its own.
+struct RunPart<'a> {
+    bytes: Range<usize>,
+    decoration: &'a Decoration,
+    ruby: Option<&'a str>,
+    /// Whether the part belongs to a word, and whether it is the last one of it.
+    is_in_word: bool,
+    ends_word: bool,
+}
+
+/// Divides the runs of `paragraph` at the ends of the parts that have rubies.
+fn run_parts(paragraph: &Paragraph) -> Vec<RunPart<'_>> {
+    let mut run_parts: Vec<RunPart<'_>> = Vec::with_capacity(paragraph.runs().len());
+    for run in paragraph.runs() {
+        let decoration = &run.decoration;
+        let whole = |ruby| RunPart {
+            bytes: run.bytes.clone(),
+            decoration,
+            ruby,
+            is_in_word: false,
+            ends_word: false,
+        };
+        let Some(ruby) = &decoration.ruby else {
+            run_parts.push(whole(None));
+            continue;
+        };
+        // The line ends in a ruby are left out.
+        let visible = |text: &'_ str| text.contains(|character| !matches!(character, '\r' | '\n'));
+        let text = ruby.as_str();
+        if ruby.parts().is_empty() {
+            run_parts.push(whole(Some(text).filter(|text| visible(text))));
+            continue;
+        }
+        let first = run_parts.len();
+        for part in ruby.parts() {
+            let base = part.base_bytes();
+            let bytes = run.bytes.start + base.start..run.bytes.start + base.end;
+            let ruby = Some(&text[part.bytes.clone()]).filter(|text| visible(text));
+            match run_parts[first..].last_mut() {
+                // Neighbors without rubies are like one run.
+                Some(previous) if previous.ruby.is_none() && ruby.is_none() => {
+                    previous.bytes.end = bytes.end;
+                }
+                _ => run_parts.push(RunPart {
+                    bytes,
+                    is_in_word: true,
+                    ..whole(ruby)
+                }),
+            }
+        }
+        if let Some(last) = run_parts.last_mut() {
+            last.ends_word = true;
+        }
+    }
+    run_parts
+}
+
+/// Splits the text of `paragraph`, which has the runs `runs`, into the pieces that are set in one
+/// way each.
 ///
 /// No piece crosses the end of a run. A heading and the text after it on the same line do not form words
 /// together.
-fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Piece> {
-    let (text, runs) = (paragraph.as_str(), paragraph.runs());
+fn split_pieces(
+    font: &Font,
+    paragraph: &Paragraph,
+    runs: &[RunPart<'_>],
+    mode: WritingMode,
+) -> Vec<Piece> {
+    let text = paragraph.as_str();
     let run_ends: Vec<usize> = runs.iter().map(|run| run.bytes.end).collect();
     let mut boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     boundaries.extend(&run_ends);
@@ -201,7 +266,7 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
     let end_of_heading = paragraph
         .run_in_heading_end()
         .and_then(|end| boundaries.binary_search(&end).ok());
-    let split = |boundaries: &[usize]| split_part(font, paragraph, mode, &run_ends, boundaries);
+    let split = |boundaries: &[usize]| split_part(font, text, runs, mode, &run_ends, boundaries);
     match end_of_heading {
         Some(index) => {
             let mut pieces = split(&boundaries[..=index]);
@@ -215,16 +280,16 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
 /// Splits the text between the first and the last of `boundaries`, which a piece has at both ends.
 fn split_part(
     font: &Font,
-    paragraph: &Paragraph,
+    text: &str,
+    runs: &[RunPart<'_>],
     mode: WritingMode,
     run_ends: &[usize],
     boundaries: &[usize],
 ) -> Vec<Piece> {
-    let runs = paragraph.runs();
     let (Some(&part_start), Some(&part_end)) = (boundaries.first(), boundaries.last()) else {
         return Vec::new();
     };
-    let text = &paragraph.as_str()[..part_end];
+    let text = &text[..part_end];
     let firsts: Vec<char> = boundaries[..boundaries.len() - 1]
         .iter()
         .filter_map(|&start| text[start..].chars().next())
@@ -441,7 +506,8 @@ impl ClusterBuilder<'_> {
 /// Shapes `paragraph` and determines the space between its clusters.
 pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> ClusteredParagraph {
     let text = paragraph.as_str();
-    let pieces = split_pieces(style.font, paragraph, style.mode);
+    let runs = run_parts(paragraph);
+    let pieces = split_pieces(style.font, paragraph, &runs, style.mode);
     let mut builder = ClusterBuilder {
         style,
         text,
@@ -452,9 +518,12 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
     };
     let character_starts = pieces.iter().map(|piece| piece.start).collect();
     let mut ruby_text = String::new();
-    let mut rubies = Vec::new();
+    let mut rubies: Vec<Ruby> = Vec::new();
+    let mut words: Vec<Range<usize>> = Vec::new();
+    // The start of the current word and its first ruby.
+    let mut word_start: Option<(usize, usize)> = None;
     let mut remaining = pieces.as_slice();
-    for run in paragraph.runs() {
+    for run in &runs {
         let style = style.with_size(style.sizes.scaled(style.font_size, run.decoration.scale));
         builder.style = style;
         let first_cluster = builder.clusters.len();
@@ -498,8 +567,10 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 cluster.emphasis = takes_emphasis(cluster.kind, text).then_some(emphasis);
             }
         }
-        if let Some(ruby) = run.decoration.ruby.as_ref().map(|ruby| ruby.as_str())
-            && ruby.contains(|character| !matches!(character, '\r' | '\n'))
+        if run.is_in_word {
+            word_start.get_or_insert((first_cluster, rubies.len()));
+        }
+        if let Some(ruby) = run.ruby
             && first_cluster < end_cluster
         {
             let indent = run_clusters
@@ -521,10 +592,23 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             );
             rubies.push(ruby);
         }
+        if run.ends_word
+            && let Some((start, first_ruby)) = word_start.take()
+            && let Some(first) = rubies.get(first_ruby).map(|ruby| ruby.first)
+        {
+            let clusters = &builder.clusters;
+            let start = (start..first)
+                .find(|&index| !clusters[index].class.is_space())
+                .unwrap_or(first);
+            for ruby in &mut rubies[first_ruby..] {
+                ruby.word = Some(words.len());
+            }
+            words.push(start..clusters.len());
+        }
     }
     let clusters = builder.clusters;
     let heading_end = paragraph.run_in_heading_end();
-    let gaps = clusters
+    let mut gaps: Vec<Gap> = clusters
         .iter()
         .enumerate()
         .map(|(index, cluster)| {
@@ -542,6 +626,11 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             }
         })
         .collect();
+    for word in &words {
+        for gap in &mut gaps[word.start + 1..word.end] {
+            *gap = gap.rigid();
+        }
+    }
     let mut dashes: Vec<DashGlyphs> = Vec::new();
     for cluster in &clusters {
         let is_new = || {
@@ -563,6 +652,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         longest_ligature: builder.longest_ligature,
         character_starts,
         rubies,
+        words,
         ruby_text,
         missing_characters,
         dashes,

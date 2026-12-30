@@ -186,6 +186,18 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
         if u.arbitrary()? {
             decoration = decoration.with_ruby(&text(u)?);
         }
+        let mut base = None;
+        if u.ratio(1, 3)? {
+            let mut parts = Vec::new();
+            for _ in 0..u.int_in_range(0..=6)? {
+                parts.push((text(u)?, text(u)?));
+            }
+            let with_ruby = parts.iter().map(|(base, ruby)| (&**base, &**ruby));
+            decoration = decoration.with_ruby_parts(with_ruby);
+            if u.ratio(7, 8)? {
+                base = Some(parts.iter().map(|(base, _)| &**base).collect::<String>());
+            }
+        }
         if u.arbitrary()? {
             decoration = decoration.with_emphasis(*u.choose(EMPHASIS)?);
         }
@@ -200,7 +212,11 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             Some(TextOrientation::Upright),
             Some(TextOrientation::Sideways),
         ])?;
-        paragraph = paragraph.decorated(&text(u)?, decoration);
+        let base = match base {
+            Some(base) => base,
+            None => text(u)?,
+        };
+        paragraph = paragraph.decorated(&base, decoration);
     }
     if u.ratio(1, 4)? {
         paragraph = paragraph.with_heading(u.arbitrary()?);

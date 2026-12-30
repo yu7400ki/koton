@@ -206,6 +206,28 @@ impl Random {
         (0..count).map(|_| *self.pick(RUBY)).collect()
     }
 
+    /// Divides `text` and gives most parts a ruby.
+    fn ruby_parts<'a>(&mut self, text: &'a str) -> Vec<(&'a str, String)> {
+        let mut parts = Vec::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let count = 1 + self.below(2);
+            let end = rest
+                .char_indices()
+                .nth(count)
+                .map_or(rest.len(), |(end, _)| end);
+            let (base, after) = rest.split_at(end);
+            let ruby = if self.one_in(4) {
+                String::new()
+            } else {
+                self.ruby(base)
+            };
+            parts.push((base, ruby));
+            rest = after;
+        }
+        parts
+    }
+
     fn scale(&mut self) -> f32 {
         match self.below(4) {
             0 => 0.3 + 3.0 * self.fraction(),
@@ -260,7 +282,12 @@ impl Random {
                 if has_line_ends && self.one_in(12) {
                     ruby.push_str(self.line_end());
                 }
-                decoration = decoration.with_ruby(&ruby);
+                decoration = if self.one_in(3) {
+                    let parts = self.ruby_parts(&text);
+                    decoration.with_ruby_parts(parts.iter().map(|(base, ruby)| (*base, &**ruby)))
+                } else {
+                    decoration.with_ruby(&ruby)
+                };
             }
             if self.one_in(6) {
                 decoration = decoration.with_emphasis(*self.pick(EMPHASIS));
