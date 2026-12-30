@@ -1000,6 +1000,23 @@ fn a_repeated_line_has_its_own_range() {
 }
 
 #[test]
+fn a_note_without_a_line_or_a_mark_is_at_the_last_line() {
+    let mut document = Document::from_iter([Block::from(long_table(30))]);
+    document.push_note("山川");
+    for mode in MODES {
+        let options = options().with_note_placement(NotePlacement::Hidden);
+        let layout = Layout::new(&document, serif(), &options, grid(mode, 10)).expect("a layout");
+        assert!(layout.lines().any(|line| line.is_repeated()));
+        let position = TextPosition::in_note(0, 0, 3);
+        let last = layout.lines().last().expect("a line");
+        assert_eq!(layout.line_of(position), Some(last.index()));
+        assert_eq!(layout.page_of(position), Some(last.page()));
+        let caret = layout.caret(position).expect("a caret");
+        assert_eq!((caret.page, caret.line), (last.page(), last.index()));
+    }
+}
+
+#[test]
 fn the_notes_of_a_table_are_after_it() {
     let marked = |text: &str, note: usize| Paragraph::from(text).note_mark("1", note);
     let table = Table::new()

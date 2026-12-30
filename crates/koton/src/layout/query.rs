@@ -93,14 +93,11 @@ impl Layout {
         }
         let of_note = reading_order.ranks_of(lines, position.note);
         if of_note.is_empty() {
-            let rank = match position.note {
-                Some(_) => lines.len().saturating_sub(1),
-                None => 0,
-            };
-            return self
-                .first_mark_of(position.note)
-                .map(|mark| mark.line)
-                .or_else(|| reading_order.line(rank));
+            let mark = self.first_mark_of(position.note);
+            return mark.map(|mark| mark.line).or_else(|| match position.note {
+                Some(_) => reading_order.last_line(),
+                None => reading_order.line(0),
+            });
         }
         let end = reading_order.count_before(of_note.clone(), |line| lines[line].start <= position);
         reading_order.line(end.saturating_sub(1).max(of_note.start))
