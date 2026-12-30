@@ -242,6 +242,27 @@ fn the_spaces_of_a_caption_are_a_part_of_the_figure() {
 }
 
 #[test]
+fn the_space_after_a_caption_is_added_to_that_before_the_next_one() {
+    let spaced = |before, after| {
+        let format = ParagraphFormat::new()
+            .with_lines_before(before)
+            .with_lines_after(after);
+        caption("川", Caption::OfPrevious).with_format(format)
+    };
+    for mode in MODES {
+        let blocks = [
+            image(mode, 4.0, 2.0),
+            spaced(0, 2).into(),
+            spaced(1, 0).into(),
+        ];
+        let layout = lay_out(blocks, Frame::grid(mode, 7, 12));
+        let places = places(&layout);
+        let distance = places[2].1 - places[1].1;
+        assert!(is_near(distance, 4.0 * LINE_HEIGHT), "{places:?}");
+    }
+}
+
+#[test]
 fn a_smaller_caption_has_the_space_of_the_body_around_it() {
     let small = scaled("川", 0.5).with_caption(Caption::OfPrevious);
     // 2, 0.7, and 0.5 em in 2 places of 3.4 em.

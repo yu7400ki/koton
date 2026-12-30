@@ -134,6 +134,30 @@ fn ruby_reaches_over_the_start_of_the_lines_by_that_of_the_body_at_most() {
 }
 
 #[test]
+fn ruby_does_not_reach_over_the_whole_space_of_lines_that_are_far_apart() {
+    // 2 em are between two lines of the body, whose ruby takes 1 of them. That of the paragraph
+    // takes 1.25 ems for each of the ruby and the mark.
+    let decoration = Decoration::new()
+        .with_ruby("か")
+        .with_emphasis(Emphasis::Standard);
+    let format = ParagraphFormat::new().with_scale(2.5).with_line_span(1);
+    let large = Paragraph::new()
+        .decorated("山", decoration)
+        .with_format(format);
+    for mode in MODES {
+        let document = Document::from_iter([large.clone().into(), body().into()]);
+        let options = options().with_line_height(3.0 * EM);
+        let layout = Layout::new(&document, serif(), &options, Frame::grid(mode, 7, 9));
+        let layout = layout.expect("a layout");
+        let place_of = |index| {
+            let rect = layout.line(index).expect("a line").rect();
+            across(&layout, rect).0 / EM - 1.0
+        };
+        assert!(is_near(place_of(0), 2.25) && is_near(place_of(1), 9.0));
+    }
+}
+
+#[test]
 fn a_page_has_all_lines_of_a_paragraph() {
     assert_places(
         [body(), body(), body(), spanning("山", 1.6, 3), body()],
