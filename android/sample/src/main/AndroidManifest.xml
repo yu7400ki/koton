@@ -3,6 +3,7 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/launcher"
         android:label="koton"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
