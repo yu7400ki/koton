@@ -1,4 +1,4 @@
-package me.yu7400ki.koton.sample
+package samples
 
 import android.content.Context
 import android.graphics.Canvas
@@ -16,11 +16,11 @@ import me.yu7400ki.koton.WritingMode
 
 @WorkerThread
 fun layOutPages(context: Context, text: String): DocumentLayout {
-    val font = LoadedFont.load(FontSource.asset(context, "KotonTestSerif-Regular.otf"))
+    val font = LoadedFont.load(FontSource.asset(context, "NotoSerifJP-Regular.otf"))
     return font.layOut(
         document = Document.fromPlainText(text),
         options = LayoutOptions(fontSize = 48f, lineHeight = 81.6f),
-        frame = LayoutFrame.grid(WritingMode.VerticalRl, characters = 30, lines = 12)
+        frame = LayoutFrame.grid(WritingMode.VerticalRl, characters = 40, lines = 16),
     )
 }
 

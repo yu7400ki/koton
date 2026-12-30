@@ -58,13 +58,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-directories: target/android
-      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$(sed -n 's/^ndk = "\(.*\)"$/ndk;\1/p' gradle/libs.versions.toml)"
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$(sed -n 's/^ndk = "\(.*\)"$/ndk;\1/p' gradle/libs.versions.toml)" "$(sed -n 's/^sampleCompileSdk = "\(.*\)"$/platforms;android-\1/p' gradle/libs.versions.toml)"
       - run: ./gradlew check
       - run: ./gradlew :koton-android:assembleDebugAndroidTest
+      - run: ./gradlew publishReleasePublicationToBuildRepository
+      - run: ./gradlew :app:assembleRelease
+        working-directory: tools/consumer
       - uses: actions/upload-artifact@v7
         with:
           name: device-tests
           path: android/koton-android/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sample
+          path: android/sample/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
   devices:
@@ -85,9 +93,13 @@ jobs:
           - api-level: "37.2"
             target: google_apis_ps16k
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: device-tests
+      - uses: actions/download-artifact@v8
+        with:
+          name: sample
       - name: Let the emulator use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -102,3 +114,4 @@ jobs:
             adb install -r koton-android-debug-androidTest.apk
             adb shell am instrument -w me.yu7400ki.koton.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
             grep -q '^OK (' result.txt
+            python3 android/sample/check_on_device.py sample-release.apk

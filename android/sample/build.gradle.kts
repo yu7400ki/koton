@@ -4,21 +4,25 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("koton.ktlint")
 }
 
 android {
     namespace = "me.yu7400ki.koton.sample"
-    compileSdk =
-        libs.versions.compileSdk
+    val (major, minor) =
+        libs.versions.sampleCompileSdk
             .get()
-            .toInt()
+            .split('.')
+            .map(String::toInt)
+    compileSdk = major
+    compileSdkMinor = minor
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
         applicationId = "me.yu7400ki.koton.sample"
         minSdk = 31
-        targetSdk = compileSdk
+        targetSdk = major
         versionCode = 1
         versionName = version.toString()
     }
@@ -36,12 +40,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
-    sourceSets {
-        named("main") {
-            assets.directories.add("../../fixtures/fonts")
-        }
-    }
-
     lint {
         disable += "GradleDependency"
     }
@@ -54,7 +52,74 @@ kotlin {
     }
 }
 
+/** Copies the chapters of the novel, and the font under the name that the examples use. */
+abstract class CopyAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val chapters: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val font: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copy() {
+        files.sync {
+            from(chapters) { into("chapters") }
+            from(font) { rename { "NotoSerifJP-Regular.otf" } }
+            into(outputDirectory)
+        }
+    }
+}
+
+val copyAssets =
+    tasks.register<CopyAssets>("copyAssets") {
+        chapters.from(fileTree("../../fixtures/texts") { include("*.txt") })
+        font.set(file("../../fixtures/fonts/KotonTestSerif-Regular.otf"))
+    }
+
+/** Checks that each example in Kotlin of a document is a file of the sample. */
+abstract class CheckExamples : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val document: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val sources: ConfigurableFileCollection
+
+    @TaskAction
+    fun check() {
+        val files = sources.map { it.readText().trim() }
+        val text = document.get().asFile.readText()
+        val examples = Regex("```kotlin\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(text).map { it.groupValues[1] }
+        val unknown = examples.filter { it.trim() !in files }.toList()
+        if (unknown.isNotEmpty()) throw GradleException("No file of the sample has this example:\n${unknown.first()}")
+    }
+}
+
+val checkExamples =
+    tasks.register<CheckExamples>("checkExamples") {
+        group = "verification"
+        description = "Checks that the sample has the examples of the README."
+        document.set(file("../../README.md"))
+        sources.from(fileTree("src/main/kotlin/samples"))
+    }
+
+tasks.named("check") {
+    dependsOn(checkExamples)
+}
+
 androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyAssets) { it.outputDirectory }
+    }
     onVariants(selector().withBuildType("release")) { variant ->
         val checkApkAlignment =
             tasks.register<CheckApkAlignment>("checkApkAlignment") {
@@ -70,6 +135,10 @@ androidComponents {
 }
 
 dependencies {
-    implementation(project(":koton-android"))
+    implementation(project(":koton-compose"))
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.annotation)
+    implementation(libs.androidx.compose.sampleFoundation)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling)
 }
