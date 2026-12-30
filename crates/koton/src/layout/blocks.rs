@@ -47,8 +47,8 @@ pub(super) struct ParagraphToPlace<'a> {
     pub(super) is_repeated: bool,
 }
 
-/// The part of a page along the lines that is that of a line. Everything beside it is nearer to
-/// another line.
+/// The part of a page along the lines that is that of a column, or the part of a column that is that of a
+/// line. Everything beside it is nearer to another one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct SidesAlong {
     pub(super) start: f32,
@@ -56,11 +56,19 @@ pub(super) struct SidesAlong {
 }
 
 impl SidesAlong {
-    /// The whole page.
+    /// All of the page or of the column.
     pub(super) const WHOLE: Self = Self {
         start: f32::NEG_INFINITY,
         end: f32::INFINITY,
     };
+
+    /// Returns the same part `distance` farther along the lines.
+    pub(super) fn shifted(self, distance: f32) -> Self {
+        Self {
+            start: self.start + distance,
+            end: self.end + distance,
+        }
+    }
 }
 
 /// A heading with the lines beside it.
@@ -202,6 +210,7 @@ impl BlockPlaces {
                 let row = |row: RowPlaces| RowPlaces {
                     lines: lines(row.lines),
                     rules: row.rules.into_iter().map(rect).collect(),
+                    area: rect(row.area),
                 };
                 Self::Table(TablePlaces {
                     before: lines(places.before),

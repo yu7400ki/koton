@@ -20,6 +20,8 @@ pub(in crate::layout) struct RowPlaces {
     /// The places of the lines of all cells.
     pub(in crate::layout) lines: Vec<LinePlace>,
     pub(in crate::layout) rules: Vec<Rect>,
+    /// The part of the page with the row and the rules beside it.
+    pub(in crate::layout) area: Rect,
 }
 
 /// The rows of a table that stand on one page.
@@ -59,6 +61,8 @@ pub(in crate::layout) struct StackedRow {
     /// The centers of the lines of each cell across the lines.
     pub(in crate::layout) centers: Vec<Vec<f32>>,
     pub(in crate::layout) rules: Vec<Rule>,
+    /// Where the row starts and ends across the lines, with the rules beside it.
+    pub(in crate::layout) sides: (f32, f32),
 }
 
 impl LineInCell {
@@ -159,7 +163,11 @@ impl TableStack {
         }
         self.last = Some(row.index);
         self.open = (!row.is_end).then_some(open);
-        StackedRow { centers, rules }
+        StackedRow {
+            centers,
+            rules,
+            sides: (start, self.end),
+        }
     }
 
     /// Returns where the lines of the cells of `row` end after the rows of this table.

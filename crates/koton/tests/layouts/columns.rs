@@ -1000,3 +1000,41 @@ fn a_point_finds_the_line_of_its_column() {
     }
     assert_eq!(layout.line_of(TextPosition::new(0, 8 * 3)), Some(2));
 }
+
+#[test]
+fn a_point_in_the_empty_part_of_a_column_finds_its_last_line() {
+    for mode in MODES {
+        // The first columns have the lines 0 to 2 and 3 to 4, a block is across them, and the last ones
+        // have the lines 6 to 8 and 9 to 10. Below them, a page of vertical text has more places.
+        let blocks = [lines(5), span(1), lines(5)];
+        let document = document(blocks.map(Block::from));
+        let layout = lay_out_with(&options(), &document, columns(mode, 4, 7, 2));
+        let line_at = |along: f32, place: f32| {
+            let across = EM + (place * LINE_HEIGHT + 0.5) * EM;
+            let point = match mode {
+                WritingMode::HorizontalTb => Point {
+                    x: along * EM,
+                    y: across,
+                },
+                WritingMode::VerticalRl => Point {
+                    x: layout.page_size().width - across,
+                    y: along * EM,
+                },
+            };
+            layout.hit_test(0, point).expect("a hit").line
+        };
+        let hits = |along: f32| {
+            let places = (0..7).chain([20]);
+            places
+                .map(|place| line_at(along, place as f32))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(hits(1.0), [0, 1, 2, 5, 6, 7, 8, 8], "{mode:?}");
+        assert_eq!(hits(4.9), [0, 1, 2, 5, 6, 7, 8, 8]);
+        assert_eq!(hits(5.1), [3, 4, 4, 5, 9, 10, 10, 10]);
+        assert_eq!(hits(99.0), [3, 4, 4, 5, 9, 10, 10, 10]);
+        // At the end of the last line of the first column, and in the annotation band of the block.
+        assert_eq!(line_at(9.0, 2.25), 4);
+        assert_eq!(line_at(9.0, 2.4), 5);
+    }
+}

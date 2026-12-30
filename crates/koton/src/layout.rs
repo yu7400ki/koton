@@ -1,3 +1,4 @@
+mod areas;
 mod blocks;
 mod builder;
 mod composer;
@@ -48,6 +49,11 @@ struct LayoutInner {
     fonts: Vec<Font>,
     page_size: Size,
     lines: Vec<PlacedLine>,
+    /// The lines of each column and of each block across the columns, or nothing when a page has only one
+    /// column.
+    columns: Vec<ColumnLines>,
+    /// The lines of each row of the tables on each page.
+    table_rows: Vec<RowLines>,
     reading_order: ReadingOrder,
     /// The first line of each page, and the number of lines at the end.
     page_starts: Vec<usize>,
@@ -78,6 +84,24 @@ struct PlacedLine {
     /// The indexes in [`LayoutInner::characters`].
     characters: Range<usize>,
     sides: SidesAlong,
+}
+
+/// The lines of a column that follow each other on a page, or those of the blocks across the columns.
+#[derive(Debug, Clone)]
+struct ColumnLines {
+    lines: Range<usize>,
+    page: usize,
+    /// The index of the column, or `None` for blocks across all of them.
+    column: Option<usize>,
+    sides: SidesAlong,
+}
+
+/// The lines of the cells of a row on a page.
+#[derive(Debug, Clone)]
+struct RowLines {
+    lines: Range<usize>,
+    /// The coordinates of the sides of the row across the lines.
+    across: (f32, f32),
 }
 
 /// An image that is a line, or that is within one.

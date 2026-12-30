@@ -102,6 +102,11 @@ impl<'a> RowToPlace<'a> {
         }
     }
 
+    /// Returns whether the lines are the first ones of the row.
+    pub(super) fn is_start(&self) -> bool {
+        self.is_start
+    }
+
     /// Returns the same lines for another page.
     pub(super) fn repeated(&self) -> Self {
         Self {

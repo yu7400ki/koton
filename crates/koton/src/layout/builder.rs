@@ -12,8 +12,8 @@ use super::reading_order::ReadingOrder;
 use super::strands::StrandsBuilder;
 use super::table::{RowPlaces, RowToPlace, TablePlaces, TableToPlace};
 use super::{
-    ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter, PlacedCharacter,
-    PlacedLine, RowOnLine,
+    ColumnLines, ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter,
+    PlacedCharacter, PlacedLine, RowLines, RowOnLine,
 };
 use crate::document::{Document, Image};
 use crate::drawing::{Role, Shape, ShapeKind};
@@ -39,6 +39,8 @@ pub(super) fn check_count(count: usize, limit: usize) -> Result<(), LayoutError>
 /// The part of a page along the lines that has the text of a column.
 #[derive(Debug, Clone, Copy)]
 struct ColumnArea {
+    /// The index of the column, or `None` for the whole page.
+    index: Option<usize>,
     /// How far the lines are from those of the first column.
     start: f32,
     sides: SidesAlong,
@@ -46,17 +48,10 @@ struct ColumnArea {
 
 impl ColumnArea {
     const WHOLE_PAGE: Self = Self {
+        index: None,
         start: 0.0,
         sides: SidesAlong::WHOLE,
     };
-
-    /// Returns the part of the page for a line with `sides` in the first column.
-    fn sides_of_line(&self, sides: SidesAlong) -> SidesAlong {
-        SidesAlong {
-            start: (sides.start + self.start).max(self.sides.start),
-            end: (sides.end + self.start).min(self.sides.end),
-        }
-    }
 }
 
 /// Puts the lines and the images of a document in their places.
@@ -75,6 +70,10 @@ pub(super) struct LayoutBuilder<'a> {
     strands: StrandsBuilder,
     shapes: Vec<Shape>,
     lines: Vec<PlacedLine>,
+    column_lines: Vec<ColumnLines>,
+    table_rows: Vec<RowLines>,
+    /// The page and the column of the last one of them.
+    place_of_row: Option<(usize, Option<usize>)>,
     page_starts: Vec<usize>,
     characters: Vec<PlacedCharacter>,
     images: Vec<ImageOnLine>,
@@ -114,6 +113,9 @@ impl<'a> LayoutBuilder<'a> {
             strands: StrandsBuilder::default(),
             shapes: Vec::new(),
             lines: Vec::new(),
+            column_lines: Vec::new(),
+            table_rows: Vec::new(),
+            place_of_row: None,
             page_starts: Vec::new(),
             characters: Vec::new(),
             images: Vec::new(),
@@ -214,10 +216,12 @@ impl<'a> LayoutBuilder<'a> {
             self.column = column.map_or(ColumnArea::WHOLE_PAGE, |column| {
                 let (start, end) = self.columns.sides_of(column);
                 ColumnArea {
+                    index: Some(column),
                     start: self.columns.start_of(column),
                     sides: SidesAlong { start, end },
                 }
             });
+            let first = self.lines.len();
             match placed {
                 Placed::Blocks(blocks, places) => {
                     let blocks = Rc::unwrap_or_clone(blocks);
@@ -227,6 +231,32 @@ impl<'a> LayoutBuilder<'a> {
                 }
                 Placed::NoteSeparator(rect) => self.add_rectangle(Role::NoteSeparator, rect),
             }
+            if self.columns.count > 1 {
+                self.add_lines_of_column(first);
+            }
+        }
+    }
+
+    /// Notes that the lines from the one at `first` on are in the present column, or those of blocks
+    /// across all columns.
+    fn add_lines_of_column(&mut self, first: usize) {
+        let column = self.column.index;
+        let mut next = first;
+        for lines in self.lines[first..].chunk_by(|line, next| line.page == next.page) {
+            let page = lines[0].page;
+            let end = next + lines.len();
+            match self.column_lines.last_mut() {
+                Some(last) if (last.page, last.column) == (page, column) => {
+                    last.lines.end = end;
+                }
+                _ => self.column_lines.push(ColumnLines {
+                    lines: next..end,
+                    page,
+                    column,
+                    sides: self.column.sides,
+                }),
+            }
+            next = end;
         }
     }
 
@@ -296,7 +326,26 @@ impl<'a> LayoutBuilder<'a> {
         for rect in places.rules {
             self.add_rectangle(Role::TableRule, rect);
         }
+        let first = self.lines.len();
+        let is_start = row.is_start();
         self.add_paragraphs(row.cells, places.lines);
+        let Some(line) = self.lines.get(first) else {
+            return;
+        };
+        let across = places.area.across(self.frame.writing_mode());
+        let lines = first..self.lines.len();
+        let place = (line.page, self.column.index);
+        let is_same_place = self.place_of_row.replace(place) == Some(place);
+        // The parts of a row in a column of a page are one row there.
+        if !is_start
+            && is_same_place
+            && let Some(last) = self.table_rows.last_mut()
+        {
+            last.lines.end = lines.end;
+            last.across = (last.across.0.min(across.0), last.across.1.max(across.1));
+        } else {
+            self.table_rows.push(RowLines { lines, across });
+        }
     }
 
     /// Adds `paragraphs`, whose lines have `places`.
@@ -332,7 +381,7 @@ impl<'a> LayoutBuilder<'a> {
             position: position_at(offset),
         });
         self.missing_characters.extend(missing);
-        let sides = self.column.sides_of_line(sides);
+        let sides = sides.shifted(self.column.start);
         let mut lines = lines.peekable();
         for LinePlace { page, distance } in places {
             let Some(line) = lines.next() else {
@@ -421,7 +470,7 @@ impl<'a> LayoutBuilder<'a> {
             repeated_to: None,
             rect,
             characters: self.characters.len()..self.characters.len(),
-            sides: self.column.sides,
+            sides: SidesAlong::WHOLE,
         });
     }
 
@@ -461,6 +510,8 @@ impl<'a> LayoutBuilder<'a> {
             reading_order,
             ranks_of_pages,
             lines: self.lines,
+            columns: self.column_lines,
+            table_rows: self.table_rows,
             page_starts: self.page_starts,
             strands: self.strands.finish(),
             shapes: self.shapes,
