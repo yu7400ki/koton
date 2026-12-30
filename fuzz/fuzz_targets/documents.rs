@@ -24,7 +24,7 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
     let is_continuous = frame == Frame::continuous(length);
     match Layout::new(&document(u)?, font, &options, frame) {
         Ok(layout) => read(&layout, u),
-        // The distances of the document can add up to more than a number holds on one surface.
+        // A large distance between lines takes the places of more lines than a surface can have.
         Err(LayoutError::TooLarge) if is_continuous => Ok(()),
         Err(error) => panic!("the lengths are valid: {error}"),
     }
