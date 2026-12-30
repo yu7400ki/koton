@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Font, FontSet, GlyphRun, Image, Layout,
     LayoutOptions, LineAdjustment, Note, NotePlacement, Painter, Paragraph, ParagraphFormat,
-    PlacedImage, Point, PositionRange, Shape, Size, TextAlignment, TextOrientation, TextPosition,
-    Underline,
+    PlacedImage, Point, PositionRange, ScriptPosition, Shape, Size, TextAlignment, TextOrientation,
+    TextPosition, Underline,
 };
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 
@@ -257,6 +257,12 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             None,
             Some(TextOrientation::Upright),
             Some(TextOrientation::Sideways),
+        ])?;
+        decoration.script_position = *u.choose(&[
+            None,
+            None,
+            Some(ScriptPosition::Superscript),
+            Some(ScriptPosition::Subscript),
         ])?;
         let base = match base {
             Some(base) => base,
