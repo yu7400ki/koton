@@ -390,7 +390,12 @@ class LoadedFontTest {
         val layout = loadTestFont().layOut(document, options, LayoutFrame.grid(WritingMode.VerticalRl, 10, 10))
 
         assertTrue(layout.lines.any { it.isRepeated })
-        assertEquals(layout.lines.lastIndex, layout.lineOf(TextPosition(0, 0, note = 0)))
+        val position = TextPosition(0, 0, note = 0)
+        assertEquals(layout.lines.lastIndex, layout.lineOf(position))
+        val last = layout.lines.last()
+        val caret = checkNotNull(layout.caret(position))
+        assertEquals(last.page to layout.lines.lastIndex, caret.page to caret.line)
+        assertEquals(last.page, layout.pageOf(position))
     }
 
     @Test
