@@ -1,6 +1,7 @@
 mod builder;
 mod places;
 mod query;
+mod strands;
 
 use std::fmt;
 use std::ops::Range;
@@ -10,8 +11,10 @@ use self::builder::{
     BlockToPlace, COUNT_LIMIT, FigureToPlace, LayoutBuilder, ParagraphToPlace, check_count,
 };
 pub use self::query::{Hit, LineRect};
+pub(crate) use self::strands::Strand;
+use self::strands::Strands;
 use crate::document::{Block, Caption, Document, Image, Paragraph};
-use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind, Strand};
+use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
 use crate::font_set::FontSet;
 use crate::geometry::{Rect, Size};
@@ -35,8 +38,7 @@ struct LayoutInner {
     lines: Vec<PlacedLine>,
     /// The first line of each page, and the number of lines at the end.
     page_starts: Vec<usize>,
-    /// The strands that have a glyph.
-    strands: Vec<Strand>,
+    strands: Strands,
     characters: Vec<PlacedCharacter>,
     /// The shapes in the order of the lines.
     shapes: Vec<Shape>,
@@ -300,7 +302,7 @@ impl Layout {
 
     /// Returns whether there is no glyph, shape, or image to draw.
     pub fn is_blank(&self) -> bool {
-        self.0.strands.is_empty() && self.0.shapes.is_empty() && self.0.images.is_empty()
+        self.0.strands.all().is_empty() && self.0.shapes.is_empty() && self.0.images.is_empty()
     }
 
     /// Returns the number of pages, which is 1 for a continuous frame with a line and 0 without lines.
@@ -349,6 +351,7 @@ impl Layout {
     pub fn glyph_runs(&self) -> impl ExactSizeIterator<Item = GlyphRun<'_>> + '_ {
         self.0
             .strands
+            .all()
             .iter()
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
     }
@@ -424,9 +427,8 @@ impl Layout {
         let glyph_lines = lines.clone();
         self.0
             .strands
-            .iter()
+            .of_lines(lines.clone())
             .map(move |strand| GlyphRun::new(self, strand, glyph_lines.clone()))
-            .filter(|run| !run.glyph_range().is_empty())
             .map(Item::Glyphs)
             .chain(self.shapes_of_lines(lines.clone()).map(Item::Shape))
             .chain(self.images_of_lines(lines).map(Item::Image))
