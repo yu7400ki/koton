@@ -1,3 +1,6 @@
+public abstract interface annotation class me/yu7400ki/koton/pager/InternalPagerApi : java/lang/annotation/Annotation {
+}
+
 public final class me/yu7400ki/koton/pager/MoveCause : java/lang/Enum {
 	public static final field Jump Lme/yu7400ki/koton/pager/MoveCause;
 	public static final field Relayout Lme/yu7400ki/koton/pager/MoveCause;
@@ -14,6 +17,18 @@ public final class me/yu7400ki/koton/pager/PageDirection : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/pager/PageDirection;
 	public static fun values ()[Lme/yu7400ki/koton/pager/PageDirection;
+}
+
+public final class me/yu7400ki/koton/pager/PagerLayerKt {
+	public static final fun LayeredReaderPager (Lme/yu7400ki/koton/pager/ReaderPagerState;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/pager/PageDirection;Lme/yu7400ki/koton/pager/TapZones;Landroidx/compose/foundation/layout/WindowInsets;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;I)V
+}
+
+public final class me/yu7400ki/koton/pager/PagerLayerScope : androidx/compose/foundation/layout/BoxScope {
+	public static final field $stable I
+	public fun align (Landroidx/compose/ui/Modifier;Landroidx/compose/ui/Alignment;)Landroidx/compose/ui/Modifier;
+	public final fun getVisiblePages ()Ljava/util/List;
+	public fun matchParentSize (Landroidx/compose/ui/Modifier;)Landroidx/compose/ui/Modifier;
+	public final fun movesWithPage (Landroidx/compose/ui/Modifier;I)Landroidx/compose/ui/Modifier;
 }
 
 public final class me/yu7400ki/koton/pager/PagerStop {

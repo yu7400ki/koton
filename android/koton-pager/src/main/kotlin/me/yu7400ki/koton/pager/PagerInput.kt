@@ -1,5 +1,7 @@
 package me.yu7400ki.koton.pager
 
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.DragScope
 import androidx.compose.foundation.gestures.DraggableState
@@ -26,18 +28,22 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 
 /**
  * Reports the zone of each tap of one finger that no part inside handled. [onTap] returns whether it handled the tap.
- * The zones divide the width between [insets], and a tap in an inset belongs to the zone beside it.
+ * The zones divide the width between [insets], and a tap in an inset belongs to the zone beside it. While the user
+ * explores the screen by touch, every tap belongs to the middle.
  */
 @Composable
 internal fun Modifier.tapsZones(zones: TapZones, insets: WindowInsets, onTap: (Zone) -> Boolean): Modifier {
     val currentOnTap by rememberUpdatedState(onTap)
     val direction = LocalLayoutDirection.current
+    val context = LocalContext.current
     return pointerInput(zones, insets, direction) {
         awaitEachGesture {
             val down = awaitFirstDown()
@@ -50,10 +56,24 @@ internal fun Modifier.tapsZones(zones: TapZones, insets: WindowInsets, onTap: (Z
             }
             val left = insets.getLeft(this, direction)
             val width = size.width - left - insets.getRight(this, direction)
-            if (currentOnTap(zones.zoneAt(up.position.x - left, width.toFloat()))) up.consume()
+            val zone =
+                if (up.type != PointerType.Mouse && context.isExploredByTouch) {
+                    Zone.Center.takeIf { zones.sideFraction < 0.5f }
+                } else {
+                    zones.zoneAt(up.position.x - left, width.toFloat())
+                }
+            if (zone != null && currentOnTap(zone)) up.consume()
         }
     }
 }
+
+/**
+ * Whether a screen reader takes the touches. When the user presses the part that it reads, and that part cannot be
+ * pressed, it sends a tap to the middle of the part, which says nothing about a side of the screen.
+ */
+private val Context.isExploredByTouch: Boolean
+    get() = (getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isTouchExplorationEnabled ==
+        true
 
 /** Returns the release of [down], or null when it moves, another finger joins it, or another part takes it. */
 private suspend fun AwaitPointerEventScope.awaitTapEnd(down: PointerInputChange): PointerInputChange? {

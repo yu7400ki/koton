@@ -13,14 +13,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -62,8 +70,13 @@ class ReaderAccessibilityTest : ReaderTest() {
             onCenterTap = { centerTaps += 1 },
             image = {
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.align(Alignment.Center).size(20.dp).clickable { imageClicks += 1 }) {
-                        BasicText("button of ${it.key}")
+                    var isPressed by rememberSaveable { mutableStateOf(false) }
+                    val press = {
+                        imageClicks += 1
+                        isPressed = true
+                    }
+                    Box(Modifier.align(Alignment.Center).size(20.dp).clickable(onClick = press)) {
+                        BasicText("button of ${it.key}" + if (isPressed) ", pressed" else "")
                     }
                 }
             },
@@ -159,10 +172,14 @@ class ReaderAccessibilityTest : ReaderTest() {
     private val scrolled = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and
         SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)
 
+    private fun startScroll(distance: Float): Boolean {
+        val action = composeRule.onNode(scrolled).fetchSemanticsNode().config[SemanticsActions.ScrollBy].action
+        return composeRule.runOnUiThread { checkNotNull(action)(distance, 0f) }
+    }
+
     /** Scrolls the text as a screen reader does, and returns whether that is possible. */
     private fun scroll(distance: Float): Boolean {
-        val action = composeRule.onNode(scrolled).fetchSemanticsNode().config[SemanticsActions.ScrollBy].action
-        val scrolls = composeRule.runOnIdle { checkNotNull(action)(distance, 0f) }
+        val scrolls = startScroll(distance)
         composeRule.waitForIdle()
         return scrolls
     }
@@ -458,5 +475,89 @@ class ReaderAccessibilityTest : ReaderTest() {
         val read = mutableListOf<String>()
         do read += screenReader.read().order.filter { it != center } while (!state.isAtEnd && scrollDown())
         assertEquals(listOf("前", "島の地図", "後", "end"), read.distinct())
+    }
+
+    private fun SemanticsNode.withParts(): List<SemanticsNode> = listOf(this) + children.flatMap { it.withParts() }
+
+    @Test
+    fun whatAScreenReaderScrollsStaysWhileItsPartsAreOthersOnEveryPage() {
+        val state = showReady()
+        val ids = mutableListOf<List<Int>>()
+        while (!state.isAtEnd) {
+            ids += composeRule.onNode(scrolled).fetchSemanticsNode().withParts().map { it.id }
+            assertTrue(scroll(1f))
+        }
+        assertTrue(ids.size > 2)
+        assertEquals(1, ids.map { it.first() }.distinct().size)
+        val parts = ids.flatMap { it.drop(1) }
+        assertEquals(parts.size, parts.distinct().size)
+    }
+
+    @Test
+    fun theTextOfThePageToWhichATurnMovesIsReadAtOnce() {
+        document = document(paragraphs = 6)
+        val state = showReady()
+        val before = screenReader.read().order.first()
+        composeRule.mainClock.autoAdvance = false
+        startScroll(1f)
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTrue(state.isMoving)
+        val during = screenReader.read().order.first()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals(screenReader.read().order.first(), during)
+        assertTrue(before != during)
+    }
+
+    /** A screen reader sends the tap to the middle of a part that has no action for it. */
+    @Test
+    fun aTapOnAParagraphIsOneOfTheMiddleInEveryMode() {
+        document = illustrated
+        val state = show()
+        var expected = 0
+        for (mode in ReaderMode.entries) {
+            change { style = ReaderStyle(mode = mode) }
+            for (part in listOf("少年は灯台を見た。", "船が来た。")) {
+                val node = composeRule.onNodeWithText(part)
+                node.assertHasNoClickAction()
+                val center = node.fetchSemanticsNode().boundsInRoot.center
+                composeRule.onRoot().performTouchInput { click(center) }
+                composeRule.waitForIdle()
+                assertEquals("$mode $part", ++expected, centerTaps)
+                assertEquals(TextPosition.Start, state.position)
+            }
+        }
+    }
+
+    private val album = buildDocument { repeat(3) { image("map$it", 2_000f, 4_000f, "地図$it") } }
+
+    @Test
+    fun onlyTheImagesOfThePageToWhichATurnMovesAreFound() {
+        hasControls = true
+        document = album
+        val state = showReady()
+        composeRule.mainClock.autoAdvance = false
+        startScroll(1f)
+        repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+        assertTrue(state.isMoving)
+        val parts = screenReader.read().parts
+        composeRule.onAllNodesWithText("button of map0").assertCountEquals(0)
+        // The button of the other image is not on the screen yet.
+        assertEquals("$parts", listOf("地図1"), parts.filter { "地図" in it || "map" in it })
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertTrue("button of map1" in screenReader.read().parts)
+    }
+
+    @Test
+    fun anImageHasTheStateThatItHadWhenItsPageComesBack() {
+        hasControls = true
+        document = album
+        showReady()
+        composeRule.onNodeWithText("button of map0").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        for (distance in listOf(1f, 1f, -1f, -1f)) assertTrue(scroll(distance))
+        composeRule.onNodeWithText("button of map0, pressed").assertIsDisplayed()
     }
 }

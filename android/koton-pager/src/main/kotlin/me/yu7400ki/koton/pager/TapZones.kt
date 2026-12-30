@@ -12,6 +12,8 @@ import androidx.compose.runtime.Immutable
  *
  * Zones with the same values are equal.
  *
+ * While a screen reader explores the screen by touch, every tap of a finger is one of the middle.
+ *
  * @param sideFraction the width of each side in relation to the width without the insets, from 0 to 0.5. The default of
  * 5/16 makes the middle 1.2 times as wide as a side. With 0.5, there is no middle.
  * @param left what a tap on the left side does. The default is [SideTap.ByDirection].

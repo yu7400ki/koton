@@ -25,16 +25,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -393,5 +396,46 @@ class ReaderPagerAccessibilityTest : ReaderPagerTest() {
         }
         button("Menu").assertExists()
         button("Next page").assertExists()
+    }
+
+    /** The tap that a screen reader sends to a part that has no action for it. */
+    @Test
+    fun aTapWhileTheScreenIsExploredIsOneOfTheMiddle() {
+        val state = show()
+        for (x in listOf(0.1f, 0.5f, 0.9f)) {
+            tapAt(x)
+            composeRule.waitForIdle()
+        }
+        assertEquals(3, centerTaps)
+        composeRule.runOnIdle { state.requestScrollToEnd() }
+        composeRule.waitForIdle()
+        tapAt(0.9f)
+        composeRule.waitForIdle()
+        assertEquals(4, centerTaps)
+        assertTrue(state.isAtEnd)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aMouseTurnsPagesWhileTheScreenIsExplored() {
+        show()
+        composeRule.onNode(isRoot()).performMouseInput { click(Offset(width * 0.1f, centerY)) }
+        composeRule.waitForIdle()
+        assertShown("page 1")
+    }
+
+    @Test
+    fun aTapWhileTheScreenIsExploredDoesNothingWithoutAMiddle() {
+        val state = newState()
+        composeRule.setContent {
+            ReaderPager(state, tapZones = TapZones(sideFraction = 0.5f), onCenterTap = { centerTaps += 1 }) {
+                TestPage("page $it")
+            }
+        }
+        composeRule.waitForIdle()
+        tapLeft()
+        composeRule.waitForIdle()
+        assertEquals(0, centerTaps)
+        assertShown("page 0")
     }
 }

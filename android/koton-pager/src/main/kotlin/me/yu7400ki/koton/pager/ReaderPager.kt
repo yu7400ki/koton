@@ -69,6 +69,7 @@ private val flingVelocity = 400.dp
  * it. When it has parts that take taps, or a description to read, call [ReaderPageScope.ScreenReaderButtons] in it.
  * @throws IllegalStateException when another [ReaderPager] uses [state] at the same time.
  */
+@OptIn(InternalPagerApi::class)
 @Composable
 public fun ReaderPager(
     state: ReaderPagerState,
@@ -82,6 +83,40 @@ public fun ReaderPager(
     beyondViewportPageCount: Int = 0,
     overlay: @Composable BoxScope.(page: Int) -> Unit = {},
     end: (@Composable ReaderPageScope.() -> Unit)? = null,
+    page: @Composable ReaderPageScope.(page: Int) -> Unit
+) {
+    PagerWithLayer(
+        state,
+        modifier,
+        direction,
+        userTurnsEnabled,
+        tapZones,
+        tapInsets,
+        labels,
+        onCenterTap,
+        beyondViewportPageCount,
+        layer = {},
+        overlay,
+        end,
+        page
+    )
+}
+
+@OptIn(InternalPagerApi::class)
+@Composable
+internal fun PagerWithLayer(
+    state: ReaderPagerState,
+    modifier: Modifier,
+    direction: PageDirection,
+    userTurnsEnabled: Boolean,
+    tapZones: TapZones,
+    tapInsets: WindowInsets,
+    labels: ReaderPagerLabels,
+    onCenterTap: (() -> Unit)?,
+    beyondViewportPageCount: Int,
+    layer: @Composable PagerLayerScope.() -> Unit,
+    overlay: @Composable BoxScope.(page: Int) -> Unit,
+    end: (@Composable ReaderPageScope.() -> Unit)?,
     page: @Composable ReaderPageScope.(page: Int) -> Unit
 ) {
     // Nothing of the pages of one state is reused for another one.
@@ -152,6 +187,9 @@ public fun ReaderPager(
                 }
             }
             if (!showsEnd && !pagePlacesButtons) zoneButtons()
+            remember(pagerState, direction) {
+                PagerLayerScope(state, pagerState, goesLeft = direction == PageDirection.RightToLeft, this)
+            }.layer()
             if (visibleIndex < pageCount) overlay(visibleIndex)
         }
     }

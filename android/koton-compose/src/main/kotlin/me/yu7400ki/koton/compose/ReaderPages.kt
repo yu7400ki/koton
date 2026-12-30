@@ -11,10 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
@@ -55,9 +57,11 @@ import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.DocumentPainter
 import me.yu7400ki.koton.WritingMode
+import me.yu7400ki.koton.pager.InternalPagerApi
+import me.yu7400ki.koton.pager.LayeredReaderPager
 import me.yu7400ki.koton.pager.PageDirection
+import me.yu7400ki.koton.pager.PagerLayerScope
 import me.yu7400ki.koton.pager.ReaderPageScope
-import me.yu7400ki.koton.pager.ReaderPager
 import me.yu7400ki.koton.pager.ReaderPagerLabels
 import me.yu7400ki.koton.pager.TapZones
 
@@ -72,7 +76,13 @@ internal class TextLook(
     val imageHasControls: (Block.Image) -> Boolean = { false }
 )
 
-/** The pages of [pages], which [state] follows, and [end] after them. */
+/**
+ * The pages of [pages], which [state] follows, and [end] after them.
+ *
+ * Only the characters are in the pages. A screen reader that turns a page goes on in the part that it has scrolled, so
+ * what it reads is in one that stays.
+ */
+@OptIn(InternalPagerApi::class)
 @Composable
 internal fun ReaderPages(
     state: DocumentReaderState,
@@ -86,7 +96,7 @@ internal fun ReaderPages(
     end: (@Composable EndScope.() -> Unit)?
 ) {
     var pager: LayoutCoordinates? by remember { mutableStateOf(null) }
-    ReaderPager(
+    LayeredReaderPager(
         state = pages.pager,
         modifier = Modifier.onPlaced { pager = it },
         direction = if (pages.isVertical) PageDirection.RightToLeft else PageDirection.LeftToRight,
@@ -94,6 +104,7 @@ internal fun ReaderPages(
         tapInsets = insets,
         labels = labels,
         onCenterTap = onCenterTap,
+        layer = { if (state.substituted == null) PagesParts(state, pages, look, hasEnd = end != null, overlay) },
         end = end?.let { content ->
             {
                 EndPage(state, look.obscuredEdges, content) { page ->
@@ -103,19 +114,53 @@ internal fun ReaderPages(
             }
         }
     ) { page ->
-        val scrolls = Modifier.scrollsPages(state, pages, hasEnd = end != null)
         val substituted = state.substituted
-        val origin = pages.origin
-        val text = remember(pages, page, origin) { pages.textOn(page) }
-        Box(Modifier.fillMaxSize()) {
+        if (substituted != null) {
             // Screen readers find what is placed last, so the text is above the buttons.
             ScreenReaderButtons()
-            when {
-                substituted != null -> SubstituteText(substituted, state.position.block, look, scrolls)
-                text != null -> LaidOutPage(text, look, scrolls, pages.bounds)
-                else -> PageParts(null, look, scrolls, pages.bounds)
+            val scrolls = Modifier.scrollsPages(state, pages, hasEnd = end != null)
+            SubstituteText(substituted, state.position.block, look, scrolls)
+            Box(Modifier.fillMaxSize()) { overlay(page) }
+        } else {
+            pages.rememberTextOn(page)?.let { PageDrawing(it, look) }
+        }
+    }
+}
+
+@Composable
+private fun PagedText.rememberTextOn(page: Int): VisibleText? {
+    val origin = origin
+    return remember(this, page, origin) { textOn(page) }
+}
+
+/** What is on the pages of [pages] apart from the characters, with [overlay] over each of them. */
+@OptIn(InternalPagerApi::class)
+@Composable
+private fun PagerLayerScope.PagesParts(
+    state: DocumentReaderState,
+    pages: PagedText,
+    look: TextLook,
+    hasEnd: Boolean,
+    overlay: @Composable BoxScope.(page: Int) -> Unit
+) {
+    val current = if (pages.pager.isAtEnd) null else pages.pager.currentPage
+    val text = current?.let { pages.rememberTextOn(it) }
+    val parts = rememberPageParts(text, look, pages.bounds.takeIf { current != null })
+    // A page that comes back has the state that it had.
+    val savedImages = rememberSaveableStateHolder()
+    val savedOverlays = rememberSaveableStateHolder()
+    PartsArea(parts, Modifier.scrollsPages(state, pages, hasEnd)) {
+        SpokenParts(parts)
+        for (page in visiblePages) {
+            savedImages.SaveableStateProvider(page) {
+                val images = if (page == current) parts.images else pages.rememberTextOn(page)?.images().orEmpty()
+                PageImages(images, parts, look, isRead = page == current, Modifier.movesWithPage(page))
             }
-            overlay(page)
+        }
+    }
+    for (page in visiblePages) {
+        savedOverlays.SaveableStateProvider(page) {
+            Box(Modifier.fillMaxSize().movesWithPage(page)) { overlay(page) }
         }
     }
 }
@@ -215,16 +260,15 @@ private fun Modifier.scrollsPages(state: DocumentReaderState, pages: PagedText, 
     }
 }
 
-/** Draws [text], and has the parts of [PageParts]. */
+/** The page that has [text], which nothing turns. */
 @Composable
-internal fun LaidOutPage(
-    text: VisibleText,
-    look: TextLook,
-    modifier: Modifier = Modifier,
-    pageBounds: IntRect? = null
-) {
+internal fun LaidOutPage(text: VisibleText, look: TextLook) {
     PageDrawing(text, look)
-    PageParts(text, look, modifier, pageBounds)
+    val parts = rememberPageParts(text, look, pageBounds = null)
+    PartsArea(parts) {
+        SpokenParts(parts)
+        PageImages(parts.images, parts, look)
+    }
 }
 
 /** Draws the characters of [text] and what is behind them. */
@@ -262,32 +306,62 @@ internal inline fun DrawScope.drawText(text: VisibleText, draw: (Canvas) -> Unit
     }
 }
 
-/**
- * The images of [text] and what screen readers read of the page, in the order of the text. A page without a part to read
- * gets a name in [pageBounds], unless that is null. [modifier] is applied to the area that has them all, which leaves the
- * margins of the page to the buttons.
- */
+/** The images of a page and what screen readers read of it, in the order of its lines, of which [lastLine] is the last. */
+private class PageParts(val reading: Reading, val images: List<ImagePlace>, private val lastLine: Int) {
+    /** The area that has them all, which leaves the margins of the page to the buttons. */
+    val area: IntRect =
+        (reading.parts.map { it.bounds } + images.map { it.bounds }).reduceOrNull(IntRect::union) ?: IntRect.Zero
+
+    /** The parts are read before the overlay and the buttons, which have an order of 0 and more. */
+    fun orderOf(line: Int): Float = (line - lastLine - 1).toFloat()
+
+    fun placeOf(bounds: IntRect): Modifier = Modifier.placedAt(bounds.translate(-area.topLeft))
+}
+
+/** Returns the parts of [text]. A page without a part to read gets a name in [pageBounds], unless that is null. */
 @Composable
-private fun PageParts(text: VisibleText?, look: TextLook, modifier: Modifier, pageBounds: IntRect?) {
+private fun rememberPageParts(text: VisibleText?, look: TextLook, pageBounds: IntRect?): PageParts {
     val spoken = remember(text) { text?.spokenParts().orEmpty() }
     val images = remember(text) { text?.images().orEmpty() }
     val lines = text?.lines ?: 0..0
-    val reading = readingOf(spoken, images, look, pageBounds, lines.first)
-    val area = (reading.parts.map { it.bounds } + images.map { it.bounds }).reduceOrNull(IntRect::union) ?: return
-    // The parts are read before the overlay and the buttons, which have an order of 0 and more.
-    val order = { line: Int -> (line - lines.last - 1).toFloat() }
-    Box(
-        Modifier.placedAt(area).then(modifier).semantics {
+    return PageParts(readingOf(spoken, images, look, pageBounds, lines.first), images, lines.last)
+}
+
+/** The area of [parts], to which [modifier] is applied. */
+@Composable
+private fun PartsArea(parts: PageParts, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val group =
+        Modifier.semantics {
             isTraversalGroup = true
             traversalIndex = -1f
         }
-    ) {
-        for (part in reading.parts) {
-            SpokenText(part, order(part.firstLine), Modifier.placedAt(part.bounds.translate(-area.topLeft)))
-        }
-        for (placed in images) {
-            val place = Modifier.placedAt(placed.bounds.translate(-area.topLeft))
-            VisibleImage(placed.image, reading.nameOf(placed.image), look, order(placed.line), place)
+    Box(Modifier.placedAt(parts.area).then(modifier).then(group)) { content() }
+}
+
+@Composable
+private fun SpokenParts(parts: PageParts) {
+    for (part in parts.reading.parts) {
+        // A screen reader that finds the part that it has read on another page would go on after it.
+        key(part.firstLine) { SpokenText(part, parts.orderOf(part.firstLine), parts.placeOf(part.bounds)) }
+    }
+}
+
+/** The [images] of a page in the area of [parts], which are among them when the page [isRead]. */
+@Composable
+private fun PageImages(
+    images: List<ImagePlace>,
+    parts: PageParts,
+    look: TextLook,
+    isRead: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    for (placed in images) {
+        key(placed.line) {
+            val semantics = if (isRead) Modifier else Modifier.clearAndSetSemantics {}
+            Box(parts.placeOf(placed.bounds).then(modifier).then(semantics), propagateMinConstraints = true) {
+                val name = parts.reading.nameOf(placed.image)
+                VisibleImage(placed.image, name, look, parts.orderOf(placed.line), Modifier)
+            }
         }
     }
 }
