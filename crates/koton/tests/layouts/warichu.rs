@@ -315,7 +315,7 @@ fn a_note_without_brackets_is_a_quarter_em_away() {
     let paragraph = Paragraph::new().decorated("a", letter.clone());
     let paragraph = paragraph.warichu("甲乙").decorated("a", letter);
     let boxes = placed(&lines_of(paragraph, HorizontalTb, 20));
-    assert_near(&[boxes[3].along.0 - boxes[1].along.1], &[0.25]);
+    assert_near(&[boxes[3].along.0 - boxes[1].along.0], &[SMALL + 0.25]);
 }
 
 #[test]
@@ -1044,6 +1044,42 @@ fn a_point_finds_the_character_of_the_nearest_row() {
     }
 }
 
+/// The space between two characters belongs to the first one, as it does elsewhere on a line.
+#[test]
+fn the_space_after_a_note_belongs_to_its_last_character() {
+    let rects = |note: &str, mode: WritingMode| {
+        let paragraph = Paragraph::from("山").warichu(note).text("川");
+        let text = paragraph.as_str().to_owned();
+        let layout = lines_of(paragraph, mode, 9);
+        let rects = layout.rects(PositionRange::new(at(0), at(text.len())));
+        let rects = rects.iter().map(|rect| along(rect.rect, mode));
+        rects.map(|(start, end)| (start / EM, end / EM)).collect()
+    };
+    let assert_rects = |note: &str, [first, second]: [f32; 2], next: f32| {
+        for mode in MODES {
+            let rects: Vec<(f32, f32)> = rects(note, mode);
+            let [before, rows @ .., after] = &rects[..] else {
+                panic!("{rects:?}");
+            };
+            let ends: Vec<f32> = rows.iter().map(|row| row.1).collect();
+            assert_near(&ends, &[first, second]);
+            assert!(rows.iter().all(|row| is_near(row.0, before.1)), "{rects:?}");
+            assert_near(&[after.0], &[next]);
+        }
+    };
+    let start = 1.0 + SMALL;
+    let [two, three] = [2.0, 3.0].map(|count| start + count * SMALL);
+    // A bracket is after the space of a full stop.
+    assert_rects("（一二。三四）", [three, two], three);
+    assert_rects("（一二三四。）", [three, two], three);
+    assert_rects("（一二三四五。）", [three, three], three);
+    // A quarter of an em is around a note without brackets.
+    let start = 1.25;
+    let end = start + 2.0 * SMALL;
+    assert_rects("一二三四", [end + 0.25; 2], end + 0.25);
+    assert_rects("一二三", [end + 0.25, start + SMALL], end + 0.25);
+}
+
 #[test]
 fn a_caret_has_the_height_of_its_row() {
     for mode in MODES {
@@ -1291,6 +1327,17 @@ fn random_notes_keep_all_characters_in_their_rows() {
 fn assert_rows(layout: &Layout, options: &LayoutOptions) -> (usize, usize) {
     let mode = layout.frame().writing_mode();
     let tolerance = 0.01 * options.font_size();
+    for line in layout.lines() {
+        // A selection of the line has no gap along it.
+        let rects = layout.rects(line.range());
+        let mut sides: Vec<_> = rects.iter().map(|rect| along(rect.rect, mode)).collect();
+        sides.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut end = sides.first().map_or(0.0, |first| first.0);
+        for (start, next_end) in sides {
+            assert!(start <= end + tolerance / 10.0, "{start} {end} {rects:?}");
+            end = end.max(next_end);
+        }
+    }
     let mut counts = (0, 0);
     for (block, content) in layout.document().blocks().iter().enumerate() {
         let Block::Paragraph(paragraph) = content else {

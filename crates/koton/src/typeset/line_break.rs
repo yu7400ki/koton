@@ -249,9 +249,9 @@ pub(crate) struct LineCharacter {
 pub(crate) struct LineRow {
     /// The indexes in the characters of the line.
     pub(crate) characters: Range<usize>,
-    /// The end of the last character from the start of the line.
+    /// The end of the last character from the start of the line, with the space after it.
     pub(crate) end: f32,
-    /// The end of the longer row from the start of the line.
+    /// The end of the longer row from the start of the line, with the space after it.
     pub(crate) area_end: f32,
     /// The distance across the line from its center to that of the row. It is positive on the side of
     /// the next line.

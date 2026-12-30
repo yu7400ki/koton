@@ -599,9 +599,11 @@ impl ComposedLine {
             position += gap.width;
             if let ClusterKind::Warichu(note) = cluster.kind {
                 let note = &paragraph.warichu[note];
-                let room = cluster.extent;
-                line.add_warichu(note, line_style, text, position, room, &mut characters);
-                position += room;
+                let place = (position, cluster.extent);
+                position += cluster.extent;
+                let gap = self.gaps.get(index + 1 - self.start);
+                let next = gap.map(|gap| position + gap.width);
+                line.add_warichu(note, line_style, text, place, next, &mut characters);
                 extent = extent.max(position);
                 continue;
             }
