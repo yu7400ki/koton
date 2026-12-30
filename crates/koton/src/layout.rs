@@ -487,7 +487,8 @@ impl<'a> Page<'a> {
     }
 
     /// Returns the start of the first line, which can be in a note. [`Layout::page_of`] returns this
-    /// page for it.
+    /// page for it, or a page after this one when the lines of this one have nothing but the mark of a
+    /// note.
     pub fn start(&self) -> TextPosition {
         self.layout.0.lines[self.lines().start].start
     }
