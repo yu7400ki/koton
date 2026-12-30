@@ -478,10 +478,8 @@ impl RubyPlacer<'_> {
         } else {
             let room = self.room_before(first_ruby, first);
             let room = match nearest_start {
-                Some(nearest) if parts[0].ruby.is_some() => {
-                    between_zero_and(room, pen + current_gap - nearest)
-                }
-                _ => room,
+                Some(nearest) => between_zero_and(room, pen + current_gap - nearest),
+                None => room,
             };
             WordEdge::Neighbor(room)
         };
