@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
@@ -38,7 +39,8 @@ import me.yu7400ki.koton.pager.TapZones
  * @param font the font of all characters.
  * @param modifier applied to the whole reader.
  * @param state the place in the text. By default, the reader keeps one for the contents of [document].
- * @param selection what the user selects. With null, the default, the text cannot be selected.
+ * @param selection what the user selects. With null, the default, the text cannot be selected. The back gesture ends the
+ * selection in an activity that is an [OnBackPressedDispatcherOwner], such as a `ComponentActivity`.
  * @param style the direction, the size, and the distances of the text. The default is [ReaderStyle.Default].
  * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].
  * @param framePolicy decides how many characters and lines a page holds, and where they stand. The default is

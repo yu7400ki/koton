@@ -83,6 +83,7 @@ class SelectionMenuTest : ReaderTest() {
     /** A menu of the device with what it asks of the app. */
     private class ShownMenu(val mode: ActionMode, val callback: ActionMode.Callback2) {
         val items: List<MenuItem> get() = with(mode.menu) { List(size()) { getItem(it) } }
+        val firstItems = items
         val names get() = items.map { it.title.toString() }
     }
 
@@ -236,6 +237,39 @@ class SelectionMenuTest : ReaderTest() {
         assertEquals(listOf(range(2, 5)), chosen)
         assertEquals(range(2, 5), selection.range)
         assertNull(shownMenu)
+    }
+
+    @Test
+    fun theItemsStayAndTheFirstOnesWorkAfterOthersReplaceThem() {
+        val chosen = mutableListOf<String>()
+        val names = listOf("Mark", "Look up")
+        menu = {
+            ReaderDefaults.SelectionMenu(it, names.map { name -> SelectionMenuItem(name) { chosen += name } })
+        }
+        showReady()
+        for ((index, name) in (names + "Select all").withIndex()) {
+            change { selection.select(range(2, 5 + index)) }
+            val shown = checkNotNull(shownMenu)
+            val item = shown.firstItems.single { it.title == name }
+            assertTrue("The items did not change", shown.items.any { it === item })
+            change { shown.mode.invalidate() }
+            assertTrue(shown.items.none { it === item })
+            change { assertTrue(shown.callback.onActionItemClicked(shown.mode, item)) }
+            if (name in names) assertNull(shownMenu)
+        }
+        assertEquals(names, chosen)
+        assertEquals(TextPosition.Start, selection.range?.start)
+    }
+
+    @Test
+    fun aMenuThatTheSystemEndsOpensWithATap() {
+        val state = showReady()
+        change { selection.select(range(2, 5)) }
+        change { checkNotNull(shownMenu).mode.finish() }
+        assertNull(shownMenu)
+        assertEquals(range(2, 5), selection.range)
+        touch { click(state.centerOf(3)) }
+        assertNotNull(shownMenu)
     }
 
     @Test

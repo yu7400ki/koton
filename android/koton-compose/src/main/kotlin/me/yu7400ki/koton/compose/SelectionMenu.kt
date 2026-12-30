@@ -81,7 +81,15 @@ private class FloatingMenu(
     private val origin: () -> Offset
 ) : ActionMode.Callback2() {
     private var mode: ActionMode? = null
-    private val actions = mutableMapOf<MenuItem, () -> Unit>()
+
+    /**
+     * The actions at the places of their items in the menu. The part of the menu that opens from its last button keeps
+     * the items of before when others with the same names replace them.
+     */
+    private val actions = mutableListOf<() -> Unit>()
+
+    /** The labels of the items of the app in the menu. */
+    private var labels: List<String>? = null
 
     /** The part of [view] that the menu stays clear of. */
     val anchor: Rect
@@ -94,8 +102,9 @@ private class FloatingMenu(
         mode = view.startActionMode(this, ActionMode.TYPE_FLOATING)
     }
 
+    /** Follows a change of the items of the app. */
     fun update() {
-        mode?.invalidate()
+        if (items().map { it.label } != labels) mode?.invalidate()
     }
 
     fun move() {
@@ -116,7 +125,9 @@ private class FloatingMenu(
         menu.add(android.R.id.copy, view.context.getString(android.R.string.copy), MenuItem.SHOW_AS_ACTION_ALWAYS) {
             selected.copy()
         }
-        items().forEach { item -> menu.add(Menu.NONE, item.label) { item.onClick(selected) } }
+        val items = items()
+        labels = items.map { it.label }
+        items.forEach { item -> menu.add(Menu.NONE, item.label) { item.onClick(selected) } }
         if (!selected.isWhole) {
             menu.add(android.R.id.selectAll, view.context.getString(android.R.string.selectAll)) {
                 selected.selectAll()
@@ -137,13 +148,12 @@ private class FloatingMenu(
         showAsAction: Int = MenuItem.SHOW_AS_ACTION_IF_ROOM,
         action: () -> Unit
     ) {
-        val item = add(Menu.NONE, id, size(), label)
-        item.setShowAsAction(showAsAction)
-        actions[item] = action
+        add(Menu.NONE, id, actions.size, label).setShowAsAction(showAsAction)
+        actions += action
     }
 
     override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-        val action = actions[item] ?: return false
+        val action = actions.getOrNull(item.order) ?: return false
         selected.control.closeMenu(selected)
         hide()
         action()

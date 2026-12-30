@@ -116,6 +116,8 @@ public object ReaderDefaults {
     /**
      * The menu of the device for selected text, beside [SelectedText.bounds]. It has the actions to copy the text and to
      * select all of it, [items] between the two, and the actions of other apps that process text.
+     *
+     * The device shows no such menu in a `Popup`. Put the text in a `Dialog`, or use another menu there.
      */
     @Composable
     public fun SelectionMenu(selected: SelectedText, items: List<SelectionMenuItem> = emptyList()) {
