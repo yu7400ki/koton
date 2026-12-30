@@ -206,7 +206,7 @@ impl Paragraph {
         self
     }
 
-    /// Sets where the lines stand.
+    /// Sets the font, the font size, and where the lines stand.
     pub fn with_format(mut self, format: ParagraphFormat) -> Self {
         self.format = format;
         self
@@ -262,7 +262,7 @@ impl Paragraph {
         (end < self.text.len()).then_some(end)
     }
 
-    /// Returns where the lines stand.
+    /// Returns the font, the font size, and where the lines stand.
     pub fn format(&self) -> &ParagraphFormat {
         &self.format
     }
@@ -310,8 +310,8 @@ impl From<&str> for Paragraph {
     }
 }
 
-/// The font size of a [`Paragraph`], and where its lines stand. By default, they are those of the
-/// body: the lines fill their length, and no space is around the paragraph.
+/// The font and the font size of a [`Paragraph`], and where its lines stand. By default, they are
+/// those of the body: the lines fill their length, and no space is around the paragraph.
 ///
 /// The indents are 0 or more.
 #[derive(Debug, Clone, PartialEq)]
@@ -577,7 +577,7 @@ impl Decoration {
         self
     }
 
-    /// Sets the line along the characters.
+    /// Sets the line along the characters. It is one line with that of the text beside it.
     pub fn with_underline(mut self, underline: Underline) -> Self {
         self.underline = Some(underline);
         self
