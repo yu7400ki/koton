@@ -95,6 +95,8 @@ class FontFace private constructor(val androidFont: Font, internal val native: F
                     throw notFound(source, e)
                 } catch (e: Resources.NotFoundException) {
                     throw notFound(source, e)
+                } catch (e: SecurityException) {
+                    throw notFound(source, e)
                 }
             if (font.ttcIndex < 0) {
                 throw KotonException(

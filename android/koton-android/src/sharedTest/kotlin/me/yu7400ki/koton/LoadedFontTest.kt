@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 
 @RunWith(AndroidJUnit4::class)
@@ -92,6 +93,30 @@ class LoadedFontTest {
         assertTrue(assertFails(Reason.FontNotFound) { load(FontSource.asset(context, "no")) }.cause is IOException)
         val resource = assertFails(Reason.FontNotFound) { load(FontSource.resource(context, 0x7F_FF_FF_FF)) }
         assertTrue(resource.cause is Resources.NotFoundException)
+    }
+
+    @Test
+    fun aSourceWithoutPermissionIsNotFound() {
+        val denied = SecurityException("denied")
+        val stream =
+            object : InputStream() {
+                override fun read(): Int = throw denied
+            }
+
+        val sources = listOf(OpenedFontSource { throw denied }, OpenedFontSource { error("${stream.readBytes().size}") })
+        for (source in sources) {
+            assertSame(denied, assertFails(Reason.FontNotFound) { load(source) }.cause)
+            val set = FontSet(FontSource.of(testFont()), fallbacks = listOf(source))
+            assertSame(denied, assertFails(Reason.FontNotFound) { load(set) }.cause)
+        }
+    }
+
+    @Test
+    fun aDefectOfASourceIsThrownAsItIs() {
+        val defect = IllegalStateException("defect")
+
+        val thrown = assertThrows(IllegalStateException::class.java) { load(OpenedFontSource { throw defect }) }
+        assertSame(defect, thrown)
     }
 
     @Test
@@ -390,4 +415,12 @@ class LoadedFontTest {
         assertEquals(reason, exception.reason)
         return exception
     }
+}
+
+private class OpenedFontSource(private val block: () -> Font) : FontSource() {
+    override fun open(): Font = block()
+
+    override fun equals(other: Any?): Boolean = this === other
+
+    override fun hashCode(): Int = System.identityHashCode(this)
 }
