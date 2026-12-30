@@ -2,8 +2,8 @@
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
-    LineAdjustment, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, Underline,
-    WritingMode,
+    LineAdjustment, Note, NotePlacement, Paragraph, ParagraphFormat, Size, TextAlignment,
+    TextOrientation, Underline, WritingMode,
 };
 use serde_json::Value;
 
@@ -407,6 +407,37 @@ fn document_of_captions() -> Document {
     ])
 }
 
+/// Returns a document with marks beside ruby, punctuation, and digits, and with a mark in a note.
+fn document_of_notes() -> Document {
+    let heading = Paragraph::from("山か").note_mark("1", 0).with_heading(1);
+    let mut document = Document::from_iter([
+        heading.into(),
+        Paragraph::new()
+            .text("山か")
+            .note_mark("1", 0)
+            .text("「川か」")
+            .note_mark("（2）", 1)
+            .text("、山")
+            .ruby("川", "かきかき")
+            .note_mark("*", 2)
+            .text("か12")
+            .note_mark("12", 1)
+            .text("か。")
+            .note_mark("3", 2)
+            .into(),
+        Paragraph::from("山か川か、山かきか。").into(),
+    ]);
+    let hanging = ParagraphFormat::new().with_rest_indent(1.0);
+    document.push_note(Paragraph::from("1　山か川か、山かきか。").with_format(hanging));
+    document.push_note(Paragraph::from("2　川か").note_mark("4", 3).text("。"));
+    document.push_note(Note::from_iter([
+        Paragraph::from("山か。").into(),
+        Image::new("image", None).into(),
+    ]));
+    document.push_note(Paragraph::from("4　か"));
+    document
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -421,6 +452,7 @@ fn written_cases() -> Vec<Case> {
             "headings" => document_of_headings(),
             "captions" => document_of_captions(),
             "underlines" => document_of_underlines(),
+            "notes" => document_of_notes(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -452,6 +484,17 @@ fn written_cases() -> Vec<Case> {
     let captions = frames
         .clone()
         .map(|frame| case("captions", ("serif", serif()), frame));
+    let notes_at_end = frames
+        .clone()
+        .map(|frame| case("notes", ("serif", serif()), frame));
+    let notes_after_paragraphs = grids.map(|frame| {
+        let mut case = case("notes", ("serif", serif()), frame);
+        case.name += " after paragraphs";
+        case.options = case
+            .options
+            .with_note_placement(NotePlacement::AfterParagraph);
+        case
+    });
     let underlines = frames.map(|frame| case("underlines", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
@@ -466,6 +509,8 @@ fn written_cases() -> Vec<Case> {
         .chain(captions)
         .chain(underlines)
         .chain(ruby_parts)
+        .chain(notes_at_end)
+        .chain(notes_after_paragraphs)
         .collect()
 }
 

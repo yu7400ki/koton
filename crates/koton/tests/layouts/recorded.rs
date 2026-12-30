@@ -55,9 +55,17 @@ fn describe(case: &Case) -> String {
     let size = layout.page_size();
     write(format!("pages {} {}", size.width, size.height));
     for line in layout.lines() {
-        let TextPosition { block, offset, .. } = line.range().start();
+        let TextPosition {
+            note,
+            block,
+            offset,
+        } = line.range().start();
+        let place = match note {
+            Some(note) => format!("note {note} {block}:{offset}"),
+            None => format!("{block}:{offset}"),
+        };
         let (page, rect) = (line.page(), describe_rect(line.rect()));
-        write(format!("line {block}:{offset} page {page} rect {rect}"));
+        write(format!("line {place} page {page} rect {rect}"));
         for item in line.items() {
             let run = match item {
                 Item::Glyphs(run) => run,
