@@ -674,7 +674,7 @@ mod tests {
                 }
                 GlyphPlacement::Upright { x, y } => (
                     false,
-                    y - font.column_ascent(EM),
+                    y - font.character_ascent(EM),
                     [y + top, y + bottom],
                     [x + left, x + right],
                 ),

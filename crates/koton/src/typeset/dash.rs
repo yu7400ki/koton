@@ -231,7 +231,7 @@ impl TextStyle<'_> {
         match self.mode {
             WritingMode::HorizontalTb => (-top * scale, -bottom * scale),
             WritingMode::VerticalRl => {
-                let center = font.column_center(font_size);
+                let center = font.character_center(font_size);
                 (bottom * scale - center, top * scale - center)
             }
         }

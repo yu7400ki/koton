@@ -274,7 +274,7 @@ fn document_of_sizes() -> Document {
             .text("か川か")
             .into(),
         Paragraph::from("山か川か、山かきか。")
-            .with_format(format().with_line_height(2.0))
+            .with_format(format().with_line_height_ratio(2.0))
             .into(),
         Paragraph::from("山か川か。").into(),
     ])

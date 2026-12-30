@@ -3,7 +3,7 @@
 use super::places::{LinePlace, Places};
 use super::{LayoutError, LayoutInner, LineImage, MissingCharacter, PlacedCharacter, PlacedLine};
 use crate::document::{Document, Image, ParagraphFormat};
-use crate::drawing::{Orientation, PlacedGlyph, Role, Shape, Strand};
+use crate::drawing::{GlyphOrientation, PlacedGlyph, Role, Shape, Strand};
 use crate::font::Font;
 use crate::geometry::Rect;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics, WritingMode};
@@ -185,9 +185,9 @@ impl LayoutBuilder {
         match self.frame.writing_mode() {
             WritingMode::HorizontalTb => {
                 // The part of a larger character on each side of those of the paragraph.
-                let excess = reach.characters - metrics.column_width / 2.0;
+                let excess = reach.characters - metrics.character_band / 2.0;
                 let top = self.metrics.annotation_band + distance;
-                (top - excess, top + metrics.column_width + excess)
+                (top - excess, top + metrics.character_band + excess)
             }
             WritingMode::VerticalRl => (origin.0 - reach.characters, origin.0 + reach.characters),
         }
@@ -203,7 +203,7 @@ struct Strands {
 
 impl Strands {
     /// Returns the strand for glyphs with these properties, which has a start for each line.
-    fn strand(&mut self, role: Role, orientation: Orientation, size: f32) -> &mut Strand {
+    fn strand(&mut self, role: Role, orientation: GlyphOrientation, size: f32) -> &mut Strand {
         let is_wanted = |strand: &Strand| {
             strand.role == role && strand.orientation == orientation && strand.size == size
         };
@@ -232,8 +232,8 @@ impl Strands {
         let (origin_x, origin_y) = origin;
         for glyph in glyphs {
             let (orientation, x, y) = match glyph.placement {
-                GlyphPlacement::Upright { x, y } => (Orientation::Upright, x, y),
-                GlyphPlacement::Sideways { x, y } => (Orientation::Sideways, x, y),
+                GlyphPlacement::Upright { x, y } => (GlyphOrientation::Upright, x, y),
+                GlyphPlacement::Sideways { x, y } => (GlyphOrientation::Sideways, x, y),
             };
             let text_start = match glyph.role {
                 Role::Ruby => ruby_start,

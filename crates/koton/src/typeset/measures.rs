@@ -27,8 +27,8 @@ pub(crate) struct Measures {
     substitutions: Vec<Substitution>,
     vert_substituted_glyphs: HashSet<u32>,
     has_vertical_forms: bool,
-    column_width: f32,
-    column_center: f32,
+    character_band: f32,
+    character_center: f32,
     emphasis_marks: EmphasisMarks,
     pub(super) dash: DashMeasures,
     /// The size of the groups of characters that are wider than one em, as a part of the font
@@ -69,8 +69,8 @@ impl Measures {
                 .collect(),
             vert_substituted_glyphs: collect_vert_substituted_glyphs(&face),
             has_vertical_forms,
-            column_width: ascender - descender,
-            column_center: (ascender + descender) / 2.0,
+            character_band: ascender - descender,
+            character_center: (ascender + descender) / 2.0,
             emphasis_marks,
             dash,
             group_scale: if has_narrow_groups {
@@ -184,16 +184,16 @@ impl Font {
         font_size / f32::from(self.face().units_per_em())
     }
 
-    pub(crate) fn column_width(&self, font_size: f32) -> f32 {
-        self.measures().column_width * self.font_scale(font_size)
+    pub(crate) fn character_band(&self, font_size: f32) -> f32 {
+        self.measures().character_band * self.font_scale(font_size)
     }
 
-    pub(super) fn column_center(&self, font_size: f32) -> f32 {
-        self.measures().column_center * self.font_scale(font_size)
+    pub(super) fn character_center(&self, font_size: f32) -> f32 {
+        self.measures().character_center * self.font_scale(font_size)
     }
 
-    pub(crate) fn column_ascent(&self, font_size: f32) -> f32 {
-        self.column_center(font_size) + self.column_width(font_size) / 2.0
+    pub(crate) fn character_ascent(&self, font_size: f32) -> f32 {
+        self.character_center(font_size) + self.character_band(font_size) / 2.0
     }
 
     pub(crate) fn annotation_font_size(font_size: f32) -> f32 {
@@ -201,7 +201,7 @@ impl Font {
     }
 
     pub(crate) fn annotation_extent(&self, font_size: f32) -> f32 {
-        self.column_width(Self::annotation_font_size(font_size))
+        self.character_band(Self::annotation_font_size(font_size))
     }
 
     pub(crate) fn annotation_band(&self, font_size: f32) -> f32 {
@@ -257,7 +257,7 @@ impl Font {
         };
         // The margins at the left and the bottom become those at the right and the top.
         let scale = self.font_scale(font_size);
-        let descender = self.column_center(font_size) - self.column_width(font_size) / 2.0;
+        let descender = self.character_center(font_size) - self.character_band(font_size) / 2.0;
         let right = font_size / 2.0 - ink.left * scale;
         let top = ink.bottom * scale - descender;
         (right - (x + ink.right * scale), top - (y - ink.top * scale))

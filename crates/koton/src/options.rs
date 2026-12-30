@@ -301,7 +301,7 @@ impl Frame {
                 width,
                 ..
             } => {
-                let available = width - metrics.annotation_band - metrics.column_width;
+                let available = width - metrics.annotation_band - metrics.character_band;
                 Some(if available < 0.0 {
                     1
                 } else {
@@ -326,12 +326,12 @@ impl Frame {
         match self.writing_mode() {
             WritingMode::HorizontalTb => (
                 start,
-                metrics.annotation_band + distance + line.column_ascent,
+                metrics.annotation_band + distance + line.character_ascent,
             ),
             WritingMode::VerticalRl => {
                 let width = self.extent_across(metrics, 0.0);
                 let band = metrics.annotation_band;
-                (width - band - line.column_width / 2.0 - distance, start)
+                (width - band - line.character_band / 2.0 - distance, start)
             }
         }
     }
@@ -400,9 +400,9 @@ pub struct Metrics {
     /// The space for ruby and emphasis marks beside a line: above a horizontal one, at the right of a vertical one.
     pub annotation_band: f32,
     /// The size of the characters of a line across the line.
-    pub column_width: f32,
+    pub character_band: f32,
     /// The distance from the top of a horizontal line without its annotation band to its baseline.
-    pub column_ascent: f32,
+    pub character_ascent: f32,
 }
 
 impl Metrics {
@@ -417,8 +417,8 @@ impl Metrics {
             font_size,
             line_height,
             annotation_band: font.annotation_band(font_size),
-            column_width: font.column_width(font_size),
-            column_ascent: font.column_ascent(font_size),
+            character_band: font.character_band(font_size),
+            character_ascent: font.character_ascent(font_size),
         })
     }
 
@@ -431,9 +431,9 @@ impl Metrics {
         font_size: f32,
     ) -> Self {
         let has_body_size = font_size == self.font_size;
-        let line_height = match format.line_height {
-            Some(line_height) => {
-                let line_height = (line_height * font_size).min(f32::MAX);
+        let line_height = match format.line_height_ratio {
+            Some(ratio) => {
+                let line_height = (ratio * font_size).min(f32::MAX);
                 let difference = (line_height - self.line_height).abs();
                 if has_body_size && difference <= SAME_LINE_HEIGHT * font_size {
                     self.line_height
@@ -442,20 +442,20 @@ impl Metrics {
                 }
             }
             None if has_body_size => self.line_height,
-            None => font.column_width(font_size) + font_size / 2.0,
+            None => font.character_band(font_size) + font_size / 2.0,
         };
         Self {
             font_size,
             line_height,
             annotation_band: font.annotation_band(font_size),
-            column_width: font.column_width(font_size),
-            column_ascent: font.column_ascent(font_size),
+            character_band: font.character_band(font_size),
+            character_ascent: font.character_ascent(font_size),
         }
     }
 
     /// Returns the extent of a line with its annotation band.
     pub(crate) fn line_extent(&self) -> f32 {
-        self.annotation_band + self.column_width
+        self.annotation_band + self.character_band
     }
 
     /// Returns the distance from the annotation band of the first of `count` lines to the end
@@ -471,16 +471,21 @@ fn validate_count(name: &'static str, count: u32) -> Result<(), LayoutError> {
     if count > 0 {
         Ok(())
     } else {
-        Err(LayoutError::InvalidCount { name })
+        Err(LayoutError::InvalidOption { name, value: 0.0 })
     }
 }
 
-pub(crate) fn validate_length(name: &'static str, value: f32) -> Result<(), LayoutError> {
-    if value.is_finite() && value > 0.0 {
+fn validate_length(name: &'static str, value: f32) -> Result<(), LayoutError> {
+    if is_positive(value) {
         Ok(())
     } else {
-        Err(LayoutError::InvalidLength { name, value })
+        Err(LayoutError::InvalidOption { name, value })
     }
+}
+
+/// Returns whether `value` is a length or a scale of something that has an extent.
+pub(crate) fn is_positive(value: f32) -> bool {
+    value.is_finite() && value > 0.0
 }
 
 #[cfg(test)]
@@ -521,8 +526,8 @@ mod tests {
             (metrics.font_size, TEST_FONT_SIZE),
             (metrics.line_height, TEST_FONT_SIZE * 1.7),
             (metrics.annotation_band, TEST_ANNOTATION_BAND),
-            (metrics.column_width, TEST_COLUMN_WIDTH),
-            (metrics.column_ascent, TEST_BODY_ASCENDER),
+            (metrics.character_band, TEST_CHARACTER_BAND),
+            (metrics.character_ascent, TEST_BODY_ASCENDER),
         ] {
             assert!((actual - expected).abs() < 1e-3, "{actual} != {expected}");
         }

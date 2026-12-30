@@ -63,7 +63,7 @@ impl LineOnPage {
 
     /// Returns the distance from the first annotation band of the page to the center of the line.
     fn center(&self, body: &Metrics) -> f32 {
-        body.annotation_band + self.distance(body) + self.metrics.column_width / 2.0
+        body.annotation_band + self.distance(body) + self.metrics.character_band / 2.0
     }
 }
 
@@ -245,7 +245,7 @@ impl Places {
     /// stand after `spaces` empty places.
     fn place_of_body(&self, spaces: usize) -> usize {
         let plain = LineReach {
-            characters: self.metrics.column_width / 2.0,
+            characters: self.metrics.character_band / 2.0,
             large: 0.0,
             annotations: 0.0,
         };
@@ -298,14 +298,14 @@ impl Places {
         if line.metrics == *metrics {
             return distance + metrics.line_height;
         }
-        let space = self.metrics.line_height - self.metrics.column_width;
-        distance + line.metrics.column_width + space.max(metrics.font_size / 2.0)
+        let space = self.metrics.line_height - self.metrics.character_band;
+        distance + line.metrics.character_band + space.max(metrics.font_size / 2.0)
     }
 
     /// Returns the least distance at which the line does not overlap the previous one because of a
     /// character that is larger than the others of its paragraph, or `None` without such a character.
     fn least_distance(&self, metrics: &Metrics, reach: LineReach) -> Option<f32> {
-        let to_center = self.metrics.annotation_band + metrics.column_width / 2.0;
+        let to_center = self.metrics.annotation_band + metrics.character_band / 2.0;
         let Some(line) = &self.previous else {
             let start = self.taken as f32 * self.metrics.line_height;
             return (reach.large > 0.0).then_some(start + reach.large - to_center);
@@ -348,7 +348,7 @@ impl Places {
     fn line_on_empty_page(&self, metrics: Metrics, reach: LineReach, spaces: usize) -> LineOnPage {
         let per_page = self.per_page.unwrap_or(usize::MAX);
         let line_height = self.metrics.line_height;
-        let to_center = self.metrics.annotation_band + metrics.column_width / 2.0;
+        let to_center = self.metrics.annotation_band + metrics.character_band / 2.0;
         let greatest = self.metrics.extent_of_places(per_page) - to_center - reach.characters
             + self.tolerance();
         let start = self.start_of_content(&metrics);

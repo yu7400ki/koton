@@ -118,7 +118,9 @@ fn paragraph(runs: &[TestRun]) -> Paragraph {
 fn start(font: &Font, glyph: &LineGlyph, em: f32, mode: WritingMode) -> f32 {
     match (glyph.placement, mode) {
         (GlyphPlacement::Upright { x, .. }, WritingMode::HorizontalTb) => x,
-        (GlyphPlacement::Upright { y, .. }, WritingMode::VerticalRl) => y - font.column_ascent(em),
+        (GlyphPlacement::Upright { y, .. }, WritingMode::VerticalRl) => {
+            y - font.character_ascent(em)
+        }
         (GlyphPlacement::Sideways { y, .. }, _) => y,
     }
 }

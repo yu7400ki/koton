@@ -77,7 +77,7 @@ impl TextLine {
     /// Returns a line without characters in a paragraph with `style`.
     pub(super) fn new(style: TextStyle<'_>) -> Self {
         let reach = LineReach {
-            characters: style.font.column_width(style.font_size) / 2.0,
+            characters: style.font.character_band(style.font_size) / 2.0,
             large: 0.0,
             annotations: 0.0,
         };
@@ -119,7 +119,7 @@ impl LineReach {
         if !is_large && !has_mark && !has_ruby {
             return;
         }
-        let characters = style.font.column_width(style.font_size) / 2.0;
+        let characters = style.font.character_band(style.font_size) / 2.0;
         let annotation = style.font.annotation_extent(style.font_size);
         let annotations = f32::from(u8::from(has_mark) + u8::from(has_ruby)) * annotation;
         if annotations > 0.0 {

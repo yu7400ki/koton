@@ -140,7 +140,7 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
         format.scale = scale(u)?;
     }
     if u.arbitrary()? {
-        format.line_height = Some(scale(u)?);
+        format.line_height_ratio = Some(scale(u)?);
     }
     if u.arbitrary()? {
         format.indent = indent(u)?;

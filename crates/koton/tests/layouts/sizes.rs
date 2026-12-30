@@ -119,7 +119,7 @@ fn a_body_after_other_sizes_stands_at_a_place_again() {
 
 #[test]
 fn a_line_height_of_a_paragraph_is_between_its_lines_only() {
-    let format = |line_height| ParagraphFormat::new().with_line_height(line_height);
+    let format = |line_height| ParagraphFormat::new().with_line_height_ratio(line_height);
     let wide = |text: &str| Paragraph::from(text).with_format(format(2.0));
     assert_places(
         [body(), wide("山川山川山川山川"), wide("山"), body()],
@@ -142,7 +142,7 @@ fn a_line_height_of_a_paragraph_is_between_its_lines_only() {
 #[test]
 fn a_line_height_that_is_nearly_that_of_the_body_is_the_same() {
     let text = "山\n".repeat(30);
-    let format = ParagraphFormat::new().with_line_height(LINE_HEIGHT + 0.0005);
+    let format = ParagraphFormat::new().with_line_height_ratio(LINE_HEIGHT + 0.0005);
     for mode in MODES {
         let [plain, other] = [ParagraphFormat::new(), format.clone()].map(|format| {
             let paragraph = Paragraph::from(text.as_str()).with_format(format);
@@ -448,7 +448,7 @@ fn boxes_of_every_size_have_the_same_center() {
             sizes.push(size);
             let origin = run.glyphs().next().expect("a glyph").origin();
             if mode == WritingMode::HorizontalTb {
-                let box_center = origin.y + (EM / 2.0 - metrics.column_ascent) * size;
+                let box_center = origin.y + (EM / 2.0 - metrics.character_ascent) * size;
                 assert!(is_near(box_center, center), "{box_center} of {size}");
             }
         }
@@ -523,16 +523,24 @@ fn ruby_does_not_cover_a_larger_character() {
 #[test]
 fn a_scale_is_a_positive_length() {
     for value in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-        let line_height = ParagraphFormat::new().with_line_height(value);
-        for (paragraph, expected) in [
-            (scaled("山", value), "scale"),
-            (Paragraph::new().decorated("山", scale(value)), "scale"),
-            (body().with_format(line_height), "line_height"),
+        let line_height = ParagraphFormat::new().with_line_height_ratio(value);
+        for (paragraph, expected, offset) in [
+            (scaled("山", value), "scale", 0),
+            (
+                Paragraph::from("山").decorated("川", scale(value)),
+                "scale",
+                3,
+            ),
+            (body().with_format(line_height), "line_height_ratio", 0),
         ] {
-            let document = Document::from_iter([paragraph.into()]);
+            let document = Document::from_iter([body().into(), paragraph.into()]);
             let result = Layout::new(&document, &serif(), &options(), Frame::continuous(100.0));
             assert!(
-                matches!(result, Err(LayoutError::InvalidLength { name, .. }) if name == expected),
+                matches!(
+                    result,
+                    Err(LayoutError::InvalidDocument { position, name, .. })
+                        if name == expected && position == TextPosition::new(1, offset)
+                ),
                 "{expected} of {value}: {result:?}"
             );
         }
@@ -559,7 +567,7 @@ fn characters_of_every_size_are_found_where_they_stand() {
                 },
             };
             let hit = layout.hit_test(0, point).expect("a page");
-            assert_eq!((hit.position.offset, hit.inside), (offset, true));
+            assert_eq!((hit.position.offset, hit.is_inside), (offset, true));
         }
     }
 }
@@ -572,10 +580,10 @@ fn ruby_start(layout: &Layout, line: Line<'_>) -> Option<f32> {
             let share = run.size() / metrics.font_size;
             Some(match layout.frame().writing_mode() {
                 WritingMode::HorizontalTb => {
-                    run.glyphs().next()?.origin().y - metrics.column_ascent * share
+                    run.glyphs().next()?.origin().y - metrics.character_ascent * share
                 }
                 WritingMode::VerticalRl => {
-                    across(layout, line.rect()).0 - metrics.column_width * share
+                    across(layout, line.rect()).0 - metrics.character_band * share
                 }
             })
         }
@@ -644,13 +652,13 @@ fn lines_of_the_body_stand_at_the_places_of_a_plain_document() {
                     continue;
                 };
                 let format = paragraph.format();
-                if format.scale != 1.0 || format.line_height.is_some() {
+                if format.scale != 1.0 || format.line_height_ratio.is_some() {
                     others += 1;
                     continue;
                 }
-                let distance = center - metrics.annotation_band - metrics.column_width / 2.0;
+                let distance = center - metrics.annotation_band - metrics.character_band / 2.0;
                 let place = distance / metrics.line_height;
-                let is_large = end - start > metrics.column_width + tolerance;
+                let is_large = end - start > metrics.character_band + tolerance;
                 assert!(
                     is_large || (place - place.round()).abs() < 0.02,
                     "{context}: {place} is not a place"

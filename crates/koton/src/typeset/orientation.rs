@@ -85,7 +85,7 @@ pub(super) fn place_run(
         WritingMode::VerticalRl if !sideways => Direction::TopToBottom,
         _ => Direction::LeftToRight,
     };
-    let center = font.column_center(font_size);
+    let center = font.character_center(font_size);
     let shaped = shape_run(
         font.face(),
         text,
@@ -146,7 +146,7 @@ pub(super) fn place_group(style: TextStyle<'_>, text: &str) -> Vec<ShapedGlyph> 
         size = font.group_font_size(font_size);
         (width, shaped) = shape_group(font.face(), text, size);
     }
-    let baseline = font.column_center(size) + font.column_width(font_size) / 2.0;
+    let baseline = font.character_center(size) + font.character_band(font_size) / 2.0;
     let glyphs = shaped.into_iter().map(|glyph| ShapedGlyph {
         glyph_id: glyph.glyph_id,
         size,

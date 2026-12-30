@@ -5,7 +5,7 @@ use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
 use read_fonts::types::GlyphId;
 
 use crate::document::{Document, Paragraph, ParagraphFormat};
-use crate::drawing::{GlyphRun, Item, Orientation, Role};
+use crate::drawing::{GlyphOrientation, GlyphRun, Item, Role};
 use crate::font::Font;
 use crate::layout::{Layout, Page};
 use crate::options::{Frame, LayoutOptions, WritingMode};
@@ -26,7 +26,7 @@ pub(crate) const TEST_FONT_SIZE: f32 = 16.0;
 pub(crate) const TEST_LINE_HEIGHT: f32 = 24.0;
 pub(crate) const TEST_ANNOTATION_EXTENT: f32 = 8.0;
 pub(crate) const TEST_ANNOTATION_BAND: f32 = 16.0;
-pub(crate) const TEST_COLUMN_WIDTH: f32 = 16.0;
+pub(crate) const TEST_CHARACTER_BAND: f32 = 16.0;
 pub(crate) const TEST_BODY_ASCENDER: f32 = 14.08;
 pub(crate) const TEST_BODY_DESCENDER: f32 = -1.92;
 pub(crate) const TEST_ANNOTATION_ASCENDER: f32 = 7.04;
@@ -250,8 +250,8 @@ pub(crate) fn page_glyphs(page: Page<'_>) -> PageGlyphs {
         };
         role.font_size = run.size();
         match run.orientation() {
-            Orientation::Upright => role.upright = placed_glyphs(&run),
-            Orientation::Sideways => role.sideways = placed_glyphs(&run),
+            GlyphOrientation::Upright => role.upright = placed_glyphs(&run),
+            GlyphOrientation::Sideways => role.sideways = placed_glyphs(&run),
         }
     }
     glyphs

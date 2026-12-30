@@ -82,15 +82,15 @@ impl TextStyle<'_> {
         let bands = if outer { 1.5 } else { 0.5 };
         let distance = font.annotation_extent(font_size) * bands;
         match self.mode {
-            WritingMode::HorizontalTb => (0.0, -font.column_ascent(font_size) - distance),
-            WritingMode::VerticalRl => (font.column_width(font_size) / 2.0 + distance, 0.0),
+            WritingMode::HorizontalTb => (0.0, -font.character_ascent(font_size) - distance),
+            WritingMode::VerticalRl => (font.character_band(font_size) / 2.0 + distance, 0.0),
         }
     }
 
     /// Returns the offset that puts the boxes of characters with this style in the center of a line
     /// with the style `line`.
     pub(super) fn offset_to_center(self, line: Self) -> (f32, f32) {
-        let center = |style: Self| style.font.column_center(style.font_size);
+        let center = |style: Self| style.font.character_center(style.font_size);
         match self.mode {
             WritingMode::HorizontalTb => (0.0, center(self) - center(line)),
             WritingMode::VerticalRl => (0.0, 0.0),
@@ -102,7 +102,7 @@ impl TextStyle<'_> {
         let (x, y) = self.band_center(false);
         match self.mode {
             WritingMode::HorizontalTb => {
-                let baseline = self.font.column_center(self.annotation().font_size);
+                let baseline = self.font.character_center(self.annotation().font_size);
                 (x, y + baseline)
             }
             WritingMode::VerticalRl => (x, y),
@@ -471,7 +471,7 @@ mod tests {
         let page = &vertical[0];
         let body = &page.body.upright[0];
         let ruby = &page.ruby.upright[0];
-        let body_right = body.x + TEST_COLUMN_WIDTH;
+        let body_right = body.x + TEST_CHARACTER_BAND;
         assert!(
             (body_right - ruby.x).abs() < 0.01,
             "vertical body em right edge {body_right} != annotation band left edge {}",

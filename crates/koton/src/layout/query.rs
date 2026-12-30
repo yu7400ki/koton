@@ -19,7 +19,7 @@ pub struct Hit {
     /// The index of the line that is nearest to the point.
     pub line: usize,
     /// Whether the point is on a character of the line or on its annotations.
-    pub inside: bool,
+    pub is_inside: bool,
 }
 
 /// A rectangle of a caret or of characters on one line.
@@ -97,7 +97,7 @@ impl Layout {
             position,
             character,
             line,
-            inside: part != LinePart::Outside && start < end && start <= along && along <= end,
+            is_inside: part != LinePart::Outside && start < end && start <= along && along <= end,
         })
     }
 

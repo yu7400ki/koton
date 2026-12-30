@@ -12,7 +12,7 @@ use crate::document::{Block, Document, Image};
 use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind, Strand};
 use crate::font::Font;
 use crate::geometry::{Rect, Size};
-use crate::options::{Frame, LayoutOptions, Metrics, validate_length};
+use crate::options::{Frame, LayoutOptions, Metrics};
 use crate::position::{PositionRange, TextPosition};
 use crate::typeset::{FontSizes, LineFormat, TextStyle, compose_paragraph, line_segmenter};
 
@@ -91,9 +91,9 @@ impl fmt::Debug for Layout {
 impl Layout {
     /// Lays `document` out in `frame`.
     ///
-    /// Returns an error when a length of `options` or `frame`, or a scale or a line height of
-    /// `document`, is not a finite positive number, when an indent of a [`ParagraphFormat`] is not
-    /// finite or less than 0, when a count of `frame` is 0, or when the text or the result is
+    /// Returns an error when a length of `options` or `frame`, a `scale`, or a `line_height_ratio` is
+    /// not a finite positive number, when an indent of a [`ParagraphFormat`] is not finite or less than
+    /// 0, when a count of `frame` is 0, or when the text or the result is
     /// [too large](LayoutError::TooLarge).
     ///
     /// [`ParagraphFormat`]: crate::ParagraphFormat
@@ -117,12 +117,18 @@ impl Layout {
         let metrics = Metrics::new(font, options)?;
         frame.validate()?;
         let mut byte_count = 0usize;
-        for block in document.blocks() {
+        for (index, block) in document.blocks().iter().enumerate() {
             if let Block::Paragraph(paragraph) = block {
-                paragraph.format().validate()?;
+                if let Some((offset, name, value)) = paragraph.invalid_value() {
+                    let position = TextPosition::new(index, offset);
+                    return Err(LayoutError::InvalidDocument {
+                        position,
+                        name,
+                        value,
+                    });
+                }
                 byte_count = byte_count.saturating_add(paragraph.as_str().len());
                 for run in paragraph.runs() {
-                    validate_length("scale", run.decoration.scale)?;
                     let ruby = run.decoration.ruby.as_ref();
                     let ruby_length = ruby.map_or(0, |ruby| ruby.as_str().len());
                     byte_count = byte_count.saturating_add(ruby_length);
@@ -428,17 +434,22 @@ impl<'a> Line<'a> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LayoutError {
-    /// The length or the scale is not finite, is negative, or is 0 where a length has to be positive.
-    InvalidLength {
-        /// The name of the argument or the field, such as `font_size`.
+    /// A length or a count of the options or the frame is not finite, is negative, or is 0.
+    InvalidOption {
+        /// The name of the argument, such as `font_size`.
         name: &'static str,
-        /// The length that was given.
+        /// The value that was given.
         value: f32,
     },
-    /// The count is 0.
-    InvalidCount {
-        /// The name of the argument, such as `characters`.
+    /// A length or a scale in the document is not finite, is negative, or is 0 where it has to be
+    /// positive.
+    InvalidDocument {
+        /// The start of the text or the block that has the value.
+        position: TextPosition,
+        /// The name of the field, such as `first_indent`.
         name: &'static str,
+        /// The value that was given.
+        value: f32,
     },
     /// The text or the result has more than `i32::MAX` bytes, lines, or glyphs.
     TooLarge,
@@ -447,10 +458,15 @@ pub enum LayoutError {
 impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidLength { name, value } => {
-                write!(f, "`{name}` cannot be {value}")
-            }
-            Self::InvalidCount { name } => write!(f, "`{name}` is 0"),
+            Self::InvalidOption { name, value } => write!(f, "`{name}` cannot be {value}"),
+            Self::InvalidDocument {
+                position: TextPosition { block, offset },
+                name,
+                value,
+            } => write!(
+                f,
+                "`{name}` cannot be {value} at byte {offset} of block {block}"
+            ),
             Self::TooLarge => f.write_str("the document is too large"),
         }
     }

@@ -2,9 +2,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::geometry::Size;
-use crate::layout::LayoutError;
 use crate::options::TextAlignment;
-use crate::options::validate_length;
+use crate::options::is_positive;
 use crate::position::{PositionRange, TextPosition};
 
 /// A text as a sequence of blocks. The index of a block is its place in the sequence.
@@ -211,6 +210,22 @@ impl Paragraph {
     pub fn runs(&self) -> &[Run] {
         &self.runs
     }
+
+    /// Returns the first value of the paragraph that is not a length or a scale: the offset of the
+    /// text that has it, the name of its field, and the value.
+    pub(crate) fn invalid_value(&self) -> Option<(usize, &'static str, f32)> {
+        let of_format = self.format.invalid_field();
+        let of_format = of_format.map(|(name, value)| (0, name, value));
+        of_format.or_else(|| {
+            let scales = self
+                .runs
+                .iter()
+                .map(|run| (run.bytes.start, "scale", run.decoration.scale));
+            scales
+                .into_iter()
+                .find(|&(_, _, value)| !is_positive(value))
+        })
+    }
 }
 
 impl From<&str> for Paragraph {
@@ -231,7 +246,7 @@ pub struct ParagraphFormat {
     /// The distance between the starts of two lines as a multiple of the font size of the paragraph.
     /// With `None`, it is that of the body for a `scale` of 1, and leaves half of the font size
     /// between the characters of two lines for others.
-    pub line_height: Option<f32>,
+    pub line_height_ratio: Option<f32>,
     /// The space before the start of every line as a multiple of the font size of the body.
     pub indent: f32,
     /// The space after the end of every line as a multiple of the font size of the body.
@@ -255,7 +270,7 @@ impl Default for ParagraphFormat {
     fn default() -> Self {
         Self {
             scale: 1.0,
-            line_height: None,
+            line_height_ratio: None,
             indent: 0.0,
             end_indent: 0.0,
             first_indent: 0.0,
@@ -281,8 +296,8 @@ impl ParagraphFormat {
 
     /// Sets the distance between the starts of two lines as a multiple of the font size of the
     /// paragraph.
-    pub fn with_line_height(mut self, line_height: f32) -> Self {
-        self.line_height = Some(line_height);
+    pub fn with_line_height_ratio(mut self, ratio: f32) -> Self {
+        self.line_height_ratio = Some(ratio);
         self
     }
 
@@ -328,12 +343,12 @@ impl ParagraphFormat {
         self
     }
 
-    /// Checks that the indents are 0 or more.
-    pub(crate) fn validate(&self) -> Result<(), LayoutError> {
-        validate_length("scale", self.scale)?;
-        if let Some(line_height) = self.line_height {
-            validate_length("line_height", line_height)?;
-        }
+    /// Returns the name and the value of the first field that is not a length or a scale.
+    fn invalid_field(&self) -> Option<(&'static str, f32)> {
+        let scales = [
+            ("scale", self.scale),
+            ("line_height_ratio", self.line_height_ratio.unwrap_or(1.0)),
+        ];
         let indents = [
             ("indent", self.indent),
             ("end_indent", self.end_indent),
@@ -341,10 +356,8 @@ impl ParagraphFormat {
             ("rest_indent", self.rest_indent),
         ];
         let is_indent = |value: f32| value.is_finite() && value >= 0.0;
-        match indents.into_iter().find(|&(_, value)| !is_indent(value)) {
-            Some((name, value)) => Err(LayoutError::InvalidLength { name, value }),
-            None => Ok(()),
-        }
+        let invalid_scale = scales.into_iter().find(|&(_, value)| !is_positive(value));
+        invalid_scale.or_else(|| indents.into_iter().find(|&(_, value)| !is_indent(value)))
     }
 }
 

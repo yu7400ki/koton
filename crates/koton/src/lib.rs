@@ -81,7 +81,7 @@ pub use document::{
     TextOrientation,
 };
 pub use drawing::{
-    Glyph, GlyphRun, Item, Orientation, Painter, PlacedImage, Role, Shape, ShapeKind,
+    Glyph, GlyphOrientation, GlyphRun, Item, Painter, PlacedImage, Role, Shape, ShapeKind,
 };
 pub use font::{Axis, Font, FontData, FontError, Substitution, Variation};
 pub use geometry::{Point, Rect, Size};

@@ -447,7 +447,7 @@ fn annotation_extent(layout: &Layout, line: koton::Line<'_>) -> f32 {
         WritingMode::VerticalRl => rect.right - rect.left,
     };
     let metrics = layout.metrics();
-    metrics.annotation_band * across / metrics.column_width
+    metrics.annotation_band * across / metrics.character_band
 }
 
 /// A part of a page that has the characters of a line and its annotations, or an image.

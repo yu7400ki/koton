@@ -84,7 +84,7 @@ fn assert_boxes(layout: &Layout, parts: &[(&str, usize, f32, f32)]) {
 fn hit(layout: &Layout, along: f32, across: f32) -> (TextPosition, usize, bool) {
     let hit = layout.hit_test(0, point(layout, along, across));
     let hit = hit.expect("a page");
-    (hit.position, hit.line, hit.inside)
+    (hit.position, hit.line, hit.is_inside)
 }
 
 /// Returns the point at the coordinate `along` the lines in ems, and at `across` from the side of
@@ -103,10 +103,10 @@ fn point(layout: &Layout, along: f32, across: f32) -> Point {
 }
 
 /// The middle of the characters of the first line, from the side of its annotations.
-const MIDDLE: f32 = TEST_ANNOTATION_BAND + TEST_COLUMN_WIDTH / 2.0;
+const MIDDLE: f32 = TEST_ANNOTATION_BAND + TEST_CHARACTER_BAND / 2.0;
 
 #[test]
-fn upright_characters_have_the_size_of_their_advance_and_the_column() {
+fn upright_characters_have_the_size_of_their_advance_and_the_character_band() {
     for mode in MODES {
         let layout = layout_paragraph("あい漢".into(), mode, 10);
         let parts = [
@@ -119,7 +119,10 @@ fn upright_characters_have_the_size_of_their_advance_and_the_column() {
         let rect = layout.rects(range)[0].rect;
         let line = layout.line(0).expect("a line").rect();
         assert_eq!(rect.across(mode), line.across(mode));
-        assert_eq!(rect.across(mode).1 - rect.across(mode).0, TEST_COLUMN_WIDTH);
+        assert_eq!(
+            rect.across(mode).1 - rect.across(mode).0,
+            TEST_CHARACTER_BAND
+        );
     }
 }
 
@@ -136,7 +139,7 @@ fn sideways_characters_have_boxes_like_those_of_upright_ones() {
     assert_boxes(&layout, &parts);
     let range = PositionRange::new(position(0, 3), position(0, 4));
     let rect = layout.rects(range)[0].rect;
-    assert_eq!(rect.right - rect.left, TEST_COLUMN_WIDTH);
+    assert_eq!(rect.right - rect.left, TEST_CHARACTER_BAND);
 }
 
 #[test]
@@ -478,7 +481,7 @@ fn a_point_on_an_annotation_is_on_the_line_of_its_base() {
         let options = LayoutOptions::new(EM);
         let document = Document::from_iter([paragraph().into(), paragraph().into()]);
         // The band of the second line does not reach the first one.
-        let line_height = TEST_ANNOTATION_BAND + TEST_COLUMN_WIDTH + 2.0;
+        let line_height = TEST_ANNOTATION_BAND + TEST_CHARACTER_BAND + 2.0;
         let layout = Layout::new(
             &document,
             &test_font(),
@@ -496,7 +499,7 @@ fn a_point_on_an_annotation_is_on_the_line_of_its_base() {
     // The characters of a line come before the annotations of the next one.
     let blocks = ["あい", "うえ"].map(|text| Paragraph::from(text).into());
     let layout = layout(blocks.into(), WritingMode::HorizontalTb, 5);
-    let end = TEST_ANNOTATION_BAND + TEST_COLUMN_WIDTH;
+    let end = TEST_ANNOTATION_BAND + TEST_CHARACTER_BAND;
     assert_eq!(hit(&layout, 0.1, end - 1.0), (position(0, 0), 0, true));
     assert_eq!(hit(&layout, 0.1, end + 1.0), (position(1, 0), 1, true));
 }
@@ -504,13 +507,13 @@ fn a_point_on_an_annotation_is_on_the_line_of_its_base() {
 #[test]
 fn a_point_on_two_lines_is_on_the_one_with_the_nearer_center() {
     let document = Document::from_iter(["あい", "うえ"].map(|text| Paragraph::from(text).into()));
-    let options = LayoutOptions::new(EM).with_line_height(TEST_COLUMN_WIDTH - 6.0);
+    let options = LayoutOptions::new(EM).with_line_height(TEST_CHARACTER_BAND - 6.0);
     for mode in MODES {
         let frame = Frame::page(mode, 200.0, 200.0);
         let layout = Layout::new(&document, &test_font(), &options, frame);
         let layout = layout.expect("the layout succeeds");
         // The characters of the lines share the 6 before this coordinate.
-        let end = TEST_ANNOTATION_BAND + TEST_COLUMN_WIDTH;
+        let end = TEST_ANNOTATION_BAND + TEST_CHARACTER_BAND;
         for (across, line) in [
             (end - 5.0, 0),
             (end - 3.5, 0),

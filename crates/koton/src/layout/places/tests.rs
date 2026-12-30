@@ -24,7 +24,7 @@ fn five_places(mode: WritingMode) -> Places {
 /// Returns how far a line of characters with `metrics` reaches.
 fn plain(metrics: &Metrics) -> LineReach {
     LineReach {
-        characters: metrics.column_width / 2.0,
+        characters: metrics.character_band / 2.0,
         large: 0.0,
         annotations: 0.0,
     }

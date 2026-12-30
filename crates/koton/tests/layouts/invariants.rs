@@ -2,7 +2,7 @@
 
 use crate::fixtures::{fonts, minimal_fonts, sample_document, serif};
 use koton::{
-    Document, Frame, GlyphRun, Item, Layout, LayoutOptions, Orientation, Paragraph, Role,
+    Document, Frame, GlyphOrientation, GlyphRun, Item, Layout, LayoutOptions, Paragraph, Role,
     TextPosition, WritingMode,
 };
 
@@ -32,8 +32,8 @@ fn assert_valid_run(run: &GlyphRun<'_>) {
         let [a, b, c, d, x, y] = glyph.transform();
         assert_eq!([x, y], [origin.x, origin.y]);
         let turn = match run.orientation() {
-            Orientation::Upright => [1.0, 0.0, 0.0, 1.0],
-            Orientation::Sideways => [0.0, 1.0, -1.0, 0.0],
+            GlyphOrientation::Upright => [1.0, 0.0, 0.0, 1.0],
+            GlyphOrientation::Sideways => [0.0, 1.0, -1.0, 0.0],
         };
         assert_eq!([a, b, c, d], turn);
     }
@@ -57,7 +57,7 @@ fn count<'a>(items: impl Iterator<Item = Item<'a>>) -> [usize; 3] {
         let glyphs = run.glyphs().len();
         assert!(glyphs > 0, "an item has a glyph");
         counts[usize::from(run.role() != Role::Body)] += glyphs;
-        if run.orientation() == Orientation::Sideways {
+        if run.orientation() == GlyphOrientation::Sideways {
             counts[2] += glyphs;
         }
     }
@@ -127,7 +127,7 @@ fn assert_valid_continuous_layout(document: &Document, layout: &Layout) {
     assert_eq!(size.width, PAGE_WIDTH);
     assert!(size.height.is_finite() && size.height > 0.0);
     assert!(metrics.annotation_band.is_finite() && metrics.annotation_band > 0.0);
-    assert!(metrics.column_width.is_finite() && metrics.column_width > 0.0);
+    assert!(metrics.character_band.is_finite() && metrics.character_band > 0.0);
     assert!(layout.line_count() > 1, "the sample has multiple lines");
     assert_eq!(layout.page_count(), 1);
     assert_valid_ranges(document, layout);

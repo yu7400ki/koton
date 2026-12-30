@@ -2,7 +2,7 @@
 
 use super::test_support::*;
 use crate::document::{Block, Decoration, Document, Emphasis, Paragraph};
-use crate::drawing::{Item, Orientation, Role, ShapeKind};
+use crate::drawing::{GlyphOrientation, Item, Role, ShapeKind};
 use crate::font::{Font, Substitution};
 use crate::geometry::{Point, Rect};
 use crate::layout::Layout;
@@ -69,8 +69,8 @@ fn drawn_items(font: &Font, layout: &Layout) -> Vec<Drawn> {
                 let [left, top, right, bottom] = glyph_ink(font, glyph.id(), run.size());
                 let (x, y) = (glyph.origin().x, glyph.origin().y);
                 let ink = match run.orientation() {
-                    Orientation::Upright => [x + left, y + top, x + right, y + bottom],
-                    Orientation::Sideways => [x - bottom, y + left, x - top, y + right],
+                    GlyphOrientation::Upright => [x + left, y + top, x + right, y + bottom],
+                    GlyphOrientation::Sideways => [x - bottom, y + left, x - top, y + right],
                 };
                 let character = glyph.text().and_then(|text| text.chars().next());
                 Drawn {
@@ -532,7 +532,10 @@ fn vertical_forms_stand_in_for_those_that_the_font_lacks() {
             .collect();
         assert_eq!(
             orientations,
-            [(Orientation::Upright, 1), (Orientation::Sideways, 3)]
+            [
+                (GlyphOrientation::Upright, 1),
+                (GlyphOrientation::Sideways, 3)
+            ]
         );
 
         // The box for a character without a glyph stays in the center of its cell.
@@ -621,9 +624,9 @@ fn lines_are_one_em_wide() {
         for mode in [HorizontalTb, VerticalRl] {
             let layout = lay_out(&font, "あ".into(), mode, 5);
             let metrics = layout.metrics();
-            assert!((metrics.column_width - EM).abs() < 0.01);
+            assert!((metrics.character_band - EM).abs() < 0.01);
             assert!((metrics.annotation_band - EM).abs() < 0.01);
-            assert!((metrics.column_ascent - ascent * EM).abs() < 0.01);
+            assert!((metrics.character_ascent - ascent * EM).abs() < 0.01);
         }
         let layout = lay_out(&font, "あ".into(), HorizontalTb, 5);
         let run = layout.glyph_runs().next().expect("a run");
@@ -768,7 +771,7 @@ fn invisible_characters_without_a_glyph_take_their_space_without_a_box() {
                     },
                 };
                 let hit = layout.hit_test(0, point).expect("a line");
-                assert_eq!((hit.position, hit.inside), (end, true), "{text:?}");
+                assert_eq!((hit.position, hit.is_inside), (end, true), "{text:?}");
             }
         }
         let layout = lay_out(&font, "\t\u{1}".into(), HorizontalTb, 20);

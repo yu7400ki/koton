@@ -525,9 +525,9 @@ mod tests {
             (ruby_center - body_center).abs() < 0.01,
             "vertical ruby center {ruby_center} != base center {body_center}"
         );
-        let column_width = TEST_COLUMN_WIDTH;
+        let character_band = TEST_CHARACTER_BAND;
         assert!(
-            ruby[0].x >= body[0].x + column_width - 0.01,
+            ruby[0].x >= body[0].x + character_band - 0.01,
             "vertical ruby x {} must be right of the base column",
             ruby[0].x
         );

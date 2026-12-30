@@ -209,7 +209,7 @@ impl Random {
             format.scale = self.scale();
         }
         if self.one_in(4) {
-            format.line_height = Some(0.8 + 2.0 * self.fraction());
+            format.line_height_ratio = Some(0.8 + 2.0 * self.fraction());
         }
         if self.one_in(3) {
             format.indent = 3.0 * self.fraction();

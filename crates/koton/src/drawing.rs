@@ -35,7 +35,7 @@ pub(crate) struct Strand {
     pub(crate) font_index: usize,
     pub(crate) size: f32,
     pub(crate) role: Role,
-    pub(crate) orientation: Orientation,
+    pub(crate) orientation: GlyphOrientation,
     pub(crate) glyphs: Vec<PlacedGlyph>,
     /// The first glyph of each line, and the number of glyphs at the end.
     pub(crate) line_starts: Vec<usize>,
@@ -92,7 +92,7 @@ impl<'a> GlyphRun<'a> {
     }
 
     /// Returns whether the glyphs are turned.
-    pub fn orientation(&self) -> Orientation {
+    pub fn orientation(&self) -> GlyphOrientation {
         self.strand.orientation
     }
 
@@ -158,8 +158,8 @@ impl<'a> Glyph<'a> {
     pub fn transform(&self) -> [f32; 6] {
         let Point { x, y } = self.origin();
         match self.strand.orientation {
-            Orientation::Upright => [1.0, 0.0, 0.0, 1.0, x, y],
-            Orientation::Sideways => [0.0, 1.0, -1.0, 0.0, x, y],
+            GlyphOrientation::Upright => [1.0, 0.0, 0.0, 1.0, x, y],
+            GlyphOrientation::Sideways => [0.0, 1.0, -1.0, 0.0, x, y],
         }
     }
 
@@ -201,7 +201,7 @@ pub enum Role {
 
 /// The direction of a glyph on the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Orientation {
+pub enum GlyphOrientation {
     /// As in the font.
     Upright,
     /// Turned clockwise by 90 degrees.
