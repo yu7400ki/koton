@@ -438,6 +438,32 @@ fn document_of_notes() -> Document {
     document
 }
 
+fn document_of_images_in_text() -> Document {
+    let image = |width, height| Image::new("image", Some(Size { width, height }));
+    let word = Decoration::new()
+        .with_ruby_parts([("山", "か"), ("川", "かきか")])
+        .with_image("川", image(1.0, 1.0));
+    let large = Decoration::new()
+        .with_scale(1.5)
+        .with_emphasis(Emphasis::Standard)
+        .with_image("川", image(1.0, 2.0));
+    let paragraph = Paragraph::new()
+        .text("山か")
+        .image("（川）", Image::new("image", None))
+        .text("、山")
+        .decorated("山川", word)
+        .text("か12")
+        .image("かき", image(3.0, 1.0))
+        .note_mark("1", 0)
+        .text("A")
+        .decorated("川", large)
+        .text("か。\nか")
+        .image("山", image(20.0, 1.0));
+    let mut document = Document::from_iter([Block::from(paragraph)]);
+    document.push_note(Paragraph::from("1　か").image("山", image(2.0, 1.0)));
+    document
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -453,6 +479,7 @@ fn written_cases() -> Vec<Case> {
             "captions" => document_of_captions(),
             "underlines" => document_of_underlines(),
             "notes" => document_of_notes(),
+            "images in text" => document_of_images_in_text(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -495,6 +522,9 @@ fn written_cases() -> Vec<Case> {
             .with_note_placement(NotePlacement::AfterParagraph);
         case
     });
+    let images_in_text = frames
+        .clone()
+        .map(|frame| case("images in text", ("serif", serif()), frame));
     let underlines = frames.map(|frame| case("underlines", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
@@ -511,6 +541,7 @@ fn written_cases() -> Vec<Case> {
         .chain(ruby_parts)
         .chain(notes_at_end)
         .chain(notes_after_paragraphs)
+        .chain(images_in_text)
         .collect()
 }
 

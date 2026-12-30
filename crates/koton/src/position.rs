@@ -1,4 +1,4 @@
-use crate::document::{Block, Document};
+use crate::document::{Block, Document, Paragraph};
 
 /// A place between two characters. A position outside a document stands for the
 /// nearest position in it, and one inside a character for the start of the character.
@@ -98,18 +98,33 @@ impl Document {
             return self.end_of(note);
         };
         let offset = match block {
-            Block::Paragraph(paragraph) => resolve_offset(paragraph.as_str(), position.offset),
+            Block::Paragraph(paragraph) => resolve_offset(paragraph, position.offset),
             Block::Image(_) | Block::PageBreak => 0,
         };
         position.with_offset(offset)
     }
 }
 
-/// Returns the start of the character of `text` that `offset` is in. A `\r\n` is one character.
-fn resolve_offset(text: &str, offset: usize) -> usize {
+/// Returns the start of the character of `paragraph` that `offset` is in. A `\r\n` is one character, and
+/// so is the text of an image.
+fn resolve_offset(paragraph: &Paragraph, offset: usize) -> usize {
+    let text = paragraph.as_str();
     let mut offset = offset.min(text.len());
     while !text.is_char_boundary(offset) {
         offset -= 1;
+    }
+    let images = paragraph.images();
+    let next = images.partition_point(|image| image.bytes.end <= offset);
+    if let Some(image) = images.get(next)
+        && image.bytes.start <= offset
+    {
+        return image.bytes.start;
+    }
+    if images[..next]
+        .last()
+        .is_some_and(|image| image.bytes.end == offset)
+    {
+        return offset;
     }
     let (before, after) = text.split_at(offset);
     if before.ends_with('\r') && after.starts_with('\n') {
@@ -160,6 +175,19 @@ mod tests {
             (at(usize::MAX, usize::MAX), at(3, 4)),
         ] {
             assert_eq!(document.resolve(position), expected, "{position:?}");
+        }
+    }
+
+    #[test]
+    fn a_position_in_an_image_stands_for_its_start() {
+        let image = || Image::new("image", None);
+        let paragraph = Paragraph::from("a")
+            .image("bcd", image())
+            .image("\r", image())
+            .text("\n");
+        let document = Document::from_iter([Block::from(paragraph)]);
+        for (offset, expected) in [(0, 0), (1, 1), (2, 1), (3, 1), (4, 4), (5, 5), (6, 6)] {
+            assert_eq!(document.resolve(at(0, offset)), at(0, expected), "{offset}");
         }
     }
 

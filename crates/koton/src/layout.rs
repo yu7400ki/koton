@@ -48,7 +48,7 @@ struct LayoutInner {
     characters: Vec<PlacedCharacter>,
     /// The shapes in the order of the lines.
     shapes: Vec<Shape>,
-    images: Vec<LineImage>,
+    images: Vec<ImageOnLine>,
     /// The marks of notes in the order of the lines.
     note_marks: Vec<MarkOnLine>,
     /// The texts of all annotations, one after another.
@@ -65,11 +65,13 @@ struct PlacedLine {
     characters: Range<usize>,
 }
 
-/// An image that is a line.
+/// An image that is a line, or that is within one.
 #[derive(Debug, Clone)]
-struct LineImage {
+struct ImageOnLine {
     line: usize,
+    position: TextPosition,
     image: Image,
+    rect: Rect,
 }
 
 /// A mark of a note, or the part of it that is on a line.
@@ -398,14 +400,11 @@ impl Layout {
     ) -> impl ExactSizeIterator<Item = PlacedImage<'_>> + '_ {
         let index_of = |line| self.0.images.partition_point(|image| image.line < line);
         let images = &self.0.images[index_of(lines.start)..index_of(lines.end)];
-        images.iter().map(|LineImage { line, image }| {
-            let PlacedLine { start, rect, .. } = &self.0.lines[*line];
-            PlacedImage {
-                image,
-                position: *start,
-                line: *line,
-                rect: *rect,
-            }
+        images.iter().map(|placed| PlacedImage {
+            image: &placed.image,
+            position: placed.position,
+            line: placed.line,
+            rect: placed.rect,
         })
     }
 

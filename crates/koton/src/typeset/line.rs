@@ -6,7 +6,7 @@ use super::annotation::{LineGlyph, LineShape, place_emphasis};
 use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
 use super::dash::DashPart;
-use super::line_break::{LineCharacter, LineNoteMark, TextLine};
+use super::line_break::{LineCharacter, LineNoteMark, PlacedImageInText, TextLine};
 use super::line_format::{Alignment, LineArea};
 use super::ruby::{PlacedRuby, place_ruby};
 use super::spacing::{Gap, SHRINK_STAGES, STRETCH_STAGES};
@@ -563,6 +563,7 @@ impl ComposedLine {
             let cluster = &paragraph.clusters[index];
             let style = line_style.with_size(cluster.font_size);
             let (first_glyph, first_shape) = (line.glyphs.len(), line.shapes.len());
+            let first_image = line.images.len();
             position += gap.width;
             let part = underlined
                 .peek()
@@ -610,8 +611,19 @@ impl ComposedLine {
             }
             let role = match cluster.kind {
                 ClusterKind::NoteMark(_) => Role::NoteMark,
-                ClusterKind::Plain | ClusterKind::Dash(_) | ClusterKind::UprightGroup => Role::Body,
+                ClusterKind::Plain
+                | ClusterKind::Dash(_)
+                | ClusterKind::UprightGroup
+                | ClusterKind::Image(_) => Role::Body,
             };
+            if let ClusterKind::Image(image) = cluster.kind {
+                let image = &paragraph.images[image];
+                line.images.push(PlacedImageInText {
+                    image: image.image.clone(),
+                    start_byte: cluster.start,
+                    rect: image.rect(style.mode, position),
+                });
+            }
             line.glyphs.extend(
                 paragraph.glyphs[cluster.glyphs.clone()]
                     .iter()
@@ -658,6 +670,9 @@ impl ComposedLine {
                 }
                 for shape in &mut line.shapes[first_shape..] {
                     shape.rect = shape.rect.shifted((dx, dy));
+                }
+                for image in &mut line.images[first_image..] {
+                    image.rect = image.rect.shifted((dx, dy));
                 }
             }
             if let Some(mark) = cluster.note_mark() {

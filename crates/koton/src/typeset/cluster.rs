@@ -15,10 +15,13 @@ use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_group, place_run};
 use super::ruby::Ruby;
 use super::script::ShapingScript;
+use super::sized_image::SizedImage;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, character_in_word, oriented_parts};
-use crate::document::{Decoration, Emphasis, NoteMark, Paragraph, TextOrientation};
+use crate::document::{
+    Decoration, Emphasis, Image, ImageInText, NoteMark, Paragraph, TextOrientation,
+};
 use crate::options::WritingMode;
 
 /// The glyphs of characters that a line never divides or spaces apart.
@@ -54,6 +57,8 @@ pub(super) enum ClusterKind {
     UprightGroup,
     /// A part of the mark with this index in those of the paragraph. It has none of the text.
     NoteMark(usize),
+    /// The image with this index in [`ClusteredParagraph::images`].
+    Image(usize),
 }
 
 /// A glyph and its place from the start of the extent of its cluster.
@@ -91,6 +96,7 @@ pub(super) struct ClusteredParagraph {
     pub(super) missing_characters: Vec<(usize, char)>,
     /// What draws the dashes of each font and size.
     pub(super) dashes: Vec<DashGlyphs>,
+    pub(super) images: Vec<SizedImage>,
     /// The start of the text that follows a heading on the same line.
     pub(super) heading_end: Option<usize>,
     pub(super) body_size: f32,
@@ -102,7 +108,10 @@ impl Cluster {
     pub(super) fn note_mark(&self) -> Option<usize> {
         match self.kind {
             ClusterKind::NoteMark(mark) => Some(mark),
-            ClusterKind::Plain | ClusterKind::Dash(_) | ClusterKind::UprightGroup => None,
+            ClusterKind::Plain
+            | ClusterKind::Dash(_)
+            | ClusterKind::UprightGroup
+            | ClusterKind::Image(_) => None,
         }
     }
 
@@ -123,6 +132,17 @@ impl Cluster {
 }
 
 impl ClusteredParagraph {
+    /// Shrinks the images that are longer than `length`.
+    pub(super) fn shrink_images(&mut self, length: f32) {
+        for cluster in &mut self.clusters {
+            if let ClusterKind::Image(index) = cluster.kind {
+                let image = &mut self.images[index];
+                image.shrink_to(length);
+                cluster.extent = image.length;
+            }
+        }
+    }
+
     /// Returns the start of each part of `cluster` that has a box of its own.
     pub(super) fn character_starts(&self, cluster: &Cluster) -> &[usize] {
         let index_of = |byte| self.character_starts.partition_point(|&start| start < byte);
@@ -160,6 +180,8 @@ enum Setting {
     Group,
     /// As one em of a Japanese dash.
     Dash,
+    /// The image with this index in those of the paragraph.
+    Image(usize),
 }
 
 /// A part of the text that becomes a cluster unless a ligature joins it with others.
@@ -193,7 +215,9 @@ impl Piece {
             Setting::Dash => CharacterClass::Inseparable,
             _ if is_western_dash => CharacterClass::WesternMark,
             Setting::Group | Setting::Upright => classify_upright(first, before, after),
-            Setting::Horizontal | Setting::Sideways => classify(first, before, after, mode),
+            Setting::Horizontal | Setting::Sideways | Setting::Image(_) => {
+                classify(first, before, after, mode)
+            }
         };
         self.script = ShapingScript::of(first, self.class);
     }
@@ -322,20 +346,29 @@ fn split_pieces(
     let run_ends: Vec<usize> = runs.iter().map(|run| run.bytes.end).collect();
     let mut boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     boundaries.extend(&run_ends);
+    let images = paragraph.images().iter();
+    boundaries.extend(images.flat_map(|image| [image.bytes.start, image.bytes.end]));
     boundaries.sort_unstable();
     boundaries.dedup();
     let end_of_heading = paragraph
         .run_in_heading_end()
         .and_then(|end| boundaries.binary_search(&end).ok());
     let split = |boundaries: &[usize]| split_part(fonts, text, runs, mode, &run_ends, boundaries);
-    match end_of_heading {
+    let mut pieces = match end_of_heading {
         Some(index) => {
             let mut pieces = split(&boundaries[..=index]);
             pieces.extend(split(&boundaries[index..]));
             pieces
         }
         None => split(&boundaries),
+    };
+    for (index, image) in paragraph.images().iter().enumerate() {
+        let start = image.bytes.start;
+        if let Ok(piece) = pieces.binary_search_by_key(&start, |piece| piece.start) {
+            pieces[piece].setting = Setting::Image(index);
+        }
     }
+    pieces
 }
 
 /// Splits the text between the first and the last of `boundaries`, which a piece has at both ends.
@@ -432,6 +465,7 @@ struct ClusterBuilder<'a> {
     longest_ligature: f32,
     missing_characters: Vec<(usize, char)>,
     dashes: Vec<DashGlyphs>,
+    images: Vec<SizedImage>,
     annotation_text: String,
 }
 
@@ -445,6 +479,7 @@ impl<'a> ClusterBuilder<'a> {
             longest_ligature: 0.0,
             missing_characters: Vec::new(),
             dashes: Vec::new(),
+            images: Vec::new(),
             annotation_text: String::new(),
         }
     }
@@ -571,6 +606,35 @@ impl<'a> ClusterBuilder<'a> {
                     text: piece.start + glyph.text.start..piece.start + glyph.text.end,
                 }),
         );
+    }
+
+    /// Adds the clusters of `pieces`, which are a run, with `images` in the place of some of them.
+    fn push_run(&mut self, mut pieces: &mut [Piece], images: &[ImageInText]) {
+        let image_of = |piece: &Piece| match piece.setting {
+            Setting::Image(index) => Some(index),
+            _ => None,
+        };
+        while let Some((place, image)) = pieces
+            .iter()
+            .enumerate()
+            .find_map(|(place, piece)| Some((place, image_of(piece)?)))
+        {
+            let (before, from_image) = pieces.split_at_mut(place);
+            self.push_pieces(before);
+            let (of_image, after) = from_image.split_at_mut(1);
+            self.push_image(&of_image[0], &images[image].image);
+            pieces = after;
+        }
+        self.push_pieces(pieces);
+    }
+
+    /// Adds a cluster for `piece`, which `image` is in the place of.
+    fn push_image(&mut self, piece: &Piece, image: &Image) {
+        let kind = ClusterKind::Image(self.images.len());
+        let image = SizedImage::new(image, self.style);
+        let length = image.length;
+        self.images.push(image);
+        self.push(piece, kind, length, false, std::iter::empty());
     }
 
     /// Adds the clusters of `pieces`, which are a run or a part of one, with the fonts for them.
@@ -718,7 +782,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         let end = remaining.partition_point(|piece| piece.start < run.bytes.end);
         let (pieces, rest) = remaining.split_at_mut(end);
         remaining = rest;
-        builder.push_pieces(pieces);
+        builder.push_run(pieces, paragraph.images());
         let end_cluster = builder.clusters.len();
         let run_clusters = &mut builder.clusters[first_cluster..];
         if run.decoration.underline.is_some() {
@@ -822,6 +886,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         annotation_text: builder.annotation_text,
         missing_characters,
         dashes: builder.dashes,
+        images: builder.images,
         heading_end,
         body_size: style.sizes.body,
         mode: style.mode,

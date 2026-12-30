@@ -7,6 +7,7 @@ mod fonts;
 mod formats;
 mod frames;
 mod headings;
+mod images_in_text;
 mod invariants;
 mod note_marks;
 mod notes;

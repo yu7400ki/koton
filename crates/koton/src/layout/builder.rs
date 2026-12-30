@@ -4,7 +4,8 @@ use super::places::{CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, P
 use super::reading_order::ReadingOrder;
 use super::strands::StrandsBuilder;
 use super::{
-    LayoutError, LayoutInner, LineImage, MarkOnLine, MissingCharacter, PlacedCharacter, PlacedLine,
+    ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter, PlacedCharacter,
+    PlacedLine,
 };
 use crate::document::{Document, Image, NoteMark, ParagraphFormat};
 use crate::drawing::{Role, Shape};
@@ -190,7 +191,7 @@ pub(super) struct LayoutBuilder<'a> {
     lines: Vec<PlacedLine>,
     page_starts: Vec<usize>,
     characters: Vec<PlacedCharacter>,
-    images: Vec<LineImage>,
+    images: Vec<ImageOnLine>,
     note_marks: Vec<MarkOnLine>,
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
@@ -355,6 +356,13 @@ impl<'a> LayoutBuilder<'a> {
                 rect: shape.rect.shifted(origin),
             });
             self.shapes.extend(shapes);
+            let images = line.images.into_iter().map(|image| ImageOnLine {
+                line: self.lines.len(),
+                position: start.with_offset(image.start_byte),
+                image: image.image,
+                rect: image.rect.shifted(origin),
+            });
+            self.images.extend(images);
             let first_character = self.characters.len();
             let characters = line.characters.iter().map(|character| PlacedCharacter {
                 offset: character.start_byte as u32,
@@ -385,9 +393,11 @@ impl<'a> LayoutBuilder<'a> {
     /// Adds the image at `position`, which is at `rect` on `page`.
     fn add_image(&mut self, position: TextPosition, image: &Image, page: usize, rect: Rect) {
         self.enter_page(page);
-        self.images.push(LineImage {
+        self.images.push(ImageOnLine {
             line: self.lines.len(),
+            position,
             image: image.clone(),
+            rect,
         });
         self.strands.push_line((0.0, 0.0), &[], 0);
         self.lines.push(PlacedLine {

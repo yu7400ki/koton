@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::{Layout, LayoutInner, MarkOnLine, PlacedCharacter, PlacedLine};
+use crate::document::Block;
 use crate::geometry::{Point, Rect};
 use crate::options::WritingMode;
 use crate::position::{PositionRange, TextPosition};
@@ -166,13 +167,10 @@ impl Layout {
         let mode = self.frame().writing_mode();
         let (start, end) = self.0.lines[line].rect.across(mode);
         // An image has no annotations.
-        let band = match self
-            .0
-            .images
-            .binary_search_by_key(&line, |image| image.line)
-        {
-            Ok(_) => 0.0,
-            Err(_) => end - start,
+        let block = self.document().block_at(self.0.lines[line].start);
+        let band = match block {
+            Some(Block::Image(_)) => 0.0,
+            Some(Block::Paragraph(_) | Block::PageBreak) | None => end - start,
         };
         let (line_start, line_end) = match mode {
             WritingMode::HorizontalTb => (start - band, end),

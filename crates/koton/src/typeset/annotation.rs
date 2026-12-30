@@ -149,9 +149,10 @@ impl TextStyle<'_> {
 fn emphasis_bounds(kind: ClusterKind, text: &str) -> Vec<usize> {
     match kind {
         ClusterKind::Plain => GraphemeClusterSegmenter::new().segment_str(text).collect(),
-        ClusterKind::Dash(_) | ClusterKind::UprightGroup | ClusterKind::NoteMark(_) => {
-            vec![0, text.len()]
-        }
+        ClusterKind::Dash(_)
+        | ClusterKind::UprightGroup
+        | ClusterKind::NoteMark(_)
+        | ClusterKind::Image(_) => vec![0, text.len()],
     }
 }
 

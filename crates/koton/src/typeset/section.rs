@@ -7,8 +7,9 @@ use icu_segmenter::LineSegmenterBorrowed;
 
 use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph};
 use super::line_format::LineFormat;
+use super::stand_in::StandIns;
 use super::style::TextStyle;
-use crate::document::{NoteMark, Paragraph, find_line_end};
+use crate::document::{ImageInText, NoteMark, Paragraph, find_line_end};
 
 /// The text up to a line end or to the end of the paragraph.
 struct Section<'a> {
@@ -31,6 +32,7 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
     let mut ends_before = vec![0; runs.len()];
     let mut marks = paragraph.note_marks().iter().peekable();
     let mut mark_count = 0;
+    let mut images = paragraph.images().iter().peekable();
     let mut start = 0;
     loop {
         let line_end = find_line_end(&text[start..])
@@ -65,7 +67,13 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
                 .ruby
                 .and_then(|ruby| ruby.within(in_run.clone(), *end_before));
             *end_before = in_run.end;
-            section = section.decorated(&text[part], decoration);
+            section = section.with_run(&text[part], decoration);
+        }
+        while let Some(image) = images.next_if(|image| image.bytes.start < end) {
+            section = section.with_image_in_text(ImageInText {
+                bytes: image.bytes.start - start..image.bytes.end - start,
+                image: image.image.clone(),
+            });
         }
         let marks_before = mark_count;
         // A mark within a line end is before it.
@@ -100,13 +108,16 @@ pub(crate) fn compose_paragraph(
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let mut composed = ComposedParagraph::default();
-    for section in sections(paragraph) {
+    let stand_ins = StandIns::new(paragraph);
+    for section in sections(&stand_ins.paragraph) {
         let lines = break_paragraph(style, &section.paragraph, format, segmenter);
-        composed.append(lines, section.start, section.mark_count);
+        composed.append(lines, section.mark_count, |offset| {
+            stand_ins.original_offset(section.start + offset)
+        });
         format = format.after_first();
         if let (Some(line_end), Some(line)) = (section.line_end, composed.lines.last_mut()) {
             line.characters.push(LineCharacter {
-                start_byte: line_end.start,
+                start_byte: stand_ins.original_offset(line_end.start),
                 start: line.extent,
             });
         }

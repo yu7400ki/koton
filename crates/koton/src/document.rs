@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -70,7 +71,7 @@ impl Document {
     }
 
     /// Returns the text of `range` without ruby and the marks of notes. `\n` stands between two
-    /// paragraphs. Images and page breaks have no text.
+    /// paragraphs. Blocks that are images and page breaks have no text.
     pub fn text(&self, range: PositionRange) -> String {
         let start = self.resolve(range.start());
         let end = self.resolve(range.end());
@@ -208,6 +209,8 @@ pub struct Paragraph {
     runs: Vec<Run>,
     /// The marks in the order of their offsets.
     note_marks: Vec<NoteMark>,
+    /// The images in the place of characters, in the order of the text.
+    images: Vec<ImageInText>,
     format: ParagraphFormat,
     role: ParagraphRole,
 }
@@ -241,6 +244,12 @@ impl Paragraph {
         self.decorated(base, Decoration::new().with_emphasis(Emphasis::Standard))
     }
 
+    /// Appends `text`, which `image` is drawn in the place of. The image is one character with the
+    /// height of a character in horizontal lines, and with its width in vertical ones.
+    pub fn image(self, text: &str, image: Image) -> Self {
+        self.decorated(text, Decoration::new().with_image(text, image))
+    }
+
     /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
     /// empty `text`, the note belongs to this place and nothing is drawn.
     pub fn note_mark(self, text: &str, note: usize) -> Self {
@@ -258,11 +267,27 @@ impl Paragraph {
         self
     }
 
+    pub(crate) fn with_image_in_text(mut self, image: ImageInText) -> Self {
+        self.images.push(image);
+        self
+    }
+
     /// Appends `base` with `decoration`.
     pub fn decorated(mut self, base: &str, mut decoration: Decoration) -> Self {
         if let Some(ruby) = &mut decoration.ruby {
             ruby.match_base(base);
         }
+        let start = self.text.len();
+        let images = images_in(base, &decoration.images);
+        self.images.extend(images.map(|(bytes, image)| ImageInText {
+            bytes: start + bytes.start..start + bytes.end,
+            image: image.clone(),
+        }));
+        self.with_run(base, decoration)
+    }
+
+    /// Appends a run with `base`, whose images are not looked for.
+    pub(crate) fn with_run(mut self, base: &str, decoration: Decoration) -> Self {
         let start = self.text.len();
         self.text.push_str(base);
         let end = self.text.len();
@@ -350,7 +375,7 @@ impl Paragraph {
 
     /// Returns whether the paragraph has nothing but spaces.
     pub(crate) fn is_blank(&self) -> bool {
-        self.text.chars().all(char::is_whitespace)
+        self.images.is_empty() && self.text.chars().all(char::is_whitespace)
     }
 
     /// Returns the font, the font size, and where the lines stand.
@@ -371,6 +396,11 @@ impl Paragraph {
     /// Returns the marks of notes in the order of the text.
     pub fn note_marks(&self) -> &[NoteMark] {
         &self.note_marks
+    }
+
+    /// Returns the images in the place of characters in the order of the text.
+    pub(crate) fn images(&self) -> &[ImageInText] {
+        &self.images
     }
 
     /// Returns the first value of the paragraph that is not a length or a scale: the offset of the
@@ -630,6 +660,8 @@ pub struct Decoration {
     /// How letters, digits, and signs of half the width stand in vertical lines. With `None`, it
     /// depends on the word that they are in.
     pub orientation: Option<TextOrientation>,
+    /// The images that are drawn in the place of characters, each with the characters.
+    pub images: Vec<(Arc<str>, Image)>,
 }
 
 impl Default for Decoration {
@@ -641,6 +673,7 @@ impl Default for Decoration {
             emphasis: None,
             underline: None,
             orientation: None,
+            images: Vec::new(),
         }
     }
 }
@@ -696,6 +729,42 @@ impl Decoration {
         self.orientation = Some(orientation);
         self
     }
+
+    /// Draws `image` in the place of every `text` in the run. Where the texts of two images overlap,
+    /// the first one in the run is drawn, and the longer one of two with the same start.
+    pub fn with_image(mut self, text: &str, image: Image) -> Self {
+        self.images.push((text.into(), image));
+        self
+    }
+}
+
+/// An image in the place of characters of a paragraph.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ImageInText {
+    /// The bytes of the characters.
+    pub(crate) bytes: Range<usize>,
+    pub(crate) image: Image,
+}
+
+/// Returns the images that are in the place of their texts in `base`.
+fn images_in<'a>(
+    base: &'a str,
+    images: &'a [(Arc<str>, Image)],
+) -> impl Iterator<Item = (Range<usize>, &'a Image)> {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        let mut starts = base[start..].char_indices().filter(|_| !images.is_empty());
+        let (bytes, image) = starts.find_map(|(offset, _)| {
+            let start = start + offset;
+            let images = images
+                .iter()
+                .filter(|(text, _)| !text.is_empty() && base[start..].starts_with(&**text));
+            let (text, image) = images.min_by_key(|(text, _)| Reverse(text.len()))?;
+            Some((start..start + text.len(), image))
+        })?;
+        start = bytes.end;
+        Some((bytes, image))
+    })
 }
 
 /// The text beside the characters of a [`Run`].
@@ -764,6 +833,18 @@ impl Ruby {
         if !self.parts.is_empty() && rest != Some("") {
             self.parts = Arc::default();
         }
+    }
+
+    /// Returns the ruby with other bases, which `base_of` returns for the bytes of the run that each
+    /// part has.
+    pub(crate) fn with_bases(&self, base_of: impl Fn(Range<usize>) -> String) -> Option<Self> {
+        if self.parts.is_empty() {
+            return Some(self.clone());
+        }
+        let bases = self.parts.iter().map(|part| base_of(part.base_bytes()));
+        let bases: Vec<String> = bases.collect();
+        let parts = bases.iter().zip(&*self.parts);
+        Self::from_parts(parts.map(|(base, part)| (&**base, &self.text[part.bytes.clone()])))
     }
 
     /// Returns the ruby of the characters in `range` of the run. The ruby of a part whose characters
@@ -847,15 +928,17 @@ pub enum TextOrientation {
     Sideways,
 }
 
-/// An image between two paragraphs.
+/// An image between two paragraphs, or in the place of characters.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Image {
     /// The name by which the caller finds the image again.
     pub key: Arc<str>,
-    /// The size in layout units, or `None` while it is unknown.
+    /// The size in layout units, or `None` while it is unknown. In the place of characters, only the
+    /// ratio of the two lengths matters.
     pub size: Option<Size>,
-    /// What the image shows, for readers who do not see it.
+    /// What the image shows, for readers who do not see it. In the place of characters, `None` stands
+    /// for the characters.
     pub description: Option<Arc<str>>,
 }
 

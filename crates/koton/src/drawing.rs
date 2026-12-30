@@ -228,7 +228,8 @@ pub enum ShapeKind {
 pub struct PlacedImage<'a> {
     /// The image of the document.
     pub image: &'a Image,
-    /// The start of the block that is the image.
+    /// The start of the characters in the place of which the image is, or of the block that is the
+    /// image.
     pub position: TextPosition,
     /// The index of the line that has the image.
     pub line: usize,

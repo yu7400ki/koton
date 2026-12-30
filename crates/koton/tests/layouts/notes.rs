@@ -251,12 +251,14 @@ fn notes_of_headings_and_captions_follow_what_these_belong_to() {
     let image = || Block::from(image_of_one_em());
     let text = || Block::from(body());
     let blank = || Block::from(Paragraph::from("　"));
-    let cases: [(Vec<Block>, usize); 9] = [
+    let image_in_text = || Block::from(Paragraph::new().image("　", image_of_one_em()));
+    let cases: [(Vec<Block>, usize); 10] = [
         (vec![heading(&[0]), text(), text()], 1),
         (
             vec![heading(&[0]), heading(&[]), blank(), text(), text()],
             3,
         ),
+        (vec![heading(&[0]), image_in_text(), text()], 1),
         (vec![heading(&[0]), Block::PageBreak, text()], 0),
         (vec![heading(&[0]), heading(&[])], 0),
         (vec![heading(&[0]), image(), text(), text()], 2),

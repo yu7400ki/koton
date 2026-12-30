@@ -21,7 +21,9 @@ mod ruby;
 mod script;
 mod section;
 mod shape;
+mod sized_image;
 mod spacing;
+mod stand_in;
 mod style;
 #[cfg(test)]
 mod substitution_tests;

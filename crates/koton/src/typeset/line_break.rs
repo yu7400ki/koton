@@ -1,6 +1,7 @@
 //! The division of a paragraph into lines.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness};
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter, LineSegmenterBorrowed};
@@ -13,8 +14,9 @@ use super::cluster::{Cluster, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
 use super::line_format::{Alignment, LineFormat};
 use super::style::TextStyle;
-use crate::document::{NoteMark, Paragraph};
+use crate::document::{Image, NoteMark, Paragraph};
 use crate::drawing::Role;
+use crate::geometry::Rect;
 use crate::options::{LineAdjustment, WritingMode};
 
 /// A paragraph that is divided into lines.
@@ -29,22 +31,30 @@ pub(crate) struct ComposedParagraph {
 }
 
 impl ComposedParagraph {
-    /// Adds the lines of `next`, whose text starts at `start`, and whose marks of notes follow
-    /// `mark_count` others.
-    pub(super) fn append(&mut self, mut next: Self, start: usize, mark_count: usize) {
+    /// Adds the lines of `next`, whose marks of notes follow `mark_count` others. `offset_of` returns
+    /// the offset in the text of this paragraph of one in that of `next`.
+    pub(super) fn append(
+        &mut self,
+        mut next: Self,
+        mark_count: usize,
+        offset_of: impl Fn(usize) -> usize,
+    ) {
         let annotation_start = self.annotation_text.len();
         for line in &mut next.lines {
-            line.start_byte += start;
+            line.start_byte = offset_of(line.start_byte);
             for character in &mut line.characters {
-                character.start_byte += start;
+                character.start_byte = offset_of(character.start_byte);
+            }
+            for image in &mut line.images {
+                image.start_byte = offset_of(image.start_byte);
             }
             for glyph in &mut line.glyphs {
-                let shift = match glyph.role {
-                    Role::Body => start,
-                    Role::Ruby | Role::NoteMark => annotation_start,
-                    Role::Emphasis | Role::Underline => 0,
+                let Range { start, end } = glyph.text;
+                glyph.text = match glyph.role {
+                    Role::Body => offset_of(start)..offset_of(end),
+                    Role::Ruby | Role::NoteMark => annotation_start + start..annotation_start + end,
+                    Role::Emphasis | Role::Underline => start..end,
                 };
-                glyph.text = glyph.text.start + shift..glyph.text.end + shift;
             }
             for note_mark in &mut line.note_marks {
                 note_mark.mark += mark_count;
@@ -54,7 +64,7 @@ impl ComposedParagraph {
         self.annotation_text.push_str(&next.annotation_text);
         let missing = next.missing_characters.into_iter();
         self.missing_characters
-            .extend(missing.map(|(offset, character)| (offset + start, character)));
+            .extend(missing.map(|(offset, character)| (offset_of(offset), character)));
     }
 }
 
@@ -77,6 +87,8 @@ pub(crate) struct TextLine {
     pub(crate) characters: Vec<LineCharacter>,
     /// The marks of notes in the order of the text.
     pub(crate) note_marks: Vec<LineNoteMark>,
+    /// The images in the order of the text.
+    pub(crate) images: Vec<PlacedImageInText>,
     /// The distance to the end of the last character, without the spaces that the line
     /// ends with.
     pub(crate) extent: f32,
@@ -96,6 +108,7 @@ impl TextLine {
             shapes: Vec::new(),
             characters: Vec::new(),
             note_marks: Vec::new(),
+            images: Vec::new(),
             extent: 0.0,
             reach: LineReach::of_characters(characters),
         }
@@ -200,6 +213,16 @@ pub(crate) struct LineCharacter {
     pub(crate) start_byte: usize,
     /// The distance from the start of the line.
     pub(crate) start: f32,
+}
+
+/// An image in the place of characters.
+#[derive(Debug, Clone)]
+pub(crate) struct PlacedImageInText {
+    pub(crate) image: Image,
+    /// The start of the characters in the text of the paragraph.
+    pub(crate) start_byte: usize,
+    /// The place from the start of the line.
+    pub(crate) rect: Rect,
 }
 
 /// The mark of a note, or the part of it that is on a line.
@@ -569,6 +592,9 @@ pub(super) fn break_paragraph(
     let mut clustered = cluster_paragraph(style, paragraph);
     if clustered.longest_ligature > format.least_length() {
         clustered = cluster_paragraph(style.without_ligatures(), paragraph);
+    }
+    if !clustered.images.is_empty() {
+        clustered.shrink_images(format.least_length());
     }
     let ranks = break_ranks(text, &clustered, segmenter);
 
