@@ -117,7 +117,8 @@ pub struct PlacedNoteMark<'a> {
     pub position: TextPosition,
     /// The index of the line that has the mark.
     pub line: usize,
-    /// The rectangle of the mark on the page. Across the line, it has the sides of [`Line::rect`].
+    /// The rectangle of the mark on the page. Across the line, it has the sides of [`Line::rect`], or
+    /// those of one of the two lines of a note within the line.
     pub rect: Rect,
 }
 
