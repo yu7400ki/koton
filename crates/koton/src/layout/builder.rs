@@ -1,8 +1,7 @@
 //! The assembly of a layout from its blocks.
 
 use super::blocks::{
-    BlockPlaces, BlockToPlace, ComposedNotes, FigureToPlace, ParagraphToPlace, SidesAlong,
-    share_page,
+    BlockPlaces, BlockToPlace, FigureToPlace, ParagraphToPlace, SidesAlong, share_page,
 };
 use super::page_notes::{PageNotes, Unit, units};
 use super::places::{FigurePlaces, LinePlace, Places};
@@ -226,7 +225,9 @@ impl<'a> LayoutBuilder<'a> {
             }
             _ => {}
         }
-        let notes = self.notes_of(&mut unit, page_notes);
+        let paragraphs = unit.iter_mut().flat_map(BlockToPlace::paragraphs_mut);
+        let notes = paragraphs.flat_map(|paragraph| std::mem::take(&mut paragraph.page_notes));
+        let notes: Vec<_> = notes.map(|notes| notes.units).collect();
         while !self.has_room_for(&unit, &notes, page_notes) {
             self.turn_page(page_notes);
         }
@@ -261,25 +262,17 @@ impl<'a> LayoutBuilder<'a> {
         stays && page_notes.has_room_for(&places, notes, is_first)
     }
 
-    /// Takes the notes of the marks in `unit`, each of them divided into units.
-    fn notes_of(&mut self, unit: &mut Unit<'a>, page_notes: &PageNotes<'a>) -> Vec<Vec<Unit<'a>>> {
-        let paragraphs = unit.iter_mut().flat_map(BlockToPlace::paragraphs_mut);
-        let notes: Vec<_> = paragraphs
-            .flat_map(|paragraph| std::mem::take(&mut paragraph.page_notes))
-            .collect();
-        let units_of = |notes: ComposedNotes<'a>| {
-            let mut units = Vec::new();
-            for mut blocks in notes.notes {
-                blocks
-                    .iter_mut()
-                    .for_each(|block| self.take_annotations(block));
-                let empty = page_notes.empty_places();
-                let parts = blocks.into_iter().flat_map(|block| block.into_parts(empty));
-                units.extend(page_notes.units(parts.collect(), &self.empty_page));
-            }
-            units
+    /// Divides the blocks of a note for the ends of the pages into units.
+    pub(super) fn units_of_note(&mut self, mut blocks: Vec<BlockToPlace<'a>>) -> Vec<Unit<'a>> {
+        for block in &mut blocks {
+            self.take_annotations(block);
+        }
+        let Some(page_notes) = &self.page_notes else {
+            return vec![blocks];
         };
-        notes.into_iter().map(units_of).collect()
+        let empty = page_notes.empty_places();
+        let parts = blocks.into_iter().flat_map(|block| block.into_parts(empty));
+        page_notes.units(parts.collect(), &self.empty_page)
     }
 
     /// Ends the page, and starts the next one with the notes that wait.

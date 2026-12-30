@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::iter::{self, Peekable};
 use std::{slice, vec};
 
+use super::page_notes::Unit;
 use super::places::{
     Area, CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places, Together,
 };
@@ -12,11 +13,11 @@ use crate::options::{Metrics, WritingMode};
 use crate::position::TextPosition;
 use crate::typeset::TextLine;
 
-/// The composed blocks of the notes of a mark.
+/// The composed notes of a mark.
 pub(super) struct ComposedNotes<'a> {
     /// The index of the mark in the paragraph.
     pub(super) mark: usize,
-    pub(super) notes: Vec<Vec<BlockToPlace<'a>>>,
+    pub(super) units: Vec<Unit<'a>>,
 }
 
 /// The composed lines of a paragraph, or a part of them.

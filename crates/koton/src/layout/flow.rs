@@ -118,12 +118,11 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         count_limit: usize,
     ) -> Result<(), LayoutError> {
         let empty_page = builder.empty_places(false).clone();
-        let page_of_notes = builder.empty_places(true).clone();
         for block in self.compose(composer, &empty_page) {
             match block {
                 Some(mut block) => {
                     if !page_notes.is_empty() {
-                        add_page_notes(document, page_notes, composer, &page_of_notes, &mut block);
+                        add_page_notes(document, page_notes, composer, builder, &mut block);
                     }
                     builder.push(block);
                 }
@@ -190,17 +189,19 @@ fn add_page_notes<'d>(
     document: &'d Document,
     page_notes: &[NotesOfMark],
     composer: &Composer<'_>,
-    page_of_notes: &Places,
+    builder: &mut LayoutBuilder<'d>,
     block: &mut BlockToPlace<'d>,
 ) {
-    let compose = |note: usize| {
+    let page_of_notes = builder.empty_places(true).clone();
+    let mut compose = |note: usize| {
         let run = BlockRun {
             note: Some(note),
             blocks: &without_page_breaks(document.blocks_of(Some(note))),
             is_followed: false,
             keeps_space_after: true,
         };
-        run.compose(composer, page_of_notes).flatten().collect()
+        let blocks = run.compose(composer, &page_of_notes).flatten().collect();
+        builder.units_of_note(blocks)
     };
     for paragraph in block.paragraphs_mut() {
         let index = paragraph.start.block;
@@ -210,7 +211,7 @@ fn add_page_notes<'d>(
         paragraph.page_notes = of_paragraph
             .map(|notes| ComposedNotes {
                 mark: notes.mark,
-                notes: notes.notes.iter().copied().map(compose).collect(),
+                units: notes.notes.iter().copied().flat_map(&mut compose).collect(),
             })
             .collect();
     }
