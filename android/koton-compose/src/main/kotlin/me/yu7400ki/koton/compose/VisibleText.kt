@@ -50,8 +50,8 @@ public class VisibleText internal constructor(
 
     /** Returns the area of [lines] of scrolled text on the reader. It is as wide as the longest line can be. */
     internal fun bounds(): IntRect {
-        val top = layout.lines[lines.first].rect.top
-        val bottom = layout.lines[lines.last].rect.bottom
+        val top = lines.minOf { layout.lines[it].rect.top }
+        val bottom = lines.maxOf { layout.lines[it].rect.bottom }
         return Rect(0f, top, layout.pageWidth, bottom).translate(origin).roundToIntRect()
     }
 

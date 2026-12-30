@@ -55,6 +55,7 @@ import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSource
 import me.yu7400ki.koton.LineAdjustment
+import me.yu7400ki.koton.NotePlacement
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextAlignment
 import me.yu7400ki.koton.TextPosition
@@ -274,6 +275,12 @@ private val modes =
     )
 private val alignments = mapOf(TextAlignment.Justify to "両端", TextAlignment.Start to "行頭")
 private val adjustments = mapOf(LineAdjustment.LeastChange to "バランス", LineAdjustment.ShrinkFirst to "追い込み優先")
+private val notePlacements =
+    mapOf(
+        NotePlacement.PageEnd to "ページの端",
+        NotePlacement.AfterParagraph to "段落の後",
+        NotePlacement.End to "章末"
+    )
 private val switches = mapOf(true to "オン", false to "オフ")
 private val fontSizes = 12..32 step 2
 
@@ -292,6 +299,7 @@ private fun StyleSettings(style: ReaderStyle, onChange: (ReaderStyle) -> Unit, c
         Choice("句読点のぶら下げ", switches, style.hangingPunctuation, colors) {
             onChange(style.copy(hangingPunctuation = it))
         }
+        Choice("注の位置", notePlacements, style.notePlacement, colors) { onChange(style.copy(notePlacement = it)) }
     }
 }
 

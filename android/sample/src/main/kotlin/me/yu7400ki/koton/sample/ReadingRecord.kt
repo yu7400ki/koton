@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.sp
 import me.yu7400ki.koton.LineAdjustment
+import me.yu7400ki.koton.NotePlacement
 import me.yu7400ki.koton.TextAlignment
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.compose.ReaderMode
@@ -52,20 +53,28 @@ class ReadingRecord {
 }
 
 /** The style before the user changes it. */
-val StartStyle = ReaderStyle(fontSize = 18.sp)
+val StartStyle = ReaderStyle(fontSize = 18.sp, notePlacement = NotePlacement.PageEnd)
 
 val StyleSaver: Saver<ReaderStyle, Any> =
     listSaver(
         save = {
-            listOf(it.mode.name, it.fontSize.value, it.alignment.name, it.lineAdjustment.name, it.hangingPunctuation)
+            listOf(
+                it.mode.name,
+                it.fontSize.value,
+                it.alignment.name,
+                it.lineAdjustment.name,
+                it.hangingPunctuation,
+                it.notePlacement.name
+            )
         },
-        restore = { (mode, fontSize, alignment, lineAdjustment, hangingPunctuation) ->
+        restore = { saved ->
             ReaderStyle(
-                mode = ReaderMode.valueOf(mode as String),
-                fontSize = (fontSize as Float).sp,
-                alignment = TextAlignment.valueOf(alignment as String),
-                lineAdjustment = LineAdjustment.valueOf(lineAdjustment as String),
-                hangingPunctuation = hangingPunctuation as Boolean
+                mode = ReaderMode.valueOf(saved[0] as String),
+                fontSize = (saved[1] as Float).sp,
+                alignment = TextAlignment.valueOf(saved[2] as String),
+                lineAdjustment = LineAdjustment.valueOf(saved[3] as String),
+                hangingPunctuation = saved[4] as Boolean,
+                notePlacement = NotePlacement.valueOf(saved[5] as String)
             )
         }
     )

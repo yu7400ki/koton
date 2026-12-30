@@ -59,7 +59,10 @@ internal class ReaderInput(
                 lineHeight = size * style.lineHeightRatio,
                 alignment = style.alignment,
                 lineAdjustment = style.lineAdjustment,
-                hangingPunctuation = style.hangingPunctuation
+                hangingPunctuation = style.hangingPunctuation,
+                notePlacement = style.notePlacement,
+                noteScale = style.noteScale,
+                noteIndent = style.noteIndent ?: LayoutOptions(size, notePlacement = style.notePlacement).noteIndent
             )
         val space =
             ReaderSpace(

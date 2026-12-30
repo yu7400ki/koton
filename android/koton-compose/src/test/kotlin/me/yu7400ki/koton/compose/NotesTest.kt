@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.sp
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.NotePlacement
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.Underline
@@ -100,6 +101,61 @@ class NotesTest : ReaderTest() {
             assertEquals(layout.startOf(state.lastPage - 1), state.position)
             assertTrue(!stops.last().isForward)
             assertEquals(layout.startOf(state.lastPage), state.progress?.positionAt(state.lastPage))
+        }
+    }
+
+    @Test
+    fun aPageWithNotesAtItsEndKeepsItsPlace() {
+        style = style.copy(notePlacement = NotePlacement.PageEnd)
+        val state = showReady()
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)) {
+            change { style = style.copy(mode = mode) }
+            change { state.requestScrollTo(TextPosition.Start) }
+            val layout = checkNotNull(state.layout)
+            val pages = (0..state.lastPage).map { page -> layout.linesOf(page).map { layout.lines[it].note } }
+            assertTrue("$mode", pages.any { null in it && 0 in it } && pages.any { null !in it })
+            for (page in 1..state.lastPage) {
+                stops.clear()
+                swipeForward()
+                assertStop(layout.startOf(page)!!, MoveCause.User, isForward = true)
+                assertEquals("$mode", page, state.pageOfPosition())
+                assertEquals(page, state.progress?.stop)
+            }
+            assertEquals(100, state.progress?.percent)
+
+            // The other modes show the note, and the way back leads to the page.
+            val position = inNote(0, 4, 60)
+            change { state.requestScrollTo(position) }
+            val page = state.pageOfPosition()
+            change { style = style.copy(mode = ReaderMode.HorizontalScroll) }
+            assertEquals(position, state.position)
+            assertEquals(1, state.rects(PositionRange(position, inNote(0, 4, 61))).size)
+            change { style = style.copy(mode = mode) }
+            assertEquals(position, state.position)
+            assertEquals(page, state.pageOfPosition())
+        }
+    }
+
+    @Test
+    fun aSelectionOfTheBodyLeavesOutTheNotesBetweenItsPages() {
+        style = style.copy(notePlacement = NotePlacement.PageEnd)
+        val state = showReady()
+        val range = PositionRange(TextPosition(0, 10), TextPosition(11, 10))
+        change { selection.select(range) }
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)) {
+            change { style = style.copy(mode = mode) }
+            val layout = checkNotNull(state.layout)
+            for (page in 0..state.lastPage) {
+                change { state.requestScrollTo(layout.startOf(page)!!) }
+                pixels()
+                val text = shown.last()
+                val inBody = text.lines.filter { layout.lines[it].note == null }
+                val rects = text.rects(range)
+                assertEquals("$mode $page", inBody.isEmpty(), rects.isEmpty())
+                assertTrue(inBody.size >= rects.size)
+            }
+            val ends = checkNotNull(layout.endsOf(range))
+            assertEquals(layout.lineOf(range.start) to layout.lineOf(range.end), ends.first.line to ends.last.line)
         }
     }
 

@@ -55,15 +55,20 @@ internal data class StripView(
 )
 
 /**
- * The places of lines below each other, as distances in pixels from the top of the first one.
+ * The places of lines below each other, as distances in pixels from the top of the first one. Each line starts below the
+ * start of the one before.
  *
  * A line has characters from its top to its bottom, and annotations above them from its band on. The place of a line
  * starts where the characters of the line before end or where its own band does, whichever is lower. That of a line with
  * outer annotations, which fill the band, starts with the band.
  *
+ * A heading that stands beside several lines is a part of the first one of them, and can end below the last one.
+ *
  * @param count the number of lines, which is at least one.
  * @param startOf returns the start of a line. The starts can be in another order than the lines.
  * @param lineOf returns the line that has a position, or the nearest one.
+ * @param bottoms where the characters of the lines end, without those of a heading beside them.
+ * @param headingBottoms where the heading beside each line ends, or the bottom of the line without one.
  */
 internal class StripLines(
     val count: Int,
@@ -72,6 +77,7 @@ internal class StripLines(
     private val bands: DoubleArray,
     private val tops: DoubleArray,
     private val bottoms: DoubleArray,
+    headingBottoms: DoubleArray = bottoms,
     hasOuterAnnotations: (line: Int) -> Boolean = { false }
 ) {
     private val places =
@@ -79,19 +85,24 @@ internal class StripLines(
             if (it == 0 || hasOuterAnnotations(it)) bands[it] else maxOf(bands[it], bottoms[it - 1])
         }
 
-    /** The place at which the last line ends, in whole pixels. */
-    val end: Int = ceil(bottoms[count - 1]).toInt()
+    /** Where each line and those before it end, with the headings beside them. */
+    private val ends =
+        headingBottoms.copyOf().also { for (line in 1 until count) it[line] = maxOf(it[line], it[line - 1]) }
+
+    /** The place at which the last line and all headings end, in whole pixels. */
+    val end: Int = ceil(ends[count - 1]).toInt()
 
     fun bandOf(line: Int): Double = bands[line]
 
     fun topOf(line: Int): Double = tops[line]
 
-    fun bottomOf(line: Int): Double = bottoms[line]
+    /** Returns where [line] and all lines before it end, with the headings beside them. */
+    fun endOf(line: Int): Double = ends[line]
 
     fun placeOf(line: Int): Double = places[line]
 
     /** Returns where the place of [line] ends, which is where that of the next one starts. */
-    fun placeEnd(line: Int): Double = if (line + 1 < count) places[line + 1] else bottoms[line]
+    fun placeEnd(line: Int): Double = if (line + 1 < count) places[line + 1] else ends[line]
 
     /** Returns the first line for which [matches] holds, as it does for all lines after it, or [count]. */
     inline fun first(matches: (line: Int) -> Boolean): Int {
@@ -272,7 +283,7 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     fun spokenLines(top: Double): IntRange {
         val lines = readableLines(top)
         val line = readingLineAt(top)
-        val isCut = lines.isEmpty() && line != null && this.lines.bottomOf(line) > top + clearBottom
+        val isCut = lines.isEmpty() && line != null && this.lines.endOf(line) > top + clearBottom
         return if (isCut) line!!..line else lines
     }
 
@@ -283,10 +294,10 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     val clearLines: ClosedFloatingPointRange<Float> = view.topCover.toFloat()..clearBottom.toFloat()
 
     /** The top with which the last line ends above what covers the bottom of the screen. */
-    val lastLineTop: Double = (lines.bottomOf(lines.count - 1) - clearBottom).coerceIn(tops)
+    val lastLineTop: Double = (lines.endOf(lines.count - 1) - clearBottom).coerceIn(tops)
 
     /** Returns the first line whose characters end below [place], or the number of lines. */
-    private fun lineEndingBelow(place: Double): Int = lines.first { lines.bottomOf(it) > place }
+    private fun lineEndingBelow(place: Double): Int = lines.first { lines.endOf(it) > place }
 
     /**
      * Returns the distance from [top] to the next screen of whole lines, or to the one before when not [forward], as a
@@ -316,12 +327,12 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
         // The last line that starts above the reading edge, of which a part is hidden there.
         val hidden = lines.first { lines.topOf(it) >= top + view.topCover - ROUNDING } - 1
         val last = maxOf(hidden, 0)
-        val isHigh = lines.bottomOf(last) - lines.placeOf(last) > clear
+        val isHigh = lines.endOf(last) - lines.placeOf(last) > clear
         if (isHigh || (shown.isEmpty() && hidden >= lines.count - 1)) {
             val start = if (isHigh) maxOf(top - topOfLine(last), 0.0) else clear
             return minOf(start, clear)
         }
-        val first = lines.first { lines.bandOf(it) > lines.bottomOf(last) - clear - INEXACT }
+        val first = lines.first { lines.bandOf(it) > lines.endOf(last) - clear - INEXACT }
         return maxOf(top - topOfLine(minOf(first, last)), 0.0)
     }
 

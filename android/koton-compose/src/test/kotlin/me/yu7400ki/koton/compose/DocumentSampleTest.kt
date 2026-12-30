@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.KotonException
+import me.yu7400ki.koton.ParagraphFormat
 import me.yu7400ki.koton.buildDocument
 import me.yu7400ki.koton.test.ScreenReader
 import org.junit.Assert.assertEquals
@@ -94,6 +95,30 @@ class DocumentSampleTest : ReaderTest() {
         assertTrue("$one", one.bottom <= 10 + 20)
         change { size = DpSize(300.dp, 20.dp) }
         assertTrue(pixels().ink() != null)
+    }
+
+    @Test
+    fun aHeadingThatDoesNotFitIsLeftOutWithTheLinesBesideIt() {
+        framePolicy =
+            object : ReaderFramePolicy by ReaderFramePolicy.Default {
+                override fun Density.scrollFrame(space: ReaderSpace) = ScrollFrame(15, top = 10f)
+            }
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        document =
+            buildDocument {
+                paragraph("霧が晴れた。")
+                heading(1, "第一章の長い見出し", ParagraphFormat(isCutIn = true))
+                paragraph("港の朝は早い。".repeat(10))
+            }
+        val lineHeight = 20 * style.lineHeightRatio
+        // The first line beside the heading fits, but the heading stands in the middle of two.
+        size = DpSize(320.dp, (10 + 20 + lineHeight).dp)
+        show()
+        val first = checkNotNull(pixels().ink())
+        assertTrue("$first", first.bottom <= 10 + 20)
+        change { size = DpSize(320.dp, (10 + 20 + 2 * lineHeight).dp) }
+        val all = checkNotNull(pixels().ink())
+        assertTrue("$all", all.bottom > 10 + 2 * lineHeight)
     }
 
     @Test

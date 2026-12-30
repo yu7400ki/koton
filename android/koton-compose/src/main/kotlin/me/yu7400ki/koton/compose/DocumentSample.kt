@@ -65,9 +65,13 @@ public fun DocumentSample(
     }
 }
 
-/** Returns this text without the lines that end below [height], but with the first line. */
+/**
+ * Returns this text up to the last line that ends within [height], but at least with the first line. In horizontal text,
+ * a heading that ends below it is left out with the lines beside it.
+ */
 private fun VisibleText.wholeLinesWithin(height: Int): VisibleText {
-    val last = lines.lastOrNull { layout.lines[it].rect.bottom + origin.y <= height + INEXACT } ?: lines.first
+    val fits = { line: Int -> layout.lines[line].rect.bottom + origin.y <= height + INEXACT }
+    val last = (if (layout.isVertical) lines.lastOrNull(fits) else lines.takeWhile(fits).lastOrNull()) ?: lines.first
     return if (last == lines.last) this else checkNotNull(VisibleText.of(layout, lines.first..last, origin))
 }
 

@@ -60,7 +60,8 @@ internal fun readingOf(
 
 /**
  * Returns what screen readers read of the characters of this text: a part for each paragraph with a visible character,
- * and one more for the heading that the paragraph starts with.
+ * and one more for the heading that the paragraph starts with. The largest part is the first one: of parts that lie
+ * over each other, a touch finds the last one, and one that is wholly covered is never read.
  */
 internal fun VisibleText.spokenParts(): List<SpokenPart> = lines.groupBy {
     layout.lines[it].run { note to block }
@@ -74,15 +75,14 @@ internal fun VisibleText.spokenParts(): List<SpokenPart> = lines.groupBy {
     if (isHeading && hasText) {
         val heading = PositionRange(range.start, headingEnd)
         val text = PositionRange(headingEnd, range.end)
-        // Of parts that lie over each other, a touch finds the last one, and one that is wholly covered is never read.
         listOfNotNull(
-            partOf(text, layout.rects(text).map { part -> part.rect }, followsHeading = true),
-            partOf(heading, layout.rects(heading).map { part -> part.rect }, isHeading = true)
-        ).sortedByDescending { part -> part.bounds.width.toLong() * part.bounds.height }
+            partOf(heading, layout.rects(heading).map { part -> part.rect }, isHeading = true),
+            partOf(text, layout.rects(text).map { part -> part.rect }, followsHeading = true)
+        )
     } else {
         listOfNotNull(partOf(range, it.value.map { line -> layout.lines[line].rect }, isHeading))
     }
-}
+}.sortedByDescending { it.bounds.width.toLong() * it.bounds.height }
 
 private fun VisibleText.partOf(
     range: PositionRange,

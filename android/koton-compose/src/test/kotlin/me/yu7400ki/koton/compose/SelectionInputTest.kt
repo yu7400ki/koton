@@ -313,6 +313,53 @@ class SelectionInputTest : ReaderTest() {
     }
 
     @Test
+    fun aNoteInTwoSmallLinesIsSelectedWithoutGaps() {
+        document = buildDocument {
+            paragraph {
+                text("港の町。")
+                warichu("（昔は小さな村だった）")
+                text("の朝。")
+            }
+        }
+        val state = showReady()
+        for (mode in modes) {
+            change {
+                style = style.copy(mode = mode)
+                selection?.clear()
+            }
+            // The first of the two lines has five characters.
+            touch { press(state.centerOf(5)) }
+            touch {
+                moveTo(state.centerOf(12))
+                up()
+            }
+            val selected = checkNotNull(range)
+            assertEquals("$mode", TextPosition(0, 5), selected.start)
+            assertTrue("$mode", selected.end > TextPosition(0, 11))
+            val image = pixels()
+            val isVertical = mode == ReaderMode.VerticalPages
+            for (offset in 5 until selected.end.offset - 1) {
+                val before = state.rects(character(0, offset)).single()
+                val after = state.rects(character(0, offset + 1)).single()
+                val isOnSameLine = if (isVertical) before.left == after.left else before.top == after.top
+                val seam = if (isVertical) before.bottomLeft + Offset(1f, 0f) else before.topRight + Offset(0f, 1f)
+                assertTrue("$mode $offset", !isOnSameLine || image[seam] != paper)
+            }
+            val ends = checkNotNull(checkNotNull(state.layout).endsOf(selected))
+            // The handle at the end is at the second of the two lines and moves the end along it.
+            val last = ends.last.rect
+            val handle = Offset(if (isVertical) last.left - 12 else last.right + 12, last.bottom + 12)
+            val step = state.centerOf(11) - state.centerOf(12)
+            touch {
+                down(handle + checkNotNull(state.layoutOrigin))
+                moveBy(step)
+                up()
+            }
+            assertEquals("$mode", TextPosition(0, selected.end.offset - 1), range?.end)
+        }
+    }
+
+    @Test
     fun aTapEndsTheSelectionAndDoesNothingElse() {
         val state = showReady(newState(TextPosition(30, 0)))
         for (mode in modes) {

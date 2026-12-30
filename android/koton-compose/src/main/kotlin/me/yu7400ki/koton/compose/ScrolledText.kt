@@ -456,7 +456,8 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     override fun visibleText(): VisibleText? = VisibleText.of(layout, linesOnScreen(), originAt(drawnTop))
 
     /** Returns the lines that screen readers read, which nothing covers. */
-    fun readableLines(): IntRange = if (layout.isBlank) IntRange.EMPTY else strip.spokenLines(drawnTop.toDouble())
+    fun readableLines(): IntRange =
+        if (layout.isBlank) IntRange.EMPTY else text.linesOf(strip.spokenLines(drawnTop.toDouble()))
 
     /** Returns the lines of which a part is on the screen. */
     private fun linesOnScreen(): IntRange {
@@ -464,7 +465,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         val top = drawnTop + text.start
         val lines = layout.linesBetween(top, top + view.height)
         // The content after the text covers the empty lines at the end.
-        return lines.first..minOf(lines.last, text.strip.count - 1)
+        return lines.first..minOf(lines.last, text.count - 1)
     }
 
     private fun imagesOn(lines: IntRange) = layout.images.filter { it.line in lines }
@@ -558,35 +559,47 @@ private const val STILL = 0.5
 
 /** The lines of [layout] as a [TextStrip] needs them. */
 private class LaidOutLines(val layout: DocumentLayout) {
+    /** The number of lines up to the last one that shows something. */
+    val count: Int = if (layout.isBlank) 0 else layout.lineCountWithoutEmptyEnd()
+
+    /** The lines of the layout that make up each line of [strip], which are several only beside a heading. */
+    private val groups: List<IntRange> = if (layout.isBlank) emptyList() else layout.groupsBesideHeadings(count)
+
     /** The distance from the top of the layout to the characters of the first line. */
-    val start: Float = if (layout.isBlank) 0f else layout.lines[0].rect.top
+    val start: Float = groups.firstOrNull()?.minOf { layout.lines[it].rect.top } ?: 0f
 
     val strip: StripLines = if (layout.isBlank) blank else stripOf(layout)
 
     private fun stripOf(layout: DocumentLayout): StripLines {
         val lines = layout.lines
-        val count = layout.lineCountWithoutEmptyEnd()
         val withOuterAnnotations = layout.linesWith { it.ruby != null && it.emphasis != null }
         val underlined = layout.linesWith { it.underline != null }
+        val bandOf = { line: Int -> (lines[line].rect.top - start).toDouble() - layout.annotationBandOf(lines[line]) }
+        val bottomOf = { line: Int ->
+            val bottom = (lines[line].rect.bottom - start).toDouble()
+            // The underline of the last line is inside of the layout.
+            val hasSpace = line in underlined && line < lines.lastIndex
+            if (hasSpace) bottom + lines[line].rect.height() * UNDERLINE_SPACE else bottom
+        }
+        val eachOf = { value: (IntRange) -> Double -> DoubleArray(groups.size) { value(groups[it]) } }
         return StripLines(
-            count = count,
-            startOf = { lines[it].range.start },
-            lineOf = { minOf(layout.lineOf(it) ?: 0, count - 1) },
-            bands =
-                DoubleArray(count) {
-                    (lines[it].rect.top - start).toDouble() - layout.annotationBandOf(lines[it])
-                },
-            tops = DoubleArray(count) { (lines[it].rect.top - start).toDouble() },
-            bottoms =
-                DoubleArray(count) {
-                    val bottom = (lines[it].rect.bottom - start).toDouble()
-                    // The underline of the last line is inside of the layout.
-                    val hasSpace = it in underlined && it < lines.lastIndex
-                    if (hasSpace) bottom + lines[it].rect.height() * UNDERLINE_SPACE else bottom
-                },
-            hasOuterAnnotations = { it in withOuterAnnotations }
+            count = groups.size,
+            startOf = { lines[groups[it].first].range.start },
+            lineOf = { position ->
+                val line = minOf(layout.lineOf(position) ?: 0, count - 1)
+                groups.binarySearch { if (line in it) 0 else it.first.compareTo(line) }
+            },
+            bands = eachOf { it.minOf(bandOf) },
+            tops = eachOf { group -> group.minOf { (lines[it].rect.top - start).toDouble() } },
+            bottoms = eachOf { bottomOf(it.last) },
+            headingBottoms = eachOf { it.maxOf(bottomOf) },
+            hasOuterAnnotations = { group -> groups[group].any { it in withOuterAnnotations } }
         )
     }
+
+    /** Returns the lines of the layout that make up the [lines] of [strip]. */
+    fun linesOf(lines: IntRange): IntRange =
+        if (lines.isEmpty()) IntRange.EMPTY else groups[lines.first].first..groups[lines.last].last
 
     private companion object {
         /** One line without a height, which stands for a text with nothing to draw. */
@@ -594,6 +607,28 @@ private class LaidOutLines(val layout: DocumentLayout) {
             StripLines(1, { TextPosition.Start }, { 0 }, doubleArrayOf(0.0), doubleArrayOf(0.0), doubleArrayOf(0.0))
     }
 }
+
+/**
+ * Returns the first [count] lines in groups that start below each other. The lines of a heading are in one group with
+ * the first line beside it, and each other line is alone.
+ */
+private fun DocumentLayout.groupsBesideHeadings(count: Int): List<IntRange> = buildList {
+    var end = count - 1
+    var topBelow = Float.POSITIVE_INFINITY
+    for (line in count - 1 downTo 0) {
+        val isBesideNext = isOfCutIn(line) && topBelow < lines[line].rect.bottom
+        if (!isBesideNext && line < end) {
+            add(line + 1..end)
+            end = line
+        }
+        topBelow = minOf(topBelow, lines[line].rect.top)
+    }
+    if (count > 0) add(0..end)
+}.asReversed()
+
+/** Returns whether [line] is of a paragraph that other lines can stand beside. */
+private fun DocumentLayout.isOfCutIn(line: Int): Boolean =
+    (document.blockAt(lines[line].range.start) as? Block.Paragraph)?.format?.isCutIn == true
 
 /** The height of the space for an underline below a line, in relation to that of its characters. */
 internal const val UNDERLINE_SPACE = 0.1
