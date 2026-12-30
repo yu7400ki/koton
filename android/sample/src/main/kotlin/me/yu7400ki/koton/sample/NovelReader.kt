@@ -162,7 +162,7 @@ private fun NovelReader(
         ) {
             Box(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 when (panel) {
-                    Panel.Contents -> Contents(record, document, colors, ::open)
+                    Panel.Contents -> Contents(record, colors, ::open)
                     Panel.Search -> Search(query, hits, state.position, colors, state::requestScrollTo)
                     Panel.Style -> StyleSettings(style, onStyleChange, colors)
                     null -> Unit
@@ -191,7 +191,12 @@ private fun Modifier.bar(colors: ReaderColors, side: WindowInsetsSides): Modifie
     .padding(horizontal = 4.dp)
 
 @Composable
-private fun Contents(record: ReadingRecord, document: Document, colors: ReaderColors, onOpen: (Bookmark) -> Unit) {
+private fun Contents(record: ReadingRecord, colors: ReaderColors, onOpen: (Bookmark) -> Unit) {
+    val context = LocalContext.current
+    val documents by produceState(emptyMap<Int, Document>()) {
+        val marked = record.bookmarks.map { it.chapter }.distinct()
+        value = withContext(Dispatchers.IO) { marked.associateWith { chapters[it].load(context) } }
+    }
     Column {
         Setting("章", colors) {
             Column {
@@ -205,9 +210,7 @@ private fun Contents(record: ReadingRecord, document: Document, colors: ReaderCo
         Setting("しおり", colors) {
             Column {
                 for (bookmark in record.bookmarks) {
-                    // Only the document of this chapter is loaded.
-                    val paragraph =
-                        if (bookmark.chapter == record.chapter) document.blockAt(bookmark.position) else null
+                    val paragraph = documents[bookmark.chapter]?.blockAt(bookmark.position)
                     val text = (paragraph as? Block.Paragraph)?.text?.trim()?.take(20)
                     val label = listOfNotNull(chapters[bookmark.chapter].title, text).joinToString("　")
                     LabelButton(label, colors, Modifier.fillMaxWidth()) { onOpen(bookmark) }

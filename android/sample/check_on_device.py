@@ -45,11 +45,11 @@ def nodes() -> list[tuple[str, tuple[int, int, int, int]]]:
 
 
 def wait_for(description: str, find):
-    """Returns the first value of `find` on the nodes that is not None or False."""
+    """Returns the first value of `find` on the nodes that counts as true."""
     deadline = time.monotonic() + TIMEOUT
     while True:
         shown = nodes()
-        if (value := find(shown)) not in (None, False):
+        if value := find(shown):
             return value
         if time.monotonic() > deadline:
             sys.exit(f"Not on the screen: {description}. There is {[text for text, _ in shown if text]}")
@@ -64,9 +64,13 @@ def press(label: str) -> None:
     shell(f"input tap {wait_for(label, center)}")
 
 
+def size() -> tuple[int, int]:
+    return wait_for("the app", lambda shown: shown and max((right, bottom) for _, (_, _, right, bottom) in shown))
+
+
 def tap(x: float, y: float) -> None:
     """Taps a place that is given in relation to the size of the app."""
-    width, height = max((right, bottom) for _, (_, _, right, bottom) in nodes())
+    width, height = size()
     shell(f"input tap {int(width * x)} {int(height * y)}")
 
 
@@ -89,9 +93,10 @@ def expect(condition: bool, message: str) -> None:
 
 
 def rotate(rotation: int) -> None:
-    before = max(box[2:] for _, box in nodes())
-    shell(f"settings put system user_rotation {rotation}")
-    wait_for("the rotated app", lambda shown: shown and max(box[2:] for _, box in shown) != before)
+    before = size()
+    # When `uiautomator` ends, it returns to the rotation at its start. The device has the new one when this returns.
+    shell(f"wm user-rotation lock {rotation}")
+    wait_for("the rotated app", lambda shown: shown and size() != before)
 
 
 def restart() -> None:
@@ -167,8 +172,7 @@ def main() -> None:
     names = ("accelerometer_rotation", "user_rotation")
     settings = {name: shell(f"settings get system {name}") for name in names}
     try:
-        for name in names:
-            shell(f"settings put system {name} 0")
+        shell("wm user-rotation lock 0")
         check()
     finally:
         for name, value in settings.items():
