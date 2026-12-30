@@ -39,7 +39,7 @@ class DocumentPainter(@ColorInt var ink: Int) {
         val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
         for (run in layout.drawing.runs) {
             if (parts.include(run.isAnnotation)) {
-                drawRun(canvas, run, first, last, fadeBefore, color, fadedColor)
+                drawRun(canvas, run, first, last, layout.font.ink, isVertical, fadeBefore, color, fadedColor)
             }
         }
         for (shape in layout.drawing.shapes) {
@@ -56,6 +56,8 @@ class DocumentPainter(@ColorInt var ink: Int) {
         run: GlyphRun,
         firstLine: Int,
         lastLine: Int,
+        ink: GlyphInk,
+        isVertical: Boolean,
         fadeBefore: Float,
         color: Int,
         fadedColor: Int
@@ -72,17 +74,33 @@ class DocumentPainter(@ColorInt var ink: Int) {
         if (run.isSideways) {
             canvas.rotate(90f)
         }
-        while (start < end) {
-            val isFaded = run.inkStarts[start] < fadeBefore
-            var next = start + 1
-            while (next < end && run.inkStarts[next] < fadeBefore == isFaded) {
-                next++
+        if (fadeBefore == Float.NEGATIVE_INFINITY) {
+            paint.color = color
+            canvas.drawGlyphs(glyphs.ids, start, glyphs.positions, start * 2, end - start, run.font, paint)
+        } else {
+            val isAlongY = isVertical && !run.isSideways
+            while (start < end) {
+                val isFaded = run.inkStart(start, ink, isAlongY) < fadeBefore
+                var next = start + 1
+                while (next < end && run.inkStart(next, ink, isAlongY) < fadeBefore == isFaded) {
+                    next++
+                }
+                paint.color = if (isFaded) fadedColor else color
+                canvas.drawGlyphs(glyphs.ids, start, glyphs.positions, start * 2, next - start, run.font, paint)
+                start = next
             }
-            paint.color = if (isFaded) fadedColor else color
-            canvas.drawGlyphs(glyphs.ids, start, glyphs.positions, start * 2, next - start, run.font, paint)
-            start = next
         }
         canvas.restoreToCount(saveCount)
+    }
+}
+
+/** Returns where the ink of the glyph at [index] starts along its line, which goes down when [isAlongY]. */
+private fun GlyphRun.inkStart(index: Int, ink: GlyphInk, isAlongY: Boolean): Float {
+    val id = glyphs.ids[index]
+    return if (isAlongY) {
+        glyphs.positions[index * 2 + 1] + ink.topOf(id) * size
+    } else {
+        glyphs.positions[index * 2] + ink.leftOf(id) * size
     }
 }
 

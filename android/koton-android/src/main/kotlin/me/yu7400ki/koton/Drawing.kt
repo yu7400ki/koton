@@ -1,9 +1,7 @@
 package me.yu7400ki.koton
 
-import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.fonts.Font
-import android.util.SparseArray
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import me.yu7400ki.koton.ffi.FfiLayout
@@ -14,23 +12,19 @@ import me.yu7400ki.koton.ffi.FfiTables
 /** The glyphs and shapes of a layout in the form in which a canvas draws them. */
 internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
     companion object {
-        fun of(layout: FfiLayout, tables: FfiTables, mode: WritingMode, font: Font): Drawing {
+        fun of(layout: FfiLayout, tables: FfiTables, font: Font): Drawing {
             val lineCount = tables.lines.size
-            val bounds = GlyphBounds(font)
             return Drawing(
                 runs =
                     Array(tables.runs.size) {
                         val run = tables.runs[it]
-                        val glyphs = layout.copyGlyphs(it, run.glyphCount.toInt(), lineCount).withoutThoseBeyondCanvas()
-                        val isSideways = run.orientation == FfiOrientation.SIDEWAYS
-                        val isAlongY = mode == WritingMode.VerticalRl && !isSideways
                         GlyphRun(
                             font = font,
                             size = run.size,
                             isAnnotation = run.role != FfiRole.BODY,
-                            isSideways = isSideways,
-                            glyphs = glyphs,
-                            inkStarts = bounds.inkStartsOf(glyphs, run.size, isAlongY)
+                            isSideways = run.orientation == FfiOrientation.SIDEWAYS,
+                            glyphs =
+                                layout.copyGlyphs(it, run.glyphCount.toInt(), lineCount).withoutThoseBeyondCanvas()
                         )
                     },
                 shapes =
@@ -57,18 +51,13 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
     }
 }
 
-/**
- * Glyphs that a canvas can draw at once.
- *
- * @param inkStarts where the ink of each glyph starts along its line.
- */
+/** Glyphs that a canvas can draw at once. */
 internal class GlyphRun(
     val font: Font,
     val size: Float,
     val isAnnotation: Boolean,
     val isSideways: Boolean,
-    val glyphs: Glyphs,
-    val inkStarts: FloatArray
+    val glyphs: Glyphs
 )
 
 /**
@@ -95,28 +84,6 @@ internal class Glyphs(val ids: IntArray, val positions: FloatArray, val lineStar
     }
 
     private fun isDrawable(id: Int) = id ushr 16 == 0
-}
-
-/** The bounds of the ink of the glyphs of [font]. */
-private class GlyphBounds(private val font: Font) {
-    // The bounds are whole pixels, which are a small part of a character at this size.
-    private val paint = Paint(Paint.SUBPIXEL_TEXT_FLAG).apply {
-        textSize = 1000f
-        hinting = Paint.HINTING_OFF
-    }
-    private val known = SparseArray<RectF>()
-
-    /** Returns where the ink of each of [glyphs] starts at [size]: its top when [isAlongY], and its left otherwise. */
-    fun inkStartsOf(glyphs: Glyphs, size: Float, isAlongY: Boolean): FloatArray = FloatArray(glyphs.ids.size) {
-        val bounds = of(glyphs.ids[it])
-        val start = if (isAlongY) bounds.top else bounds.left
-        glyphs.positions[it * 2 + if (isAlongY) 1 else 0] + start * size / paint.textSize
-    }
-
-    private fun of(id: Int): RectF = known[id] ?: RectF().also {
-        font.getGlyphBounds(id, paint, it)
-        known.put(id, it)
-    }
 }
 
 /** A filled rectangle or ellipse in place of a glyph. */

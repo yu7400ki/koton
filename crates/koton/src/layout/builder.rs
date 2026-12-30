@@ -2,7 +2,7 @@
 
 use super::places::Places;
 use super::{LayoutError, LayoutInner, LineImage, MissingCharacter, PlacedCharacter, PlacedLine};
-use crate::document::{Document, Image};
+use crate::document::{Document, Image, ParagraphFormat};
 use crate::drawing::{Orientation, PlacedGlyph, Role, Shape, Strand};
 use crate::font::Font;
 use crate::geometry::Rect;
@@ -65,26 +65,33 @@ impl LayoutBuilder {
             .max(self.strands.glyph_count())
     }
 
-    /// Returns the page of the next line, which takes the place at `place` of it.
-    fn page_with(&mut self, place: usize) -> usize {
-        if place == 0 {
+    /// Returns the page of the next line, which has just taken its place.
+    fn page_of_next_line(&mut self) -> usize {
+        let page = self.places.page();
+        if page == self.page_starts.len() {
             self.page_starts.push(self.lines.len());
         }
-        self.page_starts.len() - 1
+        page
     }
 
-    /// Adds the lines of the paragraph at `block`.
-    pub(super) fn push_paragraph(&mut self, block: usize, paragraph: ComposedParagraph) {
+    /// Adds the lines of the paragraph at `block`, which has `format`.
+    pub(super) fn push_paragraph(
+        &mut self,
+        block: usize,
+        paragraph: ComposedParagraph,
+        format: &ParagraphFormat,
+    ) {
         let missing = paragraph.missing_characters.into_iter();
         self.missing_characters
             .extend(missing.map(|(offset, character)| MissingCharacter {
                 character,
                 position: TextPosition { block, offset },
             }));
+        self.places.leave_before(format.lines_before as usize);
         for line in paragraph.lines {
             let place = self.places.take_line();
-            let page = self.page_with(place);
-            let origin = self.frame.line_origin(&self.metrics, place);
+            let page = self.page_of_next_line();
+            let origin = self.frame.line_origin(&self.metrics, place, line.start);
             self.strands
                 .push_line(origin, &line.glyphs, self.ruby_text.len());
             let shapes = line.shapes.iter().map(|shape| Shape {
@@ -97,7 +104,7 @@ impl LayoutBuilder {
             let first_character = self.characters.len();
             let characters = line.characters.iter().map(|character| PlacedCharacter {
                 offset: character.start_byte as u32,
-                start: character.start,
+                start: line.start + character.start,
             });
             self.characters.extend(characters);
             self.lines.push(PlacedLine {
@@ -106,17 +113,18 @@ impl LayoutBuilder {
                     block,
                     offset: line.start_byte,
                 },
-                rect: self.line_rect(place, origin, line.extent),
+                rect: self.line_rect(place, origin, (line.start, line.start + line.extent)),
                 characters: first_character..self.characters.len(),
             });
         }
+        self.places.leave_after(format.lines_after as usize);
         self.ruby_text.push_str(&paragraph.ruby_text);
     }
 
     /// Adds the image at `block`. `is_last` states whether neither a line nor an image follows.
     pub(super) fn push_image(&mut self, block: usize, image: &Image, is_last: bool) {
-        let (place, rect) = self.places.take_image(image.size, is_last);
-        let page = self.page_with(place);
+        let rect = self.places.take_image(image.size, is_last);
+        let page = self.page_of_next_line();
         self.images.push(LineImage {
             line: self.lines.len(),
             image: image.clone(),
@@ -160,8 +168,8 @@ impl LayoutBuilder {
         }
     }
 
-    /// Returns the rectangle of a line of `extent` at `place` on its page.
-    fn line_rect(&self, place: usize, origin: (f32, f32), extent: f32) -> Rect {
+    /// Returns the rectangle of a line at `place` on its page with the sides `along` it.
+    fn line_rect(&self, place: usize, origin: (f32, f32), along: (f32, f32)) -> Rect {
         let mode = self.frame.writing_mode();
         let metrics = &self.metrics;
         let across = match mode {
@@ -174,7 +182,7 @@ impl LayoutBuilder {
                 (origin.0 - half, origin.0 + half)
             }
         };
-        Rect::from_sides(mode, (0.0, extent), across)
+        Rect::from_sides(mode, along, across)
     }
 }
 

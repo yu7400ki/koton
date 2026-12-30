@@ -14,6 +14,8 @@ class LoadedFont private constructor(val androidFont: Font, private val native: 
     /** What the layout does in place of the glyphs and values that the font lacks. */
     val substitutions: Set<FontSubstitution> = native.substitutions().mapTo(mutableSetOf()) { it.toPublic() }
 
+    internal val ink = GlyphInk(androidFont)
+
     @Throws(KotonException::class)
     fun metrics(options: LayoutOptions): LayoutMetrics = callNative { native.metrics(options.toFfi()) }.toPublic()
 

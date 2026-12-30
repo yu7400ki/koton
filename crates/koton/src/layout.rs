@@ -14,7 +14,7 @@ use crate::font::Font;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, LayoutOptions, Metrics};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{TextStyle, compose_paragraph, line_segmenter};
+use crate::typeset::{LineFormat, TextStyle, compose_paragraph, line_segmenter};
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -91,8 +91,11 @@ impl fmt::Debug for Layout {
 impl Layout {
     /// Lays `document` out in `frame`.
     ///
-    /// Returns an error when a length of `options` or `frame` is not a finite positive number, when a
-    /// count of `frame` is 0, or when the text or the result is [too large](LayoutError::TooLarge).
+    /// Returns an error when a length of `options` or `frame` is not a finite positive number, when an
+    /// indent of a [`ParagraphFormat`] is not finite or less than 0, when a count of `frame` is 0, or
+    /// when the text or the result is [too large](LayoutError::TooLarge).
+    ///
+    /// [`ParagraphFormat`]: crate::ParagraphFormat
     pub fn new(
         document: &Document,
         font: &Font,
@@ -115,6 +118,7 @@ impl Layout {
         let mut byte_count = 0usize;
         for block in document.blocks() {
             if let Block::Paragraph(paragraph) = block {
+                paragraph.format().validate()?;
                 byte_count = byte_count.saturating_add(paragraph.as_str().len());
                 for run in paragraph.runs() {
                     let ruby = run.decoration.ruby.as_ref();
@@ -127,11 +131,11 @@ impl Layout {
 
         let room = frame.line_room(options);
         let measure = frame.measure(room, &metrics);
-        let justification = options.justification(room);
         let style = TextStyle {
             font,
             font_size: metrics.font_size,
             mode: frame.writing_mode(),
+            has_ligatures: true,
         };
         let segmenter = line_segmenter();
         let blocks = document.blocks();
@@ -142,9 +146,11 @@ impl Layout {
         for (index, block) in blocks.iter().enumerate() {
             match block {
                 Block::Paragraph(paragraph) => {
-                    let composed =
-                        compose_paragraph(style, paragraph, measure, justification, segmenter);
-                    builder.push_paragraph(index, composed);
+                    let format = paragraph.format();
+                    let alignment = options.line_alignment(format.alignment, room);
+                    let line_format = LineFormat::new(format, measure, alignment);
+                    let composed = compose_paragraph(style, paragraph, line_format, segmenter);
+                    builder.push_paragraph(index, composed, format);
                 }
                 Block::Image(image) => {
                     builder.push_image(index, image, last_content == Some(index));
@@ -415,9 +421,9 @@ impl<'a> Line<'a> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LayoutError {
-    /// The length is not a finite positive number.
+    /// The length is not finite, is negative, or is 0 where a length has to be positive.
     InvalidLength {
-        /// The name of the argument, such as `font_size`.
+        /// The name of the argument or the field, such as `font_size`.
         name: &'static str,
         /// The length that was given.
         value: f32,
@@ -435,7 +441,7 @@ impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidLength { name, value } => {
-                write!(f, "`{name}` is {value}, which is not finite and positive")
+                write!(f, "`{name}` cannot be {value}")
             }
             Self::InvalidCount { name } => write!(f, "`{name}` is 0"),
             Self::TooLarge => f.write_str("the document is too large"),

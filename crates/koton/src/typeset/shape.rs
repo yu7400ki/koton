@@ -10,7 +10,8 @@ use harfrust::{
 use read_fonts::TableProvider;
 use read_fonts::types::{GlyphId, Tag};
 
-use super::character_class::{is_invisible, is_japanese_width};
+use super::character_class::{is_dash_character, is_invisible, is_japanese_width};
+use super::script::ShapingScript;
 
 /// The number of plans that a font keeps.
 const PLAN_LIMIT: usize = 16;
@@ -186,6 +187,37 @@ pub(super) struct RunGlyph {
     pub(super) pen: f32,
 }
 
+/// How to shape a text.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Shaping {
+    pub(super) direction: Direction,
+    pub(super) script: ShapingScript,
+    /// Whether the font can join characters into one glyph where the text stays readable without it.
+    pub(super) has_ligatures: bool,
+}
+
+impl Shaping {
+    /// Returns the shaping of Japanese characters in `direction`.
+    pub(super) fn japanese(direction: Direction) -> Self {
+        Self {
+            direction,
+            script: ShapingScript::Japanese,
+            has_ligatures: true,
+        }
+    }
+}
+
+/// Returns the features that keep the glyphs of `text` apart. Those that compose the characters of
+/// other scripts stay on.
+fn without_ligatures(text: &str) -> impl Iterator<Item = Feature> {
+    let optional = [b"liga", b"clig", b"calt"].map(|tag| Feature::new(Tag::new(tag), 0, ..));
+    let dashes = text.char_indices().filter_map(|(start, character)| {
+        let range = start..start + character.len_utf8();
+        is_dash_character(character).then(|| Feature::new(Tag::new(b"ccmp"), 0, range))
+    });
+    optional.into_iter().chain(dashes)
+}
+
 /// Returns the features that keep the glyphs of Japanese text on their full cells.
 fn unkerned_japanese(text: &str) -> Vec<Feature> {
     let mut ranges: Vec<Range<usize>> = Vec::new();
@@ -206,13 +238,17 @@ fn unkerned_japanese(text: &str) -> Vec<Feature> {
 }
 
 /// Shapes `text` with kerning between Western characters only.
-pub(super) fn shape_with_direction(
+pub(super) fn shape_run(
     font: &ShapingFont,
     text: &str,
     font_size: f32,
-    direction: Direction,
+    shaping: Shaping,
 ) -> Vec<RunGlyph> {
-    shape_with_features(font, text, font_size, direction, &unkerned_japanese(text))
+    let mut features = unkerned_japanese(text);
+    if !shaping.has_ligatures {
+        features.extend(without_ligatures(text));
+    }
+    shape_with_features(font, text, font_size, shaping, &features)
 }
 
 /// Shapes `text`, whose characters share one em of a vertical line, and returns its width. Digits
@@ -223,7 +259,8 @@ pub(super) fn shape_group(font: &ShapingFont, text: &str, font_size: f32) -> (f3
     } else {
         Vec::new()
     };
-    let glyphs = shape_with_features(font, text, font_size, Direction::LeftToRight, &features);
+    let shaping = Shaping::japanese(Direction::LeftToRight);
+    let glyphs = shape_with_features(font, text, font_size, shaping, &features);
     (glyphs.iter().map(|glyph| glyph.advance).sum(), glyphs)
 }
 
@@ -232,9 +269,12 @@ fn shape_with_features(
     font: &ShapingFont,
     text: &str,
     font_size: f32,
-    direction: Direction,
+    shaping: Shaping,
     features: &[Feature],
 ) -> Vec<RunGlyph> {
+    let Shaping {
+        direction, script, ..
+    } = shaping;
     let vertical_metrics = font.vertical_metrics.as_ref();
     let shaper =
         ShaperFont::new(font).with_font_funcs(vertical_metrics.map(VerticalMetrics::font_funcs));
@@ -243,7 +283,7 @@ fn shape_with_features(
         buffer.set_cluster_level(cluster_level);
         buffer.push_str(text);
         buffer.set_direction(direction);
-        buffer.guess_segment_properties();
+        buffer.set_script(Some(script.tag()));
         let plan = font.plan(&buffer, features);
         let options = ShapeOptions::new().plan(Some(&plan)).features(features);
         let result = shape(&shaper, &mut buffer, options);
@@ -330,7 +370,7 @@ mod tests {
         let font = test_font();
 
         for text in ["かなカナ", "吾輩は猫である。"] {
-            let glyphs = shape_with_direction(font.face(), text, 32.0, Direction::LeftToRight);
+            let glyphs = shape_letters(font.face(), text, 32.0, Direction::LeftToRight);
             assert_eq!(glyphs.len(), text.chars().count());
             for glyph in &glyphs {
                 assert_ne!(glyph.glyph_id, 0, "missing glyph for {text}");
@@ -342,8 +382,8 @@ mod tests {
     fn shaping_converts_font_units_to_pixels() {
         let font = test_font();
 
-        let small = shape_with_direction(font.face(), "あい", 32.0, Direction::LeftToRight);
-        let large = shape_with_direction(font.face(), "あい", 64.0, Direction::LeftToRight);
+        let small = shape_letters(font.face(), "あい", 32.0, Direction::LeftToRight);
+        let large = shape_letters(font.face(), "あい", 64.0, Direction::LeftToRight);
         assert_eq!(small[0].x, 0.0);
         assert_eq!(large[0].x, 0.0);
         assert!((small[1].x - 32.0).abs() < 0.01, "x was {}", small[1].x);
@@ -356,7 +396,7 @@ mod tests {
         let data = include_bytes!("../../../../fixtures/fonts/minimal/no-origins.otf");
         let font = crate::font::Font::from_data(data, 0).expect("the font loads");
         for text in [" ", "\u{3000}"] {
-            let glyphs = shape_with_direction(font.face(), text, 1.0, Direction::TopToBottom);
+            let glyphs = shape_letters(font.face(), text, 1.0, Direction::TopToBottom);
             assert!((glyphs[0].y - 0.88).abs() < 1e-6, "{glyphs:?}");
         }
     }
@@ -364,12 +404,30 @@ mod tests {
     #[test]
     fn japanese_characters_are_not_kerned() {
         for font in test_fonts() {
-            for glyph in
-                shape_with_direction(font.face(), "す、AVトム」。ー", 1.0, Direction::LeftToRight)
-                    .iter()
-                    .filter(|glyph| !(6..8).contains(&glyph.text.start))
+            for glyph in shape_letters(font.face(), "す、AVトム」。ー", 1.0, Direction::LeftToRight)
+                .iter()
+                .filter(|glyph| !(6..8).contains(&glyph.text.start))
             {
                 assert!((glyph.advance - 1.0).abs() < 1e-3, "{glyph:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn western_characters_are_kerned() {
+        for font in test_fonts() {
+            for text in ["AV", "かAVか", "Aかか、V"] {
+                let glyphs = shape_letters(font.face(), text, 1.0, Direction::LeftToRight);
+                let advances: f32 = glyphs.iter().map(|glyph| glyph.advance).sum();
+                let nominal = text.chars().map(|character| {
+                    let glyph = font.face().charmap().map_unicode(character).unwrap();
+                    let metrics = font.face().tables().hmtx().unwrap();
+                    f32::from(metrics.advance(GlyphId::new(glyph.into())).unwrap()) / 1000.0
+                });
+                let kerning = advances - nominal.sum::<f32>();
+                let is_kerned = text.contains("AV");
+                assert_eq!(kerning < -0.01, is_kerned, "{text}: {kerning}");
+                assert!(kerning < 1e-4, "{text}: {kerning}");
             }
         }
     }
@@ -380,7 +438,7 @@ mod tests {
         let shapes = |font: &ShapingFont, text: &str| -> Vec<(u32, f32)> {
             [Direction::LeftToRight, Direction::TopToBottom]
                 .into_iter()
-                .flat_map(|direction| shape_with_direction(font, text, 1.0, direction))
+                .flat_map(|direction| shape_letters(font, text, 1.0, direction))
                 .map(|glyph| (glyph.glyph_id, glyph.advance))
                 .collect()
         };
@@ -397,7 +455,7 @@ mod tests {
     #[test]
     fn vertical_shaping_advances_downward_in_screen_coordinates() {
         let font = test_font();
-        let glyphs = shape_with_direction(font.face(), "あい", 32.0, Direction::TopToBottom);
+        let glyphs = shape_letters(font.face(), "あい", 32.0, Direction::TopToBottom);
         assert_eq!(glyphs.len(), 2);
         assert!(glyphs[1].y > glyphs[0].y);
         let advance = glyphs[1].y - glyphs[0].y;

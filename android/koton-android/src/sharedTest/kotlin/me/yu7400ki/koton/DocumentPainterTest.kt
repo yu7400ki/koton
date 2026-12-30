@@ -5,6 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import kotlin.math.abs
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,7 +17,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class DocumentPainterTest {
@@ -148,6 +150,25 @@ class DocumentPainterTest {
             val layout = font.layOut(document, options, frame(mode))
 
             assertTrue(draw(layout, 0..0).sameAs(draw(layout, 0..0, fadeBefore = 0f)))
+        }
+    }
+
+    @Test
+    fun fadesWhileOtherThreadsLayOutAndDrawWithTheFont() {
+        val expected = draw(layOut(WritingMode.VerticalRl), 0..0, fadeBefore = 60f, fadeAlpha = 0.5f)
+        val threads = Executors.newFixedThreadPool(4)
+        try {
+            repeat(10) {
+                val font = loadTestFont()
+                val layouts = List(8) { Callable { font.layOut(document, options, frame(WritingMode.VerticalRl)) } }
+                val drawings =
+                    layouts.map { threads.submit(it) }.map {
+                        threads.submit(Callable { draw(it.get(), 0..0, fadeBefore = 60f, fadeAlpha = 0.5f) })
+                    }
+                assertTrue(drawings.all { it.get().sameAs(expected) })
+            }
+        } finally {
+            threads.shutdown()
         }
     }
 

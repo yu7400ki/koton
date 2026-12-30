@@ -115,7 +115,7 @@ impl CharacterClass {
         matches!(self, Self::Kana | Self::Ideograph | Self::UprightWestern)
     }
 
-    fn is_western(self) -> bool {
+    pub(super) fn is_western(self) -> bool {
         matches!(
             self,
             Self::Western | Self::WesternMark | Self::WesternOpening | Self::WesternClosing

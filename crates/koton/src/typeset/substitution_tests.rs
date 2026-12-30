@@ -809,23 +809,20 @@ fn a_visible_character_keeps_its_box_beside_an_invisible_one() {
     let font = test_font();
     let place = |text: &str, start| (text.to_owned(), start);
     // The font has no glyph for U+0711.
-    assert_eq!(
-        glyph_places(&font, "あ\t\u{711}い"),
-        [place("あ", 0.0), place("\t\u{711}", 2.0), place("い", 3.0)]
-    );
-    // Shaping puts the glyphs of a grapheme in the reverse order after a Hebrew letter.
-    assert_eq!(
-        glyph_places(&font, "\u{5E9}\t\u{711}い"),
-        [
-            place("\u{5E9}", 0.0),
-            place("\t\u{711}", 1.0),
-            place("い", 2.0)
-        ]
-    );
+    for letter in ["あ", "\u{5E9}"] {
+        assert_eq!(
+            glyph_places(&font, [letter, "\t\u{711}い"].concat().as_str()),
+            [
+                place(letter, 0.0),
+                place("\t\u{711}", 2.0),
+                place("い", 3.0)
+            ]
+        );
+    }
     // The font has a glyph for the mark.
     assert_eq!(
         glyph_places(&font, "あ\t\u{3099}い"),
-        [place("あ", 0.0), place("\t\u{3099}", 2.0), place("い", 2.0)]
+        [place("あ", 0.0), place("\u{3099}", 2.0), place("い", 2.0)]
     );
 }
 
@@ -894,11 +891,12 @@ fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
         });
         let start = caret.expect("a line").rect.left;
         assert!((start - EM).abs() < 0.01, "{start}");
-        // After Hebrew letters, the box of U+10D6B has no width and stands before the full stop.
-        let text = "\u{5E9}。\u{10D6B}い";
-        let layout = lay_out(&font, text.into(), HorizontalTb, 20);
-        let extent = start_of(&layout, text, 'い') - start_of(&layout, text, '。');
-        assert!((extent - EM).abs() < 0.01, "{extent}");
+        // The box of U+10D6B has the same width after Hebrew letters as after Japanese ones.
+        let [hebrew, japanese] = ["\u{5E9}。\u{10D6B}い", "あ。\u{10D6B}い"].map(|text| {
+            let layout = lay_out(&font, text.into(), HorizontalTb, 20);
+            start_of(&layout, text, 'い') - start_of(&layout, text, '。')
+        });
+        assert!((hebrew - japanese).abs() < 0.01, "{hebrew} {japanese}");
         // The glyph of the bracket is one of those for the mark before it. The invisible glyph of
         // U+200C, which the bracket has instead, is not narrow punctuation.
         let text = "\u{10D69}（\u{35D}\u{200C}い";
