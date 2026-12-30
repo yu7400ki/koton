@@ -68,7 +68,7 @@ private enum class Panel(val label: String) {
 
 private val highlight = Color(0x80FFC107)
 
-/** Loads the chapter of [record] and the font, and then shows them. */
+/** Loads the chapter of [record], and then shows it. */
 @Composable
 fun NovelReader(
     record: ReadingRecord,
@@ -79,19 +79,17 @@ fun NovelReader(
 ) {
     val context = LocalContext.current
     val chapter = chapters[record.chapter]
-    val font by produceState<FontSource?>(null) { value = withContext(Dispatchers.IO) { loadDeviceFont(context) } }
     val loaded by produceState<Pair<NovelChapter, Document>?>(null, chapter) {
         value = chapter to withContext(Dispatchers.IO) { chapter.load(context) }
     }
     val document = loaded?.takeIf { it.first == chapter }?.second ?: return
-    NovelReader(record, document, font ?: return, style, onStyleChange, colors, onClose)
+    NovelReader(record, document, style, onStyleChange, colors, onClose)
 }
 
 @Composable
 private fun NovelReader(
     record: ReadingRecord,
     document: Document,
-    font: FontSource,
     style: ReaderStyle,
     onStyleChange: (ReaderStyle) -> Unit,
     colors: ReaderColors,
@@ -123,7 +121,7 @@ private fun NovelReader(
     Box(Modifier.fillMaxSize()) {
         DocumentReader(
             document = document,
-            font = font,
+            font = FontSource.system("serif"),
             state = state,
             style = style,
             colors = colors,
