@@ -481,6 +481,8 @@ pub struct Decoration {
     pub ruby: Option<Ruby>,
     /// The mark beside each character.
     pub emphasis: Option<Emphasis>,
+    /// The line along the characters.
+    pub underline: Option<Underline>,
     /// How letters, digits, and signs of half the width stand in vertical lines. With `None`, it
     /// depends on the word that they are in.
     pub orientation: Option<TextOrientation>,
@@ -492,6 +494,7 @@ impl Default for Decoration {
             scale: 1.0,
             ruby: None,
             emphasis: None,
+            underline: None,
             orientation: None,
         }
     }
@@ -518,6 +521,12 @@ impl Decoration {
     /// Sets the emphasis mark.
     pub fn with_emphasis(mut self, emphasis: Emphasis) -> Self {
         self.emphasis = Some(emphasis);
+        self
+    }
+
+    /// Sets the line along the characters.
+    pub fn with_underline(mut self, underline: Underline) -> Self {
+        self.underline = Some(underline);
         self
     }
 
@@ -568,6 +577,14 @@ pub enum Emphasis {
     BlackTriangle,
     /// `△`, U+25B3.
     WhiteTriangle,
+}
+
+/// A line along the characters: at the right of vertical ones, and below horizontal ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Underline {
+    /// One line without gaps.
+    Solid,
 }
 
 /// How letters, digits, and signs of half the width stand in a vertical line.

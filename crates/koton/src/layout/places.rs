@@ -120,9 +120,10 @@ impl Stack {
 /// Returns the least distance between the centers of two lines that follow each other without an
 /// overlap, or `None` when neither has a character that is larger than the others of its paragraph.
 fn least_between_centers(before: LineReach, after: LineReach) -> Option<f32> {
-    let of_after = (after.large > 0.0).then_some(before.characters + after.large);
+    let of_after =
+        (after.large > 0.0).then(|| before.characters.max(before.underline) + after.large);
     let of_before =
-        (before.large > 0.0).then(|| before.characters + after.characters.max(after.annotations));
+        (before.large > 0.0).then(|| before.large_end + after.characters.max(after.annotations));
     of_after.into_iter().chain(of_before).reduce(f32::max)
 }
 
@@ -304,11 +305,7 @@ impl Places {
 
     /// Returns how far a line of the body reaches that has neither larger characters nor annotations.
     fn plain_reach(&self) -> LineReach {
-        LineReach {
-            characters: self.metrics.character_band / 2.0,
-            large: 0.0,
-            annotations: 0.0,
-        }
+        LineReach::of_characters(self.metrics.character_band / 2.0)
     }
 
     /// Returns the extent of the lines and the images of the last page across the lines.
@@ -641,7 +638,10 @@ impl Places {
     /// Returns where an image at the next place can start, across the lines.
     fn region_start(&self) -> f32 {
         match &self.previous {
-            Some(line) => line.end(&self.metrics),
+            Some(line) => {
+                let end_of_underline = line.center(&self.metrics) + line.reach.underline;
+                line.end(&self.metrics).max(end_of_underline)
+            }
             None => self.taken as f32 * self.metrics.line_height,
         }
     }

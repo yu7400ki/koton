@@ -40,6 +40,7 @@ pub(super) struct Cluster {
     pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
     pub(super) emphasis: Option<Emphasis>,
+    pub(super) has_underline: bool,
     pub(super) ruby: Option<usize>,
 }
 
@@ -85,6 +86,7 @@ pub(super) struct ClusteredParagraph {
     /// The start of the text that follows a heading on the same line.
     pub(super) heading_end: Option<usize>,
     pub(super) body_size: f32,
+    pub(super) mode: WritingMode,
 }
 
 impl Cluster {
@@ -316,6 +318,7 @@ impl ClusterBuilder<'_> {
             glyphs: first_glyph..self.glyphs.len(),
             kind,
             emphasis: None,
+            has_underline: false,
             ruby: None,
         });
     }
@@ -484,6 +487,11 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         }
         let end_cluster = builder.clusters.len();
         let run_clusters = &mut builder.clusters[first_cluster..];
+        if run.decoration.underline.is_some() {
+            for cluster in run_clusters.iter_mut() {
+                cluster.has_underline = true;
+            }
+        }
         if let Some(emphasis) = run.decoration.emphasis {
             for cluster in run_clusters.iter_mut() {
                 let text = &text[cluster.start..cluster.end];
@@ -560,6 +568,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         dashes,
         heading_end,
         body_size: style.sizes.body,
+        mode: style.mode,
     }
 }
 

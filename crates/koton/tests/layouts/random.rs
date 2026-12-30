@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment,
-    Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, WritingMode,
+    Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, Underline, WritingMode,
 };
 
 /// A sequence of numbers that depends only on its seed.
@@ -264,6 +264,9 @@ impl Random {
             }
             if self.one_in(6) {
                 decoration = decoration.with_emphasis(*self.pick(EMPHASIS));
+            }
+            if self.one_in(6) {
+                decoration = decoration.with_underline(Underline::Solid);
             }
             decoration.orientation = match self.below(16) {
                 0 => Some(TextOrientation::Upright),

@@ -23,7 +23,7 @@ pub trait Painter {
 pub enum Item<'a> {
     /// Glyphs of the font.
     Glyphs(GlyphRun<'a>),
-    /// A figure that stands in for glyphs.
+    /// A line, or a figure that stands in for glyphs.
     Shape(Shape),
     /// An image of the document.
     Image(PlacedImage<'a>),
@@ -181,7 +181,7 @@ impl<'a> Glyph<'a> {
                 self.layout.text_of_line(line)
             }
             Role::Ruby => self.layout.ruby_text(),
-            Role::Emphasis => return None,
+            Role::Emphasis | Role::Underline => return None,
         };
         text.get(range).filter(|text| !text.is_empty())
     }
@@ -197,6 +197,8 @@ pub enum Role {
     Ruby,
     /// A mark that emphasizes a character.
     Emphasis,
+    /// A line along the characters of a paragraph.
+    Underline,
 }
 
 /// The direction of a glyph on the page.
@@ -208,7 +210,7 @@ pub enum GlyphOrientation {
     Sideways,
 }
 
-/// A figure that stands in for glyphs.
+/// A line, or a figure that stands in for glyphs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Shape {
@@ -226,7 +228,7 @@ pub struct Shape {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShapeKind {
-    /// The rectangle of the shape, which stands in for a dash.
+    /// The rectangle of the shape, which is a line or stands in for a dash.
     Rectangle,
     /// The ellipse that touches the four sides of the rectangle. It stands in for an emphasis mark.
     Ellipse,

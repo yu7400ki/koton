@@ -365,6 +365,7 @@ impl<'a> LayoutBuilder<'a> {
     ) -> LayoutInner {
         self.page_starts.push(self.lines.len());
         let content = self.places.extent();
+        self.keep_underlines_on_pages(self.frame.extent_across(&self.metrics, content));
         LayoutInner {
             document: document.clone(),
             options: options.clone(),
@@ -380,6 +381,23 @@ impl<'a> LayoutBuilder<'a> {
             images: self.images,
             ruby_text: self.ruby_text,
             missing_characters: self.missing_characters,
+        }
+    }
+
+    /// Moves the underlines that leave the bottom of their page, whose height is `height`, up to it.
+    fn keep_underlines_on_pages(&mut self, height: f32) {
+        if self.frame.writing_mode() != WritingMode::HorizontalTb {
+            return;
+        }
+        for shape in &mut self.shapes {
+            let excess = shape.rect.bottom - height;
+            if shape.role == Role::Underline && excess > 0.0 {
+                shape.rect = Rect {
+                    top: shape.rect.top - excess,
+                    bottom: height,
+                    ..shape.rect
+                };
+            }
         }
     }
 
@@ -447,7 +465,7 @@ impl Strands {
             };
             let text_start = match glyph.role {
                 Role::Ruby => ruby_start,
-                Role::Body | Role::Emphasis => 0,
+                Role::Body | Role::Emphasis | Role::Underline => 0,
             };
             let strand = self.strand(glyph.role, orientation, glyph.size);
             strand.glyphs.push(PlacedGlyph {

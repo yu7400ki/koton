@@ -2,7 +2,8 @@
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
-    LineAdjustment, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, WritingMode,
+    LineAdjustment, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, Underline,
+    WritingMode,
 };
 use serde_json::Value;
 
@@ -308,6 +309,42 @@ fn document_of_headings() -> Document {
     ])
 }
 
+/// Returns a document with underlines beside ruby, marks, larger characters, and an image, and in the
+/// last line.
+fn document_of_underlines() -> Document {
+    let underlined = || Decoration::new().with_underline(Underline::Solid);
+    let image = Image::new(
+        "image",
+        Some(Size {
+            width: 60.0,
+            height: 30.0,
+        }),
+    );
+    Document::from_iter([
+        Paragraph::new()
+            .text("山か「")
+            .decorated("川か」、山　か", underlined())
+            .decorated("山川", underlined().with_ruby("かきかきかき"))
+            .decorated("か12", underlined().with_emphasis(Emphasis::Fisheye))
+            .ruby("山", "かきか")
+            .text("か。")
+            .into(),
+        Paragraph::new()
+            .decorated("山か", underlined())
+            .decorated("川", underlined().with_scale(2.0).with_ruby("か"))
+            .text("か、")
+            .decorated("山", Decoration::new().with_scale(2.5))
+            .into(),
+        Paragraph::new()
+            .decorated("か――川か、山か。", underlined())
+            .into(),
+        image.into(),
+        Paragraph::new()
+            .decorated("山か川か、山かきか。", underlined())
+            .into(),
+    ])
+}
+
 /// Returns a document with images that have captions on either side, share the page with a heading, and
 /// are too large for all lines of their captions.
 fn document_of_captions() -> Document {
@@ -350,6 +387,7 @@ fn written_cases() -> Vec<Case> {
             "sizes" => document_of_sizes(),
             "headings" => document_of_headings(),
             "captions" => document_of_captions(),
+            "underlines" => document_of_underlines(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -375,7 +413,10 @@ fn written_cases() -> Vec<Case> {
     let headings = frames
         .clone()
         .map(|frame| case("headings", ("serif", serif()), frame));
-    let captions = frames.map(|frame| case("captions", ("serif", serif()), frame));
+    let captions = frames
+        .clone()
+        .map(|frame| case("captions", ("serif", serif()), frame));
+    let underlines = frames.map(|frame| case("underlines", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
@@ -387,6 +428,7 @@ fn written_cases() -> Vec<Case> {
         .chain(sizes)
         .chain(headings)
         .chain(captions)
+        .chain(underlines)
         .collect()
 }
 

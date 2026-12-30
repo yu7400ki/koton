@@ -323,7 +323,7 @@ impl Layout {
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
     }
 
-    /// Returns the shapes that stand in for glyphs, in the order of the lines.
+    /// Returns the underlines and the shapes that stand in for glyphs, in the order of the lines.
     pub fn shapes(&self) -> impl ExactSizeIterator<Item = Shape> + '_ {
         self.0.shapes.iter().copied()
     }

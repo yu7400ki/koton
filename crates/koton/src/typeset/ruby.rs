@@ -11,6 +11,7 @@ use super::orientation::{ShapedGlyph, ShapedText, shape_text};
 use super::style::TextStyle;
 use crate::drawing::Role;
 use crate::font::Font;
+use crate::options::WritingMode;
 
 /// Ruby text over the clusters from `first` to `end`, which leave out the
 /// spaces that the base starts with unless it has only spaces.
@@ -188,8 +189,13 @@ impl ClusteredParagraph {
         // The box of a larger character is in the band next to the base. A space has nothing there.
         let is_in_band =
             cluster.font_size > ruby.base_size && cluster.class != CharacterClass::IdeographicSpace;
+        // The ruby of a base with an underline is beyond that of the cluster.
+        let is_over_line = self.mode == WritingMode::VerticalRl
+            && cluster.has_underline
+            && !self.clusters[ruby.first].has_underline;
         // The band next to the body has the ruby or the mark of the cluster.
-        let overhang = if is_in_band || cluster.emphasis.is_some() || self.is_ruby_base(index) {
+        let is_annotated = cluster.emphasis.is_some() || self.is_ruby_base(index);
+        let overhang = if is_in_band || is_over_line || is_annotated {
             0.0
         } else {
             cluster.class.ruby_overhang(before) * cluster.font_size
@@ -371,18 +377,19 @@ impl ClusteredParagraph {
     }
 }
 
-/// Adds the glyphs of `ruby` to `line` from `position` with `space` at each opening,
-/// compressed to `limit` when they are longer.
+/// Adds the glyphs of `ruby` to `line` from `position` with `space` at each opening, at `distance`
+/// from the characters. They are compressed to `limit` when they are longer.
 pub(super) fn place_ruby(
     style: TextStyle<'_>,
     ruby: &Ruby,
+    distance: f32,
     position: f32,
     space: f32,
     limit: f32,
     line: &mut TextLine,
 ) {
     let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
-    let (band_dx, band_dy) = style.ruby_offset();
+    let (band_dx, band_dy) = style.ruby_offset(distance);
     for (glyph, openings) in ruby.spread_glyphs() {
         if glyph.is_hidden {
             continue;

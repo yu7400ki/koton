@@ -1,5 +1,7 @@
 //! One line of clusters and its adjustment to the measure.
 
+use std::ops::Range;
+
 use super::annotation::{LineGlyph, LineShape, place_emphasis};
 use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
@@ -471,7 +473,41 @@ impl FittedLine {
     }
 }
 
+/// Neighboring clusters of a line that have one underline together.
+struct UnderlinedPart<'a> {
+    clusters: Range<usize>,
+    /// The style of the largest cluster.
+    style: TextStyle<'a>,
+}
+
 impl ComposedLine {
+    /// Returns the visible clusters with underlines in a line with `style`.
+    fn underlined_parts<'a>(
+        &self,
+        paragraph: &ClusteredParagraph,
+        style: TextStyle<'a>,
+    ) -> Vec<UnderlinedPart<'a>> {
+        let visible = &paragraph.clusters[self.start..self.visible_end];
+        let mut parts: Vec<UnderlinedPart<'a>> = Vec::new();
+        for (index, cluster) in (self.start..).zip(visible) {
+            if !cluster.has_underline {
+                continue;
+            }
+            match parts.last_mut() {
+                Some(part) if part.clusters.end == index => {
+                    part.clusters.end = index + 1;
+                    let font_size = part.style.font_size.max(cluster.font_size);
+                    part.style = part.style.with_size(font_size);
+                }
+                _ => parts.push(UnderlinedPart {
+                    clusters: index..index + 1,
+                    style: style.with_size(cluster.font_size),
+                }),
+            }
+        }
+        parts
+    }
+
     /// Returns the line in `area`.
     fn place(
         self,
@@ -504,11 +540,20 @@ impl ComposedLine {
         let mut rubies = self.rubies.iter().peekable();
         // The clusters of the dash that the cluster is a part of.
         let mut dash_run = 0..0;
+        let underlined = self.underlined_parts(paragraph, style);
+        let mut underlined = underlined.iter().peekable();
+        // Where the current underline starts along the line.
+        let mut underline_start = 0.0_f32;
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
             let style = line_style.with_size(cluster.font_size);
             let (first_glyph, first_shape) = (line.glyphs.len(), line.shapes.len());
             position += gap.width;
+            let part = underlined
+                .peek()
+                .filter(|part| part.clusters.contains(&index));
+            let underline = part.map(|part| part.style);
+            let to_annotations = style.distance_to_annotations(underline);
             let (dx, dy) = style.mode.advance(position);
             let mut dashes = paragraph.dashes.iter();
             if cluster.kind == ClusterKind::Dash
@@ -569,7 +614,7 @@ impl ComposedLine {
                     mark,
                     cluster,
                     cluster_text,
-                    has_ruby,
+                    style.band_center(to_annotations, has_ruby),
                     position,
                     &mut line,
                 );
@@ -580,6 +625,7 @@ impl ComposedLine {
                 place_ruby(
                     style,
                     &paragraph.rubies[placed.ruby],
+                    to_annotations,
                     position + placed.offset,
                     placed.space,
                     measure.length,
@@ -599,8 +645,13 @@ impl ComposedLine {
             let is_visible = index < self.visible_end;
             if is_visible {
                 let has_ruby = paragraph.is_ruby_base(index);
-                line.reach
-                    .add(style, line_style, cluster.emphasis.is_some(), has_ruby);
+                line.reach.add(
+                    style,
+                    line_style,
+                    cluster.emphasis.is_some(),
+                    has_ruby,
+                    underline,
+                );
             }
             for (character, &start_byte) in starts.iter().enumerate() {
                 let start = if is_visible {
@@ -610,9 +661,26 @@ impl ComposedLine {
                 };
                 extent = extent.max(add_character(start_byte, start));
             }
+            if part.is_some_and(|part| part.clusters.start == index) {
+                underline_start = position;
+            }
             position += cluster.extent;
             if is_visible {
                 extent = extent.max(position);
+            }
+            if let Some(part) = underlined.next_if(|part| part.clusters.end == index + 1)
+                && extent > underline_start
+            {
+                let along = (underline_start, extent);
+                line.shapes.push(LineShape {
+                    kind: ShapeKind::Rectangle,
+                    role: Role::Underline,
+                    rect: Rect::from_sides(
+                        style.mode,
+                        along,
+                        part.style.underline_sides(line_style),
+                    ),
+                });
             }
         }
         TextLine {

@@ -11,7 +11,7 @@ use super::orientation::GlyphPlacement;
 use super::ruby::Ruby;
 use super::spacing::Gap;
 use super::test_support::*;
-use crate::document::{Decoration, Emphasis, Paragraph};
+use crate::document::{Decoration, Emphasis, Paragraph, Underline};
 use crate::drawing::Role;
 use crate::font::Font;
 use crate::options::{LineAdjustment, WritingMode};
@@ -77,6 +77,7 @@ struct TestRun {
     text: String,
     ruby: String,
     emphasis: bool,
+    underline: bool,
 }
 
 fn random_runs(random: &mut Random) -> Vec<TestRun> {
@@ -96,6 +97,7 @@ fn random_runs(random: &mut Random) -> Vec<TestRun> {
                 text,
                 ruby: "かきくけこさ".chars().take(ruby_length).collect(),
                 emphasis: random.below(6) == 0,
+                underline: random.below(6) == 0,
             }
         })
         .collect()
@@ -109,6 +111,9 @@ fn paragraph(runs: &[TestRun]) -> Paragraph {
         }
         if run.emphasis {
             decoration = decoration.with_emphasis(Emphasis::Standard);
+        }
+        if run.underline {
+            decoration = decoration.with_underline(Underline::Solid);
         }
         paragraph.decorated(&run.text, decoration)
     })
@@ -276,6 +281,13 @@ fn check_ruby_ends(
             along(placed.placement) - along(clustered.glyphs[glyph].placement),
         )
     };
+    // Whether the cluster at `index` has something where the ruby would cover it.
+    let is_annotated = |ruby: &Ruby, index: usize| {
+        let (cluster, base) = (&clustered.clusters[index], &clustered.clusters[ruby.first]);
+        let is_vertical = mode == WritingMode::VerticalRl;
+        let is_beside_line = is_vertical && cluster.has_underline && !base.has_underline;
+        cluster.emphasis.is_some() || clustered.is_ruby_base(index) || is_beside_line
+    };
     let mut ruby_starts = glyphs()
         .filter(|(_, glyph)| glyph.role == Role::Ruby)
         .map(|(_, glyph)| start(font, glyph, RUBY_EM, mode));
@@ -287,11 +299,14 @@ fn check_ruby_ends(
         let base_end = last_start + last.extent;
         if first_line == last_line {
             check_base(clustered, ruby, |index| cluster_start(index).1, context);
-            if ruby.end < clustered.clusters.len() {
+            // Ruby can cover all of the spaces at the end of a line.
+            let mut following = ruby.end..clustered.clusters.len();
+            let next_visible = following.find(|&index| !clustered.is_blank(index));
+            if next_visible.is_some_and(|index| cluster_start(index).0 == last_line) {
                 let (line, start) = cluster_start(ruby.end);
                 let neighbor = &clustered.clusters[ruby.end];
                 let covered = starts[starts.len() - 1] + RUBY_EM - start;
-                let limit = if neighbor.emphasis.is_some() || clustered.is_ruby_base(ruby.end) {
+                let limit = if is_annotated(ruby, ruby.end) {
                     0.0
                 } else {
                     neighbor.class.ruby_overhang(false) * EM
@@ -305,8 +320,7 @@ fn check_ruby_ends(
                 let (line, start) = cluster_start(ruby.first - 1);
                 let neighbor = &clustered.clusters[ruby.first - 1];
                 let covered = start + neighbor.extent - starts[0];
-                let limit = if neighbor.emphasis.is_some() || clustered.is_ruby_base(ruby.first - 1)
-                {
+                let limit = if is_annotated(ruby, ruby.first - 1) {
                     0.0
                 } else {
                     neighbor.class.ruby_overhang(true) * EM
@@ -347,10 +361,13 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
     let text = paragraph.as_str();
     let described: Vec<String> = runs
         .iter()
-        .map(|run| match (run.ruby.as_str(), run.emphasis) {
-            ("", false) => run.text.clone(),
-            ("", true) => format!("*{}*", run.text),
-            (ruby, _) => format!("{{{}|{ruby}}}", run.text),
+        .map(|run| {
+            let line = if run.underline { "_" } else { "" };
+            match (run.ruby.as_str(), run.emphasis) {
+                ("", false) => format!("{line}{}{line}", run.text),
+                ("", true) => format!("{line}*{}*{line}", run.text),
+                (ruby, _) => format!("{line}{{{}|{ruby}}}{line}", run.text),
+            }
         })
         .collect();
     let context = format!("{} at {limit} {mode:?}", described.concat());
@@ -553,8 +570,13 @@ fn spaces_change_within_their_limits_to_reach_the_line_end() {
         let font = &fonts[random.below(2)];
         let paragraph = paragraph(&runs);
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-            let style = text_style(font, EM, mode);
-            let clustered = cluster_paragraph(style, &paragraph);
+            let mut style = text_style(font, EM, mode);
+            let mut clustered = cluster_paragraph(style, &paragraph);
+            if clustered.longest_ligature > measure.length {
+                // The lines do not have ligatures either.
+                style = style.without_ligatures();
+                clustered = cluster_paragraph(style, &paragraph);
+            }
             let hangs = random.below(2) == 0;
             let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
             let justifications =
@@ -593,6 +615,7 @@ fn spaces_between_bases_do_not_bring_rubies_together() {
         text: text.to_owned(),
         ruby: ruby.to_owned(),
         emphasis: false,
+        underline: false,
     };
     let runs = [
         run("山 ", ""),

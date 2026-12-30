@@ -15,7 +15,7 @@ use super::line_format::LineFormat;
 use super::style::TextStyle;
 use crate::document::Paragraph;
 use crate::drawing::Role;
-use crate::options::LineAdjustment;
+use crate::options::{LineAdjustment, WritingMode};
 
 /// A paragraph that is divided into lines.
 #[derive(Debug, Default)]
@@ -41,7 +41,7 @@ impl ComposedParagraph {
                 let shift = match glyph.role {
                     Role::Body => start,
                     Role::Ruby => ruby_start,
-                    Role::Emphasis => 0,
+                    Role::Emphasis | Role::Underline => 0,
                 };
                 glyph.text = glyph.text.start + shift..glyph.text.end + shift;
             }
@@ -80,11 +80,7 @@ pub(crate) struct TextLine {
 impl TextLine {
     /// Returns a line without characters in a paragraph with `style`.
     pub(super) fn new(style: TextStyle<'_>) -> Self {
-        let reach = LineReach {
-            characters: style.font.character_band(style.font_size) / 2.0,
-            large: 0.0,
-            annotations: 0.0,
-        };
+        let characters = style.font.character_band(style.font_size) / 2.0;
         Self {
             start_byte: 0,
             is_continued: false,
@@ -94,7 +90,7 @@ impl TextLine {
             shapes: Vec::new(),
             characters: Vec::new(),
             extent: 0.0,
-            reach,
+            reach: LineReach::of_characters(characters),
         }
     }
 }
@@ -108,17 +104,35 @@ pub(crate) struct LineReach {
     /// The distance to the start of the characters that are larger than those of the paragraph, with
     /// their annotations. It is 0 without such characters.
     pub(crate) large: f32,
+    /// The distance to the end of the same characters, with the underline below them.
+    pub(crate) large_end: f32,
     /// The distance to the start of the annotations, or 0 without annotations.
     pub(crate) annotations: f32,
+    /// The distance to the end of the place of the underlines below the characters, or 0 without
+    /// them.
+    pub(crate) underline: f32,
 }
 
 impl LineReach {
+    /// Returns the reach of characters of one size without anything beside them.
+    pub(crate) fn of_characters(characters: f32) -> Self {
+        Self {
+            characters,
+            large: 0.0,
+            large_end: 0.0,
+            annotations: 0.0,
+            underline: 0.0,
+        }
+    }
+
     /// Returns the reach of a line with the characters of two lines of one paragraph.
     pub(crate) fn union(self, other: Self) -> Self {
         Self {
             characters: self.characters.max(other.characters),
             large: self.large.max(other.large),
+            large_end: self.large_end.max(other.large_end),
             annotations: self.annotations.max(other.annotations),
+            underline: self.underline.max(other.underline),
         }
     }
 
@@ -127,27 +141,47 @@ impl LineReach {
         (self.annotations - self.characters).max(0.0)
     }
 
-    /// Adds a character with `style` in a line with the style `line`.
+    /// Adds a character with `style` in a line with the style `line`. `underline` is the style of the
+    /// largest character with the same underline.
     pub(super) fn add(
         &mut self,
         style: TextStyle<'_>,
         line: TextStyle<'_>,
         has_mark: bool,
         has_ruby: bool,
+        underline: Option<TextStyle<'_>>,
     ) {
-        let is_large = style.font_size > line.font_size;
-        if !is_large && !has_mark && !has_ruby {
+        // All characters with an underline are as far from other lines as the largest of them.
+        let is_large = underline.unwrap_or(style).font_size > line.font_size;
+        if !is_large && !has_mark && !has_ruby && underline.is_none() {
             return;
         }
         let characters = style.font.character_band(style.font_size) / 2.0;
         let annotation = style.font.annotation_extent(style.font_size);
         let annotations = f32::from(u8::from(has_mark) + u8::from(has_ruby)) * annotation;
-        if annotations > 0.0 {
-            self.annotations = self.annotations.max(characters + annotations);
+        let (start, after) = match (underline, style.mode) {
+            (Some(largest), WritingMode::VerticalRl) => {
+                // The marks do not leave the annotation band, though the underline moves them.
+                let band = largest.font.annotation_band(largest.font_size);
+                let limit = largest.font.character_band(largest.font_size) / 2.0 + band;
+                let start = largest.underline_reach() + annotations;
+                (start.min(limit), characters)
+            }
+            (Some(largest), WritingMode::HorizontalTb) => {
+                (characters + annotations, largest.underline_reach())
+            }
+            (None, _) => (characters + annotations, characters),
+        };
+        if start > characters {
+            self.annotations = self.annotations.max(start);
+        }
+        if after > characters {
+            self.underline = self.underline.max(after);
         }
         if is_large {
             self.characters = self.characters.max(characters);
-            self.large = self.large.max(characters + annotations);
+            self.large = self.large.max(start);
+            self.large_end = self.large_end.max(after);
         }
     }
 }
