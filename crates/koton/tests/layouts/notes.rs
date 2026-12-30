@@ -174,6 +174,32 @@ fn the_body_after_a_note_is_in_its_places() {
             (0, 3.0 * line, 3.0 * line + 1.0),
         ],
     );
+    // It is added to the space after the last paragraph of the note.
+    let spaced = |text| marked(text, &[0]).with_format(ParagraphFormat::new().with_lines_after(1));
+    let document = with_notes([spaced("山").into(), body().into()], [spaced("川")]);
+    assert_note_places(
+        &document,
+        NotePlacement::AfterParagraph,
+        9,
+        &[
+            (0, 0.0, 1.0),
+            (0, 1.7, 2.5),
+            (0, 4.0 * line, 4.0 * line + 1.0),
+        ],
+    );
+    // The space after another paragraph stays after it.
+    let spaced = body().with_format(ParagraphFormat::new().with_lines_after(1));
+    let document = with_notes([spaced.into(), marked("山", &[0]).into()], ["川"]);
+    assert_note_places(
+        &document,
+        NotePlacement::AfterParagraph,
+        9,
+        &[
+            (0, 0.0, 1.0),
+            (0, 2.0 * line, 2.0 * line + 1.0),
+            (0, 2.0 * line + 1.7, 2.0 * line + 2.5),
+        ],
+    );
 }
 
 #[test]
@@ -211,6 +237,11 @@ fn notes_are_in_the_order_of_their_marks() {
     let layout = lay_out_notes(&document, NotePlacement::AfterParagraph, frame);
     let flows: Vec<_> = layout.lines().map(|line| line.note()).collect();
     assert_eq!(flows[..5], [None, Some(4), Some(3), Some(2), Some(1)]);
+
+    // The notes 0 and 1 refer to each other, and only the note 3 has a mark of the note 2.
+    let notes = [&[1], &[0], &[][..], &[2]].map(|marks| marked("山", marks));
+    let document = with_notes([body().into()], notes);
+    assert_eq!(note_order(&document, NotePlacement::End), [3, 2, 0, 1]);
 }
 
 #[test]
@@ -270,6 +301,28 @@ fn notes_of_headings_and_captions_follow_what_these_belong_to() {
                 .iter()
                 .all(|&(note, block)| { note.is_none() && block > before })
         );
+    }
+}
+
+#[test]
+fn a_mark_of_a_note_that_is_placed_already_does_not_move_a_figure() {
+    let document = |notes: &[usize]| {
+        let caption = marked("川", notes).with_caption(Caption::OfPrevious);
+        let blocks: [Block; 4] = [
+            marked("山", &[0]).into(),
+            image_of_one_em().into(),
+            caption.into(),
+            image_of_one_em().into(),
+        ];
+        with_notes(blocks, ["川"])
+    };
+    for mode in MODES {
+        let frame = Frame::grid(mode, 20, 50);
+        let rects = |notes: &[usize]| -> Vec<_> {
+            let layout = lay_out_notes(&document(notes), NotePlacement::AfterParagraph, frame);
+            layout.lines().map(|line| line.rect()).collect()
+        };
+        assert_eq!(rects(&[0]), rects(&[]), "{mode:?}");
     }
 }
 

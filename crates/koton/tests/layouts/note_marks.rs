@@ -95,13 +95,15 @@ fn the_glyphs_of_a_mark_have_its_characters() {
         for dash in ["—", "――", "─"] {
             let paragraph = Paragraph::from("山")
                 .note_mark("注", 0)
-                .text("川\n川")
+                .text("川")
+                .note_mark("山", 0)
+                .text("\n川")
                 .note_mark(dash, 0);
             let layout = lines_of(&paragraph, mode, 9);
             let runs = runs_of(&layout, Role::NoteMark);
             let glyphs = runs.iter().flat_map(|run| run.glyphs());
             let texts: Vec<_> = glyphs.filter_map(|glyph| glyph.text()).collect();
-            assert_eq!(texts.concat(), format!("注{dash}"), "{mode:?}");
+            assert_eq!(texts.concat(), format!("注山{dash}"), "{mode:?}");
         }
     }
 }
@@ -310,6 +312,40 @@ fn a_line_ends_after_a_mark_where_it_can_end_without_it() {
         let layout = lines_of(&paragraph, mode, 4);
         assert_marks(&layout, &[(0, 1.0, 1.0 + width_of_one(mode))]);
     }
+    let paragraph = Paragraph::from("山ＡＢ").note_mark("1", 0).text("Ｃ");
+    assert_eq!(starts(&paragraph, WritingMode::HorizontalTb), [0, 3]);
+}
+
+#[test]
+fn a_line_without_a_place_to_end_divides_a_word_before_it_ends_beside_a_mark() {
+    for mode in MODES {
+        let starts = |paragraph: &Paragraph, length: u32| -> Vec<usize> {
+            let layout = lines_of(paragraph, mode, length);
+            let starts = layout.lines().map(|line| line.range().start().offset);
+            starts.collect()
+        };
+        // An opening bracket does not end a line.
+        let paragraph = Paragraph::new().ruby("山川「", "さん");
+        let paragraph = paragraph.note_mark("1", 0).text("山");
+        assert_eq!(starts(&paragraph, 3), [0, 6], "{mode:?}");
+        // A mark at the start of the text stays with the character after it.
+        let paragraph = Paragraph::new().note_mark("注", 0).ruby("山川", "さん");
+        assert_eq!(starts(&paragraph, 2), [0, 3], "{mode:?}");
+    }
+    // A closing bracket does not start a line, so the mark is divided.
+    let paragraph = Paragraph::new().note_mark("注注注", 0).text("」山");
+    let layout = lines_of(&paragraph, WritingMode::HorizontalTb, 2);
+    assert_marks(&layout, &[(0, 0.0, 1.2), (1, 0.0, 0.6)]);
+}
+
+#[test]
+fn a_mark_without_text_has_a_line() {
+    for mode in MODES {
+        let paragraph = Paragraph::new().note_mark("1", 0);
+        let layout = lines_of(&paragraph, mode, 4);
+        assert_marks(&layout, &[(0, 0.0, width_of_one(mode))]);
+        assert_eq!(runs_of(&layout, Role::NoteMark).len(), 1);
+    }
 }
 
 #[test]
@@ -407,17 +443,14 @@ fn a_point_on_a_mark_is_beside_the_characters() {
         let layout = lines_of(&paragraph, mode, 9);
         let line = layout.line(0).expect("a line").rect();
         let (start, end) = across(&layout, line);
-        let at = |along: f32| {
-            let point = match mode {
-                WritingMode::HorizontalTb => (along * EM, (start + end) / 2.0),
-                WritingMode::VerticalRl => {
-                    let width = layout.page_size().width;
-                    (width - (start + end) / 2.0, along * EM)
-                }
+        let at_point = |along: f32, across: f32| {
+            let (x, y) = match mode {
+                WritingMode::HorizontalTb => (along * EM, across),
+                WritingMode::VerticalRl => (layout.page_size().width - across, along * EM),
             };
-            let (x, y) = point;
             layout.hit_test(0, Point { x, y }).expect("a hit")
         };
+        let at = |along: f32| at_point(along, (start + end) / 2.0);
         let one = width_of_one(mode);
         let hit = at(1.0 + one / 2.0);
         assert_eq!(hit.note_of_mark, Some(7));
@@ -431,6 +464,8 @@ fn a_point_on_a_mark_is_beside_the_characters() {
         assert_eq!(at(0.5).character, character(0));
         assert_eq!(at(1.5 + one).note_of_mark, None);
         assert_eq!(at(1.5 + one).character, character(3));
+        let outside = at_point(1.0 + one / 2.0, end + EM);
+        assert_eq!((outside.note_of_mark, outside.is_inside), (None, false));
 
         // The mark is not a part of the characters beside it.
         let (first, second) = (sides_of(&layout, 0), sides_of(&layout, 3));
@@ -483,6 +518,34 @@ fn a_mark_without_characters_does_not_divide_a_word() {
     // Two digits are upright side by side.
     assert_eq!(orientations(""), [GlyphOrientation::Upright]);
     assert_eq!(orientations("a").len(), 2);
+}
+
+#[test]
+fn a_mark_without_characters_is_after_the_character_before_it() {
+    for mode in MODES {
+        let paragraph = Paragraph::from("山").note_mark("", 0).text("川");
+        let paragraph = paragraph.note_mark("", 1).text("山").note_mark("", 2);
+        let paragraph = paragraph.note_mark("1", 3);
+        let layout = lines_of(&paragraph, mode, 2);
+        let of_one = (1, 1.0, 1.0 + width_of_one(mode));
+        assert_marks(
+            &layout,
+            &[(0, 1.0, 1.0), (0, 2.0, 2.0), (1, 1.0, 1.0), of_one],
+        );
+    }
+}
+
+#[test]
+fn a_mark_without_characters_has_no_point() {
+    let paragraph = Paragraph::from("山").note_mark("", 0).text("川");
+    let layout = lines_of(&paragraph, WritingMode::HorizontalTb, 9);
+    let mark = layout.note_marks().next().expect("a mark").rect;
+    let point = Point {
+        x: mark.left,
+        y: (mark.top + mark.bottom) / 2.0,
+    };
+    let hit = layout.hit_test(0, point).expect("a hit");
+    assert_eq!((hit.note_of_mark, hit.is_inside), (None, true));
 }
 
 #[test]
