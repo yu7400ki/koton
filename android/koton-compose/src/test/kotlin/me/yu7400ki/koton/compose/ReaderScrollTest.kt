@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -40,11 +42,13 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.ParagraphFormat
 import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.Underline
 import me.yu7400ki.koton.buildDocument
 import me.yu7400ki.koton.pager.MoveCause
 import org.junit.Assert.assertEquals
@@ -1160,5 +1164,198 @@ class ReaderScrollTest : ReaderTest() {
         change { state.requestScrollToEnd() }
         assertEquals(90f, state.endTop, 1f)
         assertEquals(0f, seen.last(), 0f)
+    }
+
+    /** Turns the reader, and shows [text] with [edges]. */
+    private fun showTurned(isWide: Boolean, text: Document, edges: ObscuredEdges) = change {
+        size = if (isWide) DpSize(800.dp, 400.dp) else DpSize(400.dp, 800.dp)
+        document = text
+        this.edges = edges
+    }
+
+    /** What a scroll moves back or forward: a finger, a key, and a screen reader. */
+    private fun moves(forward: Boolean): Map<String, () -> Unit> {
+        val sign = if (forward) 1 else -1
+        return mapOf(
+            "drag" to { drag(sign * 60f) },
+            "fling" to { fling(sign * 200f) },
+            "page" to { press(if (forward) Key.PageDown else Key.PageUp) },
+            "arrow" to { press(if (forward) Key.DirectionDown else Key.DirectionUp) },
+            "function" to { change { scope.launch { if (forward) state.moveForward() else state.moveBackward() } } },
+            "screen reader" to { scrollByScreenReader(sign * size.height.value) },
+            "step of a screen reader" to { scrollByScreenReader(sign * 20f) }
+        )
+    }
+
+    private lateinit var state: DocumentReaderState
+
+    private val scrolledPart
+        get() = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .fetchSemanticsNode().config
+
+    private fun scrollByScreenReader(distance: Float): Boolean {
+        val scroll = checkNotNull(scrolledPart[SemanticsActions.ScrollBy].action)
+        return composeRule.runOnIdle { scroll(0f, distance) }.also { composeRule.waitForIdle() }
+    }
+
+    @Test
+    fun emptyLinesAtTheEndAreNoPartOfTheText() {
+        state = showReady()
+        val text = List(60) { "あいう" }.joinToString("\n")
+        for (isWide in listOf(false, true)) {
+            for (hasEnd in listOf(true, false)) {
+                for (edges in listOf(ObscuredEdges.None, bar(isShown = true), bar(isShown = false))) {
+                    val seen = listOf("", "\n\n　\n \u200B\n").map { empty ->
+                        this.hasEnd = hasEnd
+                        showTurned(isWide, Document.fromPlainText(text + empty), edges)
+                        // The last line feed starts no paragraph.
+                        val lines = 60 + if (empty.isEmpty()) 0 else 3
+                        assertEquals(lines, checkNotNull(state.layout).lines.size)
+                        change { state.requestScrollTo(document.end) }
+                        val jump = Triple(state.origin, state.progress?.percent, stops.last().isTextEndShown)
+                        assertEquals(100, state.progress?.percent)
+                        change { state.requestScrollTo(TextPosition.Start) }
+                        while (state.progress?.percent != 100) drag(100f)
+                        val drag = Triple(state.origin, stops.last().isTextEndShown, state.progress?.stopCount)
+                        val bottom = checkNotNull(state.layout).lines[59].rect.bottom + state.origin.y
+                        assertTrue("$bottom", bottom in size.height.value - 100..size.height.value)
+                        drag(3_000f)
+                        change { state.requestScrollToEnd() }
+                        listOf(jump, drag, state.origin, if (hasEnd) state.endTop else 0f)
+                    }
+                    assertEquals("$isWide $hasEnd $edges", seen[0], seen[1])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun whatIsVisibleInTheLastLineIsAPartOfTheText() {
+        state = showReady()
+        val texts =
+            mapOf(
+                "underline" to buildDocument {
+                    paragraph("あ")
+                    paragraph { decorated(underline = Underline.Solid) { text("　　") } }
+                },
+                "ruby" to buildDocument {
+                    paragraph("あ")
+                    paragraph { ruby("　　", "るび") }
+                },
+                "mark" to buildDocument {
+                    val note = note("")
+                    paragraph("あ")
+                    paragraph { noteMark("※", note) }
+                },
+                "image" to buildDocument {
+                    paragraph("あ")
+                    image("map", 100f, 100f)
+                },
+                "nothing" to Document.fromPlainText("　\n　")
+            )
+        for ((name, text) in texts) {
+            showTurned(isWide = false, text, ObscuredEdges.None)
+            change { state.requestScrollTo(TextPosition.Start) }
+            val lines = checkNotNull(state.layout).lines.filter { it.note == null }
+            assertEquals(name, 2, lines.size)
+            assertEquals(name, ceil(lines.last().rect.bottom + state.origin.y), state.endTop, 1f)
+        }
+    }
+
+    @Test
+    fun theUserGoesBackFromTheEndOfATextThatFitsTheScreen() {
+        endContent = { Box(Modifier.fillMaxWidth().height(100.dp).testTag("end")) }
+        state = showReady()
+        for (isWide in listOf(false, true)) {
+            for (edges in listOf(ObscuredEdges.None, bar(isShown = true), bar(isShown = false))) {
+                for ((name, back) in moves(forward = false)) {
+                    val label = "$isWide $edges $name"
+                    showTurned(isWide, lines(2), edges)
+                    change { state.requestScrollTo(TextPosition.Start) }
+                    change { state.requestScrollToEnd() }
+                    assertTrue(state.isAtEnd)
+                    val length = scrolledPart[SemanticsProperties.VerticalScrollAxisRange]
+                    assertTrue(label, length.value() > 0 && length.value() <= length.maxValue())
+                    stops.clear()
+                    back()
+                    assertFalse(label, state.isAtEnd)
+                    assertStop(TextPosition.Start, MoveCause.User)
+                    assertEquals(1, stops.size)
+                    assertTrue(state.isTextEndShownAtRest())
+                    val place = state.origin
+                    if (name != "screen reader" && name != "step of a screen reader") continue
+                    while (scrollByScreenReader(-size.height.value)) assertTrue(state.origin.y >= place.y)
+                    assertEquals(0f, scrolledPart[SemanticsProperties.VerticalScrollAxisRange].value(), 0f)
+                }
+            }
+        }
+    }
+
+    private fun DocumentReaderState.isTextEndShownAtRest() = checkNotNull(settled).isTextEndShown
+
+    @Test
+    fun theContentAfterTheTextIsNeverHiddenByABar() {
+        var height by mutableStateOf(0.dp)
+        var hasRoom by mutableStateOf(false)
+        var covered = 0f
+        val seen = mutableListOf<Float>()
+        endContent = {
+            seen += coveredTop.value
+            covered = coveredTop.value
+            Box(Modifier.fillMaxWidth().height(if (hasRoom) height + coveredTop else height).testTag("end"))
+        }
+        state = showReady()
+        val arrivals =
+            mapOf("jump" to { change { state.requestScrollToEnd() } }) +
+                (moves(forward = true) - listOf("drag", "arrow", "step of a screen reader"))
+        val hidden = bar(isShown = false)
+        val bars =
+            listOf(
+                listOf(ObscuredEdges.None),
+                listOf(bar(isShown = true)),
+                listOf(hidden),
+                listOf(hidden, bar(isShown = true)),
+                listOf(bar(isShown = true, height = 0), bar(isShown = true)),
+                listOf(bar(isShown = false, height = 0), bar(isShown = true))
+            )
+        for (count in listOf(2, 100)) {
+            for (content in listOf(100, 730, 800)) {
+                for (states in bars) {
+                    for (room in listOf(false, true)) {
+                        val places = arrivals.mapNotNull { (name, arrive) ->
+                            change {
+                                hasRoom = room
+                                height = content.dp
+                                document = lines(count)
+                                edges = states.first()
+                                state.requestScrollTo(TextPosition.Start)
+                            }
+                            val start = state.layoutOrigin
+                            do {
+                                val before = state.layoutOrigin
+                                arrive()
+                            } while (state.layoutOrigin != before)
+                            // A text that fits the screen has only the end of a jump.
+                            if (name != "jump" && state.layoutOrigin == start) return@mapNotNull null
+                            val place = state.endTop
+                            seen.clear()
+                            for (next in states.drop(1)) change { edges = next }
+                            val label = "$name $count $content $states $room"
+                            assertEquals(label, place, state.endTop, 0f)
+                            assertTrue("$label $seen", seen.distinct().size <= 2)
+                            val barHeight = states.last().top.restingHeight.value
+                            assertTrue("$label $place $covered", place + covered >= barHeight)
+                            // No room is left where nothing is hidden.
+                            assertTrue("$label $place $covered", covered == 0f || place + covered <= barHeight)
+                            val result = place to covered
+                            change { edges = ObscuredEdges.None }
+                            assertEquals("$label without a bar", place, state.endTop, 0f)
+                            result
+                        }
+                        assertEquals("$count $content $states $room", 1, places.distinct().size)
+                    }
+                }
+            }
+        }
     }
 }

@@ -208,8 +208,8 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
                     }
                 }.scrollsForScreenReaders(state, text)
     ) { (parts, endParts), _ ->
-        val (width, height) = state.area
-        val endPlaceable = endParts.firstOrNull()?.measure(text.endConstraints(width, height))
+        val width = state.area.width
+        val endPlaceable = endParts.firstOrNull()?.measure(text.endConstraints(width))
         endPlaceable?.let { text.endHeight = it.height }
         val endTop = IntOffset(0, text.strip.sectionStart)
         val endBounds = endPlaceable?.let { IntRect(endTop, IntSize(it.width, it.height)) }
@@ -227,11 +227,11 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
 /** The largest width and height of a part of a layout. */
 private const val MAX_AREA = (1 shl 24) - 1
 
-/** Returns the limits of the content after the text on a screen of [width] and [height]. */
-private fun ScrolledText.endConstraints(width: Int, height: Int): Constraints {
+/** Returns the limits of the content after the text on a screen of [width]. */
+private fun ScrolledText.endConstraints(width: Int): Constraints {
     // The height has a limit, so that the content can scroll by itself.
-    val minHeight = if (endFillsScreen) height else minOf(height / 2 + 1, height)
-    return Constraints(width, width, minHeight, height)
+    val heights = strip.sectionHeights
+    return Constraints(width, width, heights.first, heights.last)
 }
 
 /** Lines of [layout] that can be read. */

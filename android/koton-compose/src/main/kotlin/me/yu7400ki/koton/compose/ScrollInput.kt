@@ -154,10 +154,10 @@ internal fun Modifier.scrollsTextByKeys(text: ScrolledText, onPress: (() -> Unit
     val arrowDistance = with(LocalDensity.current) { arrowKeyDistance.toPx().toDouble() }
     var isFocused by remember { mutableStateOf(false) }
     return onFocusChanged { isFocused = it.isFocused }.onKeyEvent { event ->
-        val distance = distanceOf(event, text, arrowDistance, isFocused)
+        val move = moveOf(event, text, arrowDistance, isFocused)
         when {
-            distance != null && text.canMoveBy(distance) -> {
-                if (event.type == KeyEventType.KeyDown) scope.launch { text.moveBy(distance) }
+            move != null && text.canMoveBy(move.forward, move.distance) -> {
+                if (event.type == KeyEventType.KeyDown) scope.launch { text.moveBy(move.forward, move.distance) }
                 true
             }
 
@@ -173,21 +173,19 @@ internal fun Modifier.scrollsTextByKeys(text: ScrolledText, onPress: (() -> Unit
 
 private val pressKeys = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter)
 
-/** Returns how far the key of [event] scrolls [text] from a place, or null when it does not. */
-private fun distanceOf(
-    event: KeyEvent,
-    text: ScrolledText,
-    arrowDistance: Double,
-    isFocused: Boolean
-): ((top: Double) -> Double)? {
+/** A scroll by a key, with its [distance] from a place. */
+private class KeyMove(val forward: Boolean, val distance: (top: Double) -> Double)
+
+/** Returns how the key of [event] scrolls [text], or null when it does not. */
+private fun moveOf(event: KeyEvent, text: ScrolledText, arrowDistance: Double, isFocused: Boolean): KeyMove? {
     val arrowsScroll = isFocused && !event.isShiftPressed
 
-    fun fixed(distance: Double) = { _: Double -> distance }
+    fun line(forward: Boolean) = KeyMove(forward) { if (forward) arrowDistance else -arrowDistance }
 
-    fun page(forward: Boolean) = { top: Double -> text.strip.pageDistance(top, forward) }
+    fun page(forward: Boolean) = KeyMove(forward) { top -> text.strip.pageDistance(top, forward) }
     return when (event.key) {
-        Key.DirectionDown -> fixed(arrowDistance).takeIf { arrowsScroll }
-        Key.DirectionUp -> fixed(-arrowDistance).takeIf { arrowsScroll }
+        Key.DirectionDown -> line(forward = true).takeIf { arrowsScroll }
+        Key.DirectionUp -> line(forward = false).takeIf { arrowsScroll }
         Key.Spacebar -> page(forward = !event.isShiftPressed).takeIf { isFocused }
         Key.PageDown -> page(forward = true)
         Key.PageUp -> page(forward = false)

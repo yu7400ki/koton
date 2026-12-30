@@ -60,9 +60,10 @@ import me.yu7400ki.koton.pager.TapZones
  * [ReaderDefaults.Failure].
  * @param pageOverlay drawn over the page of the given index, and moves with it. Scrolled text has none. The default is
  * empty.
- * @param end the content after the text. When it scrolls by itself, call [ReaderPageScope.ScreenReaderButtons] in the
- * part that scrolls. After pages, screen readers go back to the text with these buttons. Null, the default, ends the
- * reader at the text.
+ * @param end the content after the text. Below scrolled text, it is at least half as high as the reader, and at most as
+ * high as the part of the reader below the bar at the top. When it scrolls by itself, call
+ * [ReaderPageScope.ScreenReaderButtons] in the part that scrolls. After pages, screen readers go back to the text with
+ * these buttons. Null, the default, ends the reader at the text.
  */
 @Composable
 public fun DocumentReader(

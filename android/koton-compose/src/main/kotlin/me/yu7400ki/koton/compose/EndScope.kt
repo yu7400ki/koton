@@ -11,8 +11,11 @@ public interface EndScope : ReaderPageScope {
     public val viewportHeight: Dp
 
     /**
-     * The space at the top of the content that the edges cover while the content rests. It grows without a motion of the
-     * content when the height of a bar becomes known later.
+     * The height at the top of the content that the edges cover when the text is scrolled up as far as it goes. The
+     * content starts there after pages and when it fills the screen. Below scrolled text, it goes up to the whole bar at
+     * the top and no further, so that nothing covers it. When the height of the bar becomes known while the content is
+     * shown, the content stays in its place and this height grows. It depends neither on the height of the content nor on
+     * how the user came to it.
      */
     public val coveredTop: Dp
 

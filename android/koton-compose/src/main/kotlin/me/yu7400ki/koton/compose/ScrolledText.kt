@@ -1,5 +1,7 @@
 package me.yu7400ki.koton.compose
 
+import android.icu.lang.UCharacter
+import android.icu.lang.UProperty
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.ScrollableState
@@ -39,7 +41,7 @@ private data class TopCover(val inset: Int, val height: Int, val isShown: Boolea
     /** The height that is covered at rest. */
     val resting: Int get() = if (isShown) maxOf(inset, height) else inset
 
-    /** The height that is covered while the bar is shown. The content after the text is opened below it. */
+    /** The height that is covered while the bar is shown. The content after the text goes up to it. */
     val full: Int get() = maxOf(inset, height)
 }
 
@@ -53,7 +55,8 @@ private class JumpCover {
     private var follows = true
 
     /** Returns whether the line of the jump goes with [current], because the bar neither came nor went. */
-    fun isFollowing(current: TopCover): Boolean = shown?.let { follows && it.isShown == current.isShown } ?: true
+    private fun isFollowing(current: TopCover): Boolean =
+        shown?.let { follows && it.isShown == current.isShown } ?: true
 
     fun resolve(current: TopCover): TopCover = shown?.takeUnless { isFollowing(current) } ?: current
 
@@ -68,6 +71,20 @@ private class JumpCover {
     fun onOtherScreen(inset: Int) = JumpCover().also {
         it.shown = shown?.copy(inset = inset)
         it.follows = follows
+    }
+}
+
+/**
+ * The content after the text while it is on the screen. It goes up to the end of [cover], which was decided when
+ * [fullCover] was the height of what can cover the top. The highest place that it reached then is [top].
+ */
+private data class ShownEnd(val cover: Int, val fullCover: Int, val top: Int) {
+    /**
+     * Returns the cover up to which the content goes when [fullCover] can cover the top. The content stays in its place.
+     */
+    fun coverFor(fullCover: Int): Int = when {
+        fullCover == this.fullCover || top <= cover -> cover
+        else -> minOf(fullCover, top)
     }
 }
 
@@ -100,11 +117,8 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     private var scrolledAnchor: StripAnchor? by mutableStateOf(null)
     private var jumpCover by mutableStateOf(JumpCover())
 
-    /**
-     * The distance from the top of the screen at which a jump opened the content after the text. It is null when a scroll
-     * brought that content to the screen, and until its height is known.
-     */
-    private var openedEndTop: Int? by mutableStateOf(null)
+    /** The content after the text as it was placed last, or null while it is not on the screen. */
+    private var shownEnd: ShownEnd? by mutableStateOf(null)
 
     private var obscuredEdges: () -> ObscuredEdges by mutableStateOf({ ObscuredEdges.None })
 
@@ -136,6 +150,8 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         TopCover(screen.area.insetTop, with(screen.density) { bar.height.roundToPx() }, bar.isShown)
     }
 
+    private val endCover: Int by derivedStateOf { shownEnd?.coverFor(topCover.full) ?: topCover.full }
+
     // Equal views are the same one, so that the strip changes only with the view.
     private val view: StripView by derivedStateOf(structuralEqualityPolicy()) {
         val edges = obscuredEdges()
@@ -150,6 +166,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
                 beginning = beginning.roundToInt(),
                 fullTopCover = topCover.full,
                 restCover = maxOf(area.insetBottom + spaceBelowText.roundToPx(), foot),
+                sectionCover = endCover,
                 endFillsScreen = place.endFillsScreen
             )
         }
@@ -181,19 +198,10 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     override val progress: ReadingProgress by derivedStateOf { ReadingProgress.ofLines(stop, percent, strip) }
 
     /**
-     * The part of the content after the text at its top that the edges of the screen cover where it was opened, or would
-     * be opened. A scroll does not change it.
+     * The part of the content after the text at its top that the edges of the screen cover when the text is scrolled up
+     * as far as it goes. It depends neither on the scroll nor on the height of the content.
      */
-    val coveredEndTop: Int by derivedStateOf {
-        val cover = if (isAtOpenedEnd) jumpCover.resolve(topCover) else topCover
-        val opened = openedEndTop.takeUnless { isAtOpenedEnd && jumpCover.isFollowing(topCover) }
-        maxOf(topCover.resting - (opened ?: strip.openedSectionTop(cover.full)), 0)
-    }
-
-    /** Whether the content after the text is where a jump put it. */
-    private val isAtOpenedEnd: Boolean get() = place.isAtEnd && scrolledAnchor == null
-
-    val endFillsScreen: Boolean get() = place.endFillsScreen
+    val coveredEndTop: Int by derivedStateOf { maxOf(topCover.resting - strip.leastSectionTop, 0) }
 
     /** Moves the text with a pointer or a fling, down for a positive distance. */
     val scrollable = ScrollableState(::scrollBy)
@@ -201,8 +209,14 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     override val isMoving: Boolean by derivedStateOf { scrollable.isScrollInProgress || hasMoved }
 
     /** The distance in pixels from the place at which the first line can be read, and the largest one. */
-    val scrolledDistance: Float get() = maxOf(top - strip.firstLineTop, 0.0).toFloat()
-    val scrollableDistance: Float get() = (strip.tops.endInclusive - strip.firstLineTop).toFloat()
+    val scrolledDistance: Float
+        // Screen readers offer to scroll back only from a place that is not the first one.
+        get() = maxOf(top - strip.firstLineTop, if (canLeaveEndInPlace) 1.0 else 0.0).toFloat()
+    val scrollableDistance: Float
+        get() = maxOf((strip.tops.endInclusive - strip.firstLineTop).toFloat(), scrolledDistance)
+
+    /** Whether only a jump took the user to the content after the text, which happens when the text fits the screen. */
+    private val canLeaveEndInPlace: Boolean get() = place.isAtEnd && !strip.isAtEnd(top)
 
     /** The images on the screen. */
     val visibleImages: List<PlacedImage> by derivedStateOf {
@@ -219,7 +233,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         // The insets of a screen of the same size come and go with the bars of the system.
         if (screen.area.width == before.width && screen.area.height == before.height) return
         jumpCover = jumpCover.onOtherScreen(screen.area.insetTop)
-        openedEndTop = null
+        shownEnd = null
         val edgeMove = topCover.resting - coverBefore
         when (val anchor = scrolledAnchor) {
             is StripAnchor.Line -> scrolledAnchor = anchor.copy(readingEdge = anchor.readingEdge + edgeMove)
@@ -233,16 +247,9 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         jumpCover.show(topCover)
         Snapshot.withoutReadObservation {
             if (!hasMoved) topOfRest = top
-            if (isAtOpenedEnd && hasEnd && endHeight > 0) keepOpenedEnd()
+            val highest = strip.sectionStart - strip.tops.endInclusive.roundToInt()
+            shownEnd = if (isEndVisible && endHeight > 0) ShownEnd(endCover, topCover.full, highest) else null
         }
-    }
-
-    /** Keeps where the content after the text is opened. That changes with the height of the bar until the bar moves. */
-    private fun keepOpenedEnd() {
-        val follows = jumpCover.isFollowing(topCover)
-        if (openedEndTop != null && !follows) return
-        // The content has room for the covered part, which must not depend on the height of the content.
-        openedEndTop = if (follows && coveredEndTop > 0) topCover.resting - coveredEndTop else endTop
     }
 
     /** Shows the same place in [layout]. A scroll goes on. */
@@ -328,7 +335,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     private fun jumpTo(place: Place) {
         this.place = place
         scrolledAnchor = null
-        openedEndTop = null
+        shownEnd = null
         jumpCover = JumpCover()
     }
 
@@ -342,16 +349,21 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         settle(MoveCause.Jump)
     }
 
-    override suspend fun move(forward: Boolean): Boolean = moveBy { strip.pageDistance(it, forward) }
+    override suspend fun move(forward: Boolean): Boolean = moveBy(forward) { strip.pageDistance(it, forward) }
 
     /**
-     * Moves by the [distance] from the target of a running motion, or from the shown place. It returns when the motion
-     * has ended, or false when there is nothing to move to.
+     * Moves by the [distance] from the target of a running motion, or from the shown place, which is not negative when
+     * [forward], and not positive otherwise. It returns when the motion has ended, or false when there is nothing to move
+     * to.
      */
-    suspend fun moveBy(distance: (top: Double) -> Double): Boolean {
+    suspend fun moveBy(forward: Boolean, distance: (top: Double) -> Double): Boolean {
         val from = motion?.target ?: top
         val target = (from + distance(from)).coerceIn(strip.tops)
-        if (abs(target - from) < STILL) return false
+        if (abs(target - from) < STILL) {
+            if (forward || !leaveEndInPlace()) return false
+            settleWhereItIs()
+            return true
+        }
         val scope = scope
         if (scope == null) {
             moveTo(target)
@@ -362,8 +374,9 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         return true
     }
 
-    /** Returns whether [distance] moves the text from the target of a running motion, or from the shown place. */
-    fun canMoveBy(distance: (top: Double) -> Double): Boolean {
+    /** Returns whether [moveBy] has something to move to. */
+    fun canMoveBy(forward: Boolean, distance: (top: Double) -> Double): Boolean {
+        if (!forward && canLeaveEndInPlace) return true
         val from = motion?.target ?: top
         return abs((from + distance(from)).coerceIn(strip.tops) - from) >= STILL
     }
@@ -388,15 +401,16 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     }
 
     /** Moves by a screen of whole lines without a motion. Returns false when there is nothing to move to. */
-    fun jumpByScreen(forward: Boolean): Boolean = jumpBy(strip.pageDistance(top, forward).toFloat())
+    fun jumpByScreen(forward: Boolean): Boolean = jump(forward, strip.pageDistance(top, forward))
 
     /** Moves by [distance] without a motion. Returns false when there is nothing to move to. */
-    fun jumpBy(distance: Float): Boolean {
+    fun jumpBy(distance: Float): Boolean = jump(forward = distance > 0, distance.toDouble())
+
+    private fun jump(forward: Boolean, distance: Double): Boolean {
         stopMotion()
-        val before = top
-        moveTo(before + distance)
+        val hasMoved = moveTo(top + distance) || (!forward && leaveEndInPlace())
         settleWhereItIs()
-        return top != before
+        return hasMoved
     }
 
     override fun settleNow() {
@@ -426,7 +440,9 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     private fun linesOnScreen(): IntRange {
         if (layout.isBlank) return IntRange.EMPTY
         val top = drawnTop + text.start
-        return layout.linesBetween(top, top + view.height)
+        val lines = layout.linesBetween(top, top + view.height)
+        // The content after the text covers the empty lines at the end.
+        return lines.first..minOf(lines.last, text.strip.count - 1)
     }
 
     private fun imagesOn(lines: IntRange) = layout.images.filter { it.line in lines }
@@ -453,20 +469,33 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
 
     private fun scrollBy(delta: Float): Float {
         val before = top
-        moveTo(before + delta)
+        if (!moveTo(before + delta) && delta < 0) leaveEndInPlace()
         return if (top == before + delta) delta else (top - before).toFloat()
     }
 
-    private fun moveTo(target: Double) {
+    /** Scrolls to [target], or as far as the text goes. Returns false when it is there. */
+    private fun moveTo(target: Double): Boolean {
         val after = target.coerceIn(strip.tops)
-        if (after == top) return
-        scrolledAnchor = strip.anchorAt(after)
-        place = placeAt(after)
-        if (!isEndVisible) {
-            place = place.copy(endFillsScreen = false)
-            openedEndTop = null
-        }
+        if (after == top) return false
+        rememberScrollTo(after)
+        return true
+    }
+
+    private fun rememberScrollTo(top: Double) {
+        scrolledAnchor = strip.anchorAt(top)
+        place = placeAt(top)
+        if (!isEndVisible) place = place.copy(endFillsScreen = false)
         hasMoved = true
+    }
+
+    /**
+     * Takes the user back to the text from an end that only a jump reaches, where no distance is left to scroll. Returns
+     * false anywhere else.
+     */
+    private fun leaveEndInPlace(): Boolean {
+        if (!canLeaveEndInPlace) return false
+        rememberScrollTo(top)
+        return true
     }
 
     /** Returns the place at [top]. A position that is asked for stays until another line is read. */
@@ -481,14 +510,8 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     private fun jumpAnchor(): StripAnchor {
         val cover = jumpCover.resolve(topCover)
         return when {
-            place.isAtEnd -> {
-                // The content can grow with the space that the bar covers.
-                val opened = openedEndTop.takeUnless { jumpCover.isFollowing(topCover) }
-                StripAnchor.SectionStart(opened ?: cover.full)
-            }
-
+            place.isAtEnd -> StripAnchor.End
             !cover.isShown && text.strip.lineOf(place.position) == 0 -> StripAnchor.Beginning
-
             else -> StripAnchor.LineStart(place.position, cover.resting)
         }
     }
@@ -520,19 +543,20 @@ private class LaidOutLines(val layout: DocumentLayout) {
 
     private fun stripOf(layout: DocumentLayout): StripLines {
         val lines = layout.lines
+        val count = layout.lineCountWithoutEmptyEnd()
         val withOuterAnnotations = layout.linesWith { it.ruby != null && it.emphasis != null }
         val underlined = layout.linesWith { it.underline != null }
         return StripLines(
-            count = lines.size,
+            count = count,
             startOf = { lines[it].range.start },
-            lineOf = { layout.lineOf(it) ?: 0 },
+            lineOf = { minOf(layout.lineOf(it) ?: 0, count - 1) },
             bands =
-                DoubleArray(lines.size) {
+                DoubleArray(count) {
                     (lines[it].rect.top - start).toDouble() - layout.annotationBandOf(lines[it])
                 },
-            tops = DoubleArray(lines.size) { (lines[it].rect.top - start).toDouble() },
+            tops = DoubleArray(count) { (lines[it].rect.top - start).toDouble() },
             bottoms =
-                DoubleArray(lines.size) {
+                DoubleArray(count) {
                     val bottom = (lines[it].rect.bottom - start).toDouble()
                     // The underline of the last line is inside of the layout.
                     val hasSpace = it in underlined && it < lines.lastIndex
@@ -551,6 +575,36 @@ private class LaidOutLines(val layout: DocumentLayout) {
 
 /** The height of the space for an underline below a line, in relation to that of its characters. */
 internal const val UNDERLINE_SPACE = 0.1
+
+/** Returns the number of lines up to the last one that shows something, or of all lines when none does. */
+private fun DocumentLayout.lineCountWithoutEmptyEnd(): Int {
+    val last = lines.indices.reversed().firstOrNull { showsSomething(it) } ?: lines.lastIndex
+    return last + 1
+}
+
+private fun DocumentLayout.showsSomething(line: Int): Boolean {
+    val (start, end) = lines[line].range.run { start to end }
+    return when (val block = document.blockAt(start)) {
+        is Block.PageBreak -> false
+
+        is Block.Paragraph -> {
+            val textEnd = if (end.block == start.block && end.note == start.note) end.offset else block.text.length
+            block.showsSomething(start.offset, textEnd) || images.any { it.line == line } ||
+                noteMarks.any { it.line == line && it.mark.text.isNotBlank() }
+        }
+
+        else -> true
+    }
+}
+
+/** Returns whether the characters from [start] to [end] or their decorations are visible. */
+private fun Block.Paragraph.showsSomething(start: Int, end: Int): Boolean =
+    text.substring(start, end).codePoints().anyMatch { it.isVisible() } ||
+        runs.any { it.start < end && it.end > start && (it.underline != null || it.ruby != null) }
+
+private fun Int.isVisible(): Boolean =
+    !Character.isWhitespace(this) && !Character.isSpaceChar(this) && !Character.isISOControl(this) &&
+        !UCharacter.hasBinaryProperty(this, UProperty.DEFAULT_IGNORABLE_CODE_POINT)
 
 /** Returns the height of the annotations above [line], which is in proportion to its largest character. */
 private fun DocumentLayout.annotationBandOf(line: LayoutLine): Double = when {

@@ -25,8 +25,8 @@ internal sealed interface StripAnchor {
     data class Line(val position: TextPosition, val distance: Double, val height: Double, val readingEdge: Int) :
         StripAnchor
 
-    /** The section after the text is opened below the first [cover] pixels of the screen. */
-    data class SectionStart(val cover: Int) : StripAnchor
+    /** The text is scrolled up as far as it goes. */
+    data object End : StripAnchor
 
     /** The section after the text starts [distance] pixels below the middle of the screen, or above it when negative. */
     data class Section(val distance: Double) : StripAnchor
@@ -39,7 +39,8 @@ internal sealed interface StripAnchor {
  * at the end of [topCover], which is called the reading edge. The last line counts as shown when it is [endCover] above
  * the bottom. [beginning] is the space above the first line. The text can be scrolled down until the first line starts
  * below [fullTopCover], which is what hides text at the top while a bar is shown there. Text without a section can be
- * scrolled up until it is [restCover] above the bottom. With [endFillsScreen], the section is as high as the screen.
+ * scrolled up until it is [restCover] above the bottom. A section goes up to the end of [sectionCover], or to the top
+ * when [endFillsScreen].
  */
 internal data class StripView(
     val height: Int,
@@ -49,6 +50,7 @@ internal data class StripView(
     val beginning: Int = 0,
     val fullTopCover: Int = topCover,
     val restCover: Int = 0,
+    val sectionCover: Int = topCover,
     val endFillsScreen: Boolean = false
 )
 
@@ -104,8 +106,8 @@ internal class StripLines(
 }
 
 /**
- * [lines] followed by a section, seen through [view]. The section is [endHeight] pixels high, but at least a pixel more
- * than half of the screen. With null, nothing follows the lines.
+ * [lines] followed by a section, seen through [view]. The section is [endHeight] pixels high within [sectionHeights].
+ * With null, nothing follows the lines.
  *
  * A scroll position is the distance from the top of the first line to the top of the screen, called the top.
  */
@@ -125,14 +127,23 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     /** Whether the section is in the middle of the screen, or above it, at the beginning of the text. */
     private val hasEarlySection = sectionStart <= beginningTop + view.height / 2.0
 
-    /** Returns the distance from the top of the screen at which the section starts when it is opened below [cover]. */
-    fun openedSectionTop(cover: Int): Int =
-        if (view.endFillsScreen || hasEarlySection) 0 else minOf(cover, view.height / 2)
+    /** The height of a section that is low, with which it reaches the middle of the screen. */
+    private val lowSection = minOf(view.height / 2 + 1, view.height)
+
+    /** The least distance from the top of the screen to a section that is as high as it can be. */
+    private val highestSectionTop: Int =
+        if (view.endFillsScreen) 0 else minOf(view.sectionCover, view.height - lowSection)
+
+    /** The heights that the section can have. */
+    val sectionHeights: IntRange =
+        (if (view.endFillsScreen) view.height else lowSection)..view.height - highestSectionTop
+
+    /** The least distance from the top of the screen to the section at any top. It does not depend on its height. */
+    val leastSectionTop: Int get() = minOf(highestSectionTop, sectionStart + view.beginning)
 
     /** The tops that the user can scroll to. */
     val tops: ClosedFloatingPointRange<Double> = run {
-        val lowest = if (view.endFillsScreen) view.height else view.height / 2 + 1
-        val below = endHeight?.let { maxOf(it, lowest) } ?: view.restCover
+        val below = endHeight?.coerceIn(sectionHeights) ?: view.restCover
         topOfLine(0, view.fullTopCover)..maxOf(beginningTop, (sectionStart + below - view.height).toDouble())
     }
 
@@ -173,7 +184,7 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
             place - anchor.readingEdge - below
         }
 
-        is StripAnchor.SectionStart -> (sectionStart - openedSectionTop(anchor.cover)).toDouble()
+        StripAnchor.End -> tops.endInclusive
 
         is StripAnchor.Section -> sectionStart - view.height / 2.0 - anchor.distance
     }.coerceIn(tops)
@@ -205,12 +216,13 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     }
 
     /**
-     * Returns whether the user is in the section at [top]. The section is in the middle of the screen then, or has the
-     * whole screen when it is already in the middle at the beginning of the text.
+     * Returns whether the user is in the section at [top]. The section is in the middle of the screen then, or as high up
+     * as it goes when it is already in the middle at the beginning of the text.
      */
     fun isAtEnd(top: Double): Boolean {
         if (endHeight == null) return false
-        return sectionStart <= if (hasEarlySection) top else top + view.height / 2.0
+        if (!hasEarlySection) return sectionStart <= top + view.height / 2.0
+        return top > beginningTop && sectionStart <= top + highestSectionTop
     }
 
     /** Returns whether the last line is shown whole or is above the screen. */

@@ -105,11 +105,15 @@ class TextStripTest {
     }
 
     @Test
-    fun aShortTextIsAtItsEndOnlyWhenItLeftTheScreen() {
+    fun aShortTextIsAtItsEndOnlyWhenItIsScrolledAway() {
         val short = strip(count = 3)
         assertFalse(short.isAtEnd(short.tops.start))
-        assertFalse(short.isAtEnd(short.sectionStart - 1.0))
-        assertTrue(short.isAtEnd(short.sectionStart.toDouble()))
+        assertFalse(short.isAtEnd(short.sectionStart - 41.0))
+        assertTrue(short.isAtEnd(short.sectionStart - 40.0))
+        // Nothing is left to scroll away when the section is already at the cover.
+        val covered = strip(count = 1, view = view.copy(sectionCover = 200))
+        assertEquals(covered.tops.start, covered.tops.endInclusive, EXACT)
+        assertFalse(covered.isAtEnd(covered.tops.endInclusive))
 
         val long = strip()
         assertTrue(long.isAtEnd(long.sectionStart - 300.0))
@@ -178,13 +182,21 @@ class TextStripTest {
     }
 
     @Test
-    fun theSectionIsOpenedBelowTheCover() {
-        val strip = strip()
-        for ((cover, top) in listOf(32 to 32.0, 500 to 300.0)) {
-            val opened = strip.topOf(StripAnchor.SectionStart(cover))
-            assertEquals(strip.sectionStart - top, opened, EXACT)
-            assertTrue(strip.isAtEnd(opened))
+    fun theSectionGoesUpToTheCover() {
+        for ((cover, top) in listOf(0 to 0.0, 32 to 32.0, 500 to 299.0)) {
+            for (count in listOf(5, 100)) {
+                // The section after 5 lines is 256 pixels below the top at the beginning.
+                if (count == 5 && cover == 500) continue
+                val strip = strip(count, view = view.copy(sectionCover = cover))
+                assertEquals(strip.sectionStart - top, strip.tops.endInclusive, EXACT)
+                assertEquals(strip.tops.endInclusive, strip.topOf(StripAnchor.End), EXACT)
+                assertEquals(top.toInt(), strip.leastSectionTop)
+                assertEquals(301..600 - top.toInt(), strip.sectionHeights)
+                assertTrue(strip.isAtEnd(strip.tops.endInclusive))
+            }
         }
+        // The section after a line is higher up at the beginning.
+        assertEquals(120, strip(count = 1, view = view.copy(sectionCover = 150)).leastSectionTop)
     }
 
     @Test
@@ -199,7 +211,7 @@ class TextStripTest {
     fun aSectionThatFillsTheScreenHidesTheText() {
         for (count in listOf(3, 100)) {
             val strip = strip(count, end = 10, view = view.copy(endFillsScreen = true))
-            val top = strip.topOf(StripAnchor.SectionStart(40))
+            val top = strip.topOf(StripAnchor.End)
             assertEquals(strip.sectionStart.toDouble(), top, EXACT)
             assertTrue(strip.isAtEnd(top))
         }
