@@ -747,9 +747,9 @@ fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) ->
 mod tests {
     use super::super::test_support::*;
     use super::{BasePlace, Ruby, between_zero_and};
-    use crate::document::{Decoration, Paragraph};
+    use crate::document::{Decoration, Paragraph, ParagraphFormat};
     use crate::font::Font;
-    use crate::options::WritingMode;
+    use crate::options::{TextAlignment, WritingMode};
     use harfrust::Direction;
 
     #[test]
@@ -1572,17 +1572,90 @@ mod tests {
         // The rubies are longer than their bases and have characters of 16.
         let large = || Decoration::new().with_scale(2.0).with_ruby("かきi");
         let last_character = horizontal_advances(&font, "i", 16.0)[0];
-        for tail in ["", "i", "ii", "iii", "V", "VV"] {
+        for tail in ["", "iii", "iiii", "V", "1ii", "1V"] {
             let text = format!("{tail}山山山山山山山山");
-            let paragraph = Paragraph::new()
-                .decorated("掌", large())
-                .text("1")
-                .decorated("掌", large())
-                .text(&text);
-            let [_, ruby] = starts_along_line(&font, &paragraph, false);
-            let end = ruby[2] + last_character;
-            assert!(ruby[3] - end > 16.0 - 0.01, "{tail}: {ruby:?}");
+            let start = Paragraph::new().decorated("掌", large()).text("1");
+            let word = Decoration::new()
+                .with_scale(2.0)
+                .with_ruby_parts([("掌", "かきi"), ("山", "")]);
+            for paragraph in [
+                start.clone().decorated("掌", large()),
+                start.decorated("掌山", word),
+            ] {
+                let paragraph = paragraph.text(&text);
+                let [_, ruby] = starts_along_line(&font, &paragraph, false);
+                let end = ruby[2] + last_character;
+                assert!(ruby[3] - end > 16.0 - 0.01, "{tail}: {ruby:?}");
+            }
         }
+    }
+
+    #[test]
+    fn spaces_that_hold_the_readings_of_a_word_do_not_shrink() {
+        let ruby = "かきくけ";
+        for (separate, word) in [
+            (
+                Paragraph::new()
+                    .text("「あ、い、")
+                    .ruby("掌", ruby)
+                    .text("い「お」かきく"),
+                Paragraph::new()
+                    .text("「あ、い、")
+                    .ruby_parts([("掌", ruby), ("い", "")])
+                    .text("「お」かきく"),
+            ),
+            (
+                Paragraph::new()
+                    .text("「あ、い、い")
+                    .ruby("掌", ruby)
+                    .text("「お、かきく"),
+                Paragraph::new()
+                    .text("「あ、い、")
+                    .ruby_parts([("い", ""), ("掌", ruby)])
+                    .text("「お、かきく"),
+            ),
+        ] {
+            let [separate, word] =
+                [separate, word].map(|text| starts_along_line(&test_font(), &text, false));
+            // The spaces of the line shrink.
+            assert!(separate[0][3] < 40.0 - 0.01, "{separate:?}");
+            for (separate, word) in separate.iter().zip(&word) {
+                let mut pairs = separate.iter().zip(word);
+                let is_equal = pairs.all(|(separate, word)| (separate - word).abs() < 0.01);
+                assert!(is_equal, "{separate:?} are not {word:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_is_centered_with_the_readings_that_reach_beyond_it() {
+        let format = ParagraphFormat::new().with_alignment(TextAlignment::Center);
+        for (first, second) in [("かきくけ", "か"), ("か", "かきくけ")] {
+            let word = Paragraph::new()
+                .ruby_parts([("東", first), ("京", second)])
+                .with_format(format.clone());
+            let [body, ruby] = starts_along_line(&test_font(), &word, false);
+            let (start, end) = (body[0], body[1] + 16.0);
+            let (ruby_start, ruby_end) = (ruby[0], ruby[4] + 8.0);
+            let beyond = (start - ruby_start).max(ruby_end - end);
+            assert!(beyond > 7.0, "{ruby:?} over {body:?}");
+            let center = f32::midpoint(start.min(ruby_start), end.max(ruby_end));
+            assert!((center - 80.0).abs() < 0.01, "{ruby:?} over {body:?}");
+        }
+    }
+
+    #[test]
+    fn a_ruby_can_touch_the_last_reading_of_a_word_that_is_not_longer_than_its_part() {
+        // The first reading is longer than its part, and the last one is as long as its part.
+        let [body, ruby] = starts_along_line(
+            &test_font(),
+            &Paragraph::new()
+                .ruby_parts([("東", "かきく"), ("の", ""), ("京", "かき")])
+                .ruby("山", "かき"),
+            false,
+        );
+        assert!((body[3] - body[2] - 16.0).abs() < 0.01, "{body:?}");
+        assert!((ruby[5] - ruby[3] - 16.0).abs() < 0.01, "{ruby:?}");
     }
 
     #[test]
