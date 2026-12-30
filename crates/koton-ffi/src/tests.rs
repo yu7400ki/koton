@@ -977,6 +977,20 @@ fn the_errors_of_the_layout_have_their_kinds() {
 }
 
 #[test]
+fn an_error_of_an_option_has_its_name_in_kotlin() {
+    let options = FfiOptions {
+        note_scale: 0.0,
+        ..OPTIONS
+    };
+    let result = layout_of(Vec::new(), &only(SERIF), options, FRAMES[0].clone());
+    let detail = "`noteScale` cannot be 0".to_owned();
+    assert_eq!(
+        result.expect_err("an invalid value"),
+        FfiError::InvalidOption { detail }
+    );
+}
+
+#[test]
 fn an_error_of_the_document_has_the_position_of_its_value() {
     let fonts = only(SERIF);
     let layout = |note: Option<u32>, paragraph| {
