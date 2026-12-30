@@ -399,6 +399,7 @@ mod tests {
                 class: classify(character, None, None, WritingMode::HorizontalTb),
                 has_own_space: false,
                 is_unit_of_number: false,
+                encloses_rows: false,
                 font_size: 1.0,
             };
             gap_between(spacing(before), spacing(after)).natural

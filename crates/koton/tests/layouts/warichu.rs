@@ -230,19 +230,21 @@ fn a_bracket_has_the_space_of_the_characters_beside_it() {
             );
         }
     }
-    // The space beside a letter is a quarter of the bracket.
-    let space = 0.25 * 2.0 * SMALL;
-    let layout = lines_of(
-        Paragraph::from("a").warichu("（甲乙）").text("a"),
-        HorizontalTb,
-        20,
-    );
-    let alone = lines_of(Paragraph::from("aa"), HorizontalTb, 20);
-    let width = placed(&alone)[0].along.1;
-    let boxes = placed(&layout);
-    assert_near(&[boxes[1].along.0 - width], &[space]);
-    let end = boxes[1].along.0 + 3.0 * SMALL;
-    assert_near(&[boxes[5].along.0 - end], &[space]);
+    // The space beside a letter is a quarter of the letter.
+    for scale in [1.0, 1.5] {
+        let letter = Decoration::new().with_scale(scale);
+        let first = Paragraph::new().decorated("a", letter.clone());
+        let note = first.clone().warichu("（甲乙）");
+        let layout = lines_of(note.decorated("a", letter), HorizontalTb, 20);
+        let alone = lines_of(first.text("a"), HorizontalTb, 20);
+        let width = placed(&alone)[0].along.1;
+        let boxes = placed(&layout);
+        let end = boxes[1].along.0 + 3.0 * SMALL;
+        assert_near(
+            &[boxes[1].along.0 - width, boxes[5].along.0 - end],
+            &[0.25 * scale; 2],
+        );
+    }
 }
 
 #[test]

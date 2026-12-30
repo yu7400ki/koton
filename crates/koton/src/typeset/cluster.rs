@@ -43,6 +43,8 @@ pub(super) struct Cluster {
     pub(super) has_own_space: bool,
     /// Whether the cluster is the symbol of a unit and follows its number.
     pub(super) is_unit_of_number: bool,
+    /// Whether the cluster is a bracket around the two rows of a note.
+    pub(super) encloses_rows: bool,
     /// Whether the cluster and the text before it are a character and its superscript or subscript, or
     /// parts of these. No space is between them. A mark of a note between them is joined as well.
     pub(super) is_joined: bool,
@@ -138,6 +140,7 @@ impl Cluster {
             class: self.class,
             has_own_space: self.has_own_space,
             is_unit_of_number: self.is_unit_of_number,
+            encloses_rows: self.encloses_rows,
             font_size: self.font_size,
         }
     }
@@ -688,6 +691,7 @@ impl<'a> ClusterBuilder<'a> {
             extent,
             has_own_space,
             is_unit_of_number: is_unit_of_number(piece.before, piece.first),
+            encloses_rows: false,
             is_joined: false,
             glyphs: first_glyph..self.glyphs.len(),
             kind,
@@ -992,6 +996,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             // The spaces outside the brackets of a note are those beside an ideograph.
             for cluster in run_clusters.iter_mut() {
                 cluster.class = CharacterClass::Ideograph;
+                cluster.encloses_rows = !matches!(cluster.kind, ClusterKind::Warichu(_));
             }
         }
         if run.decoration.underline.is_some() {
