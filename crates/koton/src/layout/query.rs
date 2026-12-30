@@ -53,7 +53,8 @@ impl Layout {
 
     /// Returns the last line of the body or of the note of `position` that starts at `position` or
     /// before it, or the first one for a position before all of them. A position in a note that is not
-    /// in the layout gives the line with the first mark of the note. Returns `None` without lines.
+    /// in the layout gives the line with the first mark of the note, or the last line without such a
+    /// mark. Returns `None` without lines.
     pub fn line_of(&self, position: TextPosition) -> Option<usize> {
         let position = self.document().resolve(position);
         let LayoutInner {
