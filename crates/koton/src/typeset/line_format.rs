@@ -21,6 +21,17 @@ impl Alignment {
         }
     }
 
+    /// Returns the same alignment for lines that no mark hangs from.
+    pub(super) fn without_hanging(self) -> Self {
+        match self {
+            Self::Justify(justification) => Self::Justify(Justification {
+                hangs: false,
+                ..justification
+            }),
+            Self::Start | Self::Center | Self::End => self,
+        }
+    }
+
     /// Returns the part of the room that a short line leaves before its start.
     fn room_before(self) -> f32 {
         match self {
@@ -97,12 +108,25 @@ impl LineArea {
     }
 }
 
+/// The areas of the first line of a paragraph and of the others.
+#[derive(Debug, Clone, Copy)]
+struct ParagraphAreas {
+    first: LineArea,
+    rest: LineArea,
+}
+
+impl ParagraphAreas {
+    fn of_line(&self, index: usize) -> LineArea {
+        if index == 0 { self.first } else { self.rest }
+    }
+}
+
 /// The places of the lines of a paragraph.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LineFormat {
-    first: LineArea,
-    /// The area of every line but the first.
-    rest: LineArea,
+    areas: ParagraphAreas,
+    /// The index in the paragraph of the next line.
+    next: usize,
     pub(super) alignment: Alignment,
 }
 
@@ -117,33 +141,42 @@ impl LineFormat {
     ) -> Self {
         let area = |own_indent| LineArea::new(format, own_indent, measure, font_size, alignment);
         Self {
-            first: area(format.first_indent),
-            rest: area(format.rest_indent),
+            areas: ParagraphAreas {
+                first: area(format.first_indent),
+                rest: area(format.rest_indent),
+            },
+            next: 0,
             alignment,
         }
     }
 
-    /// Returns the format of the lines after the first one.
-    pub(super) fn after_first(self) -> Self {
+    /// Returns the format of the lines after the first `count` ones.
+    pub(super) fn after(self, count: usize) -> Self {
         Self {
-            first: self.rest,
+            next: self.next + count,
             ..self
         }
     }
 
     /// Returns the length of the shortest line that the characters can fill.
     pub(super) fn least_length(&self) -> f32 {
-        self.first.measure.length.min(self.rest.measure.length)
+        self.lengths().fold(f32::INFINITY, f32::min)
     }
 
     /// Returns the length of the longest line.
     pub(super) fn greatest_length(&self) -> f32 {
-        self.first.measure.length.max(self.rest.measure.length)
+        self.lengths().fold(0.0, f32::max)
     }
 
-    /// Returns the area of the line at `index`.
+    /// Returns the lengths of the next line and of those after it.
+    fn lengths(&self) -> impl Iterator<Item = f32> {
+        let areas = [self.area(0), self.area(1)];
+        areas.into_iter().map(|area| area.measure.length)
+    }
+
+    /// Returns the area of the line at `index` in those from the next one.
     pub(super) fn area(&self, index: usize) -> LineArea {
-        if index == 0 { self.first } else { self.rest }
+        self.areas.of_line(self.next + index)
     }
 }
 

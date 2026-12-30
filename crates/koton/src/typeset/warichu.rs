@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use super::character_class::{CharacterClass, is_digit};
 use super::cluster::{ClusterKind, ClusteredParagraph};
-use super::line::{FittedLine, Justification, Measure};
+use super::line::{FittedLine, Measure};
 use super::line_break::{
     BreakRank, LineCharacter, LineRow, TextLine, find_line, is_line_end_prohibited,
     is_line_head_prohibited,
@@ -468,17 +468,6 @@ impl Warichu {
     }
 }
 
-/// Returns `alignment` for the rows of a note, in which no mark hangs.
-fn of_rows(alignment: Alignment) -> Alignment {
-    match alignment {
-        Alignment::Justify(justification) => Alignment::Justify(Justification {
-            hangs: false,
-            ..justification
-        }),
-        other => other,
-    }
-}
-
 impl ClusteredParagraph {
     /// Returns for each cluster whether it starts between two digits of `text`, which is that of the
     /// paragraph.
@@ -567,7 +556,7 @@ impl ClusteredParagraph {
         let whole = std::mem::replace(&mut self.clusters[place].extent, 0.0);
         let room = measure.length - self.natural_length(start, place + 1, measure);
         let warichu = &mut self.warichu[index];
-        let divided = warichu.divide(rank, warichu.measure(room), of_rows(alignment));
+        let divided = warichu.divide(rank, warichu.measure(room), alignment.without_hanging());
         let Some((rows, rest)) = divided else {
             self.clusters[place].extent = whole;
             return None;
