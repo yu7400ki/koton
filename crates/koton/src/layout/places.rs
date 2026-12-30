@@ -547,6 +547,14 @@ impl Places {
     /// states whether neither a line nor an image follows.
     pub(super) fn take_image(&mut self, size: Option<Size>, is_last: bool) -> Rect {
         self.take_left_after();
+        let (along, across) = self.extent_of_image(size, is_last);
+        let from = self.take_region(across, is_last);
+        self.rect_of_image((along, across), from)
+    }
+
+    /// Returns the lengths of an image of `size` along and across the lines. A line and a page hold
+    /// it.
+    fn extent_of_image(&self, size: Option<Size>, is_last: bool) -> (f32, f32) {
         let mode = self.frame.writing_mode();
         let line_length = self.line_length;
         let limit = match self.per_page {
@@ -555,7 +563,7 @@ impl Places {
         };
         let is_length = |length: f32| length.is_finite() && length > 0.0;
         let known = size.filter(|size| is_length(size.width) && is_length(size.height));
-        let (along, across) = match known {
+        match known {
             Some(Size { width, height }) => {
                 let (along, across) = match mode {
                     WritingMode::HorizontalTb => (width, height),
@@ -570,8 +578,12 @@ impl Places {
             }
             None if self.per_page.is_some() => (line_length, limit),
             None => (line_length, line_length),
-        };
+        }
+    }
 
+    /// Takes the least number of places that hold something with the extent `across`, all of them on
+    /// one page. Returns the start of it in the middle of the places, across the lines.
+    fn take_region(&mut self, across: f32, is_last: bool) -> f32 {
         let count = self.places_for(across, is_last).unwrap_or_else(|| {
             self.end_page();
             let whole_page = self.per_page.unwrap_or(1);
@@ -583,7 +595,13 @@ impl Places {
         self.previous = None;
         let end = self.region_end(self.taken, is_last);
 
-        let from = start + ((end - start - across) / 2.0).max(0.0);
+        start + ((end - start - across) / 2.0).max(0.0)
+    }
+
+    /// Returns the rectangle of an image in the middle of the line. It has the lengths `along` and
+    /// `across` the lines, and starts at `from` across them.
+    fn rect_of_image(&self, (along, across): (f32, f32), from: f32) -> Rect {
+        let mode = self.frame.writing_mode();
         let sides = match mode {
             WritingMode::HorizontalTb => (from, from + across),
             WritingMode::VerticalRl => {
@@ -591,7 +609,7 @@ impl Places {
                 (right - across, right)
             }
         };
-        let margin = (line_length - along) / 2.0;
+        let margin = (self.line_length - along) / 2.0;
         Rect::from_sides(mode, (margin, margin + along), sides)
     }
 
