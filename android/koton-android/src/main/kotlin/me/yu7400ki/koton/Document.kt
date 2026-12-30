@@ -63,7 +63,7 @@ class Document(blocks: List<Block>, notes: List<Note> = emptyList()) {
     /** Returns the document with [width] and [height] as the size of each image named [key]. */
     fun withImageSize(key: String, width: Float, height: Float): Document {
         val resize = { image: Block.Image ->
-            if (image.key == key) Block.Image(key, width, height, image.description) else image
+            if (image.key == key) Block.Image(key, width, height, image.description, image.spansColumns) else image
         }
         return Document(
             blocks.map { it.withImages(resize) },
@@ -203,7 +203,7 @@ private class ContentDigest {
 
             is Block.Paragraph -> addAll("paragraph", *value.values.toTypedArray())
 
-            is Block.Image -> addAll("image", value.key, value.description)
+            is Block.Image -> addAll("image", value.key, value.description, value.spansColumns)
 
             is Block.Table -> addAll("table", *value.values.toTypedArray())
 
@@ -291,9 +291,15 @@ abstract class BlocksBuilder internal constructor() {
      * Appends an image of [width] by [height] pixels, or of an unknown size when either is null.
      *
      * @param description what the image shows, which screen readers read out.
+     * @param spansColumns whether the image stands across all columns of the page.
      */
-    fun image(key: String, width: Float? = null, height: Float? = null, description: String? = null): Int =
-        append(Block.Image(key, width, height, description))
+    fun image(
+        key: String,
+        width: Float? = null,
+        height: Float? = null,
+        description: String? = null,
+        spansColumns: Boolean = false
+    ): Int = append(Block.Image(key, width, height, description, spansColumns))
 
     /**
      * Appends a table.
@@ -571,6 +577,7 @@ class ParagraphBuilder internal constructor() {
  * @param alignment where the lines end. With null, it is where the options of the layout say.
  * @param isCutIn whether the paragraph stands at the start of the lines of the paragraphs that follow, which are
  * shorter beside it. Without a paragraph or enough length beside it, it stands on lines of its own.
+ * @param spansColumns whether the paragraph stands across all columns of the page.
  * @param linesBefore the number of lines of the body that are left empty before the paragraph.
  * @param linesAfter the number of lines of the body that are left empty after the paragraph. None of them starts a page.
  */
@@ -585,6 +592,7 @@ class ParagraphFormat(
     val restIndent: Float = 0f,
     val alignment: TextAlignment? = null,
     val isCutIn: Boolean = false,
+    val spansColumns: Boolean = false,
     val linesBefore: Int = 0,
     val linesAfter: Int = 0
 ) {
@@ -601,6 +609,7 @@ class ParagraphFormat(
                 restIndent,
                 alignment,
                 isCutIn,
+                spansColumns,
                 linesBefore,
                 linesAfter
             )
@@ -673,10 +682,17 @@ abstract class Block internal constructor() {
      * @param height the height in pixels, or null while it is unknown.
      * @param description what the image shows, which screen readers read out. In the place of characters, null stands
      * for the characters.
+     * @param spansColumns whether the image stands across all columns of the page. In the place of characters, it has
+     * no effect.
      */
-    class Image(val key: String, val width: Float? = null, val height: Float? = null, val description: String? = null) :
-        Block() {
-        private val values get() = listOf(key, width, height, description)
+    class Image(
+        val key: String,
+        val width: Float? = null,
+        val height: Float? = null,
+        val description: String? = null,
+        val spansColumns: Boolean = false
+    ) : Block() {
+        private val values get() = listOf(key, width, height, description, spansColumns)
 
         override fun equals(other: Any?): Boolean = other is Image && other.values == values
 

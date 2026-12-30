@@ -32,26 +32,48 @@ const OPTIONS: FfiOptions = FfiOptions {
     note_indent: 1.5,
 };
 
-const FRAMES: [FfiFrame; 5] = [
+const FRAMES: [FfiFrame; 7] = [
     FfiFrame::Page {
         mode: FfiWritingMode::VerticalRl,
         width: 150.0,
         height: 210.0,
+        columns: 1,
+        column_gap: 0.0,
     },
     FfiFrame::Page {
         mode: FfiWritingMode::HorizontalTb,
         width: 210.0,
         height: 150.0,
+        columns: 1,
+        column_gap: 0.0,
     },
     FfiFrame::Grid {
         mode: FfiWritingMode::VerticalRl,
         characters: 7,
         lines: 3,
+        columns: 1,
+        column_gap: 0.0,
     },
     FfiFrame::Grid {
         mode: FfiWritingMode::HorizontalTb,
         characters: 7,
         lines: 3,
+        columns: 1,
+        column_gap: 0.0,
+    },
+    FfiFrame::Page {
+        mode: FfiWritingMode::HorizontalTb,
+        width: 330.0,
+        height: 150.0,
+        columns: 2,
+        column_gap: 1.5,
+    },
+    FfiFrame::Grid {
+        mode: FfiWritingMode::VerticalRl,
+        characters: 5,
+        lines: 4,
+        columns: 3,
+        column_gap: 0.25,
     },
     FfiFrame::Continuous { line_length: 170.0 },
 ];
@@ -151,6 +173,7 @@ const FORMAT: FfiParagraphFormat = FfiParagraphFormat {
     rest_indent: 0.0,
     alignment: None,
     is_cut_in: false,
+    spans_columns: false,
     lines_before: 0,
     lines_after: 0,
 };
@@ -170,7 +193,12 @@ fn block(paragraph: FfiParagraph) -> FfiBlock {
 }
 
 fn image(id: u32, width: Option<f32>, height: Option<f32>) -> FfiBlock {
-    let image = FfiImage { id, width, height };
+    let image = FfiImage {
+        id,
+        width,
+        height,
+        spans_columns: id == 7,
+    };
     FfiBlock::Image { image }
 }
 
@@ -182,6 +210,7 @@ fn documents() -> (FfiDocument, Document) {
             id,
             width: Some(30.0),
             height: Some(15.0),
+            spans_columns: true,
         },
     };
     let standard = Some(FfiEmphasis::Standard);
@@ -212,6 +241,7 @@ fn documents() -> (FfiDocument, Document) {
                 rest_indent: 0.5,
                 alignment: Some(FfiAlignment::Center),
                 is_cut_in: true,
+                spans_columns: true,
                 lines_before: 1,
                 lines_after: 2,
             },
@@ -379,9 +409,10 @@ fn documents() -> (FfiDocument, Document) {
         .with_alignment(TextAlignment::Center)
         .with_lines_before(1)
         .with_lines_after(2)
-        .with_cut_in();
+        .with_cut_in()
+        .with_column_span();
     let size = |width, height| Some(Size { width, height });
-    let image = |key| Image::new(key, size(30.0, 15.0));
+    let image = |key| Image::new(key, size(30.0, 15.0)).with_column_span();
     let images = Decoration::new()
         .with_ruby("かわ")
         .with_image("川", image("1"))
@@ -395,7 +426,7 @@ fn documents() -> (FfiDocument, Document) {
             .decorated("灯", both)
             .text("。\r\n\n改行、\u{2028}行")
             .into(),
-        Image::new("7", size(40.0, 60.0)).into(),
+        Image::new("7", size(40.0, 60.0)).with_column_span().into(),
         Image::new("5", None).into(),
         Paragraph::new().into(),
         Block::PageBreak,
@@ -1073,11 +1104,29 @@ fn the_errors_of_the_layout_have_their_kinds() {
             mode,
             width: 0.0,
             height: 1.0,
+            columns: 1,
+            column_gap: 0.0,
         },
         FfiFrame::Grid {
             mode,
             characters: 0,
             lines: 1,
+            columns: 1,
+            column_gap: 0.0,
+        },
+        FfiFrame::Page {
+            mode,
+            width: 100.0,
+            height: 100.0,
+            columns: 0,
+            column_gap: 0.0,
+        },
+        FfiFrame::Grid {
+            mode,
+            characters: 1,
+            lines: 1,
+            columns: 2,
+            column_gap: -1.0,
         },
         FfiFrame::Continuous {
             line_length: f32::NAN,
@@ -1094,6 +1143,19 @@ fn the_errors_of_the_layout_have_their_kinds() {
     let error = FfiError::of_layout(koton::LayoutError::TooLarge, &Document::new());
     assert_eq!(error, FfiError::TooLarge);
     assert_eq!(error.to_string(), koton::LayoutError::TooLarge.to_string());
+}
+
+#[test]
+fn the_frames_have_their_columns() {
+    let mode = WritingMode::VerticalRl;
+    let expected = [
+        Frame::page(mode, 150.0, 210.0).with_columns(1, 0.0),
+        Frame::page(WritingMode::HorizontalTb, 330.0, 150.0).with_columns(2, 1.5),
+        Frame::grid(mode, 5, 4).with_columns(3, 0.25),
+        Frame::continuous(170.0),
+    ];
+    let actual = [0, 4, 5, 6].map(|index| Frame::from(FRAMES[index].clone()));
+    assert_eq!(actual, expected);
 }
 
 #[test]

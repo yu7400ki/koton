@@ -2,12 +2,13 @@ public abstract class me/yu7400ki/koton/Block {
 }
 
 public final class me/yu7400ki/koton/Block$Image : me/yu7400ki/koton/Block {
-	public fun <init> (Ljava/lang/String;Ljava/lang/Float;Ljava/lang/Float;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Float;Ljava/lang/Float;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/Float;Ljava/lang/Float;Ljava/lang/String;Z)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Float;Ljava/lang/Float;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getHeight ()Ljava/lang/Float;
 	public final fun getKey ()Ljava/lang/String;
+	public final fun getSpansColumns ()Z
 	public final fun getWidth ()Ljava/lang/Float;
 	public fun hashCode ()I
 }
@@ -53,8 +54,8 @@ public abstract class me/yu7400ki/koton/BlocksBuilder {
 	public final fun heading (ILme/yu7400ki/koton/ParagraphFormat;Lkotlin/jvm/functions/Function1;)I
 	public static synthetic fun heading$default (Lme/yu7400ki/koton/BlocksBuilder;ILjava/lang/String;Lme/yu7400ki/koton/ParagraphFormat;ILjava/lang/Object;)I
 	public static synthetic fun heading$default (Lme/yu7400ki/koton/BlocksBuilder;ILme/yu7400ki/koton/ParagraphFormat;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)I
-	public final fun image (Ljava/lang/String;Ljava/lang/Float;Ljava/lang/Float;Ljava/lang/String;)I
-	public static synthetic fun image$default (Lme/yu7400ki/koton/BlocksBuilder;Ljava/lang/String;Ljava/lang/Float;Ljava/lang/Float;Ljava/lang/String;ILjava/lang/Object;)I
+	public final fun image (Ljava/lang/String;Ljava/lang/Float;Ljava/lang/Float;Ljava/lang/String;Z)I
+	public static synthetic fun image$default (Lme/yu7400ki/koton/BlocksBuilder;Ljava/lang/String;Ljava/lang/Float;Ljava/lang/Float;Ljava/lang/String;ZILjava/lang/Object;)I
 	public final fun pageBreak ()I
 	public final fun paragraph (Ljava/lang/String;Lme/yu7400ki/koton/ParagraphFormat;)I
 	public final fun paragraph (Lme/yu7400ki/koton/ParagraphFormat;Lkotlin/jvm/functions/Function1;)I
@@ -254,6 +255,8 @@ public final class me/yu7400ki/koton/LayoutFrame {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getWritingMode ()Lme/yu7400ki/koton/WritingMode;
 	public fun hashCode ()I
+	public final fun withColumns (IF)Lme/yu7400ki/koton/LayoutFrame;
+	public static synthetic fun withColumns$default (Lme/yu7400ki/koton/LayoutFrame;IFILjava/lang/Object;)Lme/yu7400ki/koton/LayoutFrame;
 }
 
 public final class me/yu7400ki/koton/LayoutFrame$Companion {
@@ -374,8 +377,8 @@ public final class me/yu7400ki/koton/ParagraphBuilder {
 public final class me/yu7400ki/koton/ParagraphFormat {
 	public static final field Companion Lme/yu7400ki/koton/ParagraphFormat$Companion;
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;ZII)V
-	public synthetic fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;ZIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;ZZII)V
+	public synthetic fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;ZZIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlignment ()Lme/yu7400ki/koton/TextAlignment;
 	public final fun getEndIndent ()F
@@ -388,6 +391,7 @@ public final class me/yu7400ki/koton/ParagraphFormat {
 	public final fun getLinesBefore ()I
 	public final fun getRestIndent ()F
 	public final fun getScale ()F
+	public final fun getSpansColumns ()Z
 	public fun hashCode ()I
 	public final fun isCutIn ()Z
 }

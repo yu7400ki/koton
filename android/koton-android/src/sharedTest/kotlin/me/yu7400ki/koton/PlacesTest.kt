@@ -37,8 +37,11 @@ class PlacesTest {
     /** The same of a document with tables, and of single tables of it. */
     private val withTables by lazy { layoutsOf(table.getJSONObject("withTables")) }
 
+    /** The same of a document in pages with columns, with blocks across them, and of a note and a table of it. */
+    private val withColumns by lazy { layoutsOf(table.getJSONObject("withColumns")) }
+
     /** The layouts for which the answers to all questions are recorded. */
-    private val placed get() = recorded + noted + withWarichu + withPageNotes + withCutIns + withTables
+    private val placed get() = recorded + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns
 
     private val table get() = JSONObject(testTable("places.json"))
 
@@ -106,12 +109,15 @@ class PlacesTest {
             }
             val repeated = places.optJSONArray("repeated")?.numbers().orEmpty().map { it.toInt() }
             assertEquals(repeated, layout.lines.indices.filter { layout.lines[it].isRepeated })
+            places.optJSONArray("pageSize")?.let {
+                assertEquals(it.numbers(), listOf(layout.pageWidth, layout.pageHeight))
+            }
         }
     }
 
     @Test
     fun theTextFromEachPositionIsThatOfRust() {
-        for (table in listOf(table) + listOf("withNotes", "withWarichu", "withPageNotes", "withCutIns", "withTables").map(table::getJSONObject)) {
+        for (table in listOf(table) + listOf("withNotes", "withWarichu", "withPageNotes", "withCutIns", "withTables", "withColumns").map(table::getJSONObject)) {
             val document = documentOf(table)
             for (row in table.getJSONArray("texts").arrays()) {
                 val position = position(List(3) { row.getInt(it) })
@@ -140,7 +146,7 @@ class PlacesTest {
                 layout.images.map { listOf(it.image.key.toInt()) + it.position.numbers() + it.line + it.rect.numbers() }
             assertSameNumbers(places.rows("images"), images)
         }
-        for ((layout, places) in noted + withWarichu + withPageNotes + withCutIns + withTables) {
+        for ((layout, places) in noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns) {
             val marks =
                 layout.noteMarks.map {
                     val paragraph =
@@ -312,12 +318,12 @@ class PlacesTest {
 
             assertSameNumbers(places.rows("lines"), lines)
         }
-        for ((layout, places) in formatted + inFonts + withWarichu + withPageNotes + withCutIns + withTables) {
+        for ((layout, places) in formatted + inFonts + withWarichu + withPageNotes + withCutIns + withTables + withColumns) {
             val shapes = layout.drawing.shapes.map { listOf<Number>(it.line) + it.rect.numbers() }
 
             assertSameNumbers(places.rows("shapes"), shapes)
         }
-        for ((layout, places) in formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns + withTables) {
+        for ((layout, places) in formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns) {
             assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
     }
@@ -371,13 +377,77 @@ class PlacesTest {
         }
 
     @Test
+    fun theColumnsOfAPageAreBesideEachOther() {
+        val wholes = withColumns.filter { (_, places) -> places.getInt("note") < 0 && places.getJSONArray("block").length() == 0 }
+        assertEquals(4, wholes.size)
+        for ((layout, places) in wholes) {
+            val lines = layout.lines
+            val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
+            val startOf = { rect: RectF -> if (isVertical) rect.top else rect.left }
+            val endOf = { rect: RectF -> if (isVertical) rect.bottom else rect.right }
+            val (count, gap) = places.getJSONArray("frame").run { getInt(3) to checkNotNull(float(4)) * options.fontSize }
+            val length = places.getJSONArray("frame").getInt(1) * options.fontSize
+
+            val isAlone = { line: LayoutLine ->
+                val block = layout.document.blockAt(line.range.start)
+                block !is Block.Table && (block as? Block.Paragraph)?.format?.isCutIn != true
+            }
+            val neighbours = lines.zipWithNext().filter { (line, next) -> line.page == next.page && isAlone(line) && isAlone(next) }
+            // The first line of a column is before the last one of the column before it, across the lines.
+            assertTrue(neighbours.any { (line, next) -> layout.sidesOf(next.rect).first < layout.sidesOf(line.rect).first })
+            for (line in lines) {
+                val block = layout.document.blockAt(line.range.start)
+                val spans =
+                    when (block) {
+                        is Block.Paragraph -> block.format.spansColumns
+                        is Block.Image -> block.spansColumns
+                        is Block.Table -> block.spansColumns
+                        else -> false
+                    } && line.note == null
+                val columns = (0 until count).map { it * (length + gap) }
+                // The mark of punctuation can hang.
+                val end = length + options.fontSize / 2 + 0.01f
+                val isInOne = columns.any { startOf(line.rect) >= it - 0.01f && endOf(line.rect) <= it + end }
+                assertTrue("${line.range}", spans || isInOne)
+            }
+            assertTheCentersOfTheTextAreOnTheirLines(layout)
+            assertTrue(layout.linesBetween(Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY).isEmpty())
+        }
+        // The notes at the end of a column are before the body in the next one.
+        val order = wholes.first().first.lines.filter { it.page == 0 }.map { it.note }
+        assertTrue("$order", order.zipWithNext().any { (note, next) -> note != null && next == null })
+    }
+
+    @Test
+    fun aPageOfRepeatedLinesStartsAtTheNextLine() {
+        val document =
+            buildDocument {
+                table(headerColumns = 1) { row(*arrayOf(List(31) { "川" }.joinToString("\n")) + List(12) { "山川山川" }) }
+                paragraph("山")
+            }
+        for (mode in WritingMode.entries) {
+            val layout = font.layOut(document, options, LayoutFrame.grid(mode, 8, 8))
+            val pages = (0 until layout.pageCount).groupBy { page -> layout.linesOf(page).all { layout.lines[it].isRepeated } }
+
+            for (page in pages.getValue(true)) {
+                val next = (page until layout.pageCount).first { it in pages.getValue(false) }
+                assertEquals(layout.startOf(next), layout.startOf(page))
+                assertEquals(next, layout.pageOf(checkNotNull(layout.startOf(page))))
+            }
+            for (page in pages.getValue(false)) {
+                assertEquals(page, layout.pageOf(checkNotNull(layout.startOf(page))))
+            }
+        }
+    }
+
+    @Test
     fun aRangeOfLinesHasThoseOfTheBody() {
         val withParts = font.layOut(tableInParts(), options, LayoutFrame.grid(WritingMode.HorizontalTb, 8, 10))
         // The first columns of a table end, and the others start, on a page that starts with a repeated row.
         val pageWithParts =
             withParts.linesOf(1).map { withParts.lines[it] }.also { assertTrue(it.first().isRepeated) }.filter { !it.isRepeated }
         assertTrue(pageWithParts.first().range.start > pageWithParts.minOf { it.range.start })
-        val layouts = noted + withPageNotes + withCutIns + withTables + (withParts to JSONObject())
+        val layouts = noted + withPageNotes + withCutIns + withTables + withColumns + (withParts to JSONObject())
         for ((layout, places) in layouts) {
             val lines = layout.lines
             // A layout of a note or a block alone has its lines in place of those of the body.
@@ -454,7 +524,7 @@ class PlacesTest {
 
     @Test
     fun linesBetweenHaveAPartThere() {
-        for (layout in (recorded + formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns + withTables).map { it.first }.filter { it.frame.isContinuous }) {
+        for (layout in (recorded + formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns).map { it.first }.filter { it.frame.isContinuous }) {
             // The recorded image takes the place of a line without annotations.
             val topsOfText =
                 layout.lines.map {
@@ -534,7 +604,7 @@ class PlacesTest {
 
     @Test
     fun aBlockAloneHasOnlyItsPositions() {
-        for ((layout, places) in withTables.filter { it.second.getJSONArray("block").length() > 0 }) {
+        for ((layout, places) in (withTables + withColumns).filter { it.second.getJSONArray("block").length() > 0 }) {
             val document = layout.document
             val start = position(places.getJSONArray("block").numbers()).run { TextPosition(block, 0, note) }
             val end = document.resolve(TextPosition(start.block, Int.MAX_VALUE, start.note))
@@ -578,14 +648,14 @@ class PlacesTest {
             when {
                 block.has("runs") -> paragraphOf(block)
                 block.has("table") -> tableOf(block)
-                block.has("image") -> imageOf(block.getJSONArray("image")).run { image(key, width, height) }
+                block.has("image") -> imageOf(block.getJSONArray("image")).run { image(key, width, height, spansColumns = spansColumns) }
                 else -> pageBreak()
             }
         }
     }
 
     private fun imageOf(values: JSONArray) =
-        Block.Image(values.getString(0), checkNotNull(values.float(1)), checkNotNull(values.float(2)))
+        Block.Image(values.getString(0), values.float(1), values.float(2), spansColumns = values.getBoolean(3))
 
     private fun BlocksBuilder.tableOf(block: JSONObject) {
         val (headerRows, headerColumns) = List(2) { block.getJSONArray("table").getInt(it) }
@@ -595,6 +665,7 @@ class PlacesTest {
             alignments = List(alignments.length()) { TextAlignment.valueOf(alignments.getString(it)) },
             scale = checkNotNull(block.getJSONArray("table").float(3)),
             rules = TableRules.valueOf(block.getJSONArray("table").getString(4)),
+            spansColumns = block.getJSONArray("table").getBoolean(5),
         ) {
             for ((index, row) in block.getJSONArray("rows").arrays().withIndex()) {
                 val cells: RowBuilder.() -> Unit = { row.objects().forEach { cell(formatOf(it), charactersOf(it)) } }
@@ -616,6 +687,7 @@ class PlacesTest {
             restIndent = values.float(6) ?: 0f,
             alignment = values.name(7)?.let(TextAlignment::valueOf),
             isCutIn = values.getBoolean(11),
+            spansColumns = values.getBoolean(12),
             linesBefore = values.getInt(8),
             linesAfter = values.getInt(9),
         )
@@ -698,11 +770,13 @@ class PlacesTest {
 
     private fun frameOf(frame: JSONArray): LayoutFrame {
         val characters = frame.getInt(1)
-        return when (frame.getString(0)) {
+        val pages =
+            when (frame.getString(0)) {
             "vertical" -> LayoutFrame.grid(WritingMode.VerticalRl, characters, frame.getInt(2))
             "horizontal" -> LayoutFrame.grid(WritingMode.HorizontalTb, characters, frame.getInt(2))
             else -> LayoutFrame.continuous((characters + 0.5f) * options.fontSize)
         }
+        return if (frame.length() == 3) pages else pages.withColumns(frame.getInt(3), checkNotNull(frame.float(4)))
     }
 
     private fun assertSameNumbers(

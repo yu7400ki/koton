@@ -64,11 +64,15 @@ pub enum FfiFrame {
         mode: FfiWritingMode,
         width: f32,
         height: f32,
+        columns: u32,
+        column_gap: f32,
     },
     Grid {
         mode: FfiWritingMode,
         characters: u32,
         lines: u32,
+        columns: u32,
+        column_gap: f32,
     },
     Continuous {
         line_length: f32,
@@ -145,6 +149,7 @@ pub struct FfiParagraphFormat {
     pub rest_indent: f32,
     pub alignment: Option<FfiAlignment>,
     pub is_cut_in: bool,
+    pub spans_columns: bool,
     pub lines_before: u32,
     pub lines_after: u32,
 }
@@ -155,6 +160,7 @@ pub struct FfiImage {
     pub id: u32,
     pub width: Option<f32>,
     pub height: Option<f32>,
+    pub spans_columns: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -554,6 +560,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
             rest_indent,
             alignment,
             is_cut_in,
+            spans_columns,
             lines_before,
             lines_after,
         } = format;
@@ -570,6 +577,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
         format.line_span = line_span;
         format.alignment = alignment.map(TextAlignment::from);
         format.is_cut_in = is_cut_in;
+        format.spans_columns = spans_columns;
         format
     }
 }
@@ -608,12 +616,16 @@ impl From<FfiFrame> for Frame {
                 mode,
                 width,
                 height,
-            } => Self::page(mode.into(), width, height),
+                columns,
+                column_gap,
+            } => Self::page(mode.into(), width, height).with_columns(columns, column_gap),
             FfiFrame::Grid {
                 mode,
                 characters,
                 lines,
-            } => Self::grid(mode.into(), characters, lines),
+                columns,
+                column_gap,
+            } => Self::grid(mode.into(), characters, lines).with_columns(columns, column_gap),
             FfiFrame::Continuous { line_length } => Self::continuous(line_length),
         }
     }
@@ -682,10 +694,18 @@ impl From<FfiTableRules> for TableRules {
 
 /// The key of the image is its id.
 impl From<FfiImage> for Image {
-    fn from(FfiImage { id, width, height }: FfiImage) -> Self {
+    fn from(image: FfiImage) -> Self {
+        let FfiImage {
+            id,
+            width,
+            height,
+            spans_columns,
+        } = image;
         let size = width.zip(height);
         let size = size.map(|(width, height)| Size { width, height });
-        Self::new(&id.to_string(), size)
+        let mut image = Self::new(&id.to_string(), size);
+        image.spans_columns = spans_columns;
+        image
     }
 }
 

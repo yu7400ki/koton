@@ -401,13 +401,13 @@ class DocumentTest {
             buildDocument {
                 image("a", description = "絵")
                 image("b")
-                image("a", 1f, 1f)
+                image("a", 1f, 1f, spansColumns = true)
             }
         val expected =
             buildDocument {
                 image("a", 3f, 4f, "絵")
                 image("b")
-                image("a", 3f, 4f)
+                image("a", 3f, 4f, spansColumns = true)
             }
 
         val resized = document.withImageSize("a", 3f, 4f)
@@ -489,6 +489,7 @@ class DocumentTest {
                 buildDocument { image("a", description = "") },
                 buildDocument { image("a", description = "a") },
                 buildDocument { image("aa") },
+                buildDocument { image("a", spansColumns = true) },
                 buildDocument { note("一二") },
                 buildDocument { note {} },
                 buildDocument {
@@ -541,6 +542,7 @@ class DocumentTest {
                 ParagraphFormat(firstIndent = 2f),
                 ParagraphFormat(restIndent = 2f),
                 ParagraphFormat(isCutIn = true),
+                ParagraphFormat(spansColumns = true),
                 ParagraphFormat(linesBefore = 2),
                 ParagraphFormat(linesAfter = 2),
             ) + TextAlignment.entries.map { ParagraphFormat(alignment = it) }

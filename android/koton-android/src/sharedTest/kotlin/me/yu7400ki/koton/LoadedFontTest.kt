@@ -172,6 +172,31 @@ class LoadedFontTest {
         for (count in listOf(0, -1)) {
             val invalid = LayoutFrame.grid(WritingMode.VerticalRl, characters = count, lines = 1)
             assertFails(Reason.InvalidOption) { font.layOut(document, options, invalid) }
+            assertFails(Reason.InvalidOption) { font.layOut(document, options, frame.withColumns(count)) }
+        }
+    }
+
+    @Test
+    fun aContinuousFrameHasNoColumns() {
+        val frame = LayoutFrame.continuous(100f)
+        assertEquals(frame, frame.withColumns(2))
+        assertEquals(frame, frame.withColumns(-1, Float.NaN))
+        val pages = LayoutFrame.grid(WritingMode.VerticalRl, 4, 4)
+        assertEquals(pages.withColumns(2), pages.withColumns(2, 2f))
+        assertEquals(pages.withColumns(2).hashCode(), pages.withColumns(2, 2f).hashCode())
+        val frames = listOf(pages, pages.withColumns(2), pages.withColumns(3), pages.withColumns(2, 1f))
+        assertEquals(frames.size, frames.toSet().size)
+    }
+
+    @Test
+    fun theNarrowestColumnHoldsACharacter() {
+        val document = buildDocument { paragraph("山".repeat(20)) }
+        val pages = LayoutFrame.page(WritingMode.HorizontalTb, 100f, 100f)
+        val layouts = listOf(2, 40).map { loadTestFont().layOut(document, options, pages.withColumns(it, 0f)) }
+
+        assertEquals(listOf(2, 1), layouts.map { layout -> layout.lines.first().range.end.offset })
+        for (layout in layouts) {
+            assertEquals(100f to 100f, layout.pageWidth to layout.pageHeight)
         }
     }
 
@@ -192,6 +217,8 @@ class LoadedFontTest {
         assertNamed("lineHeight") { font.metrics(LayoutOptions(20f, lineHeight = 0f)) }
         assertNamed("noteScale") { font.layOut(document, LayoutOptions(20f, noteScale = 0f), frame) }
         assertNamed("noteIndent") { font.layOut(document, LayoutOptions(20f, noteIndent = -1f), frame) }
+        assertNamed("count") { font.layOut(document, options, frame.withColumns(0)) }
+        assertNamed("gap") { font.layOut(document, options, frame.withColumns(1, -1f)) }
         assertNamed("lineLength") { font.layOut(document, options, LayoutFrame.continuous(0f)) }
         assertNamed("latinScale") {
             LoadedFont.load(FontSet(latin, latin, latinScale = 0f)).layOut(document, options, frame)

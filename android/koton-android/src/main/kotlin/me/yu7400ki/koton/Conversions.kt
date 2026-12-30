@@ -63,7 +63,7 @@ private fun List<Block>.toFfi(note: Int?, images: MutableList<Block.Image>): Lis
 
 private fun Block.Image.toFfi(images: MutableList<Block.Image>): FfiImage {
     images += this
-    return FfiImage(images.lastIndex.toUInt(), width, height)
+    return FfiImage(images.lastIndex.toUInt(), width, height, spansColumns)
 }
 
 private fun Block.Table.toFfi(start: TextPosition, images: MutableList<Block.Image>): FfiTable {
@@ -112,6 +112,7 @@ private fun ParagraphFormat.toFfi(position: TextPosition): FfiParagraphFormat = 
     restIndent = restIndent,
     alignment = alignment?.toFfi(),
     isCutIn = isCutIn,
+    spansColumns = spansColumns,
     linesBefore = linesBefore.toCount("linesBefore", position),
     linesAfter = linesAfter.toCount("linesAfter", position)
 )
