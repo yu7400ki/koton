@@ -393,6 +393,15 @@ impl From<koton::FontError> for FfiError {
     }
 }
 
+/// Returns the message for the `value` of a parameter, which has its `name` in Kotlin there.
+fn invalid_value(name: &str, value: f32) -> String {
+    let mut words = name.split('_');
+    let first = words.next().unwrap_or_default();
+    let others = words.map(|word| word[..1].to_uppercase() + &word[1..]);
+    let name: String = std::iter::once(first.to_owned()).chain(others).collect();
+    format!("`{name}` cannot be {value}")
+}
+
 impl FfiError {
     /// Returns the error of a layout of `document`.
     pub(crate) fn of_layout(error: LayoutError, document: &Document) -> Self {
@@ -402,7 +411,7 @@ impl FfiError {
                 name,
                 value,
             } => Self::InvalidDocument {
-                detail: format!("`{name}` cannot be {value}"),
+                detail: invalid_value(name, value),
                 position: Utf16Cursor::new(document).position(position),
             },
             LayoutError::UnknownFontName { position, name } => Self::UnknownFontName {
@@ -410,6 +419,9 @@ impl FfiError {
                 position: Utf16Cursor::new(document).position(position),
             },
             LayoutError::TooLarge => Self::TooLarge,
+            LayoutError::InvalidOption { name, value } => Self::InvalidOption {
+                detail: invalid_value(name, value),
+            },
             _ => Self::InvalidOption {
                 detail: error.to_string(),
             },

@@ -176,6 +176,41 @@ class LoadedFontTest {
     }
 
     @Test
+    fun theMessageOfAnInvalidValueNamesTheParameter() {
+        fun assertNamed(
+            name: String,
+            reason: Reason = Reason.InvalidOption,
+            block: () -> Unit,
+        ) {
+            val message = checkNotNull(assertFails(reason, block).message)
+            assertTrue(message, message.startsWith("`$name` cannot be "))
+        }
+        val font = loadTestFont()
+        val latin = FontSource.of(testFont("latin.ttf"))
+
+        assertNamed("fontSize") { font.metrics(LayoutOptions(0f)) }
+        assertNamed("lineHeight") { font.metrics(LayoutOptions(20f, lineHeight = 0f)) }
+        assertNamed("noteScale") { font.layOut(document, LayoutOptions(20f, noteScale = 0f), frame) }
+        assertNamed("noteIndent") { font.layOut(document, LayoutOptions(20f, noteIndent = -1f), frame) }
+        assertNamed("lineLength") { font.layOut(document, options, LayoutFrame.continuous(0f)) }
+        assertNamed("latinScale") {
+            LoadedFont.load(FontSet(latin, latin, latinScale = 0f)).layOut(document, options, frame)
+        }
+        for ((name, format) in listOf(
+            "scale" to ParagraphFormat(scale = 0f),
+            "lineHeightRatio" to ParagraphFormat(lineHeightRatio = 0f),
+            "lineSpan" to ParagraphFormat(lineSpan = -1),
+            "endIndent" to ParagraphFormat(endIndent = -1f),
+            "firstIndent" to ParagraphFormat(firstIndent = -1f),
+            "restIndent" to ParagraphFormat(restIndent = -1f),
+            "linesBefore" to ParagraphFormat(linesBefore = -1),
+        )) {
+            val invalid = buildDocument { paragraph("山", format) }
+            assertNamed(name, Reason.InvalidDocument) { font.layOut(invalid, options, frame) }
+        }
+    }
+
+    @Test
     fun aValueOfTheDocumentThatIsNotValidHasItsPosition() {
         fun position(block: Int, offset: Int, append: BlocksBuilder.() -> Unit) {
             val document =

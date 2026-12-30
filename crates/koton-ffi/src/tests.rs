@@ -1009,7 +1009,7 @@ fn an_error_of_the_document_has_the_position_of_its_value() {
                 ..paragraph(Vec::new())
             },
             0,
-            "`first_indent` cannot be -1",
+            "`firstIndent` cannot be -1",
         ),
     ] {
         for note in [None, Some(1)] {
