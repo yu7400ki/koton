@@ -84,6 +84,44 @@ fn document_with_notes() -> Document {
     document
 }
 
+/// Returns a document with notes in two small lines within a line, which has a line with a part of a
+/// note, and notes with marks, rubies, images, and the ends of lines.
+fn document_with_warichu() -> Document {
+    let small = Decoration::new().with_warichu();
+    let ruby = small.clone().with_ruby("かわ");
+    let underline = small.clone().with_underline(Underline::Solid);
+    let with_image = small
+        .clone()
+        .with_image("川𠮷", image(0, 30.0, 20.0))
+        .with_emphasis(Emphasis::Sesame);
+    let script = small
+        .clone()
+        .with_script_position(ScriptPosition::Superscript);
+    let mut document = Document::from_iter([
+        Paragraph::from("山川")
+            .warichu("（か川𠮷山、川か\u{3099}山川𠮷川）")
+            .text("𠮷川。")
+            .into(),
+        Paragraph::from("山")
+            .decorated("山川", underline)
+            .note_mark("1", 0)
+            .warichu("山")
+            .note_mark("", 1)
+            .decorated("川𠮷", ruby)
+            .text("川")
+            .into(),
+        Paragraph::new()
+            .decorated("か川𠮷\r\n山𠮷", with_image)
+            .decorated("2", script)
+            .text("山")
+            .warichu("")
+            .text("川")
+            .into(),
+    ]);
+    document.push_note(Paragraph::from("川").warichu("山𠮷か"));
+    document
+}
+
 fn frame((kind, characters, lines): (&str, u32, u32)) -> Frame {
     match kind {
         "vertical" => Frame::grid(WritingMode::VerticalRl, characters, lines),
@@ -289,6 +327,7 @@ fn block_text(block: &Block) -> String {
                         underline,
                         orientation,
                         script_position,
+                        is_warichu,
                         ref images,
                         ..
                     } = run.decoration;
@@ -307,6 +346,7 @@ fn block_text(block: &Block) -> String {
                             .iter()
                             .map(|(text, image)| serde_json::json!([&**text, image_text(image)]))
                             .collect::<serde_json::Value>(),
+                        is_warichu,
                     ]);
                     values.to_string()
                 })
@@ -603,6 +643,25 @@ fn notes_text(font: &Font) -> String {
     )
 }
 
+/// Returns the document with notes in two small lines and its layouts as JSON.
+fn warichu_text(font: &Font) -> String {
+    let document = document_with_warichu();
+    let layouts = FRAMES.map(|(kind, characters, lines)| {
+        let frame = frame((kind, characters, lines));
+        let layout = Layout::new(&document, font, &OPTIONS.into(), frame).expect("a layout");
+        format!(
+            "{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n{},\n{}\n}}",
+            layout_text(&layout),
+            glyphs_text(&layout)
+        )
+    });
+    format!(
+        "{{\n{},\n\"layouts\": [\n{}\n]\n}}",
+        document_text(&document),
+        layouts.join(",\n")
+    )
+}
+
 /// Returns the document in several fonts, and which fonts these are, as JSON.
 fn fonts_text() -> String {
     let set = described_fonts();
@@ -681,13 +740,14 @@ fn the_places_are_the_recorded_ones() {
         format!("{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n{layout}\n}}")
     });
     let text = format!(
-        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {}\n}}\n",
+        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {},\n\"withWarichu\": {}\n}}\n",
         document_text(&document),
         layouts.join(",\n"),
         settings_text(&font),
         laid_out_text(&formatted_document(), &FontSet::from(&font)),
         fonts_text(),
-        notes_text(&font)
+        notes_text(&font),
+        warichu_text(&font)
     );
     if std::env::var_os("KOTON_RECORD").is_some() {
         std::fs::write(PATH, text).expect("the file is writable");

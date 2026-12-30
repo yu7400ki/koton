@@ -283,7 +283,10 @@ class PlacedNoteMark internal constructor(
     /** The place of the mark in the text. */
     val position: TextPosition,
     val line: Int,
-    /** The rectangle of the mark on the page. Across the line, it has the sides of [LayoutLine.rect]. */
+    /**
+     * The rectangle of the mark on the page. Across the line, it has the sides of [LayoutLine.rect], or those of one of
+     * the two lines of a note within the line.
+     */
     val rect: RectF
 )
 
@@ -310,6 +313,9 @@ class TextHit internal constructor(
 class LineRect internal constructor(
     val page: Int,
     val line: Int,
-    /** The rectangle on the page. Across the line, it has the sides of [LayoutLine.rect]. */
+    /**
+     * The rectangle on the page. Across the line, it has the sides of [LayoutLine.rect], or those of one of the two lines
+     * of a note within the line.
+     */
     val rect: RectF
 )

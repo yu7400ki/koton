@@ -25,6 +25,9 @@ class PlacesTest {
     /** The same of a document with notes, which are in each place and alone. */
     private val noted by lazy { layoutsOf(table.getJSONObject("withNotes")) }
 
+    /** The same of a document with notes in two small lines within a line. */
+    private val withWarichu by lazy { layoutsOf(table.getJSONObject("withWarichu")) }
+
     private val table get() = JSONObject(testTable("places.json"))
 
     /** The same of a document with several fonts, for which a set has a font in each place. */
@@ -78,7 +81,7 @@ class PlacesTest {
 
     @Test
     fun linesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in recorded + noted + withWarichu) {
             val lines = layout.lines.map { listOf<Number>(it.page) + it.range.numbers() + it.rect.numbers() }
             assertSameNumbers(places.rows("lines"), lines)
             for (line in layout.lines) {
@@ -89,7 +92,7 @@ class PlacesTest {
 
     @Test
     fun theTextFromEachPositionIsThatOfRust() {
-        for (table in listOf(table, table.getJSONObject("withNotes"))) {
+        for (table in listOf(table, table.getJSONObject("withNotes"), table.getJSONObject("withWarichu"))) {
             val document = documentOf(table)
             for (row in table.getJSONArray("texts").arrays()) {
                 val position = position(List(3) { row.getInt(it) })
@@ -101,7 +104,7 @@ class PlacesTest {
 
     @Test
     fun pagesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in recorded + noted + withWarichu) {
             val pages =
                 (0 until layout.pageCount).map {
                     val range = checkNotNull(layout.rangeOf(layout.linesOf(it)))
@@ -113,12 +116,12 @@ class PlacesTest {
 
     @Test
     fun imagesAndMarksAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in recorded + noted + withWarichu) {
             val images =
                 layout.images.map { listOf(it.image.key.toInt()) + it.position.numbers() + it.line + it.rect.numbers() }
             assertSameNumbers(places.rows("images"), images)
         }
-        for ((layout, places) in noted) {
+        for ((layout, places) in noted + withWarichu) {
             val marks =
                 layout.noteMarks.map {
                     val paragraph = layout.document.blockAt(it.position) as Block.Paragraph
@@ -143,7 +146,7 @@ class PlacesTest {
 
     @Test
     fun caretsAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in recorded + noted + withWarichu) {
             val rows = places.rows("carets")
             val actual =
                 rows.map { row ->
@@ -157,7 +160,7 @@ class PlacesTest {
 
     @Test
     fun hitsAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in recorded + noted + withWarichu) {
             val rows = places.rows("hits")
             val actual =
                 rows.map { (page, x, y) ->
@@ -172,7 +175,7 @@ class PlacesTest {
 
     @Test
     fun rectanglesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted) {
+        for ((layout, places) in recorded + noted + withWarichu) {
             val rows = places.rows("rects")
             val ranges = rows.map { position(it) to position(it.drop(3)) }
             for (areTurned in listOf(false, true)) {
@@ -182,6 +185,34 @@ class PlacesTest {
                         start.numbers() + end.numbers() + layout.rects(range).flatMap { it.numbers() }
                     }
                 assertSameNumbers(rows, actual)
+            }
+        }
+    }
+
+    @Test
+    fun theRowsOfANoteWithinTheLineAreInOneLine() {
+        for ((layout, _) in withWarichu) {
+            val document = layout.document
+            val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
+            val sides = { rect: RectF -> if (isVertical) -rect.right to -rect.left else rect.top to rect.bottom }
+            // The note of the first paragraph goes on in the second line.
+            val first = layout.rects(layout.lines[0].range)
+            val (whole, upper, lower) = listOf(first.first(), first[first.size - 2], first.last()).map { sides(it.rect) }
+
+            assertEquals(sides(layout.lines[0].rect), whole)
+            assertEquals(listOf(0), first.map { it.line }.distinct())
+            assertTrue("$whole $upper $lower", whole.first <= upper.first && upper.second <= lower.first)
+            assertTrue("$whole $upper $lower", lower.second <= whole.second)
+            for (rect in layout.rects(PositionRange(TextPosition.Start, document.end))) {
+                val line = layout.lines[rect.line]
+                val hit = checkNotNull(layout.hitTest(rect.page, rect.rect.centerX(), rect.rect.centerY()))
+                val caret = checkNotNull(layout.caret(hit.character.start))
+
+                assertEquals(line.page, rect.page)
+                assertEquals(rect.line to true, hit.line to hit.isInside)
+                assertEquals(rect.line, layout.lineOf(hit.character.start))
+                assertEquals(rect.line to sides(rect.rect), caret.line to sides(caret.rect))
+                assertTrue(hit.character.start >= line.range.start && hit.character.end <= line.range.end)
             }
         }
     }
@@ -223,7 +254,7 @@ class PlacesTest {
             assertSameNumbers(places.rows("shapes"), shapes)
             assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
-        for ((layout, places) in noted) {
+        for ((layout, places) in noted + withWarichu) {
             assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
     }
@@ -307,7 +338,7 @@ class PlacesTest {
 
     @Test
     fun linesBetweenHaveAPartThere() {
-        for (layout in (recorded + formatted + inFonts + noted).map { it.first }.filter { it.frame.isContinuous }) {
+        for (layout in (recorded + formatted + inFonts + noted + withWarichu).map { it.first }.filter { it.frame.isContinuous }) {
             // The recorded image takes the place of a line without annotations.
             val tops =
                 layout.lines.map {
@@ -316,7 +347,8 @@ class PlacesTest {
                     it.rect.top - if (isImage) 0f else layout.metrics.annotationBand * scale
                 }
             val underlines = layout.drawing.shapes.filter { !it.isAnnotation }.associate { it.line to it.rect.bottom }
-            val bottoms = layout.lines.mapIndexed { line, it -> underlines[line] ?: it.rect.bottom }
+            // The underline of the first row of a note within the line is among its characters.
+            val bottoms = layout.lines.mapIndexed { line, it -> maxOf(underlines[line] ?: 0f, it.rect.bottom) }
             val places = (tops + bottoms).flatMap { listOf(it - 0.25f, it, it + 0.25f) }.sorted()
 
             for (top in places) {
@@ -417,7 +449,7 @@ class PlacesTest {
     }
 
     private fun JSONArray.isPlain() =
-        float(2) == 1f && getJSONArray(8).length() == 0 && listOf(1, 3, 4, 5, 6, 7).all(::isNull)
+        float(2) == 1f && getJSONArray(8).length() == 0 && !getBoolean(9) && listOf(1, 3, 4, 5, 6, 7).all(::isNull)
 
     /** Appends [base] with the decorations of [run]. */
     private fun ParagraphBuilder.append(run: JSONArray, base: String) = decorated(
@@ -429,13 +461,14 @@ class PlacesTest {
         images = run.getJSONArray(8).arrays().associate { it.getString(0) to imageOf(it.getJSONArray(1)) },
     ) {
         val parts = run.optJSONArray(1)
-        val build: ParagraphBuilder.() -> Unit = {
+        val appendBase: ParagraphBuilder.() -> Unit = {
             if (parts == null) {
                 ruby(base, run.name(1).orEmpty())
             } else {
                 ruby(*parts.arrays().map { it.getString(0) to it.getString(1) }.toTypedArray())
             }
         }
+        val build: ParagraphBuilder.() -> Unit = { if (run.getBoolean(9)) warichu(appendBase) else appendBase() }
         when (run.name(7)?.let(ScriptPosition::valueOf)) {
             ScriptPosition.Superscript -> superscript(build)
             ScriptPosition.Subscript -> subscript(build)

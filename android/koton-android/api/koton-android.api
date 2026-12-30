@@ -345,6 +345,8 @@ public final class me/yu7400ki/koton/ParagraphBuilder {
 	public final fun superscript (Ljava/lang/String;)V
 	public final fun superscript (Lkotlin/jvm/functions/Function1;)V
 	public final fun text (Ljava/lang/String;)V
+	public final fun warichu (Ljava/lang/String;)V
+	public final fun warichu (Lkotlin/jvm/functions/Function1;)V
 }
 
 public final class me/yu7400ki/koton/ParagraphFormat {
@@ -486,6 +488,7 @@ public final class me/yu7400ki/koton/TextRun {
 	public final fun getStart ()I
 	public final fun getUnderline ()Lme/yu7400ki/koton/Underline;
 	public fun hashCode ()I
+	public final fun isWarichu ()Z
 }
 
 public final class me/yu7400ki/koton/Underline : java/lang/Enum {

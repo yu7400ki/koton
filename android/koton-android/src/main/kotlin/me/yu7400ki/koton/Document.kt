@@ -145,6 +145,8 @@ private class ContentDigest {
 
             is Float -> add('f', value.toBits())
 
+            is Boolean -> add('b', if (value) 1 else 0)
+
             is Enum<*> -> add(value.name)
 
             is String -> add(value)
@@ -329,6 +331,14 @@ class ParagraphBuilder internal constructor() {
 
     fun subscript(build: ParagraphBuilder.() -> Unit) =
         decorated(decoration.copy(scriptPosition = ScriptPosition.Subscript), build)
+
+    /**
+     * Appends [text] as a note in two small lines within the line. A pair of `（）`, `〔〕`, or `［］` around the whole
+     * [text] encloses both lines.
+     */
+    fun warichu(text: String) = warichu { text(text) }
+
+    fun warichu(build: ParagraphBuilder.() -> Unit) = decorated(decoration.copy(isWarichu = true), build)
 
     /**
      * Appends a mark that refers to the note at [note]. The mark is not a part of the text. With an empty [text], the
@@ -595,6 +605,12 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
 
     /** Whether the characters are a superscript or a subscript. The font size is then that of [scale] times 0.6. */
     val scriptPosition: ScriptPosition? get() = decoration.scriptPosition
+
+    /**
+     * Whether the characters are a note in two small lines within the line. The font size is then that of [scale] times
+     * 0.6.
+     */
+    val isWarichu: Boolean get() = decoration.isWarichu
     val ruby: Ruby? get() = decoration.ruby
     val emphasis: Emphasis? get() = decoration.emphasis
     val underline: Underline? get() = decoration.underline
@@ -608,7 +624,8 @@ class TextRun internal constructor(val start: Int, val end: Int, internal val de
     internal val isDecorated: Boolean get() = decoration != Decoration.None
 
     internal val values
-        get() = listOf(start, end, font, scale, scriptPosition, ruby, emphasis, underline, orientation, images)
+        get() =
+            listOf(start, end, font, scale, scriptPosition, isWarichu, ruby, emphasis, underline, orientation, images)
 
     /** Returns the places in [text], which is that of the paragraph, in which the layout puts [images]. */
     internal fun placesOfImages(text: String): List<IntRange> {
@@ -640,6 +657,7 @@ internal data class Decoration(
     val font: String? = null,
     val scale: Float = 1f,
     val scriptPosition: ScriptPosition? = null,
+    val isWarichu: Boolean = false,
     val ruby: Ruby? = null,
     val emphasis: Emphasis? = null,
     val underline: Underline? = null,

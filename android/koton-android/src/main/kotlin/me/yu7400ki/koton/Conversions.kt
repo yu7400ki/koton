@@ -104,6 +104,7 @@ private fun TextRun.toFfi(text: String, images: MutableList<Block.Image>): FfiRu
     font = font?.replaceLoneSurrogates(),
     scale = scale,
     scriptPosition = scriptPosition?.toFfi(),
+    isWarichu = isWarichu,
     ruby =
         ruby?.pairs.orEmpty().map { (base, ruby) ->
             FfiRubyPart(base.replaceLoneSurrogates(), ruby.replaceLoneSurrogates())

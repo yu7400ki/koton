@@ -154,6 +154,7 @@ pub struct FfiRun {
     pub font: Option<String>,
     pub scale: f32,
     pub script_position: Option<FfiScriptPosition>,
+    pub is_warichu: bool,
     /// Empty without a ruby. One part stands beside all characters of the run together.
     pub ruby: Vec<FfiRubyPart>,
     pub emphasis: Option<FfiEmphasis>,
@@ -658,6 +659,7 @@ impl From<&FfiRun> for Decoration {
             font,
             scale,
             script_position,
+            is_warichu,
             ruby,
             emphasis,
             underline,
@@ -668,6 +670,7 @@ impl From<&FfiRun> for Decoration {
         let mut decoration = Self::new().with_scale(*scale).with_ruby_parts(parts);
         decoration.font = font.as_deref().map(Arc::from);
         decoration.script_position = script_position.map(ScriptPosition::from);
+        decoration.is_warichu = *is_warichu;
         decoration.emphasis = emphasis.map(Emphasis::from);
         decoration.underline = underline.map(Underline::from);
         decoration.orientation = orientation.map(TextOrientation::from);

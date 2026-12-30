@@ -126,6 +126,7 @@ fn run(text: &str, ruby: Option<&str>, emphasis: Option<FfiEmphasis>) -> FfiRun 
         font: None,
         scale: 1.0,
         script_position: None,
+        is_warichu: false,
         ruby: ruby.map(|ruby| ruby_part("", ruby)).into_iter().collect(),
         emphasis,
         underline: None,
@@ -266,6 +267,25 @@ fn documents() -> (FfiDocument, Document) {
                 run("。", None, None),
             ])
         }),
+        block(FfiParagraph {
+            note_marks: vec![note_mark(4, "1", 0)],
+            ..paragraph(vec![
+                run("山", None, None),
+                FfiRun {
+                    is_warichu: true,
+                    ..run("（𠮷", None, None)
+                },
+                FfiRun {
+                    is_warichu: true,
+                    ..run("川", None, None)
+                },
+                FfiRun {
+                    is_warichu: true,
+                    ..run("野山𠮷の川）", Some("かわ"), None)
+                },
+                run("。", None, None),
+            ])
+        }),
     ];
     let notes = vec![
         vec![
@@ -355,6 +375,16 @@ fn documents() -> (FfiDocument, Document) {
             .superscript("12")
             .decorated("川川𠮷", images)
             .note_mark("123", 1)
+            .text("。")
+            .into(),
+        Paragraph::from("山")
+            .warichu("（𠮷")
+            .note_mark("1", 0)
+            .warichu("川")
+            .decorated(
+                "野山𠮷の川）",
+                Decoration::new().with_warichu().with_ruby("かわ"),
+            )
             .text("。")
             .into(),
     ]);
