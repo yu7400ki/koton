@@ -1,6 +1,7 @@
 import kotlinx.validation.KotlinApiBuildTask
 
 plugins {
+    id("koton.misuse-check")
     id("koton.native-library")
 }
 
