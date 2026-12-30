@@ -5,7 +5,7 @@ use koton::{
     Size, TextPosition, WritingMode,
 };
 
-use crate::fixtures::serif;
+use crate::fixtures::{minimal_fonts, serif};
 use crate::random::Random;
 use crate::support::*;
 
@@ -392,4 +392,32 @@ fn a_heading_that_stands_alone_does_not_fit_with_the_text() {
         }
     }
     assert!(together > 50 && apart > 50, "{together} and {apart}");
+}
+
+#[test]
+fn a_dash_after_a_run_in_heading_is_another_dash() {
+    let fonts = minimal_fonts();
+    let (_, font) = fonts
+        .iter()
+        .find(|(name, _)| *name == "no-dash-characters.ttf")
+        .expect("the font without dashes");
+    let title = Paragraph::from("山――").with_run_in_heading(1);
+    let document = Document::from_iter([title.text("――川").into()]);
+    for mode in MODES {
+        let frame = Frame::grid(mode, 12, 5);
+        let layout = Layout::new(&document, font, &options(), frame).expect("a layout");
+        let dashes: Vec<_> = layout
+            .shapes()
+            .map(|shape| along(shape.rect, mode))
+            .collect();
+        let [(first_start, first_end), (start, end)] = dashes[..] else {
+            panic!("{dashes:?} are not two dashes in {mode:?}");
+        };
+        let sides = [first_start, first_end, start, end].map(|side| side / EM);
+        let is_equal = |(a, b): (f32, f32)| is_near(a, b);
+        assert!(
+            sides.into_iter().zip([1.0, 3.0, 4.0, 6.0]).all(is_equal),
+            "{sides:?} in {mode:?}"
+        );
+    }
 }
