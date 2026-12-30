@@ -310,9 +310,10 @@ pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
     Ok(document)
 }
 
-const NOTE_PLACEMENTS: [NotePlacement; 3] = [
+const NOTE_PLACEMENTS: [NotePlacement; 4] = [
     NotePlacement::End,
     NotePlacement::AfterParagraph,
+    NotePlacement::PageEnd,
     NotePlacement::Hidden,
 ];
 
