@@ -223,15 +223,16 @@ impl ClusteredParagraph {
     }
 
     /// Returns the ways to fit a line of the clusters from `start` to `end` into `measure`. The one
-    /// with a hanging mark is the last. Without a `justification`, a line keeps its natural spaces.
+    /// with a hanging mark is the last. Lines that are not justified keep their natural spaces.
     pub(super) fn fitted_lines(
         &self,
         start: usize,
         end: usize,
         measure: Measure,
-        justification: Option<Justification>,
+        alignment: Alignment,
     ) -> impl Iterator<Item = FittedLine> + use<> {
-        let line = self.compose(start, end, measure);
+        let justification = alignment.justification();
+        let line = self.compose(start, end, measure, alignment);
         let lines = if measure.holds(line.length) {
             let growth = if justification.is_none() || end == self.clusters.len() {
                 0.0
@@ -265,17 +266,31 @@ impl ClusteredParagraph {
 
     /// Returns the line of the clusters from `start` to `end`, which can be too long, with its
     /// natural spaces.
-    pub(super) fn unadjusted_line(&self, start: usize, end: usize, measure: Measure) -> FittedLine {
-        let line = self.compose(start, end, measure);
+    pub(super) fn unadjusted_line(
+        &self,
+        start: usize,
+        end: usize,
+        measure: Measure,
+        alignment: Alignment,
+    ) -> FittedLine {
+        let line = self.compose(start, end, measure, alignment);
         line.changed(Method::Natural, 0.0, measure)
     }
 
-    /// Composes the line of the clusters from `start` to `end`.
-    fn compose(&self, start: usize, end: usize, measure: Measure) -> ComposedLine {
-        let text_end = if end == self.clusters.len() {
-            TextEnd::Paragraph
-        } else {
-            TextEnd::Line
+    /// Composes the line of the clusters from `start` to `end`. The end of a paragraph has the room that
+    /// the last line leaves only when the lines start at the same place.
+    fn compose(
+        &self,
+        start: usize,
+        end: usize,
+        measure: Measure,
+        alignment: Alignment,
+    ) -> ComposedLine {
+        let text_end = match alignment {
+            Alignment::Justify(_) | Alignment::Start if end == self.clusters.len() => {
+                TextEnd::Paragraph
+            }
+            _ => TextEnd::Line,
         };
         self.compose_between(start, end, TextStart::Line, text_end, measure)
     }
@@ -299,7 +314,7 @@ impl ClusteredParagraph {
         let line = if measure.holds(centered.length_with_ruby()) {
             centered
         } else {
-            self.compose_between(start, end, TextStart::Line, TextEnd::Line, measure)
+            self.compose(start, end, measure, alignment)
         };
         line.changed(Method::Natural, 0.0, measure)
     }

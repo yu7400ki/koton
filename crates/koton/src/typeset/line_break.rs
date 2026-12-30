@@ -11,7 +11,7 @@ use super::character_class::{
 };
 use super::cluster::{Cluster, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
-use super::line_format::LineFormat;
+use super::line_format::{Alignment, LineFormat};
 use super::style::TextStyle;
 use crate::document::{NoteMark, Paragraph};
 use crate::drawing::Role;
@@ -480,14 +480,14 @@ fn candidates(
     start: usize,
     farthest: usize,
     measure: Measure,
-    justification: Option<Justification>,
+    alignment: Alignment,
 ) -> Vec<FittedLine> {
     let mut candidates = Vec::new();
     for end in (start + 1..=farthest).rev() {
         if ranks[end] != rank {
             continue;
         }
-        candidates.extend(paragraph.fitted_lines(start, end, measure, justification));
+        candidates.extend(paragraph.fitted_lines(start, end, measure, alignment));
         let last = candidates.last();
         if last.is_some_and(|line| line.method() == Method::Natural) {
             break;
@@ -593,7 +593,7 @@ pub(super) fn break_paragraph(
                 start,
                 farthest,
                 measure,
-                justification,
+                format.alignment,
             );
             choose_line(lines, justification)
         })
@@ -601,7 +601,7 @@ pub(super) fn break_paragraph(
             let end = (start + 1..ranks.len())
                 .find(|&end| ranks[end] != BreakRank::Never)
                 .unwrap_or(clustered.clusters.len());
-            clustered.unadjusted_line(start, end, measure)
+            clustered.unadjusted_line(start, end, measure, format.alignment)
         });
         let line = clustered.with_aligned_ruby(line, format.alignment, measure);
         start = line.end();
@@ -819,7 +819,8 @@ mod tests {
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
         let paragraph = cluster_paragraph(style, &Paragraph::from("あいう"));
         let measure = Measure::of_characters(3, TEST_FONT_SIZE);
-        let lines = [3, 2, 1].map(|end| paragraph.unadjusted_line(0, end, measure));
+        let lines =
+            [3, 2, 1].map(|end| paragraph.unadjusted_line(0, end, measure, Alignment::Start));
         let line = choose_line(lines.into(), Some(Justification::default()));
         assert_eq!(line.map(|line| line.end()), Some(3));
     }

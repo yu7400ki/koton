@@ -151,6 +151,35 @@ fn a_word_ends_with_its_paragraph_or_its_line() {
 }
 
 #[test]
+fn a_word_at_the_end_of_an_aligned_paragraph_fits_its_line() {
+    let readings = ["か", "かな", "かなよ", "かなよみが"];
+    for alignment in [TextAlignment::Center, TextAlignment::End] {
+        let format = ParagraphFormat::new().with_alignment(alignment);
+        for index in 0..4 * 4 * 4 * 4 {
+            let reading = |place: u32| readings[index / 4_usize.pow(place) % 4];
+            let word = Decoration::new().with_ruby_parts([
+                ("川川", reading(0)),
+                ("川", reading(1)),
+                ("川", reading(2)),
+                ("川", reading(3)),
+            ]);
+            let paragraph = Paragraph::from("山山山山山").decorated("川川川川川", word);
+            let layout = lay_out(
+                [paragraph.with_format(format.clone())],
+                Frame::grid(WritingMode::HorizontalTb, 6, 9),
+            );
+            for line in layout.lines() {
+                let rect = line.rect();
+                assert!(
+                    rect.left > -0.01 && rect.right < 6.01 * EM,
+                    "{rect:?} of {index} with {alignment:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_line_ends_between_two_parts() {
     for (text, parts, following) in [
         ("山川山", SHORT_AND_LONG, "山"),
