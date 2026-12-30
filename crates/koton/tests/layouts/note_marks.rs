@@ -1,11 +1,11 @@
 //! The marks that refer to notes. Lengths are in ems. A `1` is 0.55 of its font size wide.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, GlyphOrientation, GlyphRun, Layout, Paragraph,
-    Point, PositionRange, Role, TextPosition, Underline, WritingMode,
+    Block, Decoration, Document, Emphasis, FontSet, Frame, GlyphOrientation, GlyphRun, Layout,
+    Paragraph, Point, PositionRange, Role, TextPosition, Underline, WritingMode,
 };
 
-use crate::fixtures::serif;
+use crate::fixtures::{minimal_font, serif};
 use crate::random::Random;
 use crate::support::*;
 
@@ -86,6 +86,93 @@ fn a_mark_is_a_small_character_beside_the_annotations() {
         let rights = [&body[0], &mark[0]]
             .map(|run| run.glyphs().next().expect("a glyph").origin().x + run.size());
         assert!(is_near(rights[0], rights[1]), "{rights:?}");
+    }
+}
+
+#[test]
+fn the_glyphs_of_a_mark_have_its_characters() {
+    for mode in MODES {
+        for dash in ["—", "――", "─"] {
+            let paragraph = Paragraph::from("山")
+                .note_mark("注", 0)
+                .text("川\n川")
+                .note_mark(dash, 0);
+            let layout = lines_of(&paragraph, mode, 9);
+            let runs = runs_of(&layout, Role::NoteMark);
+            let glyphs = runs.iter().flat_map(|run| run.glyphs());
+            let texts: Vec<_> = glyphs.filter_map(|glyph| glyph.text()).collect();
+            assert_eq!(texts.concat(), format!("注{dash}"), "{mode:?}");
+        }
+    }
+}
+
+#[test]
+fn a_mark_after_text_without_characters_has_the_size_of_those_after_it() {
+    for mode in MODES {
+        let sizes = [Paragraph::new(), Paragraph::new().decorated("", scale(2.0))].map(|start| {
+            let paragraph = start.note_mark("1", 0).text("山");
+            let layout = lines_of(&paragraph, mode, 9);
+            runs_of(&layout, Role::NoteMark)[0].size()
+        });
+        assert_eq!(sizes[0], sizes[1]);
+    }
+}
+
+#[test]
+fn a_mark_within_a_line_end_is_before_it() {
+    let within = Paragraph::from("山\r").note_mark("1", 0).text("\n川");
+    let before = Paragraph::from("山").note_mark("1", 0).text("\r\n川");
+    for mode in MODES {
+        let layouts = [&within, &before].map(|paragraph| lines_of(paragraph, mode, 9));
+        assert_eq!(marks_of(&layouts[0]), marks_of(&layouts[1]));
+        for offset in [0, 3, 4, 5, 8] {
+            let carets = layouts.each_ref().map(|layout| {
+                let caret = layout.caret(TextPosition::new(0, offset));
+                format!("{caret:?}")
+            });
+            assert_eq!(carets[0], carets[1], "{offset}");
+        }
+    }
+}
+
+#[test]
+fn a_character_of_a_mark_without_a_glyph_is_missing_at_the_mark() {
+    let paragraph = Paragraph::from("山")
+        .note_mark("1\u{FDD0}", 0)
+        .text("\n川川")
+        .note_mark("\u{FDD0}", 0);
+    let layout = lines_of(&paragraph, WritingMode::HorizontalTb, 9);
+    let missing = layout.missing_characters().iter();
+    let missing: Vec<_> = missing.map(|m| (m.character, m.position)).collect();
+    let at = |offset| ('\u{FDD0}', TextPosition::new(0, offset));
+    assert_eq!(missing, [at(3), at(10)]);
+}
+
+#[test]
+fn the_space_after_a_mark_does_not_depend_on_its_characters() {
+    // The punctuation of the marks is half as wide as that of the body.
+    let fonts = FontSet::new(minimal_font("narrow-punctuation.ttf")).with_named("wide", serif());
+    let wide = Decoration::new().with_font("wide");
+    for mode in MODES {
+        for next in ["「", "・", "山"] {
+            let space_after = |mark: &str| {
+                let paragraph = Paragraph::from("山")
+                    .note_mark(mark, 0)
+                    .decorated(next, wide.clone());
+                let document = Document::from_iter([paragraph.into()]);
+                let layout = Layout::new(&document, &fonts, &options(), Frame::grid(mode, 20, 9));
+                let layout = layout.expect("a layout");
+                sides_of(&layout, 3).0 - marks_of(&layout)[0].2
+            };
+            let expected = space_after("山");
+            for mark in ["」", "。", "・", "「"] {
+                let space = space_after(mark);
+                assert!(
+                    is_near(space, expected),
+                    "{space} from {mark} to {next} is not {expected} in {mode:?}"
+                );
+            }
+        }
     }
 }
 
