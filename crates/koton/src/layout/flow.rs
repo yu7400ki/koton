@@ -31,7 +31,8 @@ pub(super) fn place_parts<'d>(
             Part::Body(_)
             | Part::BodyWithPageNotes(..)
             | Part::BodyBeforeNotes(_)
-            | Part::Note(_) => {
+            | Part::Note(_)
+            | Part::Block { .. } => {
                 let page_notes = match part {
                     Part::BodyWithPageNotes(_, notes) => notes.as_slice(),
                     _ => &[],
@@ -43,7 +44,7 @@ pub(super) fn place_parts<'d>(
                     keeps_space_after: !matches!(part, Part::BodyBeforeNotes(_)),
                 };
                 run.place(document, page_notes, composer, builder, count_limit)?;
-                if run.note.is_some() {
+                if matches!(part, Part::Note(_) | Part::Block { .. }) {
                     builder.end_text();
                 }
             }
@@ -64,6 +65,11 @@ fn blocks_of<'d>(document: &'d Document, part: &Part) -> Vec<IndexedBlock<'d>> {
             range.clone().zip(&blocks[range.clone()]).collect()
         }
         Part::Note(_) => without_page_breaks(blocks),
+        Part::Block { block, .. } => blocks
+            .get(*block)
+            .map(|of_part| (*block, of_part))
+            .into_iter()
+            .collect(),
         Part::EmptyLines(_) | Part::EndOfBody => Vec::new(),
     }
 }

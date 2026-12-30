@@ -17,7 +17,7 @@ use crate::drawing::{Role, Shape, ShapeKind};
 use crate::font::Font;
 use crate::geometry::Rect;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics, WritingMode};
-use crate::position::TextPosition;
+use crate::position::{PositionRange, TextPosition};
 use crate::typeset::{LineReach, LineRow};
 
 /// The greatest number of bytes, lines, or glyphs of a layout.
@@ -519,7 +519,7 @@ impl<'a> LayoutBuilder<'a> {
     pub(super) fn finish(
         mut self,
         document: &Document,
-        note_alone: Option<usize>,
+        alone: Option<PositionRange>,
         fonts: Vec<Font>,
         options: &LayoutOptions,
     ) -> LayoutInner {
@@ -527,11 +527,11 @@ impl<'a> LayoutBuilder<'a> {
         let content = self.places.extent();
         self.keep_underlines_on_pages(self.frame.extent_across(&self.metrics, content));
         let reading_order = ReadingOrder::new(&self.lines);
-        let ranks_of_pages =
-            reading_order.ranks_of_pages(&self.lines, &self.page_starts, note_alone);
+        let note = alone.and_then(|alone| alone.start().note);
+        let ranks_of_pages = reading_order.ranks_of_pages(&self.lines, &self.page_starts, note);
         LayoutInner {
             document: document.clone(),
-            note_alone,
+            alone,
             options: options.clone(),
             frame: self.frame,
             metrics: self.metrics,

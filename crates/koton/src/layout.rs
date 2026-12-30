@@ -39,8 +39,8 @@ pub struct Layout(Arc<LayoutInner>);
 
 struct LayoutInner {
     document: Document,
-    /// The note that is laid out alone, if it is one.
-    note_alone: Option<usize>,
+    /// The text of the note or the block that is laid out alone, if it is one.
+    alone: Option<PositionRange>,
     options: LayoutOptions,
     frame: Frame,
     metrics: Metrics,
@@ -50,8 +50,8 @@ struct LayoutInner {
     reading_order: ReadingOrder,
     /// The first line of each page, and the number of lines at the end.
     page_starts: Vec<usize>,
-    /// The ranks in the reading order of the lines of the body on each page, or of those of the note that
-    /// is laid out alone.
+    /// The ranks in the reading order of the lines of the body on each page, or of those of the note or
+    /// the block that is laid out alone.
     ranks_of_pages: Vec<Range<usize>>,
     strands: Strands,
     characters: Vec<PlacedCharacter>,
@@ -270,6 +270,29 @@ impl Layout {
         )
     }
 
+    /// Lays the block that `position` is in out alone in `frame`. A position without a block gives a
+    /// layout without lines.
+    ///
+    /// Returns the errors of [`Layout::new`].
+    pub fn of_block(
+        document: &Document,
+        position: TextPosition,
+        fonts: impl Into<FontSet>,
+        options: &LayoutOptions,
+        frame: Frame,
+    ) -> Result<Self, LayoutError> {
+        let TextPosition { note, block, .. } = document.resolve(position);
+        Self::of_parts(
+            document,
+            &[Part::Block { note, block }],
+            NoteStyle::ALONE,
+            &fonts.into(),
+            options,
+            frame,
+            COUNT_LIMIT,
+        )
+    }
+
     /// Lays `document` out unless it has more than `count_limit` bytes, lines, or glyphs.
     fn with_count_limit(
         document: &Document,
@@ -330,13 +353,12 @@ impl Layout {
         let note_size = has_page_notes.then_some(note_style.scale * metrics.font_size);
         let mut builder = LayoutBuilder::new(frame, metrics, room, note_size);
         place_parts(document, parts, &composer, &mut builder, count_limit)?;
-        let note_alone = match parts {
-            // Among the parts of a document are those of the body.
-            [Part::Note(note)] => Some(*note),
+        let alone = match parts {
+            [part] => part.range_alone(document),
             _ => None,
         };
         let fonts = layout_fonts.into_fonts();
-        let inner = builder.finish(document, note_alone, fonts, options);
+        let inner = builder.finish(document, alone, fonts, options);
         Ok(Self(Arc::new(inner)))
     }
 
@@ -497,6 +519,7 @@ impl Layout {
         let start = line.map(|line| self.0.lines[line].start);
         start
             .filter(|start| start.note == note)
+            .or(self.0.alone.map(|alone| alone.end()))
             .unwrap_or_else(|| self.document().end_of(note))
     }
 
@@ -542,12 +565,13 @@ impl<'a> Page<'a> {
     }
 
     /// Returns the smallest range with the lines of the body on the page that are not repeated. The range is
-    /// empty on a page with nothing but notes. In a layout of a note alone, the lines are those of the
-    /// note.
+    /// empty on a page with nothing but notes. In a layout of a note or a block alone, the lines are those
+    /// of the note or the block.
     pub fn range(&self) -> PositionRange {
         let inner = &self.layout.0;
         let ranks = &inner.ranks_of_pages[self.index];
-        let start_of = |rank| self.layout.start_of_rank(rank, inner.note_alone);
+        let note = inner.alone.and_then(|alone| alone.start().note);
+        let start_of = |rank| self.layout.start_of_rank(rank, note);
         PositionRange::new(start_of(ranks.start), start_of(ranks.end))
     }
 
@@ -610,7 +634,7 @@ impl<'a> Line<'a> {
     }
 
     /// Returns the text from the start of the line to that of the next one of the body or of the note,
-    /// or to the end of it.
+    /// or to the end of it. In a layout of a block alone, the last line ends with the block.
     pub fn range(&self) -> PositionRange {
         let PlacedLine {
             start, repeated_to, ..

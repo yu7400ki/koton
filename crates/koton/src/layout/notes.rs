@@ -5,6 +5,7 @@ use std::ops::Range;
 use super::composer::figures;
 use crate::document::{Block, Document, NoteMark};
 use crate::options::NotePlacement;
+use crate::position::{PositionRange, TextPosition};
 
 /// The number of empty lines between the body and the notes after it.
 const LINES_BEFORE_NOTES: u32 = 1;
@@ -22,6 +23,8 @@ pub(super) enum Part {
     BodyBeforeNotes(Range<usize>),
     /// All blocks of the note with this index.
     Note(usize),
+    /// The block of the body or of `note` with this index.
+    Block { note: Option<usize>, block: usize },
     /// Empty lines of the body.
     EmptyLines(u32),
     /// The end of the body. What follows does not change the places before it.
@@ -49,12 +52,36 @@ impl Part {
     pub(super) fn note(&self) -> Option<usize> {
         match self {
             Self::Note(note) => Some(*note),
+            Self::Block { note, .. } => *note,
             Self::Body(_)
             | Self::BodyWithPageNotes(..)
             | Self::BodyBeforeNotes(_)
             | Self::EmptyLines(_)
             | Self::EndOfBody => None,
         }
+    }
+
+    /// Returns the text of a part that is laid out alone, or `None` for the parts of the body.
+    pub(super) fn range_alone(&self, document: &Document) -> Option<PositionRange> {
+        let (note, block) = match self {
+            Self::Note(note) => (Some(*note), None),
+            Self::Block { note, block } => (*note, Some(*block)),
+            Self::Body(_)
+            | Self::BodyWithPageNotes(..)
+            | Self::BodyBeforeNotes(_)
+            | Self::EmptyLines(_)
+            | Self::EndOfBody => return None,
+        };
+        let start = TextPosition {
+            note,
+            block: block.unwrap_or(0),
+            offset: 0,
+        };
+        let end = match block {
+            Some(_) => document.resolve(start.with_offset(usize::MAX)),
+            None => document.end_of(note),
+        };
+        Some(PositionRange::new(start, end))
     }
 }
 
