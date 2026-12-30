@@ -7,6 +7,7 @@ mod annotation;
 mod character_class;
 mod cluster;
 mod dash;
+mod fonts;
 mod line;
 mod line_break;
 mod line_format;
@@ -28,6 +29,7 @@ pub(crate) mod test_support;
 mod word;
 
 pub(crate) use annotation::LineGlyph;
+pub(crate) use fonts::LayoutFonts;
 pub(crate) use line::{Justification, Measure, whole_ems};
 pub(crate) use line_break::{ComposedParagraph, LineReach, line_segmenter};
 pub(crate) use line_format::{Alignment, LineFormat};

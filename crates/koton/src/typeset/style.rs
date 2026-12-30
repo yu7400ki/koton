@@ -1,5 +1,6 @@
 //! What the characters of a paragraph are set with.
 
+use super::fonts::TextFonts;
 use crate::font::Font;
 use crate::options::WritingMode;
 
@@ -30,7 +31,10 @@ impl FontSizes {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TextStyle<'a> {
+    /// The font of the body of the document, on which the lines and the marks beside them depend.
     pub(crate) font: &'a Font,
+    /// The fonts of the characters.
+    pub(crate) fonts: TextFonts<'a>,
     pub(crate) sizes: FontSizes,
     pub(crate) font_size: f32,
     pub(crate) mode: WritingMode,
@@ -42,6 +46,14 @@ impl TextStyle<'_> {
     /// Returns the style with characters of `font_size`.
     pub(super) fn with_size(self, font_size: f32) -> Self {
         Self { font_size, ..self }
+    }
+
+    /// Returns the style with the fonts that `name` stands for.
+    pub(super) fn with_font_name(self, name: Option<&str>) -> Self {
+        Self {
+            fonts: self.fonts.with_name(name),
+            ..self
+        }
     }
 
     /// Returns the style of the ruby and the emphasis marks of this text.

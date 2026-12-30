@@ -5,9 +5,9 @@
 use std::sync::LazyLock;
 
 use koton::{
-    Block, Caption, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, LayoutOptions,
-    LineAdjustment, Painter, Paragraph, ParagraphFormat, PlacedImage, Point, PositionRange, Shape,
-    Size, TextAlignment, TextOrientation, TextPosition, Underline,
+    Block, Caption, Decoration, Document, Emphasis, Font, FontSet, GlyphRun, Image, Layout,
+    LayoutOptions, LineAdjustment, Painter, Paragraph, ParagraphFormat, PlacedImage, Point,
+    PositionRange, Shape, Size, TextAlignment, TextOrientation, TextPosition, Underline,
 };
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 
@@ -28,6 +28,32 @@ pub static FONTS: LazyLock<Vec<Font>> = LazyLock::new(|| {
     let font = |path| Font::from_data(std::fs::read(path).expect("a font"), 0).expect("a font");
     files.into_iter().map(font).collect()
 });
+
+/// The names of the fonts that [`fonts`] returns and [`document`] uses.
+const FONT_NAMES: [&str; 2] = ["first", "second"];
+
+fn unnamed_fonts(u: &mut Unstructured<'_>) -> Result<FontSet> {
+    let mut fonts = FontSet::from(u.choose(&FONTS)?);
+    if u.arbitrary()? {
+        fonts = fonts.with_latin(u.choose(&FONTS)?.clone());
+    }
+    if u.arbitrary()? {
+        fonts = fonts.with_latin_scale(scale(u)?);
+    }
+    for _ in 0..u.int_in_range(0..=2)? {
+        fonts = fonts.with_fallback(u.choose(&FONTS)?.clone());
+    }
+    Ok(fonts)
+}
+
+/// Returns fonts of the tests for the text without a name and for each name.
+pub fn fonts(u: &mut Unstructured<'_>) -> Result<FontSet> {
+    let mut fonts = unnamed_fonts(u)?;
+    for name in FONT_NAMES {
+        fonts = fonts.with_named(name, unnamed_fonts(u)?);
+    }
+    Ok(fonts)
+}
 
 /// Characters that the layout treats in different ways.
 const CHARACTERS: &[char] = &[
@@ -154,6 +180,9 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
         format.scale = scale(u)?;
     }
     if u.arbitrary()? {
+        format = format.with_font(u.choose(&FONT_NAMES)?);
+    }
+    if u.arbitrary()? {
         format.line_height_ratio = Some(scale(u)?);
     }
     if u.arbitrary()? {
@@ -207,6 +236,9 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
         if u.arbitrary()? {
             decoration.scale = scale(u)?;
         }
+        if u.arbitrary()? {
+            decoration = decoration.with_font(u.choose(&FONT_NAMES)?);
+        }
         decoration.orientation = *u.choose(&[
             None,
             Some(TextOrientation::Upright),
@@ -229,7 +261,7 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
     Ok(paragraph)
 }
 
-/// Returns any document. The lengths of its images are any numbers.
+/// Returns any document with the names of [`fonts`]. The lengths of its images are any numbers.
 pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
     let mut document = Document::new();
     for _ in 0..u.int_in_range(0..=6)? {

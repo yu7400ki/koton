@@ -167,7 +167,7 @@ fn sample_document_satisfies_layout_invariants() {
 fn narrow_page_lays_out_all_characters_without_failing() {
     let document = Document::from_iter([Paragraph::from("あいう").into()]);
     let frame = Frame::page(WritingMode::HorizontalTb, 10.0, PAGE_HEIGHT);
-    let layout = Layout::new(&document, &serif(), &options(), frame).expect("a layout");
+    let layout = Layout::new(&document, serif(), &options(), frame).expect("a layout");
     let first = layout.page(0).expect("a page");
     let start = first.range().start();
     assert_eq!((start.block, start.offset), (0, 0));

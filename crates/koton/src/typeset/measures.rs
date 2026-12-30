@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use harfrust::Direction;
+use harfrust::{Direction, ShaperFont};
 use icu_properties::CodePointMapData;
 use icu_properties::props::VerticalOrientation;
 use read_fonts::TableProvider;
@@ -12,6 +12,7 @@ use read_fonts::types::{GlyphId, Tag};
 use super::character_class::{is_comma_or_full_stop, is_small_kana};
 use super::dash::{DashForm, DashMeasures};
 use super::outline::Bounds;
+use super::script::ShapingScript;
 use super::shape::{Shaping, ShapingFont, shape_group, shape_run};
 use crate::document::Emphasis;
 use crate::font::{Font, Substitution};
@@ -33,9 +34,11 @@ pub(crate) struct Measures {
     /// The marks of [`EMPHASIS_KINDS`].
     emphasis_marks: [EmphasisMark; EMPHASIS_KINDS.len()],
     pub(super) dash: DashMeasures,
-    /// The size of the groups of characters that are wider than one em, as a part of the font
-    /// size.
-    group_scale: f32,
+    /// The widths of the widest groups of characters that stand in one em of a vertical line, with
+    /// Japanese forms and with Latin ones.
+    widest_groups: [f32; 2],
+    /// The height of `H` as a part of the font size.
+    capital_height: Option<f32>,
 }
 
 impl Measures {
@@ -51,8 +54,9 @@ impl Measures {
             .all(|kind| matches!(emphasis_marks[kind as usize], EmphasisMark::Glyph { .. }));
         let dash = DashMeasures::of(&face, (ascender + descender) / 2.0);
         let has_vertical_forms = has_vertical_forms(&face);
-        let widest_group = widest_group(&face);
-        let has_narrow_groups = widest_group <= em * (1.0 + EM_TOLERANCE);
+        let widest_groups = [ShapingScript::Japanese, ShapingScript::LATIN]
+            .map(|script| widest_group(&face, script));
+        let has_narrow_groups = widest_groups[0] <= em * (1.0 + EM_TOLERANCE);
 
         let substitutions = [
             (Substitution::EmphasisMark, !has_standard_marks),
@@ -75,11 +79,11 @@ impl Measures {
             character_center: (ascender + descender) / 2.0,
             emphasis_marks,
             dash,
-            group_scale: if has_narrow_groups {
-                1.0
-            } else {
-                em / widest_group
-            },
+            widest_groups,
+            capital_height: face
+                .ink_of('H')
+                .map(|(_, ink)| ink.top / em)
+                .filter(|&height| height > 0.0),
         };
         (face, measures)
     }
@@ -119,14 +123,14 @@ fn has_vertical_forms(face: &ShapingFont) -> bool {
 }
 
 /// Returns the width in font units of the widest group of characters that stand in one em of a
-/// vertical line.
-fn widest_group(face: &ShapingFont) -> f32 {
+/// vertical line in the forms of `script`.
+fn widest_group(face: &ShapingFont, script: ShapingScript) -> f32 {
     let numbers = (0..100).map(|number| format!("{number:02}"));
     let marks = ["!!", "!?", "?!", "??"].map(str::to_owned);
     let em = f32::from(face.units_per_em());
     numbers
         .chain(marks)
-        .map(|text| shape_group(face, &text, em).0)
+        .map(|text| shape_group(face, &text, em, script).0)
         .fold(0.0, f32::max)
 }
 
@@ -223,9 +227,45 @@ impl Font {
         }
     }
 
-    /// Returns the size of a group of characters that is wider than one em of `font_size`.
-    pub(super) fn group_font_size(&self, font_size: f32) -> f32 {
-        self.measures().group_scale * font_size
+    /// Returns the size as a multiple of the font size, which is `scale` for others, of a group of
+    /// characters in the forms of `script` that is wider than one em.
+    pub(super) fn group_scale(&self, scale: f32, script: ShapingScript) -> f32 {
+        let em = f32::from(self.face().units_per_em());
+        let [japanese, latin] = self.measures().widest_groups;
+        let widest = if script == ShapingScript::Japanese {
+            japanese
+        } else {
+            latin
+        };
+        if scale * widest <= em * (1.0 + EM_TOLERANCE) {
+            scale
+        } else {
+            em / widest
+        }
+    }
+
+    /// Returns the height of `H` as a part of the font size, or `None` when the font lacks it.
+    pub(super) fn capital_height(&self) -> Option<f32> {
+        self.measures().capital_height
+    }
+
+    /// Returns whether `character` has the advance of one em in a horizontal line.
+    pub(super) fn is_full_width(&self, character: char) -> bool {
+        let em = f32::from(self.face().units_per_em());
+        let glyph = self.face().charmap().map_unicode(character);
+        glyph.is_some_and(|glyph| {
+            let advance = ShaperFont::new(self.face()).default_glyph_h_advance(glyph);
+            is_full_advance(advance as f32, em)
+        })
+    }
+
+    /// Returns whether the font has another glyph for `character` in vertical lines.
+    pub(super) fn has_vertical_form(&self, character: char) -> bool {
+        let glyph = self.face().charmap().map_unicode(character);
+        glyph.is_some_and(|glyph| {
+            let substituted = &self.measures().vert_substituted_glyphs;
+            substituted.contains(&glyph.to_u32())
+        })
     }
 
     /// Returns the start and the end of the ink of a glyph in a horizontal line,
@@ -268,26 +308,6 @@ impl Font {
         let right = font_size / 2.0 - ink.left * scale;
         let top = ink.bottom * scale - descender;
         (right - (x + ink.right * scale), top - (y - ink.top * scale))
-    }
-
-    pub(super) fn is_sideways_cluster(&self, cluster: &str) -> bool {
-        let Some(first) = cluster.chars().next() else {
-            return false;
-        };
-        let orientation = CodePointMapData::<VerticalOrientation>::new().get(first);
-        if orientation == VerticalOrientation::Rotated {
-            return true;
-        }
-        if orientation != VerticalOrientation::TransformedRotated {
-            return false;
-        }
-        let glyph = self.face().charmap().map_unicode(first as u32);
-        let substituted = glyph.is_some_and(|glyph| {
-            self.measures()
-                .vert_substituted_glyphs
-                .contains(&glyph.to_u32())
-        });
-        !substituted
     }
 }
 

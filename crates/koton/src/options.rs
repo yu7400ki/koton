@@ -1,5 +1,6 @@
 use crate::document::ParagraphFormat;
 use crate::font::Font;
+use crate::font_set::FontSet;
 use crate::geometry::Size;
 use crate::layout::LayoutError;
 use crate::typeset::{Alignment, Justification, Measure, whole_ems};
@@ -406,9 +407,14 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    /// Returns the measures that a layout with `font` and `options` has. A length of `options` that
+    /// Returns the measures that a layout with `fonts` and `options` has. A length of `options` that
     /// is not a finite positive number is an error.
-    pub fn new(font: &Font, options: &LayoutOptions) -> Result<Self, LayoutError> {
+    pub fn new(fonts: impl Into<FontSet>, options: &LayoutOptions) -> Result<Self, LayoutError> {
+        Self::of_body(fonts.into().body(), options)
+    }
+
+    /// Returns the measures that a layout with the font `font` of the body has.
+    pub(crate) fn of_body(font: &Font, options: &LayoutOptions) -> Result<Self, LayoutError> {
         let font_size = options.font_size();
         let line_height = options.line_height();
         validate_length("font_size", font_size)?;
@@ -475,7 +481,7 @@ fn validate_count(name: &'static str, count: u32) -> Result<(), LayoutError> {
     }
 }
 
-fn validate_length(name: &'static str, value: f32) -> Result<(), LayoutError> {
+pub(crate) fn validate_length(name: &'static str, value: f32) -> Result<(), LayoutError> {
     if is_positive(value) {
         Ok(())
     } else {
@@ -521,7 +527,7 @@ mod tests {
     #[test]
     fn metrics_are_those_of_the_font() {
         let options = LayoutOptions::new(TEST_FONT_SIZE);
-        let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
+        let metrics = Metrics::new(test_font(), &options).expect("the lengths are valid");
         for (actual, expected) in [
             (metrics.font_size, TEST_FONT_SIZE),
             (metrics.line_height, TEST_FONT_SIZE * 1.7),
@@ -537,7 +543,7 @@ mod tests {
     fn a_grid_has_lines_of_the_given_length() {
         for font_size in [0.1, 7.3, 16.0, 23.7] {
             let options = LayoutOptions::new(font_size);
-            let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
+            let metrics = Metrics::new(test_font(), &options).expect("the lengths are valid");
             for characters in (1..100).chain(335_800..335_900) {
                 let frame = Frame::grid(WritingMode::VerticalRl, characters, 1);
                 let room = frame.line_room(&options);
@@ -600,7 +606,7 @@ mod tests {
     #[test]
     fn a_page_has_a_line_however_small_it_is() {
         let options = LayoutOptions::new(TEST_FONT_SIZE);
-        let metrics = Metrics::new(&test_font(), &options).expect("the lengths are valid");
+        let metrics = Metrics::new(test_font(), &options).expect("the lengths are valid");
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             for (size, expected) in [(0.1, 1), (f32::MAX, usize::MAX)] {
                 let lines = Frame::page(mode, size, size).places_per_page(&metrics);

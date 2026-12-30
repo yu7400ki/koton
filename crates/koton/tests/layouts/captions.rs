@@ -47,7 +47,7 @@ fn check(lines: u32, blocks: impl Fn(WritingMode) -> Vec<Block>, expected: &[(us
     for mode in MODES {
         let document = Document::from_iter(blocks(mode));
         let frame = Frame::grid(mode, 7, lines);
-        let layout = Layout::new(&document, &serif(), &options(), frame).expect("a layout");
+        let layout = Layout::new(&document, serif(), &options(), frame).expect("a layout");
         let places = places(&layout);
         let is_equal = |(a, b): (&(usize, f32, f32), &(usize, f32, f32))| {
             a.0 == b.0 && is_near(a.1, b.1) && is_near(a.2, b.2)
@@ -397,7 +397,7 @@ fn an_image_without_room_for_a_line_beside_it_is_between_paragraphs() {
         let image = || image(mode, 4.0, 4.8);
         let blocks = Document::from_iter([image(), after("川"), image()]);
         let options = options().with_line_height(5.0 * EM);
-        let layout = Layout::new(&blocks, &serif(), &options, Frame::grid(mode, 7, 2));
+        let layout = Layout::new(&blocks, serif(), &options, Frame::grid(mode, 7, 2));
         let places = places(&layout.expect("a layout"));
         let [(0, start, _), (0, start_of_line, _), (1, ..)] = places[..] else {
             panic!("{mode:?}: {places:?}");
@@ -557,7 +557,7 @@ fn a_caption_without_an_image_beside_it_is_a_paragraph() {
             let frame = Frame::grid(mode, 7, 9);
             let lay_out = |blocks| {
                 let document = Document::from_iter(blocks);
-                let layout = Layout::new(&document, &serif(), &options(), frame);
+                let layout = Layout::new(&document, serif(), &options(), frame);
                 places(&layout.expect("a layout"))
             };
             assert_eq!(lay_out(blocks), lay_out(same));
@@ -612,7 +612,7 @@ fn a_heading_is_on_the_page_of_the_whole_figure() {
     let pages = |blocks: Vec<Block>, mode, lines| -> Vec<usize> {
         let document = Document::from_iter(blocks);
         let frame = Frame::grid(mode, 7, lines);
-        let layout = Layout::new(&document, &serif(), &options(), frame).expect("a layout");
+        let layout = Layout::new(&document, serif(), &options(), frame).expect("a layout");
         layout.lines().map(|line| line.page()).collect()
     };
     for mode in MODES {
@@ -641,7 +641,7 @@ fn the_parts_of_a_figure_do_not_overlap() {
         let document = random.document_with_figures();
         for mode in MODES {
             let frame = Frame::grid(mode, 12, 3 + index % 14);
-            let layout = Layout::new(&document, &serif(), &options(), frame).expect("a layout");
+            let layout = Layout::new(&document, serif(), &options(), frame).expect("a layout");
             let extent = page_extent(&layout) / EM;
             let places = places(&layout);
             for (line, pair) in places.windows(2).enumerate() {

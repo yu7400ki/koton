@@ -1,0 +1,649 @@
+//! Which font of a set draws each character, how large the character is, and where it stands.
+
+use koton::{
+    Block, Decoration, Document, Emphasis, Font, FontSet, Frame, GlyphOrientation, Layout,
+    LayoutError, LayoutOptions, Paragraph, ParagraphFormat, Role, ShapeKind, TextPosition,
+    WritingMode,
+};
+
+use crate::fixtures::{minimal_font, serif};
+use crate::random::Random;
+use crate::support::*;
+use WritingMode::{HorizontalTb, VerticalRl};
+
+/// A set of three fonts: `H` is 0.7, 0.6, and 0.5 high in them, and the baseline is 0.38, 0.25, and 0.3
+/// from the center of the line.
+fn fonts() -> FontSet {
+    FontSet::new(minimal_font("capitals.ttf"))
+        .with_latin(minimal_font("latin.ttf"))
+        .with_fallback(minimal_font("symbols.ttf"))
+}
+
+const BODY: usize = 0;
+const LATIN: usize = 1;
+const FALLBACK: usize = 2;
+const NAMED: usize = 3;
+
+/// A glyph with its size and its place in ems.
+#[derive(Debug)]
+struct Drawn {
+    text: String,
+    font: usize,
+    size: f32,
+    is_sideways: bool,
+    /// The place of the origin from the start of the line.
+    along: f32,
+    /// The place of the origin from the center of the line: downward in a horizontal line, and to the
+    /// right in a vertical one.
+    across: f32,
+}
+
+fn lay_out_with(fonts: &FontSet, paragraph: Paragraph, mode: WritingMode) -> Layout {
+    let document = Document::from_iter([paragraph.into()]);
+    Layout::new(&document, fonts, &options(), Frame::grid(mode, 40, 5)).expect("a layout")
+}
+
+/// Returns the glyphs of the first line with `role` in their order along the line.
+fn drawn(layout: &Layout, role: Role) -> Vec<Drawn> {
+    let line = layout.line(0).expect("a line").rect();
+    let runs = layout.glyph_runs().filter(|run| run.role() == role);
+    let mut drawn: Vec<Drawn> = runs
+        .flat_map(|run| {
+            run.glyphs().map(move |glyph| {
+                let origin = glyph.origin();
+                let (along, across) = match layout.frame().writing_mode() {
+                    HorizontalTb => (origin.x, origin.y - (line.top + line.bottom) / 2.0),
+                    VerticalRl => (origin.y, origin.x - (line.left + line.right) / 2.0),
+                };
+                Drawn {
+                    text: glyph.text().unwrap_or_default().to_owned(),
+                    font: run.font_index(),
+                    size: run.size() / EM,
+                    is_sideways: run.orientation() == GlyphOrientation::Sideways,
+                    along: along / EM,
+                    across: across / EM,
+                }
+            })
+        })
+        .collect();
+    drawn.sort_by(|a, b| a.along.total_cmp(&b.along));
+    drawn
+}
+
+/// Returns the font of each character of `text` in one line.
+fn fonts_of(fonts: &FontSet, paragraph: Paragraph, mode: WritingMode) -> Vec<usize> {
+    let layout = lay_out_with(fonts, paragraph, mode);
+    let glyphs = drawn(&layout, Role::Body);
+    glyphs.iter().map(|glyph| glyph.font).collect()
+}
+
+#[test]
+fn a_character_is_in_the_first_font_with_a_glyph() {
+    for (text, expected) in [
+        ("山A「A」…", vec![BODY, LATIN, BODY, LATIN, BODY, BODY]),
+        ("海♪", vec![FALLBACK, FALLBACK]),
+        // The Latin font lacks `é`, and the letters beside it are in the same font.
+        ("AéA", vec![BODY; 3]),
+        ("Aé A", vec![BODY, BODY, LATIN, LATIN]),
+        ("Aé山A", vec![BODY, BODY, BODY, LATIN]),
+        ("(é)", vec![BODY; 3]),
+        // The symbol of a unit does not change the font of its number.
+        ("5㎏", vec![LATIN, FALLBACK]),
+        ("AA㎏", vec![LATIN, LATIN, FALLBACK]),
+        // No font has a glyph for `ж`.
+        ("Aж", vec![LATIN, BODY]),
+        // An invisible character needs no glyph.
+        ("A\u{200D}A", vec![LATIN; 3]),
+        ("海\u{E0100}", vec![FALLBACK]),
+        // The font with a glyph for the first character draws the mark with it.
+        ("海\u{3099}", vec![FALLBACK, FALLBACK]),
+        ("AAé", vec![BODY; 3]),
+    ] {
+        for mode in [HorizontalTb, VerticalRl] {
+            assert_eq!(fonts_of(&fonts(), text.into(), mode), expected, "{text}");
+        }
+    }
+}
+
+#[test]
+fn two_characters_in_one_em_have_one_font_when_one_has_both() {
+    let body = || FontSet::new(minimal_font("capitals.ttf"));
+    let digits = |fonts: &FontSet, text: &str| fonts_of(fonts, text.into(), VerticalRl);
+    assert_eq!(digits(&fonts(), "山12山"), [BODY, LATIN, LATIN, BODY]);
+    assert_eq!(digits(&fonts(), "!?"), [BODY, BODY]);
+    // Neither font has both characters.
+    let marks = |first: &str, second: &str| {
+        FontSet::new(minimal_font(first)).with_fallback(minimal_font(second))
+    };
+    assert_eq!(
+        digits(&marks("no-question.ttf", "no-exclamation.ttf"), "!?"),
+        [0, 1]
+    );
+    assert_eq!(
+        digits(&marks("no-question.ttf", "capitals.ttf"), "!?"),
+        [1, 1]
+    );
+    assert_eq!(digits(&body(), "!?"), [0, 0]);
+}
+
+#[test]
+fn the_fonts_of_a_name_are_before_the_others() {
+    let named = |name: &str| Decoration::new().with_font(name);
+    let fonts = fonts()
+        .with_named("symbols", minimal_font("symbols.ttf"))
+        .with_named(
+            "latin",
+            FontSet::new(minimal_font("symbols.ttf")).with_latin(minimal_font("latin.ttf")),
+        );
+    let text = "海山Aé";
+    let paragraph = |decoration| Paragraph::new().decorated(text, decoration);
+    let format = || ParagraphFormat::new().with_font("symbols");
+    for (paragraph, expected) in [
+        (paragraph(Decoration::new()), [FALLBACK, BODY, BODY, BODY]),
+        // The body has both letters, and is after the fonts of the name.
+        (paragraph(named("symbols")), [NAMED, BODY, BODY, BODY]),
+        (paragraph(named("latin")), [NAMED + 1, BODY, BODY, BODY]),
+        (
+            Paragraph::from(text).with_format(format()),
+            [NAMED, BODY, BODY, BODY],
+        ),
+        // The name of a run is before that of the paragraph.
+        (
+            paragraph(named("latin")).with_format(format()),
+            [NAMED + 1, BODY, BODY, BODY],
+        ),
+    ] {
+        for mode in MODES {
+            assert_eq!(fonts_of(&fonts, paragraph.clone(), mode), expected);
+        }
+    }
+    let letter = |name| Paragraph::new().decorated("A", named(name));
+    assert_eq!(fonts_of(&fonts, letter("symbols"), HorizontalTb), [LATIN]);
+    assert_eq!(fonts_of(&fonts, letter("latin"), HorizontalTb), [NAMED + 2]);
+}
+
+#[test]
+fn two_characters_have_the_size_of_the_font_without_a_glyph_for_their_mark() {
+    // No font has a glyph for the mark.
+    let sizes = |fonts: &FontSet, text: &str| -> Vec<f32> {
+        let glyphs = drawn(&lay_out_with(fonts, text.into(), VerticalRl), Role::Body);
+        glyphs.iter().map(|glyph| glyph.size).collect()
+    };
+    for fonts in [
+        FontSet::new(minimal_font("cff.otf")),
+        FontSet::new(minimal_font("cff.otf")).with_fallback(minimal_font("symbols.ttf")),
+    ] {
+        assert_eq!(sizes(&fonts, "11\u{711}"), [1.0; 3]);
+    }
+}
+
+/// Checks the size of each glyph, and its place along and across the line.
+fn assert_glyphs(layout: &Layout, role: Role, expected: &[(&str, f32, f32, f32)]) {
+    let actual = drawn(layout, role);
+    let is_equal = |(a, b): (&Drawn, &(&str, f32, f32, f32))| {
+        let is_same = |a: f32, b: f32| (a - b).abs() < 0.001;
+        a.text == b.0 && is_same(a.size, b.1) && is_same(a.along, b.2) && is_same(a.across, b.3)
+    };
+    assert!(
+        actual.len() == expected.len() && actual.iter().zip(expected).all(is_equal),
+        "{:?}: {actual:?} are not {expected:?}",
+        layout.frame().writing_mode()
+    );
+}
+
+/// The size at which `H` of the Latin font is as high as that of the body.
+const LATIN_SIZE: f32 = 0.7 / 0.6;
+
+#[test]
+fn capitals_are_as_high_as_those_of_the_body_and_on_its_baseline() {
+    let text = "山A海♪5㎏";
+    let layout = lay_out_with(&fonts(), text.into(), HorizontalTb);
+    let (letter, digit) = (0.64 * LATIN_SIZE, 0.56 * LATIN_SIZE);
+    // A quarter of an em is beside the letter. The symbols of the fallback are on the same baseline,
+    // and its ideograph is in the center of the line.
+    let after_letter = 1.25 + letter + 0.25;
+    let number = after_letter + 2.0;
+    assert_glyphs(
+        &layout,
+        Role::Body,
+        &[
+            ("山", 1.0, 0.0, 0.38),
+            ("A", LATIN_SIZE, 1.25, 0.38),
+            ("海", 1.0, after_letter, 0.3),
+            ("♪", 1.0, after_letter + 1.0, 0.38),
+            ("5", LATIN_SIZE, number, 0.38),
+            ("㎏", 1.0, number + digit, 0.38),
+        ],
+    );
+}
+
+#[test]
+fn characters_of_a_vertical_line_are_on_the_baseline_of_the_body() {
+    let layout = |text: &str| lay_out_with(&fonts(), text.into(), VerticalRl);
+    // The turned letters.
+    let letter = 0.64 * LATIN_SIZE;
+    assert_glyphs(
+        &layout("Aaa"),
+        Role::Body,
+        &[
+            ("A", LATIN_SIZE, 0.0, -0.38),
+            ("a", LATIN_SIZE, letter, -0.38),
+            ("a", LATIN_SIZE, letter + 0.4 * LATIN_SIZE, -0.38),
+        ],
+    );
+    // The upright ones have one em each, whose baseline is 0.88 from its start.
+    let digit = 0.56 * LATIN_SIZE;
+    assert_glyphs(
+        &layout("山A海♪5山"),
+        Role::Body,
+        &[
+            ("山", 1.0, 0.88, -0.5),
+            ("A", LATIN_SIZE, 1.88, -letter / 2.0),
+            ("海", 1.0, 2.88, -0.5),
+            ("♪", 1.0, 3.88, -0.5),
+            ("5", LATIN_SIZE, 4.88, -digit / 2.0),
+            ("山", 1.0, 5.88, -0.5),
+        ],
+    );
+    // Two digits are 1.12 ems wide at the size of 1, and become one em wide.
+    let size = 1.0 / 1.12;
+    let baseline = 0.5 + 0.38 * size / LATIN_SIZE;
+    assert_glyphs(
+        &layout("12"),
+        Role::Body,
+        &[("1", size, baseline, -0.5), ("2", size, baseline, 0.0)],
+    );
+}
+
+#[test]
+fn the_size_of_western_letters_follows_the_body_of_the_set() {
+    let size_and_baseline = |fonts: &FontSet, decoration: Decoration, text: &str| {
+        let paragraph = Paragraph::new().decorated(text, decoration);
+        let glyphs = drawn(&lay_out_with(fonts, paragraph, HorizontalTb), Role::Body);
+        (glyphs[0].size, glyphs[0].across)
+    };
+    let set =
+        |body: &str, latin: &str| FontSet::new(minimal_font(body)).with_latin(minimal_font(latin));
+    let named = |fonts: FontSet| fonts.with_named("symbols", minimal_font("symbols.ttf"));
+    let of_name = || Decoration::new().with_font("symbols");
+    let plain = Decoration::new;
+    for (fonts, decoration, text, expected) in [
+        (fonts(), plain(), "A", (LATIN_SIZE, 0.38)),
+        (fonts().with_latin_scale(2.0), plain(), "A", (2.0, 0.38)),
+        // The scale is not for the other fonts.
+        (fonts().with_latin_scale(2.0), plain(), "é", (1.0, 0.38)),
+        // The ratio of the heights is 1.4, and 0.71.
+        (
+            set("capitals.ttf", "symbols.ttf"),
+            plain(),
+            "é",
+            (1.25, 0.38),
+        ),
+        (set("symbols.ttf", "capitals.ttf"), plain(), "A", (0.8, 0.3)),
+        // One of the fonts has no `H`.
+        (set("complete.ttf", "latin.ttf"), plain(), "A", (1.0, 0.38)),
+        (
+            set("capitals.ttf", "complete.ttf"),
+            plain(),
+            "A",
+            (1.0, 0.38),
+        ),
+        // The fonts without a name draw the letter beside the body of the name.
+        (named(fonts()), of_name(), "A", (0.5 / 0.6, 0.3)),
+        (named(fonts()), of_name(), "é", (1.0, 0.3)),
+        (
+            named(fonts().with_latin_scale(2.0)),
+            of_name(),
+            "A",
+            (2.0, 0.3),
+        ),
+    ] {
+        let actual = size_and_baseline(&fonts, decoration, text);
+        assert!(
+            is_near(actual.0, expected.0) && is_near(actual.1, expected.1),
+            "{text}: {actual:?} is not {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn ruby_is_in_the_fonts_of_its_base_and_marks_are_in_the_body() {
+    let fonts = fonts().with_named("symbols", minimal_font("symbols.ttf"));
+    let decoration = |ruby: &str| {
+        Decoration::new()
+            .with_ruby(ruby)
+            .with_emphasis(Emphasis::Standard)
+    };
+    for (decoration, expected) in [
+        (decoration("海A"), [FALLBACK, LATIN]),
+        (decoration("海A").with_font("symbols"), [NAMED, LATIN]),
+    ] {
+        for mode in MODES {
+            let paragraph = Paragraph::new().decorated("山山", decoration.clone());
+            let layout = lay_out_with(&fonts, paragraph, mode);
+            let fonts_of = |role| -> Vec<usize> {
+                let glyphs = drawn(&layout, role);
+                glyphs.iter().map(|glyph| glyph.font).collect()
+            };
+            assert_eq!(fonts_of(Role::Ruby), expected);
+            assert_eq!(fonts_of(Role::Emphasis), [BODY, BODY]);
+        }
+    }
+}
+
+#[test]
+fn a_dash_is_in_the_font_of_the_body_of_its_set() {
+    let fonts = FontSet::new(minimal_font("symbols.ttf"))
+        .with_fallback(minimal_font("complete.ttf"))
+        .with_named("complete", minimal_font("complete.ttf"));
+    for mode in MODES {
+        // The body lacks the glyph, and the font after it is not for dashes.
+        let layout = lay_out_with(&fonts, "――".into(), mode);
+        assert!(drawn(&layout, Role::Body).is_empty());
+        let named = Decoration::new().with_font("complete");
+        let paragraph = Paragraph::new()
+            .text("――")
+            .decorated("――", named)
+            .text("――");
+        let layout = lay_out_with(&fonts, paragraph, mode);
+        let glyphs = drawn(&layout, Role::Body);
+        assert_eq!(
+            glyphs.iter().map(|glyph| glyph.font).collect::<Vec<_>>(),
+            [2]
+        );
+        let line = layout.line(0).expect("a line").rect();
+        let center = across(&layout, line);
+        let shapes: Vec<_> = layout.shapes().collect();
+        assert_eq!(shapes.len(), 2);
+        for (shape, start) in shapes.iter().zip([0.0, 4.0]) {
+            assert_eq!(shape.kind, ShapeKind::Rectangle);
+            assert!(is_near(along(shape.rect, mode).0 / EM, start));
+            assert!(is_near(along(shape.rect, mode).1 / EM, start + 2.0));
+            let sides = across(&layout, shape.rect);
+            assert!(is_near(sides.0 + sides.1, center.0 + center.1), "{mode:?}");
+        }
+        // The line of the glyph is 0.38 above its baseline, as the center of its own font is.
+        let expected = match mode {
+            HorizontalTb => 0.38,
+            VerticalRl => -0.38,
+        };
+        assert!(is_near(glyphs[0].across, expected), "{:?}", glyphs[0]);
+        // A rectangle of a named set is in the center of the line as well.
+        let reversed = FontSet::new(minimal_font("complete.ttf"))
+            .with_named("symbols", minimal_font("symbols.ttf"));
+        let named = Decoration::new().with_font("symbols");
+        let layout = lay_out_with(&reversed, Paragraph::new().decorated("――", named), mode);
+        let shape = layout.shapes().next().expect("a rectangle");
+        let (sides, center) = (
+            across(&layout, shape.rect),
+            across(&layout, layout.line(0).expect("a line").rect()),
+        );
+        assert!(is_near(sides.0 + sides.1, center.0 + center.1), "{mode:?}");
+    }
+}
+
+#[test]
+fn a_font_without_vertical_forms_affects_only_its_own_characters() {
+    let fonts = FontSet::new(minimal_font("complete.ttf"))
+        .with_named("turned", minimal_font("no-vertical-forms.ttf"));
+    let paragraph = Paragraph::new()
+        .text("ー")
+        .decorated("ー", Decoration::new().with_font("turned"));
+    let glyphs = drawn(&lay_out_with(&fonts, paragraph, VerticalRl), Role::Body);
+    let is_sideways: Vec<bool> = glyphs.iter().map(|glyph| glyph.is_sideways).collect();
+    assert_eq!(is_sideways, [false, true]);
+}
+
+#[test]
+fn only_characters_that_no_font_has_are_missing() {
+    for mode in MODES {
+        let paragraph = Paragraph::from("海ж漢")
+            .ruby("海", "ж海")
+            .text("山\u{3099}");
+        let layout = lay_out_with(&fonts(), paragraph, mode);
+        let missing: Vec<(char, usize)> = layout
+            .missing_characters()
+            .iter()
+            .map(|missing| (missing.character, missing.position.offset))
+            .collect();
+        assert_eq!(missing, [('ж', 3), ('漢', 5), ('ж', 8), ('\u{3099}', 14)]);
+    }
+}
+
+#[test]
+fn a_layout_has_all_fonts_of_its_set() {
+    let fonts = |names: &[&str]| {
+        let mut fonts = fonts();
+        for name in names {
+            let set = FontSet::new(minimal_font(name));
+            let latin = minimal_font("no-bar.ttf");
+            fonts = fonts.with_named(name, set.with_latin(latin).with_named("other", serif()));
+        }
+        fonts
+    };
+    let data = |fonts: &[Font]| -> Vec<Vec<u8>> {
+        fonts.iter().map(|font| font.data().to_vec()).collect()
+    };
+    let set = fonts(&["wide-digits.ttf", "no-dash.ttf", "wide-digits.ttf"]);
+    let layout = lay_out_with(&set, "山".into(), HorizontalTb);
+    let expected = [
+        "capitals.ttf",
+        "latin.ttf",
+        "symbols.ttf",
+        "no-dash.ttf",
+        "no-bar.ttf",
+        "wide-digits.ttf",
+        "no-bar.ttf",
+    ];
+    assert_eq!(data(layout.fonts()), data(&expected.map(minimal_font)));
+
+    let named = set.named("no-dash.ttf").expect("the fonts of the name");
+    assert_eq!(named.body().data(), minimal_font("no-dash.ttf").data());
+    assert!(named.latin().is_some() && named.latin_scale().is_none());
+    assert!(named.named("other").is_none() && set.named("other").is_none());
+    assert_eq!(set.fallbacks().len(), 1);
+    assert_eq!(set.with_latin_scale(1.1).latin_scale(), Some(1.1));
+}
+
+#[test]
+fn a_name_that_the_fonts_do_not_have_is_an_error() {
+    let fonts = fonts().with_named("known", serif());
+    let error = |paragraph: Paragraph| {
+        let document = Document::from_iter([body().into(), paragraph.into()]);
+        let frame = Frame::grid(HorizontalTb, 10, 5);
+        Layout::new(&document, &fonts, &options(), frame).err()
+    };
+    let unknown = |offset, name: &str| {
+        Some(LayoutError::UnknownFontName {
+            position: TextPosition { block: 1, offset },
+            name: name.into(),
+        })
+    };
+    let named = |name: &str| Decoration::new().with_font(name);
+    let paragraph = || Paragraph::from("山").decorated("川", named("known"));
+    assert_eq!(error(paragraph()), None);
+    let last = paragraph().decorated("川", named("other"));
+    assert_eq!(error(last.clone()), unknown(6, "other"));
+    let of_format = |name| ParagraphFormat::new().with_font(name);
+    assert_eq!(
+        error(last.clone().with_format(of_format("known"))),
+        unknown(6, "other")
+    );
+    assert_eq!(
+        error(last.clone().with_format(of_format("Known"))),
+        unknown(0, "Known")
+    );
+
+    // The first error in the text is returned.
+    let invalid = |paragraph: Paragraph| paragraph.decorated("川", scale(0.0));
+    assert_eq!(error(invalid(last)), unknown(6, "other"));
+    let first = invalid(paragraph()).decorated("川", named("other"));
+    let expected = LayoutError::InvalidDocument {
+        position: TextPosition {
+            block: 1,
+            offset: 6,
+        },
+        name: "scale",
+        value: 0.0,
+    };
+    assert_eq!(error(first), Some(expected));
+    let message = unknown(6, "other").expect("an error").to_string();
+    assert_eq!(
+        message,
+        "the font \"other\" at byte 6 of block 1 is unknown"
+    );
+}
+
+#[test]
+fn the_scale_of_a_latin_font_is_a_positive_number() {
+    let layout = |fonts: FontSet| {
+        let document = Document::from_iter([body().into()]);
+        Layout::new(
+            &document,
+            fonts,
+            &options(),
+            Frame::grid(HorizontalTb, 10, 5),
+        )
+        .err()
+    };
+    for value in [0.0, -1.0, f32::INFINITY] {
+        let invalid = || fonts().with_latin_scale(value);
+        let name = "latin_scale";
+        let expected = Some(LayoutError::InvalidOption { name, value });
+        assert_eq!(layout(invalid()), expected);
+        assert_eq!(layout(fonts().with_named("other", invalid())), expected);
+    }
+    assert!(matches!(
+        layout(fonts().with_latin_scale(f32::NAN)),
+        Some(LayoutError::InvalidOption { .. })
+    ));
+}
+
+/// Returns whether `character` needs its own glyph. Another dash or a line can stand in for a dash.
+fn needs_glyph(character: char) -> bool {
+    let is_dash = matches!(character, '―' | '—' | '─');
+    let is_space = character.is_whitespace() || character.is_control();
+    let is_invisible = matches!(character,
+        '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
+        | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E0FFF}');
+    !is_dash && !is_space && !is_invisible
+}
+
+/// Returns the line, the number in the font, the size, and the origin of each glyph in the order of
+/// these.
+fn glyphs_of_lines(layout: &Layout) -> Vec<(usize, u32, f32, f32, f32)> {
+    let mut glyphs = Vec::new();
+    for run in layout.glyph_runs() {
+        for line in run.lines() {
+            let of_line = run.glyphs_of_line(line);
+            for glyph in run.glyphs().skip(of_line.start).take(of_line.len()) {
+                let origin = glyph.origin();
+                glyphs.push((line, glyph.id(), run.size(), origin.x, origin.y));
+            }
+        }
+    }
+    glyphs.sort_by(|a, b| {
+        let ids = (a.0, a.1).cmp(&(b.0, b.1));
+        let sizes = ids.then(a.2.total_cmp(&b.2));
+        sizes.then(a.3.total_cmp(&b.3)).then(a.4.total_cmp(&b.4))
+    });
+    glyphs
+}
+
+#[test]
+fn a_set_of_equal_fonts_is_like_one_font() {
+    let alone = FontSet::new(serif());
+    let set = FontSet::new(serif())
+        .with_latin(serif())
+        .with_fallback(serif())
+        .with_named("same", FontSet::new(serif()).with_latin(serif()));
+    let options = LayoutOptions::new(EM);
+    for seed in 0..300 {
+        let document = Random::new(seed).document(EM);
+        let layout = |fonts: &FontSet| {
+            let frame = Frame::grid(HorizontalTb, 5 + (seed % 9) as u32, 7);
+            Layout::new(&document, fonts, &options, frame).expect("a layout")
+        };
+        let (alone, set) = (layout(&alone), layout(&set));
+        let ranges = |layout: &Layout| -> Vec<_> {
+            let lines = layout.lines().map(|line| (line.page(), line.range()));
+            lines.collect()
+        };
+        assert_eq!(ranges(&alone), ranges(&set), "{seed}");
+        let (alone_glyphs, set_glyphs) = (glyphs_of_lines(&alone), glyphs_of_lines(&set));
+        assert_eq!(alone_glyphs.len(), set_glyphs.len(), "{seed}");
+        for (a, b) in alone_glyphs.iter().zip(&set_glyphs) {
+            let is_same = is_near(a.2, b.2) && is_near(a.3, b.3) && is_near(a.4, b.4);
+            assert!(
+                (a.0, a.1) == (b.0, b.1) && is_same,
+                "{seed}: {a:?} is not {b:?}"
+            );
+        }
+        assert_eq!(
+            alone.missing_characters(),
+            set.missing_characters(),
+            "{seed}"
+        );
+    }
+}
+
+#[test]
+fn a_font_without_the_glyph_draws_only_what_the_others_lack() {
+    let names = ["capitals.ttf", "latin.ttf", "symbols.ttf", "no-bar.ttf"];
+    let options = LayoutOptions::new(EM);
+    for seed in 0..200 {
+        let mut random = Random::new(seed);
+        let mut font = || match random.below(6) {
+            4 => serif(),
+            index => minimal_font(names[index % names.len()]),
+        };
+        let unnamed = FontSet::new(font()).with_latin(font());
+        let named = FontSet::new(font()).with_fallback(font());
+        let fonts = unnamed.with_named("other", named);
+        let blocks = random.document(EM).blocks().to_vec();
+        let document = Document::from_iter(blocks.into_iter().map(|block| match block {
+            Block::Paragraph(paragraph) => {
+                let mut is_named = false;
+                let decorate = |decoration: Decoration| {
+                    is_named = !is_named;
+                    if is_named {
+                        decoration.with_font("other")
+                    } else {
+                        decoration
+                    }
+                };
+                rebuilt(&paragraph, decorate).into()
+            }
+            block => block,
+        }));
+        for mode in MODES {
+            let frame = Frame::grid(mode, 11, 7);
+            let layout = Layout::new(&document, &fonts, &options, frame).expect("a layout");
+            let missing: Vec<char> = layout
+                .missing_characters()
+                .iter()
+                .map(|missing| missing.character)
+                .collect();
+            for character in &missing {
+                let unnamed = &layout.fonts()[..2];
+                assert!(!unnamed.iter().any(|font| font.has_glyph(*character)));
+            }
+            for run in layout.glyph_runs() {
+                for text in run.glyphs().filter_map(|glyph| glyph.text()) {
+                    // A glyph can stand for a letter with its accent when the font lacks the letter.
+                    let mut characters = text.chars();
+                    let (Some(character), None) = (characters.next(), characters.next()) else {
+                        continue;
+                    };
+                    assert!(
+                        run.font().has_glyph(character)
+                            || missing.contains(&character)
+                            || !needs_glyph(character),
+                        "{seed}: {text:?} in {}",
+                        run.font_index()
+                    );
+                }
+            }
+        }
+    }
+}

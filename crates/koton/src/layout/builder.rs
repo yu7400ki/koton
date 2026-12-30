@@ -363,7 +363,7 @@ impl<'a> LayoutBuilder<'a> {
     pub(super) fn finish(
         mut self,
         document: &Document,
-        font: &Font,
+        fonts: Vec<Font>,
         options: &LayoutOptions,
     ) -> LayoutInner {
         self.page_starts.push(self.lines.len());
@@ -374,7 +374,7 @@ impl<'a> LayoutBuilder<'a> {
             options: options.clone(),
             frame: self.frame,
             metrics: self.metrics,
-            fonts: vec![font.clone()],
+            fonts,
             page_size: self.frame.page_size(self.room, &self.metrics, content),
             lines: self.lines,
             page_starts: self.page_starts,

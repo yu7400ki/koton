@@ -10,6 +10,7 @@ use super::character_class::{
     is_unit_of_number, japanese_dashes,
 };
 use super::dash::DashGlyphs;
+use super::fonts::{DrawingFont, TextFonts, TextUnit};
 use super::measures::is_full_advance;
 use super::orientation::{GlyphPlacement, place_group, place_run};
 use super::ruby::Ruby;
@@ -18,7 +19,6 @@ use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
 use crate::document::{Decoration, Emphasis, Paragraph, TextOrientation};
-use crate::font::Font;
 use crate::options::WritingMode;
 
 /// The glyphs of characters that a line never divides or spaces apart.
@@ -47,8 +47,9 @@ pub(super) struct Cluster {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ClusterKind {
     Plain,
-    /// One em of a Japanese dash, which joins the dashes next to it.
-    Dash,
+    /// One em of a Japanese dash, which joins those next to it with the same index in
+    /// [`ClusteredParagraph::dashes`].
+    Dash(usize),
     /// Characters set side by side in one em of a vertical line.
     UprightGroup,
 }
@@ -85,7 +86,7 @@ pub(super) struct ClusteredParagraph {
     /// The characters without a glyph and their offsets, in the order of the text. Those of a
     /// ruby have the offset of its base.
     pub(super) missing_characters: Vec<(usize, char)>,
-    /// What draws the dashes of each font size.
+    /// What draws the dashes of each font and size.
     pub(super) dashes: Vec<DashGlyphs>,
     /// The start of the text that follows a heading on the same line.
     pub(super) heading_end: Option<usize>,
@@ -94,9 +95,9 @@ pub(super) struct ClusteredParagraph {
 }
 
 impl Cluster {
-    /// Returns whether the cluster is one em of a Japanese dash of `font_size`.
-    pub(super) fn is_dash_of(&self, font_size: f32) -> bool {
-        self.kind == ClusterKind::Dash && self.font_size == font_size
+    /// Returns whether the cluster is one em of a Japanese dash.
+    pub(super) fn is_dash(&self) -> bool {
+        matches!(self.kind, ClusterKind::Dash(_))
     }
 
     /// Returns what the spaces beside the cluster depend on.
@@ -180,6 +181,15 @@ impl Piece {
         };
         self.script = ShapingScript::of(first, self.class);
     }
+
+    fn unit(&self) -> TextUnit {
+        TextUnit {
+            start: self.start,
+            end: self.end,
+            class: self.class,
+            is_unit_of_number: is_unit_of_number(self.before, self.first),
+        }
+    }
 }
 
 /// Returns the characters of `missing`, which can have one several times, in the order of the
@@ -254,7 +264,7 @@ fn run_parts(paragraph: &Paragraph) -> Vec<RunPart<'_>> {
 /// No piece crosses the end of a run. A heading and the text after it on the same line do not form words
 /// together.
 fn split_pieces(
-    font: &Font,
+    fonts: TextFonts<'_>,
     paragraph: &Paragraph,
     runs: &[RunPart<'_>],
     mode: WritingMode,
@@ -268,7 +278,7 @@ fn split_pieces(
     let end_of_heading = paragraph
         .run_in_heading_end()
         .and_then(|end| boundaries.binary_search(&end).ok());
-    let split = |boundaries: &[usize]| split_part(font, text, runs, mode, &run_ends, boundaries);
+    let split = |boundaries: &[usize]| split_part(fonts, text, runs, mode, &run_ends, boundaries);
     match end_of_heading {
         Some(index) => {
             let mut pieces = split(&boundaries[..=index]);
@@ -281,7 +291,7 @@ fn split_pieces(
 
 /// Splits the text between the first and the last of `boundaries`, which a piece has at both ends.
 fn split_part(
-    font: &Font,
+    fonts: TextFonts<'_>,
     text: &str,
     runs: &[RunPart<'_>],
     mode: WritingMode,
@@ -319,9 +329,13 @@ fn split_part(
             .map(|index| piece(index..index + 1, Setting::Horizontal))
             .collect();
     }
+    let run_at = |start: usize| &runs[run_ends.partition_point(|&end| end <= start)];
     let is_sideways: Vec<bool> = boundaries
         .windows(2)
-        .map(|bounds| font.is_sideways_cluster(&text[bounds[0]..bounds[1]]))
+        .map(|bounds| {
+            let fonts = fonts.with_name(run_at(bounds[0]).decoration.font.as_deref());
+            fonts.is_sideways_cluster(&text[bounds[0]..bounds[1]])
+        })
         .collect();
     let is_divided = |characters: &Range<usize>| {
         let inner = &boundaries[characters.start + 1..characters.end];
@@ -330,7 +344,7 @@ fn split_part(
             .any(|start| run_ends.binary_search(start).is_ok())
     };
     let setting = |(&first, &start): (&char, &usize)| {
-        let run = &runs[run_ends.partition_point(|&end| end <= start)];
+        let run = run_at(start);
         // A space has the same width in each orientation.
         let is_set = is_rotated(first) && !first.is_whitespace();
         match run.decoration.orientation.filter(|_| is_set)? {
@@ -360,9 +374,10 @@ struct ClusterBuilder<'a> {
     glyphs: Vec<ClusterGlyph>,
     longest_ligature: f32,
     missing_characters: Vec<(usize, char)>,
+    dashes: Vec<DashGlyphs>,
 }
 
-impl ClusterBuilder<'_> {
+impl<'a> ClusterBuilder<'a> {
     /// Adds a cluster for `piece`. `glyphs` are relative to the start of its extent.
     fn push(
         &mut self,
@@ -390,20 +405,37 @@ impl ClusterBuilder<'_> {
         });
     }
 
-    /// Notes the characters without a glyph in a text that starts at `start`.
+    /// Notes the characters that no font has a glyph for in a text that starts at `start`.
     fn note_missing(&mut self, start: usize, missing: impl Iterator<Item = (usize, char)>) {
+        let fonts = self.style.fonts;
         self.missing_characters.extend(
             in_text_order(missing)
                 .into_iter()
+                .filter(|&(_, character)| !fonts.have_glyph(character))
                 .map(|(offset, character)| (start + offset, character)),
         );
     }
 
+    /// Adds a cluster for `piece`, one em of a Japanese dash.
+    fn push_dash(&mut self, piece: &Piece) {
+        let style = self.style;
+        let is_wanted = |dash: &DashGlyphs| {
+            dash.font == style.fonts.body_index() && dash.font_size == style.font_size
+        };
+        let index = self.dashes.iter().position(is_wanted);
+        let index = index.unwrap_or_else(|| {
+            self.dashes.push(DashGlyphs::shape(style));
+            self.dashes.len() - 1
+        });
+        let kind = ClusterKind::Dash(index);
+        self.push(piece, kind, style.font_size, false, std::iter::empty());
+    }
+
     /// Adds a cluster for `piece`, whose characters share one em of a vertical line.
-    fn push_group(&mut self, piece: &Piece) {
+    fn push_group(&mut self, piece: &Piece, font: DrawingFont<'a>) {
         let text = &self.text[piece.start..piece.end];
         let font_size = self.style.font_size;
-        let glyphs = place_group(self.style, text);
+        let glyphs = place_group(self.style, font, text, piece.class);
         self.note_missing(piece.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         self.push(
             piece,
@@ -423,15 +455,15 @@ impl ClusterBuilder<'_> {
         );
     }
 
-    /// Shapes `pieces`, which share a setting and a script, together and adds a cluster for
+    /// Shapes `pieces`, which share a setting, a script, and `font`, together and adds a cluster for
     /// each of them, or one for those that a ligature joins.
-    fn push_shaped(&mut self, pieces: &[Piece]) {
+    fn push_shaped(&mut self, pieces: &[Piece], font: DrawingFont<'a>) {
         let (Some(first), Some(last)) = (pieces.first(), pieces.last()) else {
             return;
         };
         let text = &self.text[first.start..last.end];
         let sideways = first.setting == Setting::Sideways;
-        let (extent, glyphs) = place_run(self.style, text, first.script, sideways);
+        let (extent, glyphs) = place_run(self.style, font, text, first.script, sideways);
         self.note_missing(first.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         let font_size = self.style.font_size;
         let mut next_glyph = 0usize;
@@ -511,7 +543,7 @@ impl ClusterBuilder<'_> {
 pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> ClusteredParagraph {
     let text = paragraph.as_str();
     let runs = run_parts(paragraph);
-    let pieces = split_pieces(style.font, paragraph, &runs, style.mode);
+    let mut pieces = split_pieces(style.fonts, paragraph, &runs, style.mode);
     let mut builder = ClusterBuilder {
         style,
         text,
@@ -519,6 +551,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         glyphs: Vec::with_capacity(pieces.len()),
         longest_ligature: 0.0,
         missing_characters: Vec::new(),
+        dashes: Vec::new(),
     };
     let character_starts = pieces.iter().map(|piece| piece.start).collect();
     let mut ruby_text = String::new();
@@ -526,37 +559,42 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
     let mut words: Vec<Range<usize>> = Vec::new();
     // The start of the current word and its first ruby.
     let mut word_start: Option<(usize, usize)> = None;
-    let mut remaining = pieces.as_slice();
+    let mut remaining = pieces.as_mut_slice();
     for run in &runs {
-        let style = style.with_size(style.sizes.scaled(style.font_size, run.decoration.scale));
+        let style = style
+            .with_font_name(run.decoration.font.as_deref())
+            .with_size(style.sizes.scaled(style.font_size, run.decoration.scale));
         builder.style = style;
         let first_cluster = builder.clusters.len();
-        let (mut pieces, rest) =
-            remaining.split_at(remaining.partition_point(|piece| piece.start < run.bytes.end));
+        let end = remaining.partition_point(|piece| piece.start < run.bytes.end);
+        let (pieces, rest) = remaining.split_at_mut(end);
         remaining = rest;
-        while let Some(first) = pieces.first() {
+        let units: Vec<TextUnit> = pieces.iter().map(Piece::unit).collect();
+        let fonts = style.fonts.of_units(text, &units);
+        for (piece, font) in pieces.iter_mut().zip(&fonts) {
+            if piece.class == CharacterClass::UprightWestern {
+                piece.script = font.upright_script(piece.script);
+            }
+        }
+        let (mut pieces, mut fonts) = (&*pieces, fonts.as_slice());
+        while let (Some(first), Some(&font)) = (pieces.first(), fonts.first()) {
             let length = match first.setting {
                 Setting::Dash | Setting::Group => 1,
                 setting => pieces
                     .iter()
-                    .position(|piece| (piece.setting, piece.script) != (setting, first.script))
+                    .zip(fonts)
+                    .position(|(piece, other_font)| {
+                        (piece.setting, piece.script, *other_font) != (setting, first.script, font)
+                    })
                     .unwrap_or(pieces.len()),
             };
             let (segment, rest) = pieces.split_at(length);
             match first.setting {
-                Setting::Dash => {
-                    builder.push(
-                        first,
-                        ClusterKind::Dash,
-                        style.font_size,
-                        false,
-                        std::iter::empty(),
-                    );
-                }
-                Setting::Group => builder.push_group(first),
-                _ => builder.push_shaped(segment),
+                Setting::Dash => builder.push_dash(first),
+                Setting::Group => builder.push_group(first, font),
+                _ => builder.push_shaped(segment, font),
             }
-            pieces = rest;
+            (pieces, fonts) = (rest, &fonts[length..]);
         }
         let end_cluster = builder.clusters.len();
         let run_clusters = &mut builder.clusters[first_cluster..];
@@ -592,6 +630,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             builder.missing_characters.extend(
                 missing
                     .into_iter()
+                    .filter(|&(_, character)| !style.fonts.have_glyph(character))
                     .map(|(_, character)| (run.bytes.start, character)),
             );
             rubies.push(ruby);
@@ -635,17 +674,6 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             *gap = gap.rigid();
         }
     }
-    let mut dashes: Vec<DashGlyphs> = Vec::new();
-    for cluster in &clusters {
-        let is_new = || {
-            dashes
-                .iter()
-                .all(|dash| dash.font_size != cluster.font_size)
-        };
-        if cluster.kind == ClusterKind::Dash && is_new() {
-            dashes.push(DashGlyphs::shape(style.with_size(cluster.font_size)));
-        }
-    }
     let mut missing_characters = builder.missing_characters;
     // The characters of a base and its ruby have the same offset in this order.
     missing_characters.sort_by_key(|&(offset, _)| offset);
@@ -659,7 +687,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         words,
         ruby_text,
         missing_characters,
-        dashes,
+        dashes: builder.dashes,
         heading_end,
         body_size: style.sizes.body,
         mode: style.mode,

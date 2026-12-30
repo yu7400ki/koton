@@ -292,6 +292,16 @@ impl Paragraph {
                 .find(|&(_, _, value)| !is_positive(value))
         })
     }
+
+    /// Returns the names of fonts in the paragraph and the offsets of the texts that have them.
+    pub(crate) fn font_names(&self) -> impl Iterator<Item = (usize, &Arc<str>)> {
+        let of_format = self.format.font.iter().map(|name| (0, name));
+        let of_runs = self.runs.iter().filter_map(|run| {
+            let name = run.decoration.font.as_ref()?;
+            Some((run.bytes.start, name))
+        });
+        of_format.chain(of_runs)
+    }
 }
 
 impl From<&str> for Paragraph {
@@ -307,6 +317,10 @@ impl From<&str> for Paragraph {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphFormat {
+    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those without a name.
+    ///
+    /// [`FontSet::with_named`]: crate::FontSet::with_named
+    pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the body.
     pub scale: f32,
     /// The distance between the starts of two lines as a multiple of the font size of the paragraph.
@@ -339,6 +353,7 @@ pub struct ParagraphFormat {
 impl Default for ParagraphFormat {
     fn default() -> Self {
         Self {
+            font: None,
             scale: 1.0,
             line_height_ratio: None,
             line_span: None,
@@ -357,6 +372,12 @@ impl ParagraphFormat {
     /// Makes the format of the body.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the name of the fonts.
+    pub fn with_font(mut self, name: &str) -> Self {
+        self.font = Some(name.into());
+        self
     }
 
     /// Sets the font size as a multiple of that of the body.
@@ -486,6 +507,10 @@ pub struct Run {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Decoration {
+    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those of the paragraph.
+    ///
+    /// [`FontSet::with_named`]: crate::FontSet::with_named
+    pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the paragraph.
     pub scale: f32,
     /// The text beside the characters.
@@ -502,6 +527,7 @@ pub struct Decoration {
 impl Default for Decoration {
     fn default() -> Self {
         Self {
+            font: None,
             scale: 1.0,
             ruby: None,
             emphasis: None,
@@ -515,6 +541,12 @@ impl Decoration {
     /// Makes a decoration that sets the characters like others and has nothing beside them.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the name of the fonts.
+    pub fn with_font(mut self, name: &str) -> Self {
+        self.font = Some(name.into());
+        self
     }
 
     /// Sets the font size as a multiple of that of the paragraph.

@@ -5,11 +5,15 @@ use std::ops::Range;
 use harfrust::Direction;
 use icu_segmenter::GraphemeClusterSegmenter;
 
-use super::character_class::{CharacterClass, classify, classify_upright, is_dash_character};
+use super::character_class::{
+    CharacterClass, classify, classify_upright, is_dash_character, is_unit_of_number,
+};
+use super::fonts::{DrawingFont, TextUnit, has_glyphs};
 use super::script::ShapingScript;
-use super::shape::{Shaping, shape_group, shape_run};
+use super::shape::{RunGlyph, Shaping, shape_group, shape_run};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
+use crate::font::Font;
 use crate::options::WritingMode;
 
 /// The part of a length by which rounding can change it.
@@ -67,17 +71,18 @@ pub(super) struct ShapedGlyph {
     pub(super) advance: f32,
 }
 
-/// Shapes `text`, whose clusters share `script` and an orientation, from the start of a line.
+/// Shapes `text`, whose clusters share `font`, `script`, and an orientation, from the start of a
+/// line.
 ///
 /// `sideways` applies to vertical lines.
 pub(super) fn place_run(
     style: TextStyle<'_>,
+    font: DrawingFont<'_>,
     text: &str,
     script: ShapingScript,
     sideways: bool,
 ) -> (f32, Vec<ShapedGlyph>) {
     let TextStyle {
-        font,
         font_size,
         mode,
         has_ligatures,
@@ -87,11 +92,14 @@ pub(super) fn place_run(
         WritingMode::VerticalRl if !sideways => Direction::TopToBottom,
         _ => Direction::LeftToRight,
     };
-    let center = font.character_center(font_size);
+    let size = font.scale * font_size;
+    let center = font.centered.character_center(font_size);
+    // The distance between the baselines of a horizontal line.
+    let shift_of_baseline = center - style.font.character_center(font_size);
     let shaped = shape_run(
-        font.face(),
+        font.font.face(),
         text,
-        font_size,
+        size,
         Shaping {
             direction,
             script,
@@ -101,16 +109,16 @@ pub(super) fn place_run(
     let extent = shaped.iter().map(|glyph| glyph.advance).sum();
     // The glyphs that stand for the same characters move together.
     let mut shift = (0.0, 0.0);
-    let glyphs = shaped
+    let mut glyphs: Vec<ShapedGlyph> = shaped
         .into_iter()
         .map(|glyph| ShapedGlyph {
-            font: 0,
+            font: font.index,
             glyph_id: glyph.glyph_id,
-            size: font_size,
+            size,
             placement: match mode {
                 WritingMode::HorizontalTb => GlyphPlacement::Upright {
                     x: glyph.x,
-                    y: glyph.y,
+                    y: glyph.y + shift_of_baseline,
                 },
                 WritingMode::VerticalRl if sideways => GlyphPlacement::Sideways {
                     x: -glyph.y - center,
@@ -119,8 +127,8 @@ pub(super) fn place_run(
                 WritingMode::VerticalRl => {
                     if let Some(character) = text[glyph.text.clone()].chars().next() {
                         let origin = (glyph.x, glyph.y - glyph.pen);
-                        shift =
-                            font.vertical_form_shift(character, glyph.glyph_id, origin, font_size);
+                        let font = font.font;
+                        shift = font.vertical_form_shift(character, glyph.glyph_id, origin, size);
                     }
                     GlyphPlacement::Upright {
                         x: glyph.x + shift.0,
@@ -135,66 +143,141 @@ pub(super) fn place_run(
             advance: glyph.advance,
         })
         .collect();
+    if direction == Direction::TopToBottom && font.is_on_other_baseline() {
+        let extent = place_in_cells(&mut glyphs, font_size, font.centered);
+        return (extent, glyphs);
+    }
     (extent, glyphs)
 }
 
-/// Shapes `text`, whose characters stand side by side in one em of a vertical line.
-pub(super) fn place_group(style: TextStyle<'_>, text: &str) -> Vec<ShapedGlyph> {
-    let TextStyle {
-        font, font_size, ..
-    } = style;
-    let mut size = font_size;
-    let (mut width, mut shaped) = shape_group(font.face(), text, size);
-    if width > font_size * (1.0 + ROUNDING) {
-        size = font.group_font_size(font_size);
-        (width, shaped) = shape_group(font.face(), text, size);
+/// Moves the upright characters of `glyphs` along a vertical line into cells of one em, in which
+/// their baseline is that of `font`. Returns the length of the line.
+fn place_in_cells(glyphs: &mut [ShapedGlyph], font_size: f32, font: &Font) -> f32 {
+    let baseline = font.character_ascent(font_size);
+    let mut pen = 0.0_f32;
+    for character in glyphs.chunk_by_mut(|glyph, next| glyph.text.start == next.text.start) {
+        let base = character.iter().find(|glyph| !glyph.is_hidden);
+        let shift = match base.map(|glyph| glyph.placement) {
+            Some(GlyphPlacement::Upright { y, .. } | GlyphPlacement::Sideways { y, .. }) => {
+                pen + baseline - y
+            }
+            None => pen - character[0].pen,
+        };
+        let advance = match base {
+            Some(_) => font_size,
+            None => character.iter().map(|glyph| glyph.advance).sum(),
+        };
+        for glyph in &mut *character {
+            glyph.placement = glyph.placement.shifted(0.0, shift);
+            glyph.pen = pen;
+            glyph.advance = 0.0;
+        }
+        character[0].advance = advance;
+        pen += advance;
     }
-    let baseline = font.character_center(size) + font.character_band(font_size) / 2.0;
-    let glyphs = shaped.into_iter().map(|glyph| ShapedGlyph {
-        font: 0,
-        glyph_id: glyph.glyph_id,
-        size,
-        placement: GlyphPlacement::Upright {
-            x: glyph.x - width / 2.0,
-            y: glyph.y + baseline,
-        },
-        text: glyph.text,
-        is_hidden: glyph.is_hidden,
-        missing: glyph.missing,
-        pen: 0.0,
-        advance: font_size,
-    });
-    glyphs.collect()
+    pen
+}
+
+/// Shapes `text`, whose characters stand side by side in one em of a vertical line. `font` is that
+/// of the first one, and draws the others when it has a glyph for each of them.
+pub(super) fn place_group(
+    style: TextStyle<'_>,
+    font: DrawingFont<'_>,
+    text: &str,
+    class: CharacterClass,
+) -> Vec<ShapedGlyph> {
+    let font_size = style.font_size;
+    let mut parts = vec![(0, text, font)];
+    if !has_glyphs(font.font, text) {
+        let boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
+        let clusters = boundaries.windows(2).map(|bounds| {
+            let cluster = &text[bounds[0]..bounds[1]];
+            let font = style.fonts.of_cluster_in_group(cluster, class);
+            (bounds[0], cluster, font)
+        });
+        let clusters: Vec<_> = clusters.collect();
+        if clusters.iter().any(|&(_, _, other)| other != font) {
+            parts = clusters;
+        }
+    }
+    let shape = |scales: &[f32]| {
+        let parts = parts.iter().zip(scales);
+        let shaped = parts.map(|(&(_, text, font), scale)| {
+            let script = font.upright_script(ShapingScript::Japanese);
+            shape_group(font.font.face(), text, scale * font_size, script)
+        });
+        let shaped: Vec<(f32, Vec<RunGlyph>)> = shaped.collect();
+        let width: f32 = shaped.iter().map(|(width, _)| width).sum();
+        (width, shaped)
+    };
+    let mut scales: Vec<f32> = parts.iter().map(|(_, _, font)| font.scale).collect();
+    let (mut width, mut shaped) = shape(&scales);
+    if width > font_size * (1.0 + ROUNDING) {
+        if let [(_, _, font)] = parts[..] {
+            let script = font.upright_script(ShapingScript::Japanese);
+            scales = vec![font.font.group_scale(font.scale, script)];
+        } else {
+            for scale in &mut scales {
+                *scale *= font_size / width;
+            }
+        }
+        (width, shaped) = shape(&scales);
+    }
+    let mut glyphs = Vec::new();
+    let mut pen = -width / 2.0;
+    for ((&(start, _, font), scale), (width, shaped)) in parts.iter().zip(scales).zip(shaped) {
+        let reduced_size = scale / font.scale * font_size;
+        let centered = font.centered;
+        let baseline =
+            centered.character_center(reduced_size) + centered.character_band(font_size) / 2.0;
+        glyphs.extend(shaped.into_iter().map(|glyph| ShapedGlyph {
+            font: font.index,
+            glyph_id: glyph.glyph_id,
+            size: scale * font_size,
+            placement: GlyphPlacement::Upright {
+                x: glyph.x + pen,
+                y: glyph.y + baseline,
+            },
+            text: start + glyph.text.start..start + glyph.text.end,
+            is_hidden: glyph.is_hidden,
+            missing: glyph.missing.map(|(at, character)| (start + at, character)),
+            pen: 0.0,
+            advance: font_size,
+        }));
+        pen += width;
+    }
+    glyphs
 }
 
 /// A text that is shaped from the start of a line.
 #[derive(Debug)]
-pub(super) struct ShapedText {
+pub(super) struct ShapedText<'a> {
     pub(super) extent: f32,
     pub(super) glyphs: Vec<ShapedGlyph>,
     /// The parts that stand in one way each, in the order of the text.
-    pub(super) parts: Vec<TextPart>,
+    pub(super) parts: Vec<TextPart<'a>>,
 }
 
 /// A character of a text, or several of them that share one em.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct TextPart {
+pub(super) struct TextPart<'a> {
     pub(super) start: usize,
     pub(super) orientation: Orientation,
     pub(super) class: CharacterClass,
     script: ShapingScript,
+    font: DrawingFont<'a>,
 }
 
 /// Shapes `text` as one line, whose words stand in a vertical line like those of the body.
-pub(super) fn shape_text(style: TextStyle<'_>, text: &str) -> ShapedText {
+pub(super) fn shape_text<'a>(style: TextStyle<'a>, text: &str) -> ShapedText<'a> {
     let boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     let mut result = ShapedText {
         extent: 0.0,
         glyphs: Vec::new(),
         parts: text_parts(style, text, &boundaries),
     };
-    let is_joined = |left: &TextPart, right: &TextPart| {
-        (left.orientation, left.script) == (right.orientation, right.script)
+    let is_joined = |left: &TextPart<'_>, right: &TextPart<'_>| {
+        (left.orientation, left.script, left.font) == (right.orientation, right.script, right.font)
             && left.orientation != Orientation::Group
     };
     let mut starts = result.parts.iter().map(|part| part.start).skip(1);
@@ -202,15 +285,16 @@ pub(super) fn shape_text(style: TextStyle<'_>, text: &str) -> ShapedText {
         let TextPart {
             start,
             orientation,
+            class,
             script,
-            ..
+            font,
         } = run[0];
         let end = starts.nth(run.len() - 1).unwrap_or(text.len());
         let text = &text[start..end];
         let (extent, glyphs) = match orientation {
-            Orientation::Upright => place_run(style, text, script, false),
-            Orientation::Sideways => place_run(style, text, script, true),
-            Orientation::Group => (style.font_size, place_group(style, text)),
+            Orientation::Upright => place_run(style, font, text, script, false),
+            Orientation::Sideways => place_run(style, font, text, script, true),
+            Orientation::Group => (style.font_size, place_group(style, font, text, class)),
         };
         let offset = result.extent;
         let (dx, dy) = style.mode.advance(offset);
@@ -229,41 +313,62 @@ pub(super) fn shape_text(style: TextStyle<'_>, text: &str) -> ShapedText {
 
 /// Returns the parts of `text`, whose grapheme clusters have the bounds `boundaries`. Those of a
 /// horizontal line are upright.
-fn text_parts(style: TextStyle<'_>, text: &str, boundaries: &[usize]) -> Vec<TextPart> {
+fn text_parts<'a>(style: TextStyle<'a>, text: &str, boundaries: &[usize]) -> Vec<TextPart<'a>> {
     let clusters = boundaries
         .windows(2)
         .map(|bounds| &text[bounds[0]..bounds[1]]);
     if style.mode == WritingMode::HorizontalTb {
         let starts = boundaries[..clusters.len()].iter();
         let parts = starts.map(|&start| (start, Orientation::Upright));
-        return classified_parts(text, parts, style.mode);
+        return classified_parts(style, text, parts);
     }
     let characters: Vec<char> = clusters.clone().filter_map(|c| c.chars().next()).collect();
     let is_sideways: Vec<bool> = clusters
-        .map(|cluster| style.font.is_sideways_cluster(cluster))
+        .map(|cluster| style.fonts.is_sideways_cluster(cluster))
         .collect();
     let settings = vec![None; characters.len()];
     let parts = oriented_parts(&characters, &is_sideways, &settings, |_| false)
         .into_iter()
         .map(|part| (boundaries[part.characters.start], part.orientation));
-    classified_parts(text, parts, style.mode)
+    classified_parts(style, text, parts)
 }
 
 /// Returns the parts of `text` that have the starts and the orientations `parts`.
-fn classified_parts(
+fn classified_parts<'a>(
+    style: TextStyle<'a>,
     text: &str,
     parts: impl Iterator<Item = (usize, Orientation)>,
-    mode: WritingMode,
-) -> Vec<TextPart> {
+) -> Vec<TextPart<'a>> {
+    let first_of = |start: usize| text[start..].chars().next().unwrap_or_default();
+    let (mut units, mut orientations) = (Vec::<TextUnit>::new(), Vec::new());
+    for (start, orientation) in parts {
+        if let Some(previous) = units.last_mut() {
+            previous.end = start;
+        }
+        let before = text[..start].chars().next_back();
+        units.push(TextUnit {
+            start,
+            end: text.len(),
+            class: part_class(text, start, orientation, style.mode),
+            is_unit_of_number: is_unit_of_number(before, first_of(start)),
+        });
+        orientations.push(orientation);
+    }
+    let fonts = style.fonts.of_units(text, &units);
+    let parts = units.iter().zip(orientations).zip(fonts);
     parts
-        .map(|(start, orientation)| {
-            let class = part_class(text, start, orientation, mode);
-            let character = text[start..].chars().next().unwrap_or_default();
+        .map(|((unit, orientation), font)| {
+            let script = ShapingScript::of(first_of(unit.start), unit.class);
             TextPart {
-                start,
+                start: unit.start,
                 orientation,
-                class,
-                script: ShapingScript::of(character, class),
+                class: unit.class,
+                script: if unit.class == CharacterClass::UprightWestern {
+                    font.upright_script(script)
+                } else {
+                    script
+                },
+                font,
             }
         })
         .collect()

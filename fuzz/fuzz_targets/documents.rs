@@ -3,12 +3,12 @@
 #![no_main]
 
 use koton::{Frame, Layout, LayoutError, LayoutOptions, WritingMode};
-use koton_fuzz::{FONTS, document, read, with_settings};
+use koton_fuzz::{document, fonts, read, with_settings};
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 use libfuzzer_sys::fuzz_target;
 
 fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
-    let font = u.choose(&FONTS)?;
+    let fonts = fonts(u)?;
     let font_size = f32::from(u.int_in_range(1..=100_u8)?);
     let line_height = font_size * f32::from(u.int_in_range(1..=12_u8)?) / 4.0;
     let options = LayoutOptions::new(font_size).with_line_height(line_height);
@@ -22,7 +22,7 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
         _ => Frame::continuous(length),
     };
     let is_continuous = frame == Frame::continuous(length);
-    match Layout::new(&document(u)?, font, &options, frame) {
+    match Layout::new(&document(u)?, &fonts, &options, frame) {
         Ok(layout) => read(&layout, u),
         // A large distance between lines takes the places of more lines than a surface can have.
         Err(LayoutError::TooLarge) if is_continuous => Ok(()),

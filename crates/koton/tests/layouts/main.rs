@@ -2,6 +2,7 @@
 
 mod captions;
 mod fixtures;
+mod font_sets;
 mod fonts;
 mod formats;
 mod frames;

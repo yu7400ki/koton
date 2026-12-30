@@ -113,7 +113,11 @@ fn joins_dashes(face: &ShapingFont) -> bool {
 
 /// What draws a Japanese dash of any length as one line.
 pub(super) struct DashGlyphs {
+    /// The index of the font in those of the layout.
+    pub(super) font: usize,
     pub(super) font_size: f32,
+    /// The sides of the line of the dash across the text line, from the origin of the text line.
+    pub(super) sides: (f32, f32),
     form: DashForm,
     single: Option<Vec<ShapedGlyph>>,
     /// The glyphs for two ems of [`DashForm::Joined`], and for one em of the other forms.
@@ -133,6 +137,7 @@ pub(super) enum DashPart<'a> {
 }
 
 impl DashGlyphs {
+    /// Shapes the dashes of text with `style`, which are in the font of its body.
     pub(super) fn shape(style: TextStyle<'_>) -> Self {
         // A ligature can draw a dash of any length, which is a part of the line for each em.
         let style = TextStyle {
@@ -140,15 +145,17 @@ impl DashGlyphs {
             ..style
         };
         let font_size = style.font_size;
+        let body = style.fonts.body();
         let shape = |text: &[char]| {
             place_run(
                 style,
+                body,
                 &String::from_iter(text),
                 ShapingScript::Japanese,
                 true,
             )
         };
-        let DashMeasures { form, single, .. } = style.font.measures().dash;
+        let DashMeasures { form, single, .. } = body.font.measures().dash;
         let single = single.map(|character| {
             let (extent, mut glyphs) = shape(&[character]);
             if character != DASH {
@@ -168,7 +175,7 @@ impl DashGlyphs {
             let ink = |glyphs: &[ShapedGlyph]| {
                 glyphs
                     .last()
-                    .and_then(|glyph| style.font.horizontal_ink(glyph.glyph_id, font_size))
+                    .and_then(|glyph| body.font.horizontal_ink(glyph.glyph_id, font_size))
                     .unwrap_or((0.0, 0.0))
             };
             let first_pen = first.last().map_or(0.0, |glyph| glyph.pen);
@@ -176,7 +183,9 @@ impl DashGlyphs {
             shift(&mut extension, style.mode, distance);
         }
         Self {
+            font: body.index,
             font_size,
+            sides: style.dash_sides(),
             form,
             single,
             first,
@@ -222,18 +231,18 @@ fn shift(glyphs: &mut [ShapedGlyph], mode: WritingMode, distance: f32) {
 impl TextStyle<'_> {
     /// Returns the sides of the line of a dash across the text line, from the origin of the text
     /// line.
-    pub(super) fn dash_sides(self) -> (f32, f32) {
-        let Self {
-            font, font_size, ..
-        } = self;
+    fn dash_sides(self) -> (f32, f32) {
+        let font_size = self.font_size;
+        let font = self.fonts.body().font;
         let scale = font.font_scale(font_size);
         let (bottom, top) = font.measures().dash.line;
+        let center = font.character_center(font_size);
         match self.mode {
-            WritingMode::HorizontalTb => (-top * scale, -bottom * scale),
-            WritingMode::VerticalRl => {
-                let center = font.character_center(font_size);
-                (bottom * scale - center, top * scale - center)
+            WritingMode::HorizontalTb => {
+                let shift = center - self.font.character_center(font_size);
+                (shift - top * scale, shift - bottom * scale)
             }
+            WritingMode::VerticalRl => (bottom * scale - center, top * scale - center),
         }
     }
 }

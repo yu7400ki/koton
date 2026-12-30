@@ -9,7 +9,7 @@ use super::annotation::{LineGlyph, LineShape};
 use super::character_class::{
     CharacterClass, is_dash_character, is_ellipsis, is_japanese_width, is_western,
 };
-use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
+use super::cluster::{Cluster, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
 use super::line_format::LineFormat;
 use super::style::TextStyle;
@@ -403,8 +403,7 @@ fn break_ranks(
                     && text[cluster.start..].starts_with(|first: char| first.is_ascii_digit())
             };
             let in_upright_number = is_upright_digit(previous) && is_upright_digit(cluster);
-            let in_dash =
-                cluster.kind == ClusterKind::Dash && previous.is_dash_of(cluster.font_size);
+            let in_dash = cluster.is_dash() && previous.kind == cluster.kind;
             let run_break = run_breaks.get(&offset).copied();
             let starts_text_of_heading =
                 Some(offset) == *heading_end && !misplaces_character(text, offset);

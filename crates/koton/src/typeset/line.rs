@@ -555,15 +555,13 @@ impl ComposedLine {
             let underline = part.map(|part| part.style);
             let to_annotations = style.distance_to_annotations(underline);
             let (dx, dy) = style.mode.advance(position);
-            let mut dashes = paragraph.dashes.iter();
-            if cluster.kind == ClusterKind::Dash
-                && let Some(dash) = dashes.find(|dash| dash.font_size == style.font_size)
-            {
+            if let ClusterKind::Dash(dash) = cluster.kind {
+                let dash = &paragraph.dashes[dash];
                 if index >= dash_run.end {
                     let is_dash = |&next: &usize| {
-                        let cluster = &paragraph.clusters[next];
-                        let follows_heading = paragraph.heading_end == Some(cluster.start);
-                        cluster.is_dash_of(style.font_size) && (next == index || !follows_heading)
+                        let next_cluster = &paragraph.clusters[next];
+                        let follows_heading = paragraph.heading_end == Some(next_cluster.start);
+                        next_cluster.kind == cluster.kind && (next == index || !follows_heading)
                     };
                     dash_run = index..index + (index..self.end).take_while(is_dash).count();
                 }
@@ -589,7 +587,7 @@ impl ComposedLine {
                         line.shapes.push(LineShape {
                             kind: ShapeKind::Rectangle,
                             role: Role::Body,
-                            rect: Rect::from_sides(style.mode, along, style.dash_sides()),
+                            rect: Rect::from_sides(style.mode, along, dash.sides),
                         });
                     }
                     DashPart::Nothing => {}

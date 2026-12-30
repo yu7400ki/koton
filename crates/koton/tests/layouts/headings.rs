@@ -29,7 +29,7 @@ fn pages(blocks: &[Block]) -> Vec<usize> {
     let document = Document::from_iter(blocks.iter().cloned());
     let [horizontal, vertical] = MODES.map(|mode| {
         let frame = Frame::grid(mode, 7, 5);
-        let layout = Layout::new(&document, &serif(), &options(), frame).expect("a layout");
+        let layout = Layout::new(&document, serif(), &options(), frame).expect("a layout");
         layout.lines().map(|line| line.page()).collect::<Vec<_>>()
     });
     assert_eq!(horizontal, vertical);
@@ -324,7 +324,7 @@ fn a_surface_has_headings_where_paragraphs_are() {
         });
         let frame = Frame::continuous(200.0);
         let [with, without] = [document.clone(), plain.collect()].map(|document| {
-            let layout = Layout::new(&document, &serif(), &options(), frame).expect("a layout");
+            let layout = Layout::new(&document, serif(), &options(), frame).expect("a layout");
             layout.lines().map(|line| line.rect()).collect::<Vec<_>>()
         });
         assert_eq!(with, without);
@@ -343,7 +343,7 @@ fn a_heading_that_stands_alone_does_not_fit_with_the_text() {
         let frame = Frame::grid(MODES[index % 2], 14, 2 + random.below(16) as u32);
         let lay_out = |blocks: &[Block]| {
             let document = Document::from_iter(blocks.iter().cloned());
-            Layout::new(&document, &serif(), &options, frame).expect("a layout")
+            Layout::new(&document, serif(), &options, frame).expect("a layout")
         };
         let layout = lay_out(blocks);
         let lines: Vec<_> = layout.lines().collect();

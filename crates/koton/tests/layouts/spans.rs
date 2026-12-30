@@ -264,7 +264,7 @@ fn a_line_takes_one_place_where_the_lines_overlap() {
     let options = LayoutOptions::new(EM).with_line_height(0.8 * EM);
     for mode in MODES {
         let frame = Frame::grid(mode, 7, 10);
-        let layout = Layout::new(&document, &serif(), &options, frame).expect("a layout");
+        let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
         let first = across(&layout, layout.line(0).expect("a line").rect()).0;
         for (index, line) in layout.lines().enumerate() {
             let start = across(&layout, line.rect()).0 - first;
@@ -288,7 +288,7 @@ fn lines_like_those_of_the_body_take_as_many_places_at_every_size() {
         let options = LayoutOptions::new(font_size).with_line_height(ratio * font_size);
         for (lines, page_of_body) in [(count, 1), (count + 1, 0)] {
             let frame = Frame::grid(MODES[step % 2], 7, lines as u32);
-            let layout = Layout::new(&document, &serif(), &options, frame).expect("a layout");
+            let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
             let pages: Vec<_> = layout.lines().map(|line| line.page()).collect();
             let context = format!("{font_size}, {ratio}, {lines}");
             assert!(pages[..count].iter().all(|&page| page == 0), "{context}");

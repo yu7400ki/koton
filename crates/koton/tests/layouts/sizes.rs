@@ -454,7 +454,7 @@ fn a_scale_is_a_positive_length() {
             (body().with_format(line_height), "line_height_ratio", 0),
         ] {
             let document = Document::from_iter([body().into(), paragraph.into()]);
-            let result = Layout::new(&document, &serif(), &options(), Frame::continuous(100.0));
+            let result = Layout::new(&document, serif(), &options(), Frame::continuous(100.0));
             assert!(
                 matches!(
                     result,

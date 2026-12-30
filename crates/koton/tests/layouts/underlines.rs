@@ -468,7 +468,7 @@ fn underlines_of_any_document_are_beside_their_characters() {
         let options: LayoutOptions = random.options();
         let document: Document = random.document(options.font_size());
         for frame in random.frames(options.font_size()) {
-            let layout = Layout::new(&document, &serif(), &options, frame).expect("a layout");
+            let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
             let mode = frame.writing_mode();
             let mut shapes = underlines(&layout).into_iter().peekable();
             for line in layout.lines() {

@@ -22,7 +22,7 @@ fn layout(blocks: Vec<Block>, mode: WritingMode, characters: usize) -> Layout {
     let options = LayoutOptions::new(EM).with_line_height(TEST_LINE_HEIGHT);
     let document = Document::from_iter(blocks);
     let frame = Frame::page(mode, width, height);
-    Layout::new(&document, &test_font(), &options, frame).expect("the layout succeeds")
+    Layout::new(&document, test_font(), &options, frame).expect("the layout succeeds")
 }
 
 fn layout_paragraph(paragraph: Paragraph, mode: WritingMode, characters: usize) -> Layout {
@@ -484,7 +484,7 @@ fn a_point_on_an_annotation_is_on_the_line_of_its_base() {
         let line_height = TEST_ANNOTATION_BAND + TEST_CHARACTER_BAND + 2.0;
         let layout = Layout::new(
             &document,
-            &test_font(),
+            test_font(),
             &options.with_line_height(line_height),
             Frame::page(mode, 200.0, 200.0),
         )
@@ -510,7 +510,7 @@ fn a_point_on_two_lines_is_on_the_one_with_the_nearer_center() {
     let options = LayoutOptions::new(EM).with_line_height(TEST_CHARACTER_BAND - 6.0);
     for mode in MODES {
         let frame = Frame::page(mode, 200.0, 200.0);
-        let layout = Layout::new(&document, &test_font(), &options, frame);
+        let layout = Layout::new(&document, test_font(), &options, frame);
         let layout = layout.expect("the layout succeeds");
         // The characters of the lines share the 6 before this coordinate.
         let end = TEST_ANNOTATION_BAND + TEST_CHARACTER_BAND;
@@ -531,7 +531,7 @@ fn a_point_on_the_annotations_of_two_lines_is_on_the_line_with_the_nearer_center
     let options = LayoutOptions::new(EM).with_line_height(TEST_ANNOTATION_BAND - 6.0);
     for mode in MODES {
         let frame = Frame::page(mode, 200.0, 200.0);
-        let layout = Layout::new(&document, &test_font(), &options, frame);
+        let layout = Layout::new(&document, test_font(), &options, frame);
         let layout = layout.expect("the layout succeeds");
         // The band of the second line starts at 10, and the characters of the first one at 16.
         for (across, line) in [(5.0, 0), (11.0, 0), (15.0, 0), (33.0, 1)] {
@@ -882,7 +882,7 @@ fn a_page_break_ends_a_page_that_has_a_line() {
     let options = LayoutOptions::new(EM);
     let height = |text: &str| {
         let document = Document::from_iter(blocks(text));
-        let layout = Layout::new(&document, &test_font(), &options, Frame::continuous(200.0));
+        let layout = Layout::new(&document, test_font(), &options, Frame::continuous(200.0));
         let layout = layout.expect("the layout succeeds");
         assert_eq!(layout.page_count(), 1);
         layout.page_size().height

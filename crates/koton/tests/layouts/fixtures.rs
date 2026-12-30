@@ -52,6 +52,13 @@ pub fn minimal_fonts() -> [(&'static str, Font); 22] {
     fonts.map(|(name, data)| (name, Font::from_data(data, 0).expect("the font loads")))
 }
 
+/// Returns the font of boxes in the file `name`.
+pub fn minimal_font(name: &str) -> Font {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/fonts/minimal");
+    let data = std::fs::read(format!("{directory}/{name}")).expect("the font exists");
+    Font::from_data(data, 0).expect("the font loads")
+}
+
 pub fn serif() -> Font {
     let data = include_bytes!("../../../../fixtures/fonts/KotonTestSerif-Regular.otf");
     Font::from_data(data, 0).expect("the serif font loads")

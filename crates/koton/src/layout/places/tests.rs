@@ -6,7 +6,7 @@ const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::Vertica
 
 fn metrics(line_height: f32) -> Metrics {
     let options = LayoutOptions::new(TEST_FONT_SIZE).with_line_height(line_height);
-    Metrics::new(&test_font(), &options).expect("the metrics")
+    Metrics::new(test_font(), &options).expect("the metrics")
 }
 
 /// The length of the lines.

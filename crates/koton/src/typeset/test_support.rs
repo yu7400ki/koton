@@ -122,6 +122,7 @@ pub(crate) fn glyph_h_advance(font: &Font, glyph_id: u32, font_size: f32) -> f32
 pub(crate) fn text_style(font: &Font, font_size: f32, mode: WritingMode) -> TextStyle<'_> {
     TextStyle {
         font,
+        fonts: font.into(),
         sizes: FontSizes::new(font_size, f32::MAX),
         font_size,
         mode,

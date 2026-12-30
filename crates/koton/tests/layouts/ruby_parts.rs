@@ -311,7 +311,7 @@ fn a_line_end_in_a_word_divides_its_parts() {
         .into()]);
     let layout = koton::Layout::new(
         &document,
-        &crate::fixtures::serif(),
+        crate::fixtures::serif(),
         &options(),
         Frame::grid(WritingMode::HorizontalTb, 10, 9),
     )

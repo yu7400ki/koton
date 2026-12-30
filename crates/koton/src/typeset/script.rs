@@ -17,6 +17,8 @@ pub(super) enum ShapingScript {
 }
 
 impl ShapingScript {
+    pub(super) const LATIN: Self = Self::Other(Script::Latin);
+
     /// Returns the script of `character`, which has `class`.
     ///
     /// Western letters, digits, and marks are Latin beside any other character, so that they look the
@@ -36,7 +38,7 @@ impl ShapingScript {
     /// Returns the script of a character of `class` that Japanese and Latin text share.
     fn from_class(class: CharacterClass) -> Self {
         if class.is_western() || class == CharacterClass::WesternSpace {
-            Self::Other(Script::Latin)
+            Self::LATIN
         } else {
             Self::Japanese
         }

@@ -4,6 +4,7 @@ use read_fonts::types::GlyphId;
 use super::*;
 use crate::document::{Decoration, Paragraph, ParagraphFormat};
 use crate::drawing::{GlyphOrientation, Role};
+use crate::font_set::FontSet;
 use crate::options::WritingMode;
 use crate::typeset::test_support::*;
 use crate::typeset::{Measure, compose_paragraph, line_segmenter};
@@ -870,11 +871,11 @@ fn a_page_passes_its_items_to_the_painter() {
 
 #[test]
 fn a_document_with_too_many_bytes_lines_or_glyphs_is_an_error() {
-    let font = test_font();
+    let fonts = FontSet::new(test_font());
     let options = LayoutOptions::new(TEST_FONT_SIZE);
     let layout = |document: Document, limit: usize| {
         let frame = Frame::continuous(TEST_FONT_SIZE * 10.0);
-        Layout::with_count_limit(&document, &font, &options, frame, limit)
+        Layout::with_count_limit(&document, &fonts, &options, frame, limit)
     };
     let one = |paragraph: Paragraph| Document::from_iter([paragraph.into()]);
     for (name, document, count) in [

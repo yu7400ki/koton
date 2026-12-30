@@ -19,7 +19,7 @@ pub fn options() -> LayoutOptions {
 
 pub fn lay_out<const N: usize>(blocks: [impl Into<Block>; N], frame: Frame) -> Layout {
     let document = Document::from_iter(blocks.map(Into::into));
-    Layout::new(&document, &serif(), &options(), frame).expect("the document is laid out")
+    Layout::new(&document, serif(), &options(), frame).expect("the document is laid out")
 }
 
 pub fn body() -> Paragraph {
@@ -107,7 +107,10 @@ pub fn figure_of(blocks: &[Block], index: usize) -> Option<Range<usize>> {
 }
 
 /// Returns `paragraph` with other decorations.
-pub fn rebuilt(paragraph: &Paragraph, decorate: impl Fn(Decoration) -> Decoration) -> Paragraph {
+pub fn rebuilt(
+    paragraph: &Paragraph,
+    mut decorate: impl FnMut(Decoration) -> Decoration,
+) -> Paragraph {
     let text = paragraph.as_str();
     let mut copy = Paragraph::new().with_format(paragraph.format().clone());
     if let Some(caption) = paragraph.caption() {
