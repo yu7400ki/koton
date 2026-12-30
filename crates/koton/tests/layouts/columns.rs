@@ -971,6 +971,22 @@ fn the_space_before_a_block_goes_with_it_to_the_page_after_a_span() {
 }
 
 #[test]
+fn columns_of_small_characters_end_together() {
+    for mode in MODES {
+        for count in [6, 16] {
+            // A line has 8 characters of a half of the size.
+            let small = scaled(&"山".repeat(8 * count), 0.5);
+            let document = document([small.into(), span(1).into()]);
+            let layout = lay_out_with(&options(), &document, columns(mode, 4, 20, 2));
+            let places = places(&layout);
+            let starts: Vec<_> = places[..count].iter().map(|&(_, start, _)| start).collect();
+            let expected = [vec![0.0; count / 2], vec![6.0; count / 2]].concat();
+            assert_eq!(starts, expected, "{mode:?}");
+        }
+    }
+}
+
+#[test]
 fn no_part_of_the_notes_of_a_column_is_across_the_others() {
     for mode in MODES {
         let lines = [false, true].map(|spans_columns| {
