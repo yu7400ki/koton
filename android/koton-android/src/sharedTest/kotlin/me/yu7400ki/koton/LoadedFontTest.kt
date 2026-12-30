@@ -189,6 +189,23 @@ class LoadedFontTest {
     }
 
     @Test
+    fun theColumnsOfAPageHaveTheGapBetweenThem() {
+        val document = buildDocument { paragraph("山".repeat(20)) }
+        val pages = LayoutFrame.page(WritingMode.HorizontalTb, 210f, 40f)
+        val layouts = listOf(pages.withColumns(2, 0.5f), pages.withColumns(2, 1.5f), pages.withColumns(2))
+        val places =
+            layouts.map { frame ->
+                val lines = loadTestFont().layOut(document, options, frame).run { linesOf(0).map { lines[it] } }
+                lines.map { Triple(it.range.start.offset, it.rect.left, it.rect.right) }
+            }
+
+        // The last half of an em is for punctuation, so that the columns have 95, 85, and 80 pixels.
+        assertEquals(listOf(Triple(0, 0f, 80f), Triple(4, 105f, 185f)), places[0])
+        assertEquals(listOf(Triple(0, 0f, 80f), Triple(4, 115f, 195f)), places[1])
+        assertEquals(listOf(Triple(0, 0f, 80f), Triple(4, 120f, 200f)), places[2])
+    }
+
+    @Test
     fun theNarrowestColumnHoldsACharacter() {
         val document = buildDocument { paragraph("山".repeat(20)) }
         val pages = LayoutFrame.page(WritingMode.HorizontalTb, 100f, 100f)

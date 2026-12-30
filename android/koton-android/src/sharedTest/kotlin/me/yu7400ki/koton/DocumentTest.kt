@@ -597,6 +597,18 @@ class DocumentTest {
     }
 
     @Test
+    fun aTableHasItsDefaultValues() {
+        val build: TableBuilder.() -> Unit = { row("山", "川") }
+        val document = buildDocument { table(build = build) }
+        val alignments = listOf(TextAlignment.Start, TextAlignment.Start)
+
+        val table = document.blocks.single() as Block.Table
+        assertEquals(listOf(0, alignments, 0.8f), table.run { listOf(headerColumns, this.alignments, scale) })
+        assertEquals(TableRules.Rows to false, table.run { rules to spansColumns })
+        assertEquals(buildDocument { table(0, alignments, 0.8f, TableRules.Rows, false, build) }, document)
+    }
+
+    @Test
     fun theTextOfATableHasTheCellsInOrder() {
         val document =
             buildDocument {
