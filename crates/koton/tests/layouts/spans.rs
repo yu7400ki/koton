@@ -187,20 +187,17 @@ fn a_page_without_enough_lines_has_a_wrapped_paragraph_with_less_space() {
     assert_places([wrapped()], 3, &[(0, 0.2, 1.8), (0, 2.6, 4.2)]);
     // The two lines need 4 em, and two lines of the body have 2.7.
     assert_places([wrapped()], 2, &[(0, 0.6, 2.2), (1, 0.6, 2.2)]);
-    // The two lines need 2.704 em, which is as much as the page has except for a rounding error.
+    // The two lines need 2.704 em, which is as much as the page has except for a rounding error. The
+    // ruby reaches 0.1 em over the space between the lines of the body, and as much is after them.
     let format = ParagraphFormat::new()
-        .with_scale(0.5)
-        .with_line_span(1)
-        .with_line_height_ratio(4.408);
-    let lines = Paragraph::from("山\n山").with_format(format);
-    assert_places(
-        [
-            body().with_format(ParagraphFormat::new().with_lines_after(1)),
-            lines,
-        ],
-        2,
-        &[(0, 0.0, 1.0), (1, -0.002, 0.498), (1, 2.202, 2.702)],
-    );
+        .with_scale(1.6)
+        .with_line_span(3)
+        .with_line_height_ratio(0.904 / 1.6);
+    let lines = Paragraph::new()
+        .ruby("山", "か")
+        .text("\n山")
+        .with_format(format);
+    assert_places([lines], 2, &[(0, 0.098, 1.698), (0, 1.002, 2.602)]);
 }
 
 #[test]
