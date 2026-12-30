@@ -360,6 +360,79 @@ fn a_heading_and_the_lines_beside_it_share_a_page() {
 }
 
 #[test]
+fn a_point_beside_a_heading_finds_the_line_of_a_plain_paragraph() {
+    let text = Paragraph::from("山\n").ruby("川", "かわ").text("\n森\n林");
+    for mode in MODES {
+        let frame = Frame::grid(mode, LENGTH, 20);
+        let before = Paragraph::from("花");
+        let layouts = [
+            lay_out([before.clone(), heading(5), text.clone()], frame),
+            lay_out([before, text.clone()], frame),
+        ];
+        for place in 0..80 {
+            let across = place as f32 * 0.1 * EM;
+            let [beside, plain] = layouts.each_ref().map(|layout| {
+                let point = match mode {
+                    WritingMode::HorizontalTb => koton::Point {
+                        x: 7.1 * EM,
+                        y: across,
+                    },
+                    WritingMode::VerticalRl => koton::Point {
+                        x: layout.page_size().width - across,
+                        y: 7.1 * EM,
+                    },
+                };
+                layout.hit_test(0, point).expect("a hit").line
+            });
+            let expected = if plain == 0 { 0 } else { plain + 1 };
+            assert_eq!(beside, expected, "{mode:?} {across}");
+        }
+    }
+}
+
+#[test]
+fn a_point_on_a_line_of_an_area_finds_it_in_a_column_and_in_a_note() {
+    let blocks = || [heading(5), text(60)].map(Block::from);
+    let in_column = Document::from_iter([text(100).into()].into_iter().chain(blocks()));
+    let mut in_note = Document::from_iter([Block::from(text(40).note_mark("1", 0))]);
+    in_note.push_note(Note::from_iter(blocks()));
+    let options = options().with_note_placement(NotePlacement::PageEnd);
+    for (document, count, heading) in [(in_column, 2, (None, 1)), (in_note, 1, (Some(0), 0))] {
+        for mode in MODES {
+            let frame = Frame::grid(mode, LENGTH, 11).with_columns(count, 1.0);
+            let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
+            assert_eq!(layout.page_count(), 1);
+            for line in layout.lines() {
+                let rect = line.rect();
+                let point = koton::Point {
+                    x: (rect.left + rect.right) / 2.0,
+                    y: (rect.top + rect.bottom) / 2.0,
+                };
+                let hit = layout.hit_test(0, point).expect("a hit");
+                assert_eq!(hit.line, line.index(), "{mode:?} {count}");
+            }
+            // The heading is in the middle of two places, and the next line has the end of them nearer.
+            let mut lines = layout.lines();
+            let heading = lines
+                .find(|line| (line.note(), line.block()) == heading)
+                .expect("the heading");
+            let rect = heading.rect();
+            let (x, y) = (
+                (rect.left + rect.right) / 2.0,
+                (rect.top + rect.bottom) / 2.0,
+            );
+            let distance = (LINE_HEIGHT + 1.0) / 2.0 * EM - 0.1 * EM;
+            let point = match mode {
+                WritingMode::HorizontalTb => koton::Point { x, y: y + distance },
+                WritingMode::VerticalRl => koton::Point { x: x - distance, y },
+            };
+            let hit = layout.hit_test(0, point).expect("a hit");
+            assert_eq!(hit.line, heading.index(), "{mode:?} {count}");
+        }
+    }
+}
+
+#[test]
 fn a_point_finds_the_nearest_line_on_its_side() {
     for mode in MODES {
         let layout = lay_out([heading(5), text(40)], Frame::grid(mode, LENGTH, 20));
@@ -385,10 +458,12 @@ fn a_point_finds_the_nearest_line_on_its_side() {
             (6.9, 1.5, 0),
             (7.1, 0.95, 1),
             (7.1, 1.75, 2),
-            // Only one line has characters there.
-            (1.0, 0.1, 1),
-            (1.0, 2.6, 2),
-            (19.0, 1.4, 0),
+            // The places of the heading and of the lines beside it are from 0 to 2.7.
+            (1.0, 0.1, 0),
+            (1.0, 2.6, 0),
+            (7.1, 0.65, 1),
+            (7.1, 1.05, 2),
+            (19.0, 1.4, 2),
             // The place of the annotations of the next line.
             (7.1, 2.9, 3),
             (1.0, 3.6, 3),

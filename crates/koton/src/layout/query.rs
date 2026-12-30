@@ -108,7 +108,8 @@ impl Layout {
     /// Returns the position nearest to `point` on `page`, or `None` without such a page.
     ///
     /// The position is in the column at the point, and in a table in the cell at the point. When that cell
-    /// has no text, it is in the nearest one of its row that has text.
+    /// has no text, it is in the nearest one of its row that has text. Beside a heading with other lines
+    /// beside it, the position is in these lines.
     pub fn hit_test(&self, page: usize, point: Point) -> Option<Hit> {
         let mode = self.frame().writing_mode();
         let (along, across) = point.along_and_across(mode);

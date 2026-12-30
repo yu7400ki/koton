@@ -91,6 +91,8 @@ pub(super) struct CutInPlaces {
     pub(super) heading: Vec<LinePlace>,
     /// The places of the lines beside the heading.
     pub(super) beside: Vec<LinePlace>,
+    /// The part of the page with the heading and the lines beside it.
+    pub(super) area: Rect,
 }
 
 /// An image with its captions.
@@ -228,6 +230,7 @@ impl BlockPlaces {
             Self::CutIn(places) => Self::CutIn(CutInPlaces {
                 heading: lines(places.heading),
                 beside: lines(places.beside),
+                area: rect(places.area),
             }),
         }
     }
@@ -440,6 +443,7 @@ impl CutInToPlace<'_> {
         CutInPlaces {
             heading: area.heading,
             beside,
+            area: area.rect,
         }
     }
 }

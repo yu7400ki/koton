@@ -52,8 +52,8 @@ struct LayoutInner {
     /// The lines of each column and of each block across the columns, or nothing when a page has only one
     /// column.
     columns: Vec<ColumnLines>,
-    /// The lines of each row of the tables on each page.
-    table_rows: Vec<RowLines>,
+    /// The lines of each area with lines beside each other.
+    areas: Vec<AreaLines>,
     reading_order: ReadingOrder,
     /// The first line of each page, and the number of lines at the end.
     page_starts: Vec<usize>,
@@ -96,11 +96,11 @@ struct ColumnLines {
     sides: SidesAlong,
 }
 
-/// The lines of the cells of a row on a page.
+/// The lines of the cells of a row on a page, or those of a heading and the ones beside it.
 #[derive(Debug, Clone)]
-struct RowLines {
+struct AreaLines {
     lines: Range<usize>,
-    /// The coordinates of the sides of the row across the lines.
+    /// The coordinates of the sides of the area across the lines.
     across: (f32, f32),
 }
 

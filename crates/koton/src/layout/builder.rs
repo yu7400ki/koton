@@ -12,8 +12,8 @@ use super::reading_order::ReadingOrder;
 use super::strands::StrandsBuilder;
 use super::table::{RowPlaces, RowToPlace, TablePlaces, TableToPlace};
 use super::{
-    ColumnLines, ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter,
-    PlacedCharacter, PlacedLine, RowLines, RowOnLine,
+    AreaLines, ColumnLines, ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter,
+    PlacedCharacter, PlacedLine, RowOnLine,
 };
 use crate::document::{Document, Image};
 use crate::drawing::{Role, Shape, ShapeKind};
@@ -71,7 +71,7 @@ pub(super) struct LayoutBuilder<'a> {
     shapes: Vec<Shape>,
     lines: Vec<PlacedLine>,
     column_lines: Vec<ColumnLines>,
-    table_rows: Vec<RowLines>,
+    areas: Vec<AreaLines>,
     /// The page and the column of the last one of them.
     place_of_row: Option<(usize, Option<usize>)>,
     page_starts: Vec<usize>,
@@ -114,7 +114,7 @@ impl<'a> LayoutBuilder<'a> {
             shapes: Vec::new(),
             lines: Vec::new(),
             column_lines: Vec::new(),
-            table_rows: Vec::new(),
+            areas: Vec::new(),
             place_of_row: None,
             page_starts: Vec::new(),
             characters: Vec::new(),
@@ -294,8 +294,13 @@ impl<'a> LayoutBuilder<'a> {
                 self.add_figure(figure, places);
             }
             (BlockToPlace::CutIn(cut_in), BlockPlaces::CutIn(places)) => {
+                let first = self.lines.len();
                 self.add_paragraph(cut_in.heading, places.heading);
                 self.add_paragraphs(cut_in.beside, places.beside);
+                self.areas.push(AreaLines {
+                    lines: first..self.lines.len(),
+                    across: places.area.across(self.frame.writing_mode()),
+                });
             }
             (BlockToPlace::Table(table), BlockPlaces::Table(places)) => {
                 self.add_table(table, places);
@@ -339,12 +344,12 @@ impl<'a> LayoutBuilder<'a> {
         // The parts of a row in a column of a page are one row there.
         if !is_start
             && is_same_place
-            && let Some(last) = self.table_rows.last_mut()
+            && let Some(last) = self.areas.last_mut()
         {
             last.lines.end = lines.end;
             last.across = (last.across.0.min(across.0), last.across.1.max(across.1));
         } else {
-            self.table_rows.push(RowLines { lines, across });
+            self.areas.push(AreaLines { lines, across });
         }
     }
 
@@ -511,7 +516,7 @@ impl<'a> LayoutBuilder<'a> {
             ranks_of_pages,
             lines: self.lines,
             columns: self.column_lines,
-            table_rows: self.table_rows,
+            areas: self.areas,
             page_starts: self.page_starts,
             strands: self.strands.finish(),
             shapes: self.shapes,
