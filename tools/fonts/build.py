@@ -208,6 +208,15 @@ HALF_WIDTH_DIGITS = (
     + "".join(f"sub digit{digit} by digit{digit}.half;" for digit in range(10))
     + "} hwid;"
 )
+# In Japanese text, `3` has the glyph of `0`.
+JAPANESE_DIGIT = """
+languagesystem latn dflt;
+languagesystem kana dflt;
+feature ccmp {
+    script kana;
+    sub digit3 by digit0;
+} ccmp;
+"""
 NEGATIVE_ADVANCE = "feature kern { pos A <0 0 -1200 0>; } kern;"
 BOX_SUBSTITUTION = """
 feature ccmp {
@@ -483,6 +492,13 @@ def build_all_minimal() -> None:
             features=(),
             line=(800, -200),
         ),
+        "narrow-digits": build_minimal(
+            "narrow-digits",
+            without=(0x0032,),
+            changed={f"digit{digit}": (400, (50, 0, 350, 600)) for digit in range(10)},
+            features=(JAPANESE_DIGIT,),
+        ),
+        "no-digit-one": build_minimal("no-digit-one", without=(0x0031,), features=()),
         "no-question": build_minimal("no-question", without=(0x003F,)),
         "no-exclamation": build_minimal("no-exclamation", without=(0x0021,)),
         "variable": build_weights(),

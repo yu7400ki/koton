@@ -123,13 +123,19 @@ fn has_vertical_forms(face: &ShapingFont) -> bool {
 }
 
 /// Returns the width in font units of the widest group of characters that stand in one em of a
-/// vertical line in the forms of `script`.
+/// vertical line in the forms of `script`, or 0 when the font has none.
 fn widest_group(face: &ShapingFont, script: ShapingScript) -> f32 {
     let numbers = (0..100).map(|number| format!("{number:02}"));
     let marks = ["!!", "!?", "?!", "??"].map(str::to_owned);
     let em = f32::from(face.units_per_em());
+    let charmap = face.charmap();
+    let has_glyphs = |text: &String| {
+        let mut characters = text.chars();
+        characters.all(|character| charmap.map_unicode(character).is_some())
+    };
     numbers
         .chain(marks)
+        .filter(has_glyphs)
         .map(|text| shape_group(face, &text, em, script).0)
         .fold(0.0, f32::max)
 }
