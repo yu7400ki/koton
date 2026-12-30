@@ -305,7 +305,8 @@ abstract class BlocksBuilder internal constructor() {
      * Appends a table.
      *
      * @param headerColumns the number of columns at the start that name the rows. When the columns do not fit beside
-     * each other, those that name the rows stand again before the ones that follow below.
+     * each other, those that name the rows stand again before the ones that follow below, unless a row of them takes more
+     * than a half of a page.
      * @param alignments where the lines end in the cells of each column, from the first one. The others are
      * [TextAlignment.Start]. The format of the cell comes first.
      * @param scale the font size as a multiple of that of the body.
@@ -361,7 +362,7 @@ class TableBuilder internal constructor() {
 
     /**
      * Appends a row to those that name the columns, which stand before the others and again at the start of each page of
-     * the table.
+     * the table, unless they take more than a half of it.
      */
     fun headerRow(vararg cells: String) = headerRow { cells.forEach { cell(it) } }
 
