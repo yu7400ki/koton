@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use super::character_class::CharacterClass;
+use super::character_class::{CharacterClass, is_digit};
 use super::cluster::{ClusterKind, ClusteredParagraph};
 use super::line::{FittedLine, Justification, Measure};
 use super::line_break::{
@@ -278,6 +278,7 @@ impl<'a> NotesApart<'a> {
             cluster_note.start = note.bytes.start;
             cluster_note.end = note.bytes.end;
             let (mut content, content_ranks) = cluster(style.warichu(), &note.paragraph);
+            let is_in_number = content.starts_in_numbers(note.paragraph.as_str());
             content.move_offsets(
                 |offset| note.bytes.start + offset,
                 |mark| note.first_mark + mark,
@@ -290,11 +291,13 @@ impl<'a> NotesApart<'a> {
             clustered.warichu.push(Warichu {
                 content,
                 ranks: content_ranks,
+                is_in_number,
                 place,
                 annotation_start,
                 is_closed: note.has_closing,
                 start: 0,
                 rows: Vec::new(),
+                shorter: None,
                 rest: None,
             });
             clustered.arrange_warichu(index, longest);
@@ -363,6 +366,8 @@ pub(super) struct Warichu {
     content: ClusteredParagraph,
     /// The ranks of the breaks of `content`.
     ranks: Vec<BreakRank>,
+    /// For each cluster of `content`, whether it starts between two digits.
+    is_in_number: Vec<bool>,
     /// The index of the cluster in the line around the note.
     place: usize,
     /// The start of the annotations of `content` in those of the whole paragraph.
@@ -373,6 +378,8 @@ pub(super) struct Warichu {
     start: usize,
     /// The first row, and the second one unless it is empty.
     rows: Vec<FittedLine>,
+    /// Rows that are shorter than `rows` because they divide a number.
+    shorter: Option<Vec<FittedLine>>,
     /// The first cluster that the next line gets, or `None` when the rows end the note.
     rest: Option<usize>,
 }
@@ -415,6 +422,15 @@ impl Warichu {
         breaks.get(breaks.partition_point(is_too_short)).copied()
     }
 
+    /// Returns the end of the first of two rows from the start to `end`, whose first one can end at
+    /// `middle`, when `middle` is in a number and another break of `rank` or a better one is after it.
+    fn end_after_number(&self, middle: usize, end: usize, rank: BreakRank) -> Option<usize> {
+        if middle >= end || !self.is_in_number[middle] {
+            return None;
+        }
+        (middle + 1..end).find(|&index| self.ranks[index] <= rank && !self.is_in_number[index])
+    }
+
     /// Returns the rows that a line with the room `measure` for them ends with, and the first cluster of
     /// the next line. `None` stands for a row without a character.
     fn divide(
@@ -443,8 +459,11 @@ impl Warichu {
         rests
             .filter(|&index| self.ranks[index] <= rank)
             .find_map(|rest| {
+                let rows = |middle| Some([row(self.start, middle)?, row(middle, rest)?]);
                 let middle = self.first_row_end(rest, rank, measure)?;
-                Some(([row(self.start, middle)?, row(middle, rest)?], rest))
+                let after_number = self.end_after_number(middle, rest, rank);
+                let rows = after_number.and_then(rows).or_else(|| rows(middle))?;
+                Some((rows, rest))
             })
     }
 }
@@ -461,6 +480,18 @@ fn of_rows(alignment: Alignment) -> Alignment {
 }
 
 impl ClusteredParagraph {
+    /// Returns for each cluster whether it starts between two digits of `text`, which is that of the
+    /// paragraph.
+    fn starts_in_numbers(&self, text: &str) -> Vec<bool> {
+        let starts = self.clusters.iter().map(|cluster| cluster.start);
+        starts
+            .map(|start| {
+                let (before, after) = text.split_at(start);
+                before.chars().next_back().is_some_and(is_digit) && after.starts_with(is_digit)
+            })
+            .collect()
+    }
+
     /// Sets the rows of the note at `index` when a line of the length `longest` can have them, and its
     /// length.
     fn arrange_warichu(&mut self, index: usize, longest: f32) {
@@ -469,37 +500,70 @@ impl ClusteredParagraph {
         let both_rows = warichu.measure(longest * 2.0);
         let count = warichu.content.clusters.len();
         let start = warichu.start;
+        warichu.shorter = None;
         let extent = if warichu.content.farthest_end(start, both_rows) < count {
             f32::INFINITY
         } else {
-            let middle = warichu.first_row_end(count, BreakRank::Rule, measure);
+            let rank = BreakRank::Rule;
+            let middle = warichu.first_row_end(count, rank, measure);
             let middle = middle.unwrap_or(count);
-            let rows = [start..middle, middle..count].into_iter();
-            let rows = rows.filter(|row| !row.is_empty());
-            warichu.rows = rows
-                .map(|row| warichu.content.row(row.start, row.end, measure))
-                .collect();
+            let rows_with = |middle: usize| {
+                let rows = [start..middle, middle..count].into_iter();
+                let rows = rows.filter(|row| !row.is_empty());
+                rows.map(|row| warichu.content.row(row.start, row.end, measure))
+                    .collect()
+            };
+            let rows = rows_with(middle);
+            if let Some(after_number) = warichu.end_after_number(middle, count, rank) {
+                let longer = rows_with(after_number);
+                warichu.shorter = Some(rows);
+                warichu.rows = longer;
+            } else {
+                warichu.rows = rows;
+            }
             warichu.extent()
         };
         self.clusters[warichu.place].extent = extent;
     }
 
-    /// Returns the line from `start` that ends with a part of a note, or `None` when the line should end
-    /// elsewhere. `end` is that of the longest line that ends at a break of `rank`.
+    /// Returns the index of the first note from the cluster `end` to the cluster `farthest`.
+    pub(super) fn warichu_between(&self, end: usize, farthest: usize) -> Option<usize> {
+        let index = self.warichu.partition_point(|note| note.place < end);
+        (self.warichu.get(index)?.place <= farthest).then_some(index)
+    }
+
+    /// Returns the line that `line_with` returns when the note at `index` has rows that divide a number,
+    /// or `None` when the note has no such rows or that line is without it.
+    pub(super) fn line_with_shorter_warichu(
+        &mut self,
+        index: usize,
+        line_with: impl FnOnce(&mut Self) -> Option<FittedLine>,
+    ) -> Option<FittedLine> {
+        let warichu = &mut self.warichu[index];
+        let shorter = warichu.shorter.take()?;
+        let longer = std::mem::replace(&mut warichu.rows, shorter);
+        let place = warichu.place;
+        let extent = std::mem::replace(&mut self.clusters[place].extent, warichu.extent());
+        let line = line_with(self).filter(|line| line.end() > place);
+        if line.is_none() {
+            let warichu = &mut self.warichu[index];
+            warichu.shorter = Some(std::mem::replace(&mut warichu.rows, longer));
+            self.clusters[place].extent = extent;
+        }
+        line
+    }
+
+    /// Returns the line from `start` that ends with a part of the note at `index`, or `None` when the
+    /// line should end elsewhere.
     pub(super) fn line_with_part_of_warichu(
         &mut self,
+        index: usize,
         start: usize,
-        end: usize,
-        farthest: usize,
         rank: BreakRank,
         measure: Measure,
         alignment: Alignment,
     ) -> Option<FittedLine> {
-        let index = self.warichu.partition_point(|note| note.place < end);
-        let place = self.warichu.get(index)?.place;
-        if place > farthest {
-            return None;
-        }
+        let place = self.warichu[index].place;
         let whole = std::mem::replace(&mut self.clusters[place].extent, 0.0);
         let room = measure.length - self.natural_length(start, place + 1, measure);
         let warichu = &mut self.warichu[index];

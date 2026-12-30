@@ -310,6 +310,12 @@ fn a_note_without_brackets_is_a_quarter_em_away() {
         let boxes = placed(&lines_of(paragraph, mode, 20));
         assert_near(&[boxes[1].along.0], &[1.0]);
     }
+    // It is a part of the font size of the body beside letters as well.
+    let letter = Decoration::new().with_scale(1.5);
+    let paragraph = Paragraph::new().decorated("a", letter.clone());
+    let paragraph = paragraph.warichu("甲乙").decorated("a", letter);
+    let boxes = placed(&lines_of(paragraph, HorizontalTb, 20));
+    assert_near(&[boxes[3].along.0 - boxes[1].along.1], &[0.25]);
 }
 
 #[test]
@@ -378,6 +384,135 @@ fn the_first_row_is_the_shortest_one_that_is_not_shorter_than_the_second() {
             assert_parts(&layout, &expected);
         }
     }
+}
+
+#[test]
+fn a_row_does_not_end_in_a_number() {
+    for (note, first, second) in [
+        ("1868年", "1868", "年"),
+        ("１８６８年", "１８６８", "年"),
+        ("明治元年は1868年", "明治元年は", "1868年"),
+        // The full stop cannot start a row.
+        ("1868。乙", "1868。", "乙"),
+        // A number of kanji can be divided.
+        ("一八六八年", "一八六", "八年"),
+        // No other break is after the middle of the note.
+        ("1868", "18", "68"),
+        ("約1868", "約18", "68"),
+    ] {
+        for (opening, closing) in [("", ""), ("（", "）")] {
+            let note = format!("{opening}{note}{closing}");
+            let layout = lines_of(Paragraph::from("山").warichu(&note), VerticalRl, 20);
+            let start = format!("山{opening}");
+            let mut expected = vec![(0, start.as_str()), (0, first), (0, second)];
+            expected.extend((!closing.is_empty()).then_some((0, closing)));
+            assert_parts(&layout, &expected);
+        }
+    }
+}
+
+#[test]
+fn a_row_ends_in_a_number_when_the_line_has_no_room_for_all_of_it() {
+    let lines = |note: &str, after: &str, length: u32| {
+        lines_of(
+            Paragraph::from("山").warichu(note).text(after),
+            VerticalRl,
+            length,
+        )
+    };
+    assert_parts(
+        &lines("（1868年）", "川森", 5),
+        &[(0, "山（"), (0, "1868"), (0, "年"), (0, "）"), (1, "川森")],
+    );
+    assert_parts(
+        &lines("（1868年）", "川森", 4),
+        &[(0, "山（"), (0, "186"), (0, "8年"), (0, "）"), (1, "川森")],
+    );
+    // The mark after the note has no room beside the longer row.
+    assert_parts(
+        &lines("（1868年）", "？川森", 5),
+        &[
+            (0, "山（"),
+            (0, "186"),
+            (0, "8年"),
+            (0, "）？"),
+            (1, "川森"),
+        ],
+    );
+}
+
+#[test]
+fn a_note_that_moves_to_the_next_line_keeps_its_number() {
+    let lines = |note: &str, after: &str| {
+        let paragraph = Paragraph::from("山川森林").warichu(note).text(after);
+        lines_of(paragraph, VerticalRl, 5)
+    };
+    let layout = lines("（1868年）", "川");
+    assert_parts(
+        &layout,
+        &[
+            (0, "山川森林"),
+            (1, "（"),
+            (1, "1868"),
+            (1, "年"),
+            (1, "）川"),
+        ],
+    );
+    assert_near(&[start_of(&layout, '）')], &[5.0 * SMALL]);
+    // The next line has no room for all of the number either.
+    assert_parts(
+        &lines("（１１８６８年）", "？？川"),
+        &[
+            (0, "山川森林"),
+            (1, "（"),
+            (1, "１１８"),
+            (1, "６８年"),
+            (1, "）？？"),
+            (2, "川"),
+        ],
+    );
+}
+
+#[test]
+fn the_parts_of_a_divided_note_keep_their_numbers() {
+    // The part before the last character.
+    let paragraph = Paragraph::from("山").warichu("（1868年乙丙）");
+    assert_parts(
+        &lines_of(paragraph.text("川森"), VerticalRl, 4),
+        &[
+            (0, "山（"),
+            (0, "1868"),
+            (0, "年乙"),
+            (1, "丙"),
+            (1, "）川森"),
+        ],
+    );
+    // The first row has no room for all of the number.
+    let paragraph = Paragraph::from("山").warichu("（甲1868年乙丙）");
+    assert_parts(
+        &lines_of(paragraph.text("川森"), VerticalRl, 4),
+        &[
+            (0, "山（"),
+            (0, "甲186"),
+            (0, "8年乙"),
+            (1, "丙"),
+            (1, "）川森"),
+        ],
+    );
+    // The rest.
+    let paragraph = Paragraph::from("山").warichu("（一二三四五六七八1868年）");
+    assert_parts(
+        &lines_of(paragraph.text("川森"), VerticalRl, 4),
+        &[
+            (0, "山（"),
+            (0, "一二三四"),
+            (0, "五六七八"),
+            (1, "1868"),
+            (1, "年"),
+            (1, "）川"),
+            (2, "森"),
+        ],
+    );
 }
 
 #[test]

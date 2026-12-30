@@ -164,9 +164,13 @@ fn is_unit(character: char) -> bool {
                 | '\u{3371}'..='\u{337A}' | '\u{3380}'..='\u{33DF}' | '\u{33FF}')
 }
 
+/// Returns whether `character` is a digit of half or full width.
+pub(super) fn is_digit(character: char) -> bool {
+    matches!(character, '0'..='9' | '０'..='９')
+}
+
 /// Returns whether `character` is the symbol of a unit after a digit of half or full width.
 pub(super) fn is_unit_of_number(before: Option<char>, character: char) -> bool {
-    let is_digit = |before: char| before.is_ascii_digit() || matches!(before, '０'..='９');
     is_unit(character) && before.is_some_and(is_digit)
 }
 
