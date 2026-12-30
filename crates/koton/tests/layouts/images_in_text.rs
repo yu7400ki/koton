@@ -412,6 +412,42 @@ fn an_image_can_have_annotations() {
 }
 
 #[test]
+fn the_characters_beside_an_image_keep_the_reading_of_their_part() {
+    let word = |parts: &[(&str, &str)]| -> (String, Decoration) {
+        let bases = parts.iter().map(|&(base, _)| base);
+        let decoration = Decoration::new().with_ruby_parts(parts.iter().copied());
+        (bases.collect(), decoration)
+    };
+    let (text, decoration) = word(&[("森鷗", "もりおう"), ("外記", "げき")]);
+    for (image_text, parts) in [
+        ("鷗", [("森漢", "もりおう"), ("外記", "げき")]),
+        ("外", [("森鷗", "もりおう"), ("漢記", "げき")]),
+        // The image starts in the first part and takes a character of the second one.
+        ("鷗外", [("森漢", "もりおう"), ("記", "げき")]),
+    ] {
+        let decoration = decoration.clone().with_image(image_text, square());
+        let (like, like_decoration) = word(&parts);
+        for mode in MODES {
+            let of = |text: &str, decoration: Decoration| {
+                let paragraph = Paragraph::from("川").decorated(text, decoration);
+                lines_of(paragraph.text("山"), mode, 9)
+            };
+            let with_image = of(&text, decoration.clone());
+            let with_character = of(&like, like_decoration.clone());
+            assert_eq!(
+                glyphs_without(&with_image, "漢"),
+                glyphs_without(&with_character, "漢"),
+                "{image_text} {mode:?}"
+            );
+            let runs = with_image.glyph_runs();
+            let rubies = runs.filter(|run| run.role() == Role::Ruby);
+            let rubies = rubies.map(|run| run.glyphs().count());
+            assert_eq!(rubies.sum::<usize>(), 6, "{image_text} {mode:?}");
+        }
+    }
+}
+
+#[test]
 fn images_are_items_of_their_lines() {
     let blocks = [
         Block::from(
