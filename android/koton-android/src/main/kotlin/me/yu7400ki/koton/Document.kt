@@ -796,10 +796,13 @@ abstract class Block internal constructor() {
 
 /** A cell of a table, from [start] to [end] in UTF-16 units of [Block.Table.text]. */
 class TableCell internal constructor(
+    /** The number of rows before the cell, with those that name the columns. */
     val row: Int,
+    /** The number of columns before the cell. */
     val column: Int,
     val start: Int,
     val end: Int,
+    /** The text of the cell. */
     val paragraph: Block.Paragraph
 )
 

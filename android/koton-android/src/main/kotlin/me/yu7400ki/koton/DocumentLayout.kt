@@ -158,8 +158,8 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns the smallest range with those of [lines] that are in the body and not repeated. The range is empty when all
-     * of them are in notes. In a layout of a note alone, the lines are those of the note. Returns null when [lines] has
-     * no line of the layout.
+     * of them are in notes. In a layout of a note or a block alone, the lines are those of the note or the block.
+     * Returns null when [lines] has no line of the layout.
      */
     fun rangeOf(lines: IntRange): PositionRange? {
         val first = lines.first.coerceAtLeast(0)
@@ -212,8 +212,8 @@ class DocumentLayout internal constructor(
     /**
      * Returns the last line of the body or of the note of [position] that starts at [position] or before it, or the first
      * one for a position before all of them. A position in a note that is not in the layout gives the line with the first
-     * mark of the note, or the last line without such a mark. In a layout of a note alone, a position outside the note
-     * gives the first line. Returns null without lines.
+     * mark of the note, or the last line without such a mark. In a layout of a note or a block alone, a position outside
+     * it gives the first line. Returns null without lines.
      */
     fun lineOf(position: TextPosition): Int? {
         if (lines.isEmpty()) {
@@ -250,7 +250,13 @@ class DocumentLayout internal constructor(
         return count
     }
 
-    /** Returns the position nearest to ([x], [y]) on [page], or null without such a page. */
+    /**
+     * Returns the position nearest to ([x], [y]) on [page], or null without such a page.
+     *
+     * The position is in the column at the point, and in a table in the cell at the point. When that cell has no text, it
+     * is in the nearest one of its row that has text. Beside a heading with other lines beside it, the position is in
+     * these lines.
+     */
     fun hitTest(page: Int, x: Float, y: Float): TextHit? {
         if (page !in 0 until pageCount) {
             return null
@@ -262,7 +268,7 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns a rectangle without an extent along the line at [position], or null without lines. In a layout of a note
-     * alone, it is at the start of the first line for a position outside the note.
+     * or a block alone, it is at the start of the first line for a position outside it.
      */
     fun caret(position: TextPosition): LineRect? =
         callNative(this) { native.caret(document.resolve(position).toFfi()) }?.toPublic()
@@ -288,7 +294,10 @@ class LayoutLine internal constructor(
      * line that shows it first.
      */
     val isRepeated: Boolean,
-    /** The text from the start of the line to that of the next one of the body or of the note, or to the end of it. */
+    /**
+     * The text from the start of the line to that of the next one of the body or of the note, or to the end of it. In a
+     * layout of a block alone, the last line ends with the block.
+     */
     val range: PositionRange,
     /**
      * The rectangle of the characters or the image, without annotations. Across the line, it holds the largest character
