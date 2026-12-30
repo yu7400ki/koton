@@ -35,6 +35,12 @@ cd android
 ./gradlew :koton-android:connectedCheck # with a device or an emulator
 ```
 
+The tests of the last command run with the native library of the debug build. Before a release, this command runs them on the device or the emulator with the one that apps get:
+
+```sh
+./gradlew :koton-android:connectedCheck -Pkoton.testBuildType=release
+```
+
 `fuzz` has targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), which need a C++ compiler. `cargo xtask check-fuzz` checks them. These commands run them, with the small fonts of the tests as the start of the first one:
 
 ```sh

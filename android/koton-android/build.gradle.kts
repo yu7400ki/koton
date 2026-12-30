@@ -7,6 +7,8 @@ plugins {
 
 description = "Japanese text layout with ruby, emphasis marks, and vertical writing for Android."
 
+val testedBuildType = providers.gradleProperty("koton.testBuildType").getOrElse("debug")
+
 android {
     namespace = "me.yu7400ki.koton"
 
@@ -15,6 +17,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
     }
+
+    testBuildType = testedBuildType
 
     // The tests in `sharedTest` run both on the platform of the build and on devices.
     sourceSets {
@@ -76,7 +80,7 @@ val testWithoutNativeLibrary =
     tasks.register<Test>("testWithoutNativeLibrary") {
         group = "verification"
         description = "Runs the tests for a platform without the native library."
-        val unitTest = tasks.named<Test>("testDebugUnitTest").get()
+        val unitTest = tasks.named<Test>("test${testedBuildType.replaceFirstChar(Char::uppercase)}UnitTest").get()
         testClassesDirs = unitTest.testClassesDirs
         classpath = unitTest.classpath
         systemProperties.remove("jna.library.path")
