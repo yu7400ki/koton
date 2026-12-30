@@ -912,6 +912,65 @@ fn the_columns_after_the_empty_lines_that_follow_a_span_start_together() {
 }
 
 #[test]
+fn the_columns_after_the_space_before_the_block_that_follows_a_span_start_together() {
+    let before = |count: u32| ParagraphFormat::new().with_lines_before(count);
+    // A line has 20 characters, so that text can stand beside a heading.
+    let lines = |count: usize| lines(5 * count);
+    let line = |format| Paragraph::from("川").with_format(format);
+    let blocks = |count: u32| -> [Vec<Block>; 5] {
+        let caption = || line(before(count)).with_caption(Caption::OfNext).into();
+        let table = Table::new().row(["川"]);
+        [
+            vec![lines(6).with_format(before(count)).into()],
+            vec![line(before(count)).with_heading(1).into(), lines(5).into()],
+            vec![
+                line(before(count).with_cut_in()).with_heading(1).into(),
+                lines(9).into(),
+            ],
+            vec![caption(), image(4.0, 2.0).into(), lines(4).into()],
+            vec![caption(), table.into(), lines(4).into()],
+        ]
+    };
+    for mode in MODES {
+        for count in 1..3 {
+            for (with_space, without) in blocks(count).into_iter().zip(blocks(0)) {
+                let layout = |after: u32, blocks: Vec<Block>| {
+                    let mut format = ParagraphFormat::new().with_column_span();
+                    format.lines_after = after;
+                    let span = marked(&"川".repeat(42), &[0]).with_format(format);
+                    let before = [lines(3).into(), span.into()];
+                    // The space before a later paragraph is only in its column, and the last line ends the
+                    // columns before the page does.
+                    let format = ParagraphFormat::new().with_lines_before(1);
+                    let after = [lines(2).with_format(format).into(), self::span(4).into()];
+                    let blocks = before.into_iter().chain(blocks).chain(after);
+                    let document = with_notes(blocks, 1);
+                    lay_out_with(&page_end(), &document, columns(mode, 20, 14, 2))
+                };
+                let actual = layout(0, with_space);
+                assert_eq!(actual.page_count(), 1);
+                assert_eq!(
+                    drawn(&actual),
+                    drawn(&layout(count, without)),
+                    "{mode:?} {count}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_space_before_a_block_goes_with_it_to_the_page_after_a_span() {
+    let format = ParagraphFormat::new().with_lines_before(2);
+    for mode in MODES {
+        let document = document([span(3).into(), lines(1).with_format(format.clone()).into()]);
+        let layout = lay_out_with(&options(), &document, columns(mode, 4, 5, 2));
+        let expected = [column(0, 0.0, 0, 3), column(1, 0.0, 2, 1)];
+        assert_eq!(places(&layout), expected.concat(), "{mode:?}");
+    }
+}
+
+#[test]
 fn no_part_of_the_notes_of_a_column_is_across_the_others() {
     for mode in MODES {
         let lines = [false, true].map(|spans_columns| {

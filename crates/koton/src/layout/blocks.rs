@@ -334,6 +334,20 @@ impl<'a> BlockToPlace<'a> {
         }
     }
 
+    /// Removes the empty lines before the block. Returns their number.
+    pub(super) fn take_space_before(&mut self) -> usize {
+        let first = match self {
+            Self::Paragraph(paragraph) => Some(paragraph),
+            Self::Figure(figure) => figure.captions_before.first_mut(),
+            Self::CutIn(cut_in) => Some(&mut cut_in.heading),
+            Self::Table(table) => table.captions_before.first_mut(),
+            Self::EmptyLines(_) | Self::PageEnd => None,
+        };
+        first.map_or(0, |paragraph| {
+            std::mem::take(&mut paragraph.format.lines_before) as usize
+        })
+    }
+
     /// Removes the empty lines after the block.
     pub(super) fn remove_space_after(&mut self) {
         if let Some(paragraph) = self.last_paragraph() {
