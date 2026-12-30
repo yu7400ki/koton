@@ -116,6 +116,27 @@ struct ParagraphAreas {
 }
 
 impl ParagraphAreas {
+    /// Returns the areas of the lines of a paragraph with `format` that have `measure` after `start`.
+    fn new(
+        start: f32,
+        format: &ParagraphFormat,
+        measure: Measure,
+        font_size: f32,
+        alignment: Alignment,
+    ) -> Self {
+        let area = |own_indent| {
+            let area = LineArea::new(format, own_indent, measure, font_size, alignment);
+            LineArea {
+                start: area.start + start,
+                ..area
+            }
+        };
+        Self {
+            first: area(format.first_indent),
+            rest: area(format.rest_indent),
+        }
+    }
+
     fn of_line(&self, index: usize) -> LineArea {
         if index == 0 { self.first } else { self.rest }
     }
@@ -156,17 +177,7 @@ impl LineFormat {
                 length: measure.length - space,
                 ..measure
             };
-            let area = |own_indent| {
-                let area = LineArea::new(format, own_indent, measure, font_size, alignment);
-                LineArea {
-                    start: area.start + space,
-                    ..area
-                }
-            };
-            ParagraphAreas {
-                first: area(format.first_indent),
-                rest: area(format.rest_indent),
-            }
+            ParagraphAreas::new(space, format, measure, font_size, alignment)
         };
         Self {
             areas: areas_after(0.0),

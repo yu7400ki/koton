@@ -160,7 +160,7 @@ impl<'a> Composer<'a> {
             format.indent += self.note_style.indent;
         }
         let alignment = self.options.line_alignment(format.alignment, self.room);
-        let style = self.style_of(start, &format);
+        let style = self.style_of(&format, self.scale_at(start));
         let line_format =
             LineFormat::new(&format, self.measure, style.font_size, alignment, beside);
         let composed = compose_paragraph(style, paragraph, line_format, self.segmenter);
@@ -168,17 +168,19 @@ impl<'a> Composer<'a> {
         self.to_place(start, paragraph, format, font_size, composed)
     }
 
-    /// Returns the style of the paragraph with `format` at `start`.
-    fn style_of<'s>(&'s self, start: TextPosition, format: &'s ParagraphFormat) -> TextStyle<'s> {
-        let scale = match start.note {
-            Some(_) => format.scale * self.note_style.scale,
-            None => format.scale,
-        };
+    /// Returns the font size of the text at `position` as a multiple of that of the body.
+    fn scale_at(&self, position: TextPosition) -> f32 {
+        position.note.map_or(1.0, |_| self.note_style.scale)
+    }
+
+    /// Returns the style of a paragraph with `format` in text whose font size is `scale` times that of the
+    /// body.
+    fn style_of<'s>(&'s self, format: &'s ParagraphFormat, scale: f32) -> TextStyle<'s> {
         TextStyle {
             font: self.body_font,
             fonts: self.fonts.unnamed().with_name(format.font.as_deref()),
             sizes: self.sizes,
-            font_size: self.sizes.scaled(self.sizes.body, scale),
+            font_size: self.sizes.scaled(self.sizes.body, format.scale * scale),
             mode: self.frame.writing_mode(),
             has_ligatures: true,
         }
@@ -304,7 +306,7 @@ impl<'a> Composer<'a> {
     fn indents(&self, start: TextPosition, paragraph: &Paragraph) -> f32 {
         let format = paragraph.format();
         let of_all_lines = (format.indent + format.end_indent) * self.sizes.body;
-        let font_size = self.style_of(start, format).font_size;
+        let font_size = self.style_of(format, self.scale_at(start)).font_size;
         of_all_lines + format.first_indent.max(format.rest_indent) * font_size
     }
 
@@ -319,7 +321,7 @@ impl<'a> Composer<'a> {
     ) -> Option<(ParagraphToPlace<'d>, f32)> {
         let format = heading.format().clone();
         let alignment = self.options.line_alignment(format.alignment, self.room);
-        let style = self.style_of(start, &format);
+        let style = self.style_of(&format, self.scale_at(start));
         let font_size = style.font_size;
         let CutInHeading { composed, length } =
             compose_cut_in_heading(style, heading, indent, limit, alignment, self.segmenter)?;

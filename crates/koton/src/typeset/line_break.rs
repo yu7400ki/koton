@@ -713,6 +713,26 @@ fn cluster_for_lines(
     clustered
 }
 
+/// Shapes `paragraph` for lines whose lengths are from `shortest` to `longest`. `brackets` are the
+/// offsets of those that enclose its notes. Returns it with the ranks of its breaks.
+fn cluster_with_ranks(
+    style: TextStyle<'_>,
+    paragraph: &Paragraph,
+    (shortest, longest): (f32, f32),
+    segmenter: LineSegmenterBorrowed<'static>,
+    brackets: &[usize],
+) -> (ClusteredParagraph, Vec<BreakRank>) {
+    let cluster = |style: TextStyle<'_>, paragraph: &Paragraph| {
+        let clustered = cluster_for_lines(style, paragraph, shortest);
+        let ranks = break_ranks(paragraph, &clustered, segmenter);
+        (clustered, ranks)
+    };
+    let apart = NotesApart::new(paragraph, brackets);
+    let (mut clustered, mut ranks) = cluster(style, &apart.paragraph);
+    apart.add_to(&mut clustered, &mut ranks, style, longest, cluster);
+    (clustered, ranks)
+}
+
 /// Composes `paragraph`, which has no line end in its text, into lines at the places of `format`.
 /// `brackets` are the offsets of those that enclose its notes.
 pub(super) fn break_paragraph(
@@ -736,15 +756,9 @@ pub(super) fn break_paragraph(
             breaks_rules: false,
         };
     }
-    let cluster = |style: TextStyle<'_>, paragraph: &Paragraph| {
-        let clustered = cluster_for_lines(style, paragraph, format.least_length());
-        let ranks = break_ranks(paragraph, &clustered, segmenter);
-        (clustered, ranks)
-    };
     let longest = format.greatest_length();
-    let apart = NotesApart::new(paragraph, brackets);
-    let (mut clustered, mut ranks) = cluster(style, &apart.paragraph);
-    apart.add_to(&mut clustered, &mut ranks, style, longest, cluster);
+    let lengths = (format.least_length(), longest);
+    let (mut clustered, ranks) = cluster_with_ranks(style, paragraph, lengths, segmenter, brackets);
 
     let mut lines = Vec::new();
     let mut breaks_rules = false;

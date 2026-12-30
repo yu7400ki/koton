@@ -22,6 +22,15 @@ struct Section<'a> {
     line_end: Option<Range<usize>>,
 }
 
+impl Section<'_> {
+    /// Returns the offsets in the section and after it of `brackets`, which are offsets in the paragraph.
+    fn brackets(&self, brackets: &[usize]) -> Vec<usize> {
+        let brackets = brackets.iter();
+        let brackets = brackets.filter_map(|bracket| bracket.checked_sub(self.start));
+        brackets.collect()
+    }
+}
+
 /// Divides `paragraph` at the line ends of its text.
 ///
 /// A ruby stands over the characters of its base in the first section that has some.
@@ -112,10 +121,7 @@ pub(crate) fn compose_paragraph(
     let stand_ins = StandIns::new(paragraph);
     let brackets = warichu_brackets(&stand_ins.paragraph);
     for section in sections(&stand_ins.paragraph) {
-        let brackets: Vec<usize> = brackets
-            .iter()
-            .filter_map(|bracket| bracket.checked_sub(section.start))
-            .collect();
+        let brackets = section.brackets(&brackets);
         let lines = break_paragraph(style, &section.paragraph, format, segmenter, &brackets);
         let line_count = lines.lines.len();
         composed.append(lines, section.mark_count, |offset| {
