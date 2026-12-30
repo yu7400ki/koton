@@ -7,10 +7,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use self::builder::{
-    BlockToPlace, COUNT_LIMIT, ImageToPlace, LayoutBuilder, ParagraphToPlace, check_count,
+    BlockToPlace, COUNT_LIMIT, FigureToPlace, LayoutBuilder, ParagraphToPlace, check_count,
 };
 pub use self::query::{Hit, LineRect};
-use crate::document::{Block, Document, Image};
+use crate::document::{Block, Caption, Document, Image, Paragraph};
 use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind, Strand};
 use crate::font::Font;
 use crate::geometry::{Rect, Size};
@@ -77,6 +77,28 @@ pub struct MissingCharacter {
     pub character: char,
     /// The start of the character, or of the base of its ruby.
     pub position: TextPosition,
+}
+
+fn is_caption(block: &Block, caption: Caption) -> bool {
+    matches!(block, Block::Paragraph(paragraph) if paragraph.caption() == Some(caption))
+}
+
+/// Returns the images of `blocks` with their indexes, each after the range of itself and its captions.
+fn figures(blocks: &[Block]) -> impl Iterator<Item = (Range<usize>, usize, &Image)> {
+    blocks.iter().enumerate().filter_map(|(index, block)| {
+        let Block::Image(image) = block else {
+            return None;
+        };
+        let before = blocks[..index].iter().rev();
+        let count_before = before
+            .take_while(|block| is_caption(block, Caption::OfNext))
+            .count();
+        let after = blocks[index + 1..].iter();
+        let count_after = after
+            .take_while(|block| is_caption(block, Caption::OfPrevious))
+            .count();
+        Some((index - count_before..index + 1 + count_after, index, image))
+    })
 }
 
 impl fmt::Debug for Layout {
@@ -147,42 +169,67 @@ impl Layout {
         let last_content = blocks
             .iter()
             .rposition(|block| !matches!(block, Block::PageBreak));
+        let compose = |index: usize, paragraph: &Paragraph, has_figure: bool| {
+            let mut format = paragraph.format().clone();
+            if has_figure {
+                format.line_span = None;
+            }
+            let alignment = options.line_alignment(format.alignment, room);
+            let font_size = sizes.scaled(sizes.body, format.scale);
+            let style = TextStyle {
+                font,
+                sizes,
+                font_size,
+                mode: frame.writing_mode(),
+                has_ligatures: true,
+            };
+            let line_format = LineFormat::new(&format, measure, font_size, alignment);
+            ParagraphToPlace {
+                block: index,
+                composed: compose_paragraph(style, paragraph, line_format, segmenter),
+                metrics: metrics.of_paragraph(font, &format, font_size),
+                format,
+                is_heading: paragraph.heading().is_some()
+                    && paragraph.run_in_heading_end().is_none(),
+            }
+        };
+        let compose_captions = |indexes: Range<usize>| {
+            let captions = indexes.filter_map(|index| match &blocks[index] {
+                Block::Paragraph(paragraph) => Some(compose(index, paragraph, true)),
+                Block::Image(_) | Block::PageBreak => None,
+            });
+            captions.collect()
+        };
         let mut builder = LayoutBuilder::new(frame, metrics, room);
-        for (index, block) in blocks.iter().enumerate() {
-            match block {
-                Block::Paragraph(paragraph) => {
-                    let format = paragraph.format();
-                    let alignment = options.line_alignment(format.alignment, room);
-                    let font_size = sizes.scaled(sizes.body, format.scale);
-                    let style = TextStyle {
-                        font,
-                        sizes,
-                        font_size,
-                        mode: frame.writing_mode(),
-                        has_ligatures: true,
-                    };
-                    let line_format = LineFormat::new(format, measure, font_size, alignment);
-                    let composed = compose_paragraph(style, paragraph, line_format, segmenter);
-                    builder.push(BlockToPlace::Paragraph(ParagraphToPlace {
-                        block: index,
-                        composed,
-                        format,
-                        metrics: metrics.of_paragraph(font, format, font_size),
-                        is_heading: paragraph.heading().is_some()
-                            && paragraph.run_in_heading_end().is_none(),
-                    }));
-                }
-                Block::Image(image) => builder.push(BlockToPlace::Image(ImageToPlace {
+        let mut next = 0;
+        let mut figures = figures(blocks).peekable();
+        while let Some(block) = blocks.get(next) {
+            if let Some((range, index, image)) = figures.next_if(|(range, ..)| range.start == next)
+            {
+                next = range.end;
+                builder.push(BlockToPlace::Figure(FigureToPlace {
                     block: index,
                     image,
-                    is_last: last_content == Some(index),
-                })),
+                    captions_before: compose_captions(range.start..index),
+                    captions_after: compose_captions(index + 1..range.end),
+                    is_last: last_content.is_some_and(|last| range.contains(&last)),
+                }));
+                check_count(builder.count(), count_limit)?;
+                continue;
+            }
+            match block {
+                Block::Paragraph(paragraph) => {
+                    builder.push(BlockToPlace::Paragraph(compose(next, paragraph, false)));
+                }
+                // An image is a figure.
+                Block::Image(_) => {}
                 Block::PageBreak => {
                     builder.end_text();
                     check_count(builder.count(), count_limit)?;
                     builder.end_page();
                 }
             }
+            next += 1;
             check_count(builder.count(), count_limit)?;
         }
         builder.end_text();

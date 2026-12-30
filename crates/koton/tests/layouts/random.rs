@@ -1,8 +1,8 @@
 //! Documents and conditions from a fixed random sequence.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment, Paragraph,
-    ParagraphFormat, Size, TextAlignment, TextOrientation, WritingMode,
+    Block, Caption, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment,
+    Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, WritingMode,
 };
 
 /// A sequence of numbers that depends only on its seed.
@@ -317,6 +317,31 @@ impl Random {
         Image::new("image", size)
     }
 
+    /// Returns images with captions of any number of lines, and paragraphs between them.
+    pub fn document_with_figures(&mut self) -> Document {
+        let mut document = Document::new();
+        for _ in 0..1 + self.below(4) {
+            for caption in [Caption::OfNext, Caption::OfPrevious] {
+                for _ in 0..self.below(3) {
+                    let mut format = self.format();
+                    format.lines_before %= 3;
+                    format.lines_after %= 3;
+                    // The lines of the paragraph do not overlap each other.
+                    format.line_height_ratio = format.line_height_ratio.map(|ratio| ratio.max(1.0));
+                    let paragraph = self.paragraph(true, true).with_format(format);
+                    document.push(paragraph.with_caption(caption));
+                }
+                if caption == Caption::OfNext {
+                    document.push(self.image(16.0));
+                }
+            }
+            if self.one_in(2) {
+                document.push(self.paragraph(true, false));
+            }
+        }
+        document
+    }
+
     /// Returns a document with every kind of block and characters of any size. The sizes of its images are for characters
     /// of `font_size`.
     pub fn document(&mut self, font_size: f32) -> Document {
@@ -329,12 +354,14 @@ impl Random {
                 let format = self.format();
                 let paragraph = paragraph.with_format(format);
                 let level = self.below(4) as u8;
-                match self.below(6) {
+                match self.below(8) {
                     0 => paragraph.with_heading(level).into(),
                     1 => {
                         let text = self.text(5);
                         paragraph.with_run_in_heading(level).text(&text).into()
                     }
+                    2 => paragraph.with_caption(Caption::OfNext).into(),
+                    3 => paragraph.with_caption(Caption::OfPrevious).into(),
                     _ => paragraph.into(),
                 }
             }

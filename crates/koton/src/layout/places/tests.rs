@@ -66,9 +66,18 @@ fn take(
     take_size(places, Some(size), is_last)
 }
 
+fn take_image(places: &mut Places, size: Option<Size>, is_last: bool) -> Rect {
+    let figure = Figure {
+        size,
+        is_last,
+        ..Figure::default()
+    };
+    places.place_figure(&figure).image
+}
+
 fn take_size(places: &mut Places, size: Option<Size>, is_last: bool) -> (usize, usize, (f32, f32)) {
     let (page_count, taken) = (places.page_count, places.taken);
-    let rect = places.take_image(size, is_last);
+    let rect = take_image(places, size, is_last);
     let starts_page = places.page_count > page_count;
     let first = if starts_page { 0 } else { taken };
     let mode = places.frame.writing_mode();
@@ -197,7 +206,7 @@ fn a_large_image_is_scaled_down_to_the_page() {
                 width: rect.0,
                 height: rect.1,
             };
-            let (start, end) = places.take_image(Some(size), false).along(mode);
+            let (start, end) = take_image(&mut places, Some(size), false).along(mode);
             assert_eq!(end - start, along);
         }
     }
@@ -262,7 +271,7 @@ fn an_image_stays_on_a_page_that_is_smaller_than_a_line() {
             width: 100.0,
             height: 100.0,
         };
-        let rect = places.take_image(Some(size), false);
+        let rect = take_image(&mut places, Some(size), false);
         assert_eq!(
             [rect.left, rect.top, rect.right, rect.bottom],
             [0.0, 0.0, 20.0, 20.0]

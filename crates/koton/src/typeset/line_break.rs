@@ -122,6 +122,11 @@ impl LineReach {
         }
     }
 
+    /// Returns how far the annotations are before the characters.
+    pub(crate) fn overhang(self) -> f32 {
+        (self.annotations - self.characters).max(0.0)
+    }
+
     /// Adds a character with `style` in a line with the style `line`.
     pub(super) fn add(
         &mut self,

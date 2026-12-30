@@ -5,7 +5,7 @@
 use std::sync::LazyLock;
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, LayoutOptions,
+    Block, Caption, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, LayoutOptions,
     LineAdjustment, Painter, Paragraph, ParagraphFormat, PlacedImage, Point, PositionRange, Shape,
     Size, TextAlignment, TextOrientation, TextPosition,
 };
@@ -190,6 +190,8 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
     } else if u.ratio(1, 4)? {
         let title = paragraph.with_run_in_heading(u.arbitrary()?);
         paragraph = title.text(&text(u)?);
+    } else if u.arbitrary()? {
+        paragraph = paragraph.with_caption(*u.choose(&[Caption::OfPrevious, Caption::OfNext])?);
     }
     Ok(paragraph)
 }
@@ -200,7 +202,7 @@ pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
     for _ in 0..u.int_in_range(0..=6)? {
         let block = match u.int_in_range(0..=7)? {
             0 => Block::PageBreak,
-            1 => {
+            1..=2 => {
                 let (width, height) = (u.arbitrary()?, u.arbitrary()?);
                 let size = u.arbitrary::<bool>()?.then_some(Size { width, height });
                 Image::new("image", size).into()

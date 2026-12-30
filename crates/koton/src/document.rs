@@ -145,8 +145,7 @@ pub struct Paragraph {
     /// heading.
     runs: Vec<Run>,
     format: ParagraphFormat,
-    /// The level of the heading, and the end of its title if text can follow it.
-    heading: Option<(u8, Option<usize>)>,
+    role: ParagraphRole,
 }
 
 impl Paragraph {
@@ -179,7 +178,8 @@ impl Paragraph {
             if start == end {
                 return self;
             }
-            let ends_heading = matches!(self.heading, Some((_, Some(end))) if end == start);
+            let ends_heading =
+                matches!(self.role, ParagraphRole::Heading { end: Some(end), .. } if end == start);
             if let Some(last) = self.runs.last_mut()
                 && last.decoration == decoration
                 && !ends_heading
@@ -204,20 +204,43 @@ impl Paragraph {
     /// Makes the whole paragraph a heading of `level`. The highest level is 1, and 0 stands for it.
     /// The lines of a heading share a page with the text or the image that follows, when they fit.
     pub fn with_heading(mut self, level: u8) -> Self {
-        self.heading = Some((level.max(1), None));
+        self.role = ParagraphRole::Heading {
+            level: level.max(1),
+            end: None,
+        };
         self
     }
 
     /// Makes the text that the paragraph has so far a heading of `level`. The text that is appended
     /// later follows it on the same line. The highest level is 1, and 0 stands for it.
     pub fn with_run_in_heading(mut self, level: u8) -> Self {
-        self.heading = Some((level.max(1), Some(self.text.len())));
+        self.role = ParagraphRole::Heading {
+            level: level.max(1),
+            end: Some(self.text.len()),
+        };
         self
+    }
+
+    /// Makes the paragraph the caption of an image beside it. Without one there, it is set like
+    /// others. A paragraph is a heading or a caption, whichever is given last.
+    pub fn with_caption(mut self, caption: Caption) -> Self {
+        self.role = ParagraphRole::Caption(caption);
+        self
+    }
+
+    /// Returns which block the paragraph is the caption of.
+    pub fn caption(&self) -> Option<Caption> {
+        match self.role {
+            ParagraphRole::Caption(caption) => Some(caption),
+            ParagraphRole::Text | ParagraphRole::Heading { .. } => None,
+        }
     }
 
     /// Returns the heading that the paragraph is or starts with. A title without text is none.
     pub fn heading(&self) -> Option<Heading> {
-        let (level, end) = self.heading?;
+        let ParagraphRole::Heading { level, end } = self.role else {
+            return None;
+        };
         let bytes = 0..end.unwrap_or(self.text.len());
         (!bytes.is_empty()).then_some(Heading { level, bytes })
     }
@@ -402,6 +425,29 @@ impl ParagraphFormat {
         let invalid_scale = scales.into_iter().find(|&(_, value)| !is_positive(value));
         invalid_scale.or_else(|| indents.into_iter().find(|&(_, value)| !is_indent(value)))
     }
+}
+
+/// What a paragraph is in the structure of a document.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ParagraphRole {
+    #[default]
+    Text,
+    Heading {
+        level: u8,
+        /// The end of the title if text can follow it.
+        end: Option<usize>,
+    },
+    Caption(Caption),
+}
+
+/// The image that a [`Paragraph`] is the caption of. The two share a page when they fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Caption {
+    /// The block before the paragraph. Only other captions of it may stand between the two.
+    OfPrevious,
+    /// The block after the paragraph. Only other captions of it may stand between the two.
+    OfNext,
 }
 
 /// The title of a part of a document.

@@ -6,6 +6,9 @@
 //! again. A paragraph can also take the places of a number of lines of the body and stand in the middle
 //! of them.
 
+mod figure;
+
+pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces};
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, Metrics, WritingMode};
@@ -102,8 +105,7 @@ impl Stack {
                     center + least.map_or(line_height, |least| least.max(line_height))
                 }
                 _ => {
-                    let start_of_annotations = reach.annotations.max(reach.large);
-                    stack.overhang = (start_of_annotations - reach.characters).max(0.0);
+                    stack.overhang = reach.overhang();
                     reach.characters
                 }
             };
@@ -543,17 +545,8 @@ impl Places {
         }
     }
 
-    /// Takes places for an image of `size` and returns the rectangle of the image. `is_last`
-    /// states whether neither a line nor an image follows.
-    pub(super) fn take_image(&mut self, size: Option<Size>, is_last: bool) -> Rect {
-        self.take_left_after();
-        let (along, across) = self.extent_of_image(size, is_last);
-        let from = self.take_region(across, is_last);
-        self.rect_of_image((along, across), from)
-    }
-
     /// Returns the lengths of an image of `size` along and across the lines. A line and a page hold
-    /// it.
+    /// it. `is_last` states whether neither a line nor an image follows the image.
     fn extent_of_image(&self, size: Option<Size>, is_last: bool) -> (f32, f32) {
         let mode = self.frame.writing_mode();
         let line_length = self.line_length;

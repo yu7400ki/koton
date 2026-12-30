@@ -1,7 +1,7 @@
 //! The fonts and the documents of `fixtures`.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
+    Block, Caption, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
     LineAdjustment, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, WritingMode,
 };
 use serde_json::Value;
@@ -308,6 +308,36 @@ fn document_of_headings() -> Document {
     ])
 }
 
+/// Returns a document with images that have captions on either side, share the page with a heading, and
+/// are too large for all lines of their captions.
+fn document_of_captions() -> Document {
+    let caption = |text: &str, caption: Caption| {
+        let format = ParagraphFormat::new()
+            .with_scale(0.8)
+            .with_alignment(TextAlignment::Center);
+        let paragraph = Paragraph::from(text).with_caption(caption);
+        paragraph.with_format(format).into()
+    };
+    let image = |width, height| Image::new("image", Some(Size { width, height })).into();
+    Document::from_iter([
+        Paragraph::from("山か「川か」、山かきか。").into(),
+        Paragraph::from("山か").with_heading(1).into(),
+        image(60.0, 30.0),
+        caption("山川かきか、山か川か。", Caption::OfPrevious),
+        caption("川", Caption::OfNext),
+        image(40.0, 200.0),
+        caption("山川か", Caption::OfPrevious),
+        Paragraph::from("山か川か、山かきか。").into(),
+        image(120.0, 130.0),
+        caption(
+            "山川かきか、山か川か。山か川か、山かきか。山か",
+            Caption::OfPrevious,
+        ),
+        caption("山か川か、山かきか。", Caption::OfPrevious),
+        Paragraph::from("山か").into(),
+    ])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -319,6 +349,7 @@ fn written_cases() -> Vec<Case> {
             "formats" => document_of_formats(),
             "sizes" => document_of_sizes(),
             "headings" => document_of_headings(),
+            "captions" => document_of_captions(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -341,7 +372,10 @@ fn written_cases() -> Vec<Case> {
     let sizes = frames
         .clone()
         .map(|frame| case("sizes", ("serif", serif()), frame));
-    let headings = frames.map(|frame| case("headings", ("serif", serif()), frame));
+    let headings = frames
+        .clone()
+        .map(|frame| case("headings", ("serif", serif()), frame));
+    let captions = frames.map(|frame| case("captions", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
@@ -352,6 +386,7 @@ fn written_cases() -> Vec<Case> {
         .chain(formats)
         .chain(sizes)
         .chain(headings)
+        .chain(captions)
         .collect()
 }
 

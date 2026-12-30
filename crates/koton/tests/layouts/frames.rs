@@ -1,5 +1,6 @@
 //! What holds for the lines and the images of every frame.
 
+use icu_segmenter::GraphemeClusterSegmenter;
 use koton::{
     Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions,
     LineAdjustment, Paragraph, Point, PositionRange, Rect, TextAlignment, TextOrientation,
@@ -8,7 +9,7 @@ use koton::{
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
 use crate::random::Random;
-use crate::support::rebuilt;
+use crate::support::{figure_of, rebuilt};
 
 const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
 
@@ -331,13 +332,16 @@ fn box_count(layout: &Layout, line: koton::Line<'_>) -> usize {
     rects.len()
 }
 
-/// Returns whether one glyph of `line` stands for its whole `text`. A font or a mark that the Unicode data
-/// of the segmentation lacks can join characters.
-fn is_one_glyph(line: koton::Line<'_>, text: &str) -> bool {
-    line.items().any(|item| match item {
-        Item::Glyphs(run) => run.glyphs().any(|glyph| glyph.text() == Some(text)),
-        _ => false,
-    })
+/// Returns whether `text`, which is that of `line`, is one character for a reader. Runs with
+/// different decorations can divide it, and a font can join what the segmentation does not.
+fn is_one_character(line: koton::Line<'_>, text: &str) -> bool {
+    let characters = GraphemeClusterSegmenter::new().segment_str(text);
+    let is_undivided = characters.count() <= 2;
+    is_undivided
+        || line.items().any(|item| match item {
+            Item::Glyphs(run) => run.glyphs().any(|glyph| glyph.text() == Some(text)),
+            _ => false,
+        })
 }
 
 #[test]
@@ -380,7 +384,7 @@ fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
                 assert!(
                     end <= page_end + 0.021 * scale * font_size
                         || box_count(&layout, line) <= 1
-                        || is_one_glyph(line, &text),
+                        || is_one_character(line, &text),
                     "{context}: {text:?} ends at {end}"
                 );
                 let has_place =
@@ -452,7 +456,8 @@ fn annotation_extent(layout: &Layout, line: koton::Line<'_>) -> f32 {
     if runs.any(|run| run.decoration.scale > 1.0) {
         return 0.0;
     }
-    if paragraph.format().line_span.is_some() {
+    let blocks = layout.document().blocks();
+    if paragraph.format().line_span.is_some() && figure_of(blocks, line.block()).is_none() {
         // The annotations reach into the band of the first of these lines at most.
         return layout.metrics().annotation_band;
     }

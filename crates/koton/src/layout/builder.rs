@@ -1,6 +1,6 @@
 //! The assembly of a layout from its blocks.
 
-use super::places::{LinePlace, LineToPlace, Places};
+use super::places::{CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places};
 use super::{LayoutError, LayoutInner, LineImage, MissingCharacter, PlacedCharacter, PlacedLine};
 use crate::document::{Document, Image, ParagraphFormat};
 use crate::drawing::{GlyphOrientation, PlacedGlyph, Role, Shape, Strand};
@@ -24,27 +24,30 @@ pub(super) fn check_count(count: usize, limit: usize) -> Result<(), LayoutError>
 }
 
 /// A composed paragraph.
-pub(super) struct ParagraphToPlace<'a> {
+pub(super) struct ParagraphToPlace {
     /// The index in the document.
     pub(super) block: usize,
     pub(super) composed: ComposedParagraph,
-    pub(super) format: &'a ParagraphFormat,
+    pub(super) format: ParagraphFormat,
     pub(super) metrics: Metrics,
     pub(super) is_heading: bool,
 }
 
-pub(super) struct ImageToPlace<'a> {
-    /// The index in the document.
+/// An image with its captions.
+pub(super) struct FigureToPlace<'a> {
+    /// The index of the image in the document.
     pub(super) block: usize,
     pub(super) image: &'a Image,
+    pub(super) captions_before: Vec<ParagraphToPlace>,
+    pub(super) captions_after: Vec<ParagraphToPlace>,
     /// Whether neither a line nor an image follows.
     pub(super) is_last: bool,
 }
 
 /// A part of a document that needs a place.
 pub(super) enum BlockToPlace<'a> {
-    Paragraph(ParagraphToPlace<'a>),
-    Image(ImageToPlace<'a>),
+    Paragraph(ParagraphToPlace),
+    Figure(FigureToPlace<'a>),
 }
 
 impl BlockToPlace<'_> {
@@ -58,7 +61,7 @@ impl BlockToPlace<'_> {
             Self::Paragraph(paragraph) => {
                 !paragraph.is_heading && paragraph.composed.lines.iter().any(|line| line.has_text)
             }
-            Self::Image(_) => true,
+            Self::Figure(_) => true,
         }
     }
 
@@ -78,21 +81,58 @@ impl BlockToPlace<'_> {
                     |place: Option<&LinePlace>| place.map_or(places.page(), |place| place.page);
                 (page(taken.first()), page(last))
             }
-            Self::Image(ImageToPlace { image, is_last, .. }) => {
-                places.take_image(image.size, *is_last);
-                (places.page(), places.page())
+            Self::Figure(figure) => {
+                let places = figure.take_places(places);
+                let page = |place: &LinePlace| place.page;
+                let captions = figure.captions_before.iter();
+                let mut lines = captions.flat_map(|caption| &caption.composed.lines);
+                let first_with_text = lines.position(|line| line.has_text);
+                let first_with_text = first_with_text.and_then(|index| places.before.get(index));
+                (
+                    places.before.first().map_or(places.image_page, page),
+                    first_with_text.map_or(places.image_page, page),
+                )
             }
         }
     }
 }
 
-impl ParagraphToPlace<'_> {
+impl FigureToPlace<'_> {
+    fn take_places(&self, places: &mut Places) -> FigurePlaces {
+        let lines_of = |captions: &[ParagraphToPlace]| {
+            let lines = captions.iter().flat_map(ParagraphToPlace::caption_lines);
+            lines.collect()
+        };
+        places.place_figure(&Figure {
+            size: self.image.size,
+            before: lines_of(&self.captions_before),
+            after: lines_of(&self.captions_after),
+            is_last: self.is_last,
+        })
+    }
+}
+
+impl ParagraphToPlace {
     fn take_places(&self, places: &mut Places) -> Vec<LinePlace> {
         let lines = self.composed.lines.iter().map(|line| LineToPlace {
             reach: line.reach,
             is_continued: line.is_continued,
         });
-        places.place_paragraph(self.format, self.metrics, lines)
+        places.place_paragraph(&self.format, self.metrics, lines)
+    }
+
+    fn caption_lines(&self) -> impl Iterator<Item = CaptionLine> {
+        let lines = &self.composed.lines;
+        let spaces = |is_there: bool, count: u32| if is_there { count as usize } else { 0 };
+        lines
+            .iter()
+            .enumerate()
+            .map(move |(index, line)| CaptionLine {
+                metrics: self.metrics,
+                reach: line.reach,
+                spaces_before: spaces(index == 0, self.format.lines_before),
+                spaces_after: spaces(index + 1 == lines.len(), self.format.lines_after),
+            })
     }
 }
 
@@ -218,13 +258,36 @@ impl<'a> LayoutBuilder<'a> {
 
     fn place(&mut self, block: BlockToPlace<'a>) {
         match block {
-            BlockToPlace::Paragraph(paragraph) => self.place_paragraph(paragraph),
-            BlockToPlace::Image(image) => self.place_image(&image),
+            BlockToPlace::Paragraph(paragraph) => {
+                let places = paragraph.take_places(&mut self.places);
+                self.add_paragraph(paragraph, places);
+            }
+            BlockToPlace::Figure(figure) => self.place_figure(figure),
         }
     }
 
-    fn place_paragraph(&mut self, paragraph: ParagraphToPlace<'a>) {
-        let places = paragraph.take_places(&mut self.places);
+    fn place_figure(&mut self, figure: FigureToPlace<'a>) {
+        let places = figure.take_places(&mut self.places);
+        self.add_captions(figure.captions_before, places.before);
+        self.add_image(figure.block, figure.image, places.image_page, places.image);
+        self.add_captions(figure.captions_after, places.after);
+    }
+
+    /// Adds `captions`, whose lines have `places`.
+    fn add_captions(&mut self, captions: Vec<ParagraphToPlace>, places: Vec<LinePlace>) {
+        let mut places = places.into_iter();
+        for caption in captions {
+            let count = caption.composed.lines.len();
+            self.add_paragraph(caption, places.by_ref().take(count));
+        }
+    }
+
+    /// Adds the lines of `paragraph`, which have `places`.
+    fn add_paragraph(
+        &mut self,
+        paragraph: ParagraphToPlace,
+        places: impl IntoIterator<Item = LinePlace>,
+    ) {
         let ParagraphToPlace {
             block,
             composed: paragraph,
@@ -274,14 +337,8 @@ impl<'a> LayoutBuilder<'a> {
         self.ruby_text.push_str(&paragraph.ruby_text);
     }
 
-    fn place_image(&mut self, image: &ImageToPlace<'a>) {
-        let &ImageToPlace {
-            block,
-            image,
-            is_last,
-        } = image;
-        let rect = self.places.take_image(image.size, is_last);
-        let page = self.places.page();
+    /// Adds the image of `block`, which is at `rect` on `page`.
+    fn add_image(&mut self, block: usize, image: &Image, page: usize, rect: Rect) {
         self.enter_page(page);
         self.images.push(LineImage {
             line: self.lines.len(),

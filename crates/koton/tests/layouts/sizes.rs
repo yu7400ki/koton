@@ -574,7 +574,8 @@ fn lines_of_the_body_stand_at_the_places_of_a_plain_document() {
                 let format = paragraph.format();
                 let is_between_places = format.scale != 1.0
                     || format.line_height_ratio.is_some()
-                    || format.line_span.is_some();
+                    || format.line_span.is_some()
+                    || figure_of(document.blocks(), line.block()).is_some();
                 if is_between_places {
                     others += 1;
                     continue;

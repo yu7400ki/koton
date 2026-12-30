@@ -382,8 +382,11 @@ fn a_heading_that_stands_alone_does_not_fit_with_the_text() {
                 continue;
             }
             apart += 1;
-            // The heading, what is between, and the text need more than an empty page.
-            let alone = lay_out(&blocks[first..=content.block()]);
+            // The heading, what is between, and the text need more than an empty page. All of a
+            // figure counts.
+            let figure = figure_of(blocks, content.block());
+            let end = figure.map_or(content.block() + 1, |figure| figure.end);
+            let alone = lay_out(&blocks[first..end]);
             let last = alone.lines().nth(content.index() - start).expect("a line");
             assert!(last.page() > 0, "document {index}, block {first}");
         }
