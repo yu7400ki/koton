@@ -567,8 +567,12 @@ impl Places {
     }
 
     /// Takes the least number of places that hold something with the extent `across`, all of them on
-    /// one page. Returns the start of it in the middle of the places, across the lines.
-    fn take_region(&mut self, across: f32, is_last: bool) -> f32 {
+    /// one page. Returns the start of it across the lines.
+    ///
+    /// The spaces before and after it are equal as far as the places have room. The first
+    /// `space_before` of the extent is a part of the space before it, and the annotation band of the
+    /// place that follows on the page is a part of the space after it.
+    fn take_region(&mut self, across: f32, space_before: f32, is_last: bool) -> f32 {
         let count = self.places_for(across, is_last).unwrap_or_else(|| {
             self.end_page();
             let whole_page = self.per_page.unwrap_or(1);
@@ -578,9 +582,14 @@ impl Places {
         let start = self.region_start();
         self.taken = self.taken.saturating_add(count);
         self.previous = None;
-        let end = self.region_end(self.taken, is_last);
-
-        start + ((end - start - across) / 2.0).max(0.0)
+        let room = (self.region_end(self.taken, is_last) - start - across).max(0.0);
+        let shift = if self.ends_with_characters(self.taken, is_last) {
+            room / 2.0
+        } else {
+            let between_characters = room + self.metrics.annotation_band - space_before;
+            (between_characters / 2.0).min(room).max(0.0)
+        };
+        start + shift
     }
 
     /// Returns the rectangle of an image in the middle of the line. It has the lengths `along` and
@@ -646,18 +655,26 @@ impl Places {
         }
     }
 
+    /// Returns whether the region of an image before the place at `next` ends with the characters of its
+    /// last place, because no other place follows.
+    fn ends_with_characters(&self, next: usize, is_last: bool) -> bool {
+        self.per_page.map_or(is_last, |per_page| next >= per_page)
+    }
+
     /// Returns where an image before the place at `next` has to end, across the lines.
     ///
     /// It is where the annotations of that place start, or where the characters of the last
     /// place end.
     fn region_end(&self, next: usize, is_last: bool) -> f32 {
+        if !self.ends_with_characters(next, is_last) {
+            return next as f32 * self.metrics.line_height;
+        }
         match self.per_page {
-            Some(per_page) if next >= per_page => {
+            Some(per_page) => {
                 let page_extent = self.frame.extent_across(&self.metrics, 0.0);
                 self.metrics.extent_of_places(per_page).min(page_extent)
             }
-            None if is_last => self.metrics.extent_of_places(next),
-            _ => next as f32 * self.metrics.line_height,
+            None => self.metrics.extent_of_places(next),
         }
     }
 }

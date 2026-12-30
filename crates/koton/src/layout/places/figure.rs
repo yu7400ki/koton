@@ -60,7 +60,7 @@ struct Together {
 }
 
 impl Places {
-    /// Takes places for an image and its captions, which stand together in the middle of them if a
+    /// Takes places for an image and its captions, which stand together between equal spaces if a
     /// page holds the captions beside an image of half the size. Otherwise, the lines that are
     /// farther from the image are on the pages before and after it.
     pub(in crate::layout) fn place_figure(&mut self, figure: &Figure) -> FigurePlaces {
@@ -84,7 +84,12 @@ impl Places {
 
         self.take_left_after();
         let extent = side_before.extents[before] + across + side_after.extents[after];
-        let start = self.take_region(extent, figure.is_last) + side_before.extents[before];
+        // The space beside the first line separates it from what is before the figure.
+        let space_before = near_before
+            .first()
+            .map_or(0.0, |line| self.space_beside(line));
+        let start = self.take_region(extent, space_before, figure.is_last);
+        let start = start + side_before.extents[before];
         let image_page = self.page();
         let place = |line: &CaptionLine, center: f32| LinePlace {
             page: image_page,

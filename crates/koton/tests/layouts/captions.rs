@@ -71,21 +71,21 @@ fn a_paragraph_is_a_heading_or_a_caption() {
 }
 
 #[test]
-fn an_image_and_its_captions_are_in_the_middle_of_their_places() {
+fn the_spaces_before_and_after_an_image_with_its_captions_are_equal() {
     // The annotations of the caption need 1 em beside the image. The figure of 4 em takes 3 places,
-    // and the body goes on at the fourth one.
+    // and the characters of the fourth one start at 6.1.
     check(
         10,
         |mode| vec![image(mode, 4.0, 2.0), after("川"), body().into()],
-        &[(0, 0.55, 2.55), (0, 3.55, 4.55), (0, 6.1, 7.1)],
+        &[(0, 1.05, 3.05), (0, 4.05, 5.05), (0, 6.1, 7.1)],
     );
-    // The space before the caption is a part of the figure.
+    // The space before the caption is a part of the space before the figure.
     check(
         10,
         |mode| vec![before("川"), image(mode, 4.0, 2.0), body().into()],
         &[(0, 1.05, 2.05), (0, 3.05, 5.05), (0, 6.1, 7.1)],
     );
-    // After a line, the figure is between its characters and the annotations of the next line.
+    // After a line, the figure is between its characters and those of the next line.
     check(
         10,
         |mode| {
@@ -100,6 +100,60 @@ fn an_image_and_its_captions_are_in_the_middle_of_their_places() {
             (0, 1.0, 2.0),
             (0, 3.75, 4.75),
             (0, 5.75, 7.75),
+            (0, 9.5, 10.5),
+        ],
+    );
+}
+
+#[test]
+fn an_image_is_between_the_characters_beside_it_and_leaves_room_for_annotations() {
+    // The characters of the first line end at 2. Those of the line after the image start at 6.1 or 4.4,
+    // and its annotations 1 em before them.
+    for (extent, start, next) in [(2.0, 3.05, 6.1), (3.0, 2.1, 6.1), (1.0, 2.4, 4.4)] {
+        check(
+            10,
+            |mode| vec![body().into(), image(mode, 4.0, extent), body().into()],
+            &[
+                (0, 1.0, 2.0),
+                (0, start, start + extent),
+                (0, next, next + 1.0),
+            ],
+        );
+    }
+    // The place after the image is empty.
+    check(
+        10,
+        |mode| {
+            vec![
+                body().into(),
+                image(mode, 4.0, 2.0),
+                Block::PageBreak,
+                body().into(),
+            ]
+        },
+        &[(0, 1.0, 2.0), (0, 3.05, 5.05), (1, 1.0, 2.0)],
+    );
+    // The image has the last place of the page, whose characters end at 3.7.
+    check(
+        2,
+        |mode| vec![body().into(), image(mode, 4.0, 1.0), body().into()],
+        &[(0, 1.0, 2.0), (0, 2.35, 3.35), (1, 1.0, 2.0)],
+    );
+    // The place of the second image starts at 5.1, and the characters after it start at 9.5.
+    check(
+        10,
+        |mode| {
+            vec![
+                body().into(),
+                image(mode, 4.0, 2.0),
+                image(mode, 4.0, 2.0),
+                body().into(),
+            ]
+        },
+        &[
+            (0, 1.0, 2.0),
+            (0, 3.05, 5.05),
+            (0, 6.3, 8.3),
             (0, 9.5, 10.5),
         ],
     );
@@ -124,10 +178,10 @@ fn captions_of_one_image_follow_each_other_like_paragraphs() {
             ]
         },
         &[
-            (0, 0.4, 2.4),
-            (0, 3.4, 4.4),
-            (0, 6.8, 7.8),
-            (0, 8.8, 9.8),
+            (0, 0.8, 2.8),
+            (0, 3.8, 4.8),
+            (0, 7.2, 8.2),
+            (0, 9.2, 10.2),
             (0, 11.2, 12.2),
         ],
     );
@@ -163,7 +217,7 @@ fn the_spaces_of_a_caption_are_a_part_of_the_figure() {
                 body().into(),
             ]
         },
-        &[(0, 0.55, 2.55), (0, 5.25, 6.25), (0, 11.2, 12.2)],
+        &[(0, 1.05, 3.05), (0, 5.75, 6.75), (0, 11.2, 12.2)],
     );
 }
 
@@ -174,7 +228,7 @@ fn a_smaller_caption_has_the_space_of_the_body_around_it() {
     check(
         10,
         |mode| vec![image(mode, 4.0, 2.0), small.clone().into(), body().into()],
-        &[(0, 0.1, 2.1), (0, 2.8, 3.3), (0, 4.4, 5.4)],
+        &[(0, 0.2, 2.2), (0, 2.9, 3.4), (0, 4.4, 5.4)],
     );
 }
 
@@ -194,8 +248,8 @@ fn a_figure_is_on_one_page() {
         &[
             (0, 1.0, 2.0),
             (0, 2.7, 3.7),
-            (1, 0.55, 2.55),
-            (1, 3.55, 4.55),
+            (1, 1.05, 3.05),
+            (1, 4.05, 5.05),
         ],
     );
 }
@@ -285,7 +339,7 @@ fn the_lines_of_a_caption_on_another_page_are_not_beside_the_image() {
     check(
         4,
         |mode| vec![image(mode, 4.0, 5.6), wide(Caption::OfPrevious).into()],
-        &[(0, 0.15, 2.95), (0, 3.95, 4.95), (1, 1.0, 2.0)],
+        &[(0, 0.3, 3.1), (0, 4.1, 5.1), (1, 1.0, 2.0)],
     );
     check(
         4,
@@ -329,7 +383,7 @@ fn an_image_without_room_for_a_line_beside_it_is_between_paragraphs() {
             panic!("{mode:?}: {places:?}");
         };
         assert!(
-            is_near(start, 0.1) && is_near(start_of_line, 6.0),
+            is_near(start, 0.2) && is_near(start_of_line, 6.0),
             "{places:?}"
         );
     }
@@ -370,7 +424,7 @@ fn larger_characters_of_a_caption_do_not_overlap_the_image() {
                 body().into(),
             ]
         },
-        &[(0, 0.4, 2.4), (0, 4.4, 6.4), (0, 7.8, 8.8)],
+        &[(0, 0.8, 2.8), (0, 4.8, 6.8), (0, 7.8, 8.8)],
     );
     check(
         10,
@@ -382,6 +436,37 @@ fn larger_characters_of_a_caption_do_not_overlap_the_image() {
             ]
         },
         &[(0, 1.4, 3.4), (0, 4.4, 6.4), (0, 7.8, 8.8)],
+    );
+    // The annotations need more space before the figure than there is after it.
+    check(
+        10,
+        |mode| {
+            vec![
+                of(&annotated, Caption::OfNext),
+                image(mode, 4.0, 2.0),
+                body().into(),
+            ]
+        },
+        &[(0, 2.0, 4.0), (0, 6.0, 8.0), (0, 9.5, 10.5)],
+    );
+    // The space before the figure is the one of its first line. The figure of 10 em is in 6 places of
+    // 10.2.
+    check(
+        10,
+        |mode| {
+            vec![
+                before("川"),
+                of(&annotated, Caption::OfNext),
+                image(mode, 4.0, 2.0),
+                body().into(),
+            ]
+        },
+        &[
+            (0, 1.1, 2.1),
+            (0, 4.1, 6.1),
+            (0, 8.1, 10.1),
+            (0, 11.2, 12.2),
+        ],
     );
 }
 
@@ -473,7 +558,7 @@ fn a_caption_takes_no_number_of_places_by_itself() {
                 body().into(),
             ]
         },
-        &[(0, 0.55, 2.55), (0, 3.55, 4.55), (0, 6.1, 7.1)],
+        &[(0, 1.05, 3.05), (0, 4.05, 5.05), (0, 6.1, 7.1)],
     );
     // Its lines are 1.7 em apart, and not 1.5 like those in a number of places.
     let format = ParagraphFormat::new().with_line_span(5);
@@ -481,7 +566,7 @@ fn a_caption_takes_no_number_of_places_by_itself() {
     check(
         10,
         |mode| vec![image(mode, 4.0, 2.0), two_lines.clone().into()],
-        &[(0, 0.55, 2.55), (0, 3.55, 4.55), (0, 5.25, 6.25)],
+        &[(0, 1.05, 3.05), (0, 4.05, 5.05), (0, 5.75, 6.75)],
     );
     // Without the image, it is like others.
     check(

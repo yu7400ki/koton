@@ -429,13 +429,14 @@ fn an_image_is_after_the_underline_of_the_line_before_it() {
         let blocks: [Block; 3] = [line.into(), image.into(), body().into()];
         lay_out(blocks, Frame::grid(mode, 7, 9))
     };
-    // The room is from the end of the characters at 2.0 to a place after 1.7 for each line.
+    // The room is from the end of the characters at 2.0 to a place after 1.7 for each line. The small
+    // image is in the middle between that end and the characters of the next line at 6.1.
     for (decoration, mode, start, next) in [
-        (plain(), HorizontalTb, 2.3, 3.0),
-        (underlined(), HorizontalTb, 2.35, 4.0),
-        (underlined(), VerticalRl, 2.3, 3.0),
+        (plain(), HorizontalTb, 3.3, 3.0),
+        (underlined(), HorizontalTb, 3.35, 4.0),
+        (underlined(), VerticalRl, 3.3, 3.0),
     ] {
-        let small = layout(decoration.clone(), mode, 2.5);
+        let small = layout(decoration.clone(), mode, 1.5);
         let image = small.images().next().expect("an image");
         let actual = across(&small, image.rect).0 / EM;
         assert!((actual - start).abs() < 0.001, "{mode:?}: {actual}");
