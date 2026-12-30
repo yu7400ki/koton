@@ -22,7 +22,7 @@ pub(super) struct Gap {
 }
 
 impl Gap {
-    pub(super) fn scaled(self, font_size: f32) -> Self {
+    fn scaled(self, font_size: f32) -> Self {
         Self {
             natural: self.natural * font_size,
             width: self.width * font_size,
@@ -184,6 +184,7 @@ pub(super) struct Spacing {
     pub(super) has_own_space: bool,
     /// Whether the cluster is the symbol of a unit and follows its number.
     pub(super) is_unit_of_number: bool,
+    pub(super) font_size: f32,
 }
 
 impl Spacing {
@@ -221,11 +222,36 @@ fn remaining_gap(before: Spacing, after: Spacing) -> f32 {
     }
 }
 
-/// Returns the space in ems between two clusters that follow each other on a line.
+/// Returns the font size of which the space between two clusters is a part. `natural` is the space in
+/// ems on a line that is not adjusted.
+fn em_of_gap(before: Spacing, after: Spacing, natural: f32) -> f32 {
+    use CharacterClass::*;
+    if natural == 0.0 {
+        return before.font_size.min(after.font_size);
+    }
+    let before_has_space =
+        !before.has_own_space && matches!(before.class, Closing | Comma | FullStop | MiddleDot);
+    let after_has_space = !after.has_own_space && matches!(after.class, Opening | MiddleDot);
+    match (before_has_space, after_has_space) {
+        // The space between a bracket and a middle dot is that of the dot.
+        (true, true) if before.class == Closing && after.class == MiddleDot => after.font_size,
+        (true, true) if before.class == MiddleDot && after.class == Opening => before.font_size,
+        (true, true) => before.font_size.max(after.font_size),
+        (true, false) => before.font_size,
+        (false, true) => after.font_size,
+        // The space between Japanese and Western characters.
+        (false, false) if before.class.is_western() => after.font_size,
+        (false, false) => before.font_size,
+    }
+}
+
+/// Returns the space between two clusters that follow each other on a line.
 pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
     use CharacterClass::*;
     let natural = remaining_gap(before, after);
+    let font_size = em_of_gap(before, after, natural);
     let in_quantity = after.is_unit_of_number;
+    let in_run = before.font_size == after.font_size;
     let (before, after) = (before.class, after.class);
     let mut gap = Gap {
         natural,
@@ -251,10 +277,10 @@ pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
         || before == WesternOpening
         || after == WesternClosing
         || (before == FullWidthWestern && after == FullWidthWestern)
-        || (before == Inseparable && after == Inseparable)
+        || (before == Inseparable && after == Inseparable && in_run)
         || after == WesternSpace;
     if fixed {
-        return gap;
+        return gap.scaled(font_size);
     }
     if before == WesternSpace {
         gap.stretch[STRETCH_WORD_SPACE] = STRETCH_LIMIT;
@@ -266,7 +292,7 @@ pub(super) fn gap_between(before: Spacing, after: Spacing) -> Gap {
     } else {
         gap.stretch[STRETCH_LETTER] = STRETCH_LIMIT;
     }
-    gap
+    gap.scaled(font_size)
 }
 
 #[cfg(test)]
@@ -279,6 +305,7 @@ mod tests {
             class,
             has_own_space,
             is_unit_of_number: false,
+            font_size: 1.0,
         }
     }
 

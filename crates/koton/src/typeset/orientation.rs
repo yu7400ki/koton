@@ -79,6 +79,7 @@ pub(super) fn place_run(
         font_size,
         mode,
         has_ligatures,
+        ..
     } = style;
     let direction = match mode {
         WritingMode::VerticalRl if !sideways => Direction::TopToBottom,

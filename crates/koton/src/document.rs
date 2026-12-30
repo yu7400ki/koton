@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::geometry::Size;
 use crate::layout::LayoutError;
 use crate::options::TextAlignment;
+use crate::options::validate_length;
 use crate::position::{PositionRange, TextPosition};
 
 /// A text as a sequence of blocks. The index of a block is its place in the sequence.
@@ -218,20 +219,28 @@ impl From<&str> for Paragraph {
     }
 }
 
-/// Where the lines of a [`Paragraph`] stand. By default, they fill the length of the lines, and no
-/// space is around the paragraph.
+/// The font size of a [`Paragraph`], and where its lines stand. By default, they are those of the
+/// body: the lines fill their length, and no space is around the paragraph.
 ///
-/// The indents are multiples of the font size of the body, and are 0 or more.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// The indents are 0 or more.
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphFormat {
-    /// The space before the start of every line.
+    /// The font size as a multiple of that of the body.
+    pub scale: f32,
+    /// The distance between the starts of two lines as a multiple of the font size of the paragraph.
+    /// With `None`, it is that of the body for a `scale` of 1, and leaves half of the font size
+    /// between the characters of two lines for others.
+    pub line_height: Option<f32>,
+    /// The space before the start of every line as a multiple of the font size of the body.
     pub indent: f32,
-    /// The space after the end of every line.
+    /// The space after the end of every line as a multiple of the font size of the body.
     pub end_indent: f32,
-    /// The space before the start of the first line, after that of `indent`.
+    /// The space before the start of the first line, after that of `indent`, as a multiple of the
+    /// font size of the paragraph.
     pub first_indent: f32,
-    /// The space before the start of every line but the first, after that of `indent`.
+    /// The space before the start of every line but the first, after that of `indent`, as a multiple
+    /// of the font size of the paragraph.
     pub rest_indent: f32,
     /// Where the lines end. With `None`, it is where the options of the layout say.
     pub alignment: Option<TextAlignment>,
@@ -242,10 +251,39 @@ pub struct ParagraphFormat {
     pub lines_after: u32,
 }
 
+impl Default for ParagraphFormat {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            line_height: None,
+            indent: 0.0,
+            end_indent: 0.0,
+            first_indent: 0.0,
+            rest_indent: 0.0,
+            alignment: None,
+            lines_before: 0,
+            lines_after: 0,
+        }
+    }
+}
+
 impl ParagraphFormat {
-    /// Makes the default format.
+    /// Makes the format of the body.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the font size as a multiple of that of the body.
+    pub fn with_scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    /// Sets the distance between the starts of two lines as a multiple of the font size of the
+    /// paragraph.
+    pub fn with_line_height(mut self, line_height: f32) -> Self {
+        self.line_height = Some(line_height);
+        self
     }
 
     /// Sets the space before the start of every line.
@@ -292,6 +330,10 @@ impl ParagraphFormat {
 
     /// Checks that the indents are 0 or more.
     pub(crate) fn validate(&self) -> Result<(), LayoutError> {
+        validate_length("scale", self.scale)?;
+        if let Some(line_height) = self.line_height {
+            validate_length("line_height", line_height)?;
+        }
         let indents = [
             ("indent", self.indent),
             ("end_indent", self.end_indent),
@@ -317,9 +359,11 @@ pub struct Run {
 }
 
 /// How the characters of a [`Run`] are set, and what stands beside them.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Decoration {
+    /// The font size as a multiple of that of the paragraph.
+    pub scale: f32,
     /// The text beside the characters.
     pub ruby: Option<Ruby>,
     /// The mark beside each character.
@@ -329,10 +373,27 @@ pub struct Decoration {
     pub orientation: Option<TextOrientation>,
 }
 
+impl Default for Decoration {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            ruby: None,
+            emphasis: None,
+            orientation: None,
+        }
+    }
+}
+
 impl Decoration {
     /// Makes a decoration that sets the characters like others and has nothing beside them.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the font size as a multiple of that of the paragraph.
+    pub fn with_scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
     }
 
     /// Sets the ruby beside all characters of the run together. An empty `ruby` is no ruby.

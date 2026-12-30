@@ -12,9 +12,9 @@ use crate::document::{Block, Document, Image};
 use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind, Strand};
 use crate::font::Font;
 use crate::geometry::{Rect, Size};
-use crate::options::{Frame, LayoutOptions, Metrics};
+use crate::options::{Frame, LayoutOptions, Metrics, validate_length};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{LineFormat, TextStyle, compose_paragraph, line_segmenter};
+use crate::typeset::{FontSizes, LineFormat, TextStyle, compose_paragraph, line_segmenter};
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -91,9 +91,10 @@ impl fmt::Debug for Layout {
 impl Layout {
     /// Lays `document` out in `frame`.
     ///
-    /// Returns an error when a length of `options` or `frame` is not a finite positive number, when an
-    /// indent of a [`ParagraphFormat`] is not finite or less than 0, when a count of `frame` is 0, or
-    /// when the text or the result is [too large](LayoutError::TooLarge).
+    /// Returns an error when a length of `options` or `frame`, or a scale or a line height of
+    /// `document`, is not a finite positive number, when an indent of a [`ParagraphFormat`] is not
+    /// finite or less than 0, when a count of `frame` is 0, or when the text or the result is
+    /// [too large](LayoutError::TooLarge).
     ///
     /// [`ParagraphFormat`]: crate::ParagraphFormat
     pub fn new(
@@ -121,6 +122,7 @@ impl Layout {
                 paragraph.format().validate()?;
                 byte_count = byte_count.saturating_add(paragraph.as_str().len());
                 for run in paragraph.runs() {
+                    validate_length("scale", run.decoration.scale)?;
                     let ruby = run.decoration.ruby.as_ref();
                     let ruby_length = ruby.map_or(0, |ruby| ruby.as_str().len());
                     byte_count = byte_count.saturating_add(ruby_length);
@@ -131,12 +133,7 @@ impl Layout {
 
         let room = frame.line_room(options);
         let measure = frame.measure(room, &metrics);
-        let style = TextStyle {
-            font,
-            font_size: metrics.font_size,
-            mode: frame.writing_mode(),
-            has_ligatures: true,
-        };
+        let sizes = FontSizes::new(metrics.font_size, frame.largest_size(measure, &metrics));
         let segmenter = line_segmenter();
         let blocks = document.blocks();
         let last_content = blocks
@@ -148,9 +145,18 @@ impl Layout {
                 Block::Paragraph(paragraph) => {
                     let format = paragraph.format();
                     let alignment = options.line_alignment(format.alignment, room);
-                    let line_format = LineFormat::new(format, measure, alignment);
+                    let font_size = sizes.scaled(sizes.body, format.scale);
+                    let style = TextStyle {
+                        font,
+                        sizes,
+                        font_size,
+                        mode: frame.writing_mode(),
+                        has_ligatures: true,
+                    };
+                    let line_format = LineFormat::new(format, measure, font_size, alignment);
                     let composed = compose_paragraph(style, paragraph, line_format, segmenter);
-                    builder.push_paragraph(index, composed, format);
+                    let line_metrics = metrics.of_paragraph(font, format, font_size);
+                    builder.push_paragraph(index, composed, format, line_metrics);
                 }
                 Block::Image(image) => {
                     builder.push_image(index, image, last_content == Some(index));
@@ -406,7 +412,8 @@ impl<'a> Line<'a> {
         self.layout.range_of_lines(self.index..self.index + 1)
     }
 
-    /// Returns the rectangle of the characters or the image, without annotations.
+    /// Returns the rectangle of the characters or the image, without annotations. Across the line, it
+    /// holds the largest character and one of the font size of the paragraph.
     pub fn rect(&self) -> Rect {
         self.placed().rect
     }
@@ -421,7 +428,7 @@ impl<'a> Line<'a> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LayoutError {
-    /// The length is not finite, is negative, or is 0 where a length has to be positive.
+    /// The length or the scale is not finite, is negative, or is 0 where a length has to be positive.
     InvalidLength {
         /// The name of the argument or the field, such as `font_size`.
         name: &'static str,

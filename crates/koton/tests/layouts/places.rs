@@ -101,7 +101,7 @@ fn check_boxes(layout: &Layout, context: &str) {
             assert_eq!(layout.rects(line.range()), [], "{context}");
             continue;
         }
-        assert_eq!(start, 0.0);
+        assert!(start >= 0.0, "{context}");
         let position = |offset| TextPosition { block, offset };
         let rect = |range: Range<usize>| -> Option<(f32, f32)> {
             let range = PositionRange::new(position(range.start), position(range.end));

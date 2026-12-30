@@ -80,16 +80,24 @@ pub(super) struct ClusteredParagraph {
     /// The characters without a glyph and their offsets, in the order of the text. Those of a
     /// ruby have the offset of its base.
     pub(super) missing_characters: Vec<(usize, char)>,
-    pub(super) dash: Option<DashGlyphs>,
+    /// What draws the dashes of each font size.
+    pub(super) dashes: Vec<DashGlyphs>,
+    pub(super) body_size: f32,
 }
 
 impl Cluster {
+    /// Returns whether the cluster is one em of a Japanese dash of `font_size`.
+    pub(super) fn is_dash_of(&self, font_size: f32) -> bool {
+        self.kind == ClusterKind::Dash && self.font_size == font_size
+    }
+
     /// Returns what the spaces beside the cluster depend on.
     pub(super) fn spacing(&self) -> Spacing {
         Spacing {
             class: self.class,
             has_own_space: self.has_own_space,
             is_unit_of_number: self.is_unit_of_number,
+            font_size: self.font_size,
         }
     }
 }
@@ -399,7 +407,6 @@ impl ClusterBuilder<'_> {
 
 /// Shapes `paragraph` and determines the space between its clusters.
 pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> ClusteredParagraph {
-    let font_size = style.font_size;
     let text = paragraph.as_str();
     let pieces = split_pieces(style.font, paragraph, style.mode);
     let mut builder = ClusterBuilder {
@@ -415,6 +422,8 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
     let mut rubies = Vec::new();
     let mut remaining = pieces.as_slice();
     for run in paragraph.runs() {
+        let style = style.with_size(style.sizes.scaled(style.font_size, run.decoration.scale));
+        builder.style = style;
         let first_cluster = builder.clusters.len();
         let (mut pieces, rest) =
             remaining.split_at(remaining.partition_point(|piece| piece.start < run.bytes.end));
@@ -433,7 +442,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                     builder.push(
                         first,
                         ClusterKind::Dash,
-                        font_size,
+                        style.font_size,
                         false,
                         std::iter::empty(),
                     );
@@ -482,7 +491,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             let Some(previous) = index.checked_sub(1).map(|index| &clusters[index]) else {
                 return Gap::default();
             };
-            let gap = gap_between(previous.spacing(), cluster.spacing()).scaled(font_size);
+            let gap = gap_between(previous.spacing(), cluster.spacing());
             if cluster.ruby.is_some() && cluster.ruby == previous.ruby {
                 gap.rigid()
             } else {
@@ -490,10 +499,17 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             }
         })
         .collect();
-    let dash = clusters
-        .iter()
-        .any(|cluster| cluster.kind == ClusterKind::Dash)
-        .then(|| DashGlyphs::shape(style));
+    let mut dashes: Vec<DashGlyphs> = Vec::new();
+    for cluster in &clusters {
+        let is_new = || {
+            dashes
+                .iter()
+                .all(|dash| dash.font_size != cluster.font_size)
+        };
+        if cluster.kind == ClusterKind::Dash && is_new() {
+            dashes.push(DashGlyphs::shape(style.with_size(cluster.font_size)));
+        }
+    }
     let mut missing_characters = builder.missing_characters;
     // The characters of a base and its ruby have the same offset in this order.
     missing_characters.sort_by_key(|&(offset, _)| offset);
@@ -506,7 +522,8 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         rubies,
         ruby_text,
         missing_characters,
-        dash,
+        dashes,
+        body_size: style.sizes.body,
     }
 }
 

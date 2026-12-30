@@ -87,6 +87,16 @@ impl TextStyle<'_> {
         }
     }
 
+    /// Returns the offset that puts the boxes of characters with this style in the center of a line
+    /// with the style `line`.
+    pub(super) fn offset_to_center(self, line: Self) -> (f32, f32) {
+        let center = |style: Self| style.font.column_center(style.font_size);
+        match self.mode {
+            WritingMode::HorizontalTb => (0.0, center(self) - center(line)),
+            WritingMode::VerticalRl => (0.0, 0.0),
+        }
+    }
+
     /// Returns the offset of ruby glyphs, which are next to the body.
     pub(super) fn ruby_offset(self) -> (f32, f32) {
         let (x, y) = self.band_center(false);

@@ -185,8 +185,11 @@ impl ClusteredParagraph {
     /// which stands before the base when `before`.
     fn ruby_room(&self, ruby: &Ruby, gap: f32, index: usize, before: bool) -> f32 {
         let cluster = &self.clusters[index];
+        // The box of a larger character is in the band next to the base. A space has nothing there.
+        let is_in_band =
+            cluster.font_size > ruby.base_size && cluster.class != CharacterClass::IdeographicSpace;
         // The band next to the body has the ruby or the mark of the cluster.
-        let overhang = if cluster.emphasis || self.is_ruby_base(index) {
+        let overhang = if is_in_band || cluster.emphasis || self.is_ruby_base(index) {
             0.0
         } else {
             cluster.class.ruby_overhang(before) * cluster.font_size
@@ -218,6 +221,7 @@ impl ClusteredParagraph {
         struct Previous {
             base_end: usize,
             end: f32,
+            em: f32,
             is_long: bool,
         }
         let start = line.start;
@@ -275,10 +279,11 @@ impl ClusteredParagraph {
                 self.ruby_room(ruby, gap, base_end, false)
             };
             let nearest_start = previous.as_ref().map(|previous| {
+                let em = previous.em.max(ruby.em());
                 let distance = match previous {
                     previous if !is_long && !previous.is_long => 0.0,
-                    previous if previous.base_end == first => ruby.em() / 2.0,
-                    _ => ruby.em(),
+                    previous if previous.base_end == first => em / 2.0,
+                    _ => em,
                 };
                 previous.end + distance
             });
@@ -342,6 +347,7 @@ impl ClusteredParagraph {
             previous = Some(Previous {
                 base_end,
                 end: line.ruby_end,
+                em: ruby.em(),
                 is_long,
             });
             pen += base;

@@ -8,7 +8,7 @@ use crate::font::Font;
 use crate::geometry::Rect;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics, WritingMode};
 use crate::position::TextPosition;
-use crate::typeset::{ComposedParagraph, GlyphPlacement, LineGlyph};
+use crate::typeset::{ComposedParagraph, GlyphPlacement, LineGlyph, LineReach};
 
 /// The greatest number of bytes, lines, or glyphs of a layout.
 ///
@@ -72,12 +72,13 @@ impl LayoutBuilder {
         }
     }
 
-    /// Adds the lines of the paragraph at `block`, which has `format`.
+    /// Adds the lines of the paragraph at `block`, which has `format` and lines with `metrics`.
     pub(super) fn push_paragraph(
         &mut self,
         block: usize,
         paragraph: ComposedParagraph,
         format: &ParagraphFormat,
+        metrics: Metrics,
     ) {
         let missing = paragraph.missing_characters.into_iter();
         self.missing_characters
@@ -85,10 +86,13 @@ impl LayoutBuilder {
                 character,
                 position: TextPosition { block, offset },
             }));
-        let places = self.places.place_paragraph(format, paragraph.lines.len());
+        let reaches = paragraph.lines.iter().map(|line| line.reach);
+        let places = self.places.place_paragraph(format, metrics, reaches);
         for (line, LinePlace { page, distance }) in paragraph.lines.into_iter().zip(places) {
             self.enter_page(page);
-            let origin = self.frame.line_origin(&self.metrics, distance, line.start);
+            let origin = self
+                .frame
+                .line_origin(&self.metrics, &metrics, distance, line.start);
             self.strands
                 .push_line(origin, &line.glyphs, self.ruby_text.len());
             let shapes = line.shapes.iter().map(|shape| Shape {
@@ -110,7 +114,11 @@ impl LayoutBuilder {
                     block,
                     offset: line.start_byte,
                 },
-                rect: self.line_rect(distance, origin, (line.start, line.start + line.extent)),
+                rect: Rect::from_sides(
+                    self.frame.writing_mode(),
+                    (line.start, line.start + line.extent),
+                    self.sides_across(&metrics, distance, origin, line.reach),
+                ),
                 characters: first_character..self.characters.len(),
             });
         }
@@ -165,22 +173,24 @@ impl LayoutBuilder {
         }
     }
 
-    /// Returns the rectangle of a line at `distance` from the first place of its page with the sides
-    /// `along` it.
-    fn line_rect(&self, distance: f32, origin: (f32, f32), along: (f32, f32)) -> Rect {
-        let mode = self.frame.writing_mode();
-        let metrics = &self.metrics;
-        let across = match mode {
+    /// Returns the sides of a line at `distance` from the first place of its page across it. The line
+    /// has `metrics` and starts at `origin`.
+    fn sides_across(
+        &self,
+        metrics: &Metrics,
+        distance: f32,
+        origin: (f32, f32),
+        reach: LineReach,
+    ) -> (f32, f32) {
+        match self.frame.writing_mode() {
             WritingMode::HorizontalTb => {
-                let top = metrics.annotation_band + distance;
-                (top, top + metrics.column_width)
+                // The part of a larger character on each side of those of the paragraph.
+                let excess = reach.characters - metrics.column_width / 2.0;
+                let top = self.metrics.annotation_band + distance;
+                (top - excess, top + metrics.column_width + excess)
             }
-            WritingMode::VerticalRl => {
-                let half = metrics.column_width / 2.0;
-                (origin.0 - half, origin.0 + half)
-            }
-        };
-        Rect::from_sides(mode, along, across)
+            WritingMode::VerticalRl => (origin.0 - reach.characters, origin.0 + reach.characters),
+        }
     }
 }
 

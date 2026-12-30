@@ -120,8 +120,28 @@ fn indent(u: &mut Unstructured<'_>) -> Result<f32> {
     }
 }
 
+/// Returns a valid multiple of a length. Most of them are near 1.
+fn scale(u: &mut Unstructured<'_>) -> Result<f32> {
+    if u.ratio(1, 8)? {
+        let any = u.arbitrary::<f32>()?.abs();
+        Ok(if any.is_finite() && any > 0.0 {
+            any
+        } else {
+            1.0
+        })
+    } else {
+        Ok(f32::from(u.int_in_range(1..=30_u8)?) / 10.0)
+    }
+}
+
 fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
     let mut format = ParagraphFormat::new();
+    if u.arbitrary()? {
+        format.scale = scale(u)?;
+    }
+    if u.arbitrary()? {
+        format.line_height = Some(scale(u)?);
+    }
     if u.arbitrary()? {
         format.indent = indent(u)?;
         format.end_indent = indent(u)?;
@@ -147,6 +167,9 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
         }
         if u.arbitrary()? {
             decoration = decoration.with_emphasis(Emphasis::Standard);
+        }
+        if u.arbitrary()? {
+            decoration.scale = scale(u)?;
         }
         decoration.orientation = *u.choose(&[
             None,

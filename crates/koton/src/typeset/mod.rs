@@ -29,10 +29,10 @@ mod word;
 
 pub(crate) use annotation::LineGlyph;
 pub(crate) use line::{Justification, Measure, whole_ems};
-pub(crate) use line_break::{ComposedParagraph, line_segmenter};
+pub(crate) use line_break::{ComposedParagraph, LineReach, line_segmenter};
 pub(crate) use line_format::{Alignment, LineFormat};
 pub(crate) use measures::Measures;
 pub(crate) use orientation::GlyphPlacement;
 pub(crate) use section::compose_paragraph;
 pub(crate) use shape::ShapingFont;
-pub(crate) use style::TextStyle;
+pub(crate) use style::{FontSizes, TextStyle};

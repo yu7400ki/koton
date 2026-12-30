@@ -113,6 +113,7 @@ fn joins_dashes(face: &ShapingFont) -> bool {
 
 /// What draws a Japanese dash of any length as one line.
 pub(super) struct DashGlyphs {
+    pub(super) font_size: f32,
     form: DashForm,
     single: Option<Vec<ShapedGlyph>>,
     /// The glyphs for two ems of [`DashForm::Joined`], and for one em of the other forms.
@@ -175,6 +176,7 @@ impl DashGlyphs {
             shift(&mut extension, style.mode, distance);
         }
         Self {
+            font_size,
             form,
             single,
             first,
@@ -184,8 +186,8 @@ impl DashGlyphs {
 
     /// Returns what to draw at the start of the em at `index` in a dash that is `length` ems
     /// long.
-    pub(super) fn at(&self, index: usize, length: usize, font_size: f32) -> DashPart<'_> {
-        let overlap = |count: usize| -BAR_OVERLAP * font_size * count as f32;
+    pub(super) fn at(&self, index: usize, length: usize) -> DashPart<'_> {
+        let overlap = |count: usize| -BAR_OVERLAP * self.font_size * count as f32;
         let rectangle = if index == 0 {
             DashPart::Rectangle
         } else {

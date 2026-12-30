@@ -1,6 +1,5 @@
 //! What holds for the lines and the images of every frame.
 
-use icu_segmenter::GraphemeClusterSegmenter;
 use koton::{
     Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions,
     LineAdjustment, Paragraph, Point, PositionRange, Rect, TextAlignment, TextOrientation,
@@ -110,7 +109,8 @@ fn orientations_change_vertical_lines_only() {
                 Block::Paragraph(paragraph) => {
                     let text = paragraph.as_str();
                     let runs = paragraph.runs().iter().cloned();
-                    runs.fold(Paragraph::new(), |paragraph, mut run| {
+                    let plain = Paragraph::new().with_format(paragraph.format().clone());
+                    runs.fold(plain, |paragraph, mut run| {
                         let orientation = &mut run.decoration.orientation;
                         *orientation = orientation.map(|_| TextOrientation::Sideways);
                         paragraph.decorated(&text[run.bytes], run.decoration)
@@ -315,6 +315,26 @@ fn a_grid_holds_the_given_numbers_of_lines_and_characters() {
     }
 }
 
+/// Returns the number of the boxes with visible characters on `line`.
+fn box_count(layout: &Layout, line: koton::Line<'_>) -> usize {
+    let text = layout.document().text(line.range());
+    let TextPosition { block, offset } = line.range().start();
+    let visible = text
+        .char_indices()
+        .filter(|(_, character)| !character.is_whitespace() && !character.is_control());
+    let mut rects: Vec<Rect> = visible
+        .flat_map(|(start, character)| {
+            let position = |offset| TextPosition { block, offset };
+            let start = offset + start;
+            let end = start + character.len_utf8();
+            layout.rects(PositionRange::new(position(start), position(end)))
+        })
+        .map(|found| found.rect)
+        .collect();
+    rects.dedup();
+    rects.len()
+}
+
 #[test]
 fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
     let mut random = Random::new(17);
@@ -345,11 +365,11 @@ fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
             }
             for line in layout.lines() {
                 let text = document.text(line.range());
-                let boundaries = GraphemeClusterSegmenter::new().segment_str(text.trim());
                 let end = along(line.rect());
-                // One character can be longer than the page.
+                // One character can be longer than the page. The length of the lines of the body and
+                // that of the characters of another size are both rounded.
                 assert!(
-                    end <= page_end + 0.011 * font_size || boundaries.count() <= 2,
+                    end <= page_end + 0.021 * font_size || box_count(&layout, line) <= 1,
                     "{context}: {text:?} ends at {end}"
                 );
                 let has_place =
@@ -411,6 +431,25 @@ fn a_page_of_the_size_of_a_grid_has_its_glyphs_at_the_same_places() {
     }
 }
 
+/// Returns the extent of the annotations beside the characters of the font size of the paragraph of
+/// `line`. Those of larger characters are left out.
+fn annotation_extent(layout: &Layout, line: koton::Line<'_>) -> f32 {
+    let Block::Paragraph(paragraph) = &layout.document().blocks()[line.block()] else {
+        return 0.0;
+    };
+    let mut runs = paragraph.runs().iter();
+    if runs.any(|run| run.decoration.scale > 1.0) {
+        return 0.0;
+    }
+    let rect = line.rect();
+    let across = match layout.frame().writing_mode() {
+        WritingMode::HorizontalTb => rect.bottom - rect.top,
+        WritingMode::VerticalRl => rect.right - rect.left,
+    };
+    let metrics = layout.metrics();
+    metrics.annotation_band * across / metrics.column_width
+}
+
 /// A part of a page that has the characters of a line and its annotations, or an image.
 struct Area {
     page: usize,
@@ -420,11 +459,11 @@ struct Area {
 }
 
 fn areas(layout: &Layout) -> Vec<Area> {
-    let band = layout.metrics().annotation_band;
     let area = |line: koton::Line<'_>| {
         let is_image = matches!(layout.document().blocks()[line.block()], Block::Image(_));
         let mut rect = line.rect();
         if !is_image {
+            let band = annotation_extent(layout, line);
             match layout.frame().writing_mode() {
                 WritingMode::HorizontalTb => rect.top -= band,
                 WritingMode::VerticalRl => rect.right += band,

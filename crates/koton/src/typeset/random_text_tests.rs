@@ -384,7 +384,7 @@ fn check(font: &Font, runs: &[TestRun], limit: f32, mode: WritingMode) {
         .map(|glyph| glyph.glyph_id)
         .collect();
     // Dashes are drawn with glyphs that depend on the length on each line.
-    if clustered.dash.is_none() {
+    if clustered.dashes.is_empty() {
         expected.sort_unstable();
         actual.sort_unstable();
         assert_eq!(actual, expected, "{context}: the glyphs differ");

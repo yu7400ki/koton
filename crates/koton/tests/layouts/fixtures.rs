@@ -250,6 +250,36 @@ fn document_of_formats() -> Document {
     ])
 }
 
+/// Returns a document with characters and lines of different sizes.
+fn document_of_sizes() -> Document {
+    let format = ParagraphFormat::new;
+    let scale = |scale| Decoration::new().with_scale(scale);
+    Document::from_iter([
+        Paragraph::from("山か「川か」、山かきか。").into(),
+        Paragraph::from("山か、川かきか。")
+            .with_format(format().with_scale(1.6))
+            .into(),
+        Paragraph::new()
+            .ruby("山", "かきか")
+            .text("か――川か、山か川かきか。")
+            .with_format(format().with_scale(0.8).with_lines_after(1))
+            .into(),
+        Paragraph::new()
+            .text("か")
+            .decorated("山川", scale(1.5).with_ruby("かきかき"))
+            .text("か、―")
+            .decorated("――か」", scale(0.75))
+            .text("「山")
+            .decorated("か。", scale(1.5).with_emphasis(Emphasis::Standard))
+            .text("か川か")
+            .into(),
+        Paragraph::from("山か川か、山かきか。")
+            .with_format(format().with_line_height(2.0))
+            .into(),
+        Paragraph::from("山か川か。").into(),
+    ])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -259,6 +289,7 @@ fn written_cases() -> Vec<Case> {
             "words" => document_of_words(),
             "rubies" => document_of_rubies(),
             "formats" => document_of_formats(),
+            "sizes" => document_of_sizes(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -275,7 +306,10 @@ fn written_cases() -> Vec<Case> {
         [("serif", serif()), ("sans", sans())].map(|font| case("words", font, frame))
     });
     let rubies = grids.map(|frame| case("rubies", ("serif", serif()), frame));
-    let formats = frames.map(|frame| case("formats", ("serif", serif()), frame));
+    let formats = frames
+        .clone()
+        .map(|frame| case("formats", ("serif", serif()), frame));
+    let sizes = frames.map(|frame| case("sizes", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
@@ -284,6 +318,7 @@ fn written_cases() -> Vec<Case> {
         .chain(words)
         .chain(rubies)
         .chain(formats)
+        .chain(sizes)
         .collect()
 }
 

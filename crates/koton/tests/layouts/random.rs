@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment, Paragraph,
-    Size, TextAlignment, TextOrientation, WritingMode,
+    ParagraphFormat, Size, TextAlignment, TextOrientation, WritingMode,
 };
 
 /// A sequence of numbers that depends only on its seed.
@@ -193,7 +193,32 @@ impl Random {
         (0..count).map(|_| *self.pick(RUBY)).collect()
     }
 
-    fn paragraph(&mut self, has_line_ends: bool) -> Paragraph {
+    fn scale(&mut self) -> f32 {
+        match self.below(4) {
+            0 => 0.3 + 3.0 * self.fraction(),
+            _ => *self.pick(&[0.5, 0.8, 0.9, 1.2, 1.5, 2.0]),
+        }
+    }
+
+    /// Returns a format with any font size and distance of the lines.
+    fn format(&mut self) -> ParagraphFormat {
+        let mut format = ParagraphFormat::new()
+            .with_lines_before(self.below(3) as u32)
+            .with_lines_after(self.below(3) as u32);
+        if self.one_in(2) {
+            format.scale = self.scale();
+        }
+        if self.one_in(4) {
+            format.line_height = Some(0.8 + 2.0 * self.fraction());
+        }
+        if self.one_in(3) {
+            format.indent = 3.0 * self.fraction();
+            format.first_indent = 2.0 * self.fraction();
+        }
+        format
+    }
+
+    fn paragraph(&mut self, has_line_ends: bool, has_sizes: bool) -> Paragraph {
         let runs = if self.one_in(8) {
             0
         } else {
@@ -229,6 +254,9 @@ impl Random {
                 1 => Some(TextOrientation::Sideways),
                 _ => None,
             };
+            if has_sizes && self.one_in(6) {
+                decoration.scale = self.scale();
+            }
             paragraph = paragraph.decorated(&text, decoration);
         }
         paragraph
@@ -271,7 +299,7 @@ impl Random {
     /// Returns paragraphs without line ends in their texts.
     pub fn paragraphs(&mut self) -> Vec<Paragraph> {
         let count = 1 + self.below(5);
-        (0..count).map(|_| self.paragraph(false)).collect()
+        (0..count).map(|_| self.paragraph(false, false)).collect()
     }
 
     fn image(&mut self, font_size: f32) -> Image {
@@ -286,14 +314,18 @@ impl Random {
         Image::new("image", size)
     }
 
-    /// Returns a document with every kind of block. The sizes of its images are for characters
+    /// Returns a document with every kind of block and characters of any size. The sizes of its images are for characters
     /// of `font_size`.
     pub fn document(&mut self, font_size: f32) -> Document {
         let count = self.below(8);
         let blocks = (0..count).map(|_| match self.below(10) {
             0 => Block::PageBreak,
             1..=3 => self.image(font_size).into(),
-            _ => self.paragraph(true).into(),
+            _ => {
+                let paragraph = self.paragraph(true, true);
+                let format = self.format();
+                paragraph.with_format(format).into()
+            }
         });
         blocks.collect()
     }

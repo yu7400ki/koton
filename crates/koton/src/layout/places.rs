@@ -1,11 +1,17 @@
 //! The places of the lines and the images on pages or on a continuous surface.
 //!
-//! The places are one line height apart. A line takes one of them, an image one or more, and the
-//! space around a paragraph one for each empty line.
+//! The lines of the body stand at places that are one line height apart. An image takes one or more of
+//! them, and the space around a paragraph one for each empty line. The lines of a paragraph with
+//! another font size or line height stand between the places, and the body after it is at a place
+//! again.
 
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, Metrics, WritingMode};
+use crate::typeset::LineReach;
+
+/// The part of an em of the body by which characters can overlap unnoticed.
+const TOLERANCE: f32 = 0.01;
 
 /// The extent of an image on a continuous surface across the lines, as a multiple of the length
 /// of the lines, up to which the image is not scaled down.
@@ -19,21 +25,66 @@ pub(super) struct LinePlace {
     pub(super) distance: f32,
 }
 
+/// The distance across the lines from the first place of a page.
+#[derive(Debug, Clone, Copy)]
+enum Distance {
+    /// That of the place at this index.
+    Place(usize),
+    /// That of the line at `index` in a row of lines at the same distance from each other, the first
+    /// of which is at `first`.
+    Row { first: f32, index: usize },
+}
+
+/// A line with its place on a page.
+#[derive(Debug, Clone, Copy)]
+struct LineOnPage {
+    metrics: Metrics,
+    reach: LineReach,
+    distance: Distance,
+}
+
+impl LineOnPage {
+    /// Returns the distance from the first place of the page.
+    fn distance(&self, body: &Metrics) -> f32 {
+        match self.distance {
+            Distance::Place(place) => place as f32 * body.line_height,
+            Distance::Row { first, index } => first + index as f32 * self.metrics.line_height,
+        }
+    }
+
+    /// Returns the distance from the first annotation band of the page to the end of the line.
+    fn end(&self, body: &Metrics) -> f32 {
+        let is_plain = self.reach.large == 0.0;
+        match self.distance {
+            Distance::Place(place) if is_plain => body.extent_of_places(place.saturating_add(1)),
+            _ => self.center(body) + self.reach.characters,
+        }
+    }
+
+    /// Returns the distance from the first annotation band of the page to the center of the line.
+    fn center(&self, body: &Metrics) -> f32 {
+        body.annotation_band + self.distance(body) + self.metrics.column_width / 2.0
+    }
+}
+
 /// Gives places to lines and images in the order of the text.
 pub(super) struct Places {
     frame: Frame,
+    /// The measures of the lines of the body.
     metrics: Metrics,
     line_length: f32,
     /// It is `None` on a continuous surface.
     per_page: Option<usize>,
-    /// The number of places that are taken on the current page.
+    /// The number of places on the current page before the first one where a line of the body can
+    /// stand.
     taken: usize,
     /// The number of pages with a line or an image.
     page_count: usize,
     /// Whether the current page has a line or an image.
     has_content: bool,
-    /// Whether a line has the last taken place.
-    ends_with_line: bool,
+    /// The line before the next one, unless the start of a page, an image, or an empty place is
+    /// there.
+    previous: Option<LineOnPage>,
     /// The number of places to leave empty before the next line. All of them are on its page.
     left_before: usize,
     /// The number of places to leave empty after the last line, as far as its page has them.
@@ -50,7 +101,7 @@ impl Places {
             taken: 0,
             page_count: 0,
             has_content: false,
-            ends_with_line: false,
+            previous: None,
             left_before: 0,
             left_after: 0,
         }
@@ -71,41 +122,38 @@ impl Places {
         if self.per_page.is_some() {
             self.taken = 0;
             self.has_content = false;
+            self.previous = None;
             self.left_after = 0;
         }
     }
 
-    /// Places `count` lines of a paragraph with the empty lines of `format` around them.
+    /// Places the lines of a paragraph that have `metrics` and reach as far as `reaches`, with the
+    /// empty lines of `format` around them.
     pub(super) fn place_paragraph(
         &mut self,
         format: &ParagraphFormat,
-        count: usize,
+        metrics: Metrics,
+        reaches: impl Iterator<Item = LineReach>,
     ) -> Vec<LinePlace> {
-        self.leave_before(format.lines_before as usize);
-        let mut places = Vec::with_capacity(count);
-        for _ in 0..count {
-            let distance = self.take_line() as f32 * self.metrics.line_height;
-            let page = self.page();
-            places.push(LinePlace { page, distance });
-        }
-        self.leave_after(format.lines_after as usize);
+        self.left_before = format.lines_before as usize;
+        let places = reaches.map(|reach| {
+            let distance = self.take_line(metrics, reach);
+            LinePlace {
+                page: self.page(),
+                distance,
+            }
+        });
+        let places = places.collect();
+        self.left_after = format.lines_after as usize;
         places
     }
 
     /// Returns the extent of the lines and the images of the last page across the lines.
     pub(super) fn extent(&self) -> f32 {
-        self.metrics.extent_of_places(self.taken)
-    }
-
-    /// Leaves `count` places empty before the next line, but not so many that a page has no place
-    /// for the line.
-    fn leave_before(&mut self, count: usize) {
-        self.left_before = count;
-    }
-
-    /// Leaves `count` places empty before the next line or image, unless a page ends there.
-    fn leave_after(&mut self, count: usize) {
-        self.left_after = count;
+        match &self.previous {
+            Some(line) => line.end(&self.metrics),
+            None => self.metrics.extent_of_places(self.taken),
+        }
     }
 
     /// Leaves the places after the last line empty.
@@ -113,9 +161,27 @@ impl Places {
         let rest = self.per_page.map_or(usize::MAX, |count| count - self.taken);
         let count = std::mem::take(&mut self.left_after).min(rest);
         if count > 0 {
-            self.taken = self.taken.saturating_add(count);
-            self.ends_with_line = false;
+            self.taken = self.place_after_space(count);
+            self.previous = None;
         }
+    }
+
+    /// Returns the first place whose annotation band starts after `spaces` empty places and the
+    /// characters of the previous line.
+    fn place_after_space(&self, spaces: usize) -> usize {
+        let place = self.place_of_body(spaces);
+        let after_line = match &self.previous {
+            Some(line) if !self.is_plain(line) => self.place_from(line.end(&self.metrics)),
+            _ => 0,
+        };
+        place
+            .max(after_line)
+            .min(self.per_page.unwrap_or(usize::MAX))
+    }
+
+    /// Returns whether `line` is a line of the body without larger characters.
+    fn is_plain(&self, line: &LineOnPage) -> bool {
+        line.metrics == self.metrics && line.reach.large == 0.0
     }
 
     fn start_content(&mut self) {
@@ -125,21 +191,198 @@ impl Places {
         }
     }
 
-    /// Takes a place for a line and returns its index on the page.
-    fn take_line(&mut self) -> usize {
-        self.take_left_after();
-        let mut before = std::mem::take(&mut self.left_before);
-        if let Some(per_page) = self.per_page {
-            if before >= per_page - self.taken {
-                self.end_page();
-            }
-            before = before.min(per_page - 1);
+    /// Takes the place of the next line, which has `metrics` and reaches as far as `reach`. Returns
+    /// its distance from the first place of the page.
+    fn take_line(&mut self, metrics: Metrics, reach: LineReach) -> f32 {
+        let before = std::mem::take(&mut self.left_before);
+        let after = std::mem::take(&mut self.left_after);
+        let mut line = self.next_line(metrics, reach, before.saturating_add(after));
+        if self.has_content && !self.holds(&line) {
+            self.end_page();
+            line = self.next_line(metrics, reach, before);
+        }
+        if !self.holds(&line) {
+            line = self.line_on_empty_page(metrics, reach, before);
         }
         self.start_content();
-        let place = self.taken.saturating_add(before);
-        self.taken = place.saturating_add(1);
-        self.ends_with_line = true;
-        place
+        self.previous = Some(line);
+        self.taken = self.place_of_body(0);
+        line.distance(&self.metrics)
+    }
+
+    /// Returns the line after the present ones, without regard to the end of the page. `spaces` places
+    /// are empty before it.
+    fn next_line(&self, metrics: Metrics, reach: LineReach, spaces: usize) -> LineOnPage {
+        let least = self.least_distance(&metrics, reach);
+        let distance = if metrics == self.metrics {
+            let place = self.place_after_line().saturating_add(spaces);
+            Distance::Place(place.max(least.map_or(0, |least| self.place_from(least))))
+        } else {
+            let row = self.row_after_line(&metrics, spaces);
+            let line = LineOnPage {
+                metrics,
+                reach,
+                distance: row,
+            };
+            match least {
+                Some(least) if least > line.distance(&self.metrics) + self.tolerance() => {
+                    Distance::Row {
+                        first: least,
+                        index: 0,
+                    }
+                }
+                _ => row,
+            }
+        };
+        LineOnPage {
+            metrics,
+            reach,
+            distance,
+        }
+    }
+
+    /// Returns the first place where a line of the body without large characters and annotations can
+    /// stand after `spaces` empty places.
+    fn place_of_body(&self, spaces: usize) -> usize {
+        let plain = LineReach {
+            characters: self.metrics.column_width / 2.0,
+            large: 0.0,
+            annotations: 0.0,
+        };
+        let line = self.next_line(self.metrics, plain, spaces);
+        let place = match line.distance {
+            Distance::Place(place) => place,
+            Distance::Row { first, .. } => self.place_from(first),
+        };
+        place.min(self.per_page.unwrap_or(usize::MAX))
+    }
+
+    /// Returns the first place whose space from the previous line is that of the body.
+    fn place_after_line(&self) -> usize {
+        match &self.previous {
+            None => self.taken,
+            Some(line) => match line.distance {
+                Distance::Place(place) => place.saturating_add(1),
+                Distance::Row { .. } => self.place_from(self.distance_after(line, &self.metrics)),
+            },
+        }
+    }
+
+    /// Returns the distance of a line with `metrics`, which are not those of the body, after `spaces`
+    /// empty places.
+    fn row_after_line(&self, metrics: &Metrics, spaces: usize) -> Distance {
+        let spaces_extent = spaces as f32 * self.metrics.line_height;
+        let first = match &self.previous {
+            Some(line) => match line.distance {
+                Distance::Row { first, index } if spaces == 0 && line.metrics == *metrics => {
+                    let index = index + 1;
+                    return Distance::Row { first, index };
+                }
+                _ => self.distance_after(line, metrics) + spaces_extent,
+            },
+            None => self.start_of_content(metrics) + spaces_extent,
+        };
+        Distance::Row { first, index: 0 }
+    }
+
+    /// Returns the distance of the first line with `metrics` after the start of the page, an image, or
+    /// an empty place. The larger annotation band of the body and the line is before it.
+    fn start_of_content(&self, metrics: &Metrics) -> f32 {
+        let larger_band = (metrics.annotation_band - self.metrics.annotation_band).max(0.0);
+        self.taken as f32 * self.metrics.line_height + larger_band
+    }
+
+    /// Returns the distance of a line with `metrics` that follows `line` without an empty place.
+    fn distance_after(&self, line: &LineOnPage, metrics: &Metrics) -> f32 {
+        let distance = line.distance(&self.metrics);
+        if line.metrics == *metrics {
+            return distance + metrics.line_height;
+        }
+        let space = self.metrics.line_height - self.metrics.column_width;
+        distance + line.metrics.column_width + space.max(metrics.font_size / 2.0)
+    }
+
+    /// Returns the least distance at which the line does not overlap the previous one because of a
+    /// character that is larger than the others of its paragraph, or `None` without such a character.
+    fn least_distance(&self, metrics: &Metrics, reach: LineReach) -> Option<f32> {
+        let to_center = self.metrics.annotation_band + metrics.column_width / 2.0;
+        let Some(line) = &self.previous else {
+            let start = self.taken as f32 * self.metrics.line_height;
+            return (reach.large > 0.0).then_some(start + reach.large - to_center);
+        };
+        let of_this = (reach.large > 0.0).then_some(line.reach.characters + reach.large);
+        let of_previous = (line.reach.large > 0.0)
+            .then(|| line.reach.characters + reach.characters.max(reach.annotations));
+        let between_centers = of_this.into_iter().chain(of_previous).reduce(f32::max)?;
+        Some(line.center(&self.metrics) + between_centers - to_center)
+    }
+
+    /// Returns the first place that is at `distance` or after it.
+    fn place_from(&self, distance: f32) -> usize {
+        ((distance - self.tolerance()) / self.metrics.line_height)
+            .ceil()
+            .max(0.0) as usize
+    }
+
+    fn tolerance(&self) -> f32 {
+        TOLERANCE * self.metrics.font_size
+    }
+
+    /// Returns whether `line` ends before the characters of the last place of the page do.
+    fn holds(&self, line: &LineOnPage) -> bool {
+        let Some(per_page) = self.per_page else {
+            return true;
+        };
+        let is_plain = line.reach.large == 0.0;
+        match line.distance {
+            Distance::Place(place) if is_plain || place >= per_page => place < per_page,
+            _ => {
+                let end = self.metrics.extent_of_places(per_page);
+                line.end(&self.metrics) <= end + self.tolerance()
+            }
+        }
+    }
+
+    /// Returns a line on an empty page that is too small for the line after `spaces` empty places.
+    /// There are as many empty places as the page has room for.
+    fn line_on_empty_page(&self, metrics: Metrics, reach: LineReach, spaces: usize) -> LineOnPage {
+        let per_page = self.per_page.unwrap_or(usize::MAX);
+        let line_height = self.metrics.line_height;
+        let to_center = self.metrics.annotation_band + metrics.column_width / 2.0;
+        let greatest = self.metrics.extent_of_places(per_page) - to_center - reach.characters
+            + self.tolerance();
+        let start = self.start_of_content(&metrics);
+        let start = self
+            .least_distance(&metrics, reach)
+            .map_or(start, |least| least.max(start));
+        let distance = if metrics == self.metrics {
+            let last = if reach.large > 0.0 {
+                (greatest / line_height).floor()
+            } else {
+                f32::INFINITY
+            };
+            let first = self.place_from(start);
+            let last = (last as usize).min(per_page.saturating_sub(1));
+            if last >= first && greatest >= 0.0 {
+                Distance::Place(spaces.clamp(first, last))
+            } else {
+                Distance::Row {
+                    first: start,
+                    index: 0,
+                }
+            }
+        } else {
+            let room = ((greatest - start) / line_height).floor().max(0.0);
+            Distance::Row {
+                first: start + room.min(spaces as f32) * line_height,
+                index: 0,
+            }
+        };
+        LineOnPage {
+            metrics,
+            reach,
+            distance,
+        }
     }
 
     /// Takes places for an image of `size` and returns the rectangle of the image. `is_last`
@@ -179,7 +422,7 @@ impl Places {
         self.start_content();
         let start = self.region_start();
         self.taken = self.taken.saturating_add(count);
-        self.ends_with_line = false;
+        self.previous = None;
         let end = self.region_end(self.taken, is_last);
 
         let from = start + ((end - start - across) / 2.0).max(0.0);
@@ -233,10 +476,9 @@ impl Places {
 
     /// Returns where an image at the next place can start, across the lines.
     fn region_start(&self) -> f32 {
-        if self.ends_with_line {
-            self.metrics.extent_of_places(self.taken)
-        } else {
-            self.taken as f32 * self.metrics.line_height
+        match &self.previous {
+            Some(line) => line.end(&self.metrics),
+            None => self.taken as f32 * self.metrics.line_height,
         }
     }
 

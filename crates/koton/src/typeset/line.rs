@@ -47,6 +47,10 @@ impl Measure {
         }
     }
 
+    pub(crate) fn length(&self) -> f32 {
+        self.length
+    }
+
     pub(crate) fn holds(&self, length: f32) -> bool {
         length <= self.length + self.tolerance()
     }
@@ -176,6 +180,7 @@ fn can_hang(paragraph: &ClusteredParagraph, index: usize) -> bool {
         cluster.class,
         CharacterClass::Comma | CharacterClass::FullStop
     ) && is_half_width
+        && font_size <= paragraph.body_size
         && !cluster.has_own_space
         && cluster
             .ruby
@@ -477,11 +482,12 @@ impl ComposedLine {
         alignment: Alignment,
     ) -> TextLine {
         let measure = area.measure;
+        let line_style = style;
         let mut line = TextLine {
             start_byte: paragraph.clusters[self.start].start,
             start: area.line_start(self.length_with_ruby(), alignment) + self.ruby_before,
             glyphs: Vec::with_capacity(self.end - self.start),
-            ..TextLine::default()
+            ..TextLine::new(style)
         };
         let mut position = 0.0_f32;
         let mut extent = 0.0_f32;
@@ -499,18 +505,20 @@ impl ComposedLine {
         let mut dash_run = 0..0;
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
-            let style = style.with_size(cluster.font_size);
+            let style = line_style.with_size(cluster.font_size);
+            let (first_glyph, first_shape) = (line.glyphs.len(), line.shapes.len());
             position += gap.width;
             let (dx, dy) = style.mode.advance(position);
+            let mut dashes = paragraph.dashes.iter();
             if cluster.kind == ClusterKind::Dash
-                && let Some(dash) = &paragraph.dash
+                && let Some(dash) = dashes.find(|dash| dash.font_size == style.font_size)
             {
                 if index >= dash_run.end {
                     let is_dash =
-                        |index: &usize| paragraph.clusters[*index].kind == ClusterKind::Dash;
+                        |index: &usize| paragraph.clusters[*index].is_dash_of(style.font_size);
                     dash_run = index..index + (index..self.end).take_while(is_dash).count();
                 }
-                match dash.at(index - dash_run.start, dash_run.len(), style.font_size) {
+                match dash.at(index - dash_run.start, dash_run.len()) {
                     DashPart::Glyphs(glyphs, shift) => {
                         let (dx, dy) = style.mode.advance(position + shift);
                         line.glyphs.extend(glyphs.iter().map(|glyph| LineGlyph {
@@ -565,8 +573,22 @@ impl ComposedLine {
                     &mut line,
                 );
             }
+            if style.font_size != line_style.font_size {
+                let (dx, dy) = style.offset_to_center(line_style);
+                for glyph in &mut line.glyphs[first_glyph..] {
+                    glyph.placement = glyph.placement.shifted(dx, dy);
+                }
+                for shape in &mut line.shapes[first_shape..] {
+                    shape.rect = shape.rect.shifted((dx, dy));
+                }
+            }
             let starts = paragraph.character_starts(cluster);
             let is_visible = index < self.visible_end;
+            if is_visible {
+                let has_ruby = paragraph.is_ruby_base(index);
+                line.reach
+                    .add(style, line_style, cluster.emphasis, has_ruby);
+            }
             for (character, &start_byte) in starts.iter().enumerate() {
                 let start = if is_visible {
                     position + cluster.extent * character as f32 / starts.len() as f32

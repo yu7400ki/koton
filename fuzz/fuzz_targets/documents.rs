@@ -2,7 +2,7 @@
 
 #![no_main]
 
-use koton::{Frame, Layout, LayoutOptions, WritingMode};
+use koton::{Frame, Layout, LayoutError, LayoutOptions, WritingMode};
 use koton_fuzz::{FONTS, document, read, with_settings};
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 use libfuzzer_sys::fuzz_target;
@@ -21,8 +21,13 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
         1 => Frame::page(mode, length, lines as f32 * line_height * 1.1),
         _ => Frame::continuous(length),
     };
-    let layout = Layout::new(&document(u)?, font, &options, frame).expect("the lengths are valid");
-    read(&layout, u)
+    let is_continuous = frame == Frame::continuous(length);
+    match Layout::new(&document(u)?, font, &options, frame) {
+        Ok(layout) => read(&layout, u),
+        // The distances of the document can add up to more than a number holds on one surface.
+        Err(LayoutError::TooLarge) if is_continuous => Ok(()),
+        Err(error) => panic!("the lengths are valid: {error}"),
+    }
 }
 
 fuzz_target!(|data: &[u8]| {
