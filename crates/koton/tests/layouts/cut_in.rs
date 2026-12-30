@@ -280,6 +280,61 @@ fn a_heading_that_nothing_can_stand_beside_is_an_ordinary_one() {
 }
 
 #[test]
+fn a_paragraph_whose_indents_leave_no_room_is_after_a_heading() {
+    let format = ParagraphFormat::new;
+    // The place of the heading is 7 ems long, so 13 are left.
+    let room = LENGTH as f32 - 7.0 - 8.0;
+    let formats = |extra: f32| {
+        let half = room / 2.0;
+        [
+            format().with_indent(room + extra),
+            format().with_end_indent(room + extra),
+            format().with_first_indent(room + extra),
+            format().with_rest_indent(room + extra),
+            format()
+                .with_scale(0.5)
+                .with_first_indent(2.0 * room + extra),
+            format()
+                .with_indent(half)
+                .with_first_indent(half + extra)
+                .with_rest_indent(1.0),
+        ]
+    };
+    for (extra, is_beside) in [(0.0, true), (0.5, false)] {
+        for format in formats(extra) {
+            for mode in MODES {
+                let frame = Frame::grid(mode, LENGTH, 20);
+                let lay_out = |blocks: [Paragraph; 3]| {
+                    let layout = lay_out(blocks, frame);
+                    lines_in_ems(&layout)
+                };
+                let indented = || text(3).with_format(format.clone());
+                let is_first_beside = |lines: &[LineInEms], line: usize| {
+                    let (_, start, _, center) = lines[line];
+                    start >= 7.0 && center < 2.0 * LINE_HEIGHT - 0.01
+                };
+                // Without a line beside it, the heading is an ordinary one.
+                let lines = lay_out([heading(5), indented(), text(1)]);
+                assert_eq!(
+                    is_first_beside(&lines, 1),
+                    is_beside,
+                    "{format:?} {lines:?}"
+                );
+                assert!(is_near(lines[0].1, if is_beside { 0.5 } else { 0.0 }));
+                // Such a paragraph after another one is after the heading.
+                let lines = lay_out([heading(5), text(3), indented()]);
+                assert!(is_first_beside(&lines, 1));
+                assert_eq!(
+                    is_first_beside(&lines, 2),
+                    is_beside,
+                    "{format:?} {lines:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_heading_and_the_lines_beside_it_share_a_page() {
     for mode in MODES {
         for lines_before in 0..5 {

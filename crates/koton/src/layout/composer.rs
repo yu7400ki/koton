@@ -22,7 +22,7 @@ const SPACE_BEFORE_CUT_IN: f32 = 0.5;
 /// The least space between such a heading and the lines beside it in ems of the body.
 const SPACE_AFTER_CUT_IN: f32 = 1.0;
 
-/// The least length of the lines beside a heading in ems of the body.
+/// The least length of the lines beside a heading in ems of the body, without their indents.
 const LEAST_LENGTH_BESIDE: f32 = 8.0;
 
 /// The space between the lines of a heading that other lines stand beside, in ems of the heading.
@@ -213,7 +213,7 @@ impl<'a> Composer<'a> {
 
     /// Composes the heading that `blocks` of the body or of `note` start with, and the paragraphs beside
     /// it. The heading is on a page of `places`, which has nothing. No image and no caption is among
-    /// `blocks`.
+    /// `blocks`. A paragraph whose indents leave no room beside the heading is after it.
     ///
     /// Returns `None` when the heading stands on lines of its own.
     pub(super) fn cut_in<'d>(
@@ -263,6 +263,10 @@ impl<'a> Composer<'a> {
                 break;
             };
             let start = TextPosition::start_of_block(note, index);
+            let room = self.measure.length() - indent - length;
+            if whole_ems(room - self.indents(start, paragraph), em) < LEAST_LENGTH_BESIDE {
+                break;
+            }
             let compose = |line_count: usize| {
                 let beside = SpaceBeside { length, line_count };
                 let mut composed = self.paragraph_beside(start, paragraph, false, Some(beside));
@@ -294,6 +298,14 @@ impl<'a> Composer<'a> {
             }
         }
         (!cut_in.beside.is_empty()).then_some(cut_in)
+    }
+
+    /// Returns the length of the indents of the shortest line of `paragraph`, which is at `start`.
+    fn indents(&self, start: TextPosition, paragraph: &Paragraph) -> f32 {
+        let format = paragraph.format();
+        let of_all_lines = (format.indent + format.end_indent) * self.sizes.body;
+        let font_size = self.style_of(start, format).font_size;
+        of_all_lines + format.first_indent.max(format.rest_indent) * font_size
     }
 
     /// Composes `heading`, which starts at `start` and stands beside other lines. Its lines start after
