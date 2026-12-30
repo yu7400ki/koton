@@ -362,3 +362,57 @@ fn scale_of_capitals(font: &Font, body: &Font) -> f32 {
         _ => 1.0,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn font(name: &str) -> Font {
+        let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/fonts/minimal");
+        let data = std::fs::read(format!("{directory}/{name}")).expect("the font exists");
+        Font::from_data(data, 0).expect("the font loads")
+    }
+
+    const LATIN: usize = 1;
+    const FALLBACK: usize = 2;
+
+    fn layout_fonts() -> LayoutFonts {
+        let set = FontSet::new(font("capitals.ttf"))
+            .with_latin(font("complete.ttf"))
+            .with_latin_scale(2.0)
+            .with_fallback(font("symbols.ttf"));
+        LayoutFonts::new(&set)
+    }
+
+    #[test]
+    fn only_a_mark_as_wide_as_a_japanese_character_keeps_its_size() {
+        let fonts = layout_fonts();
+        let scale = |class, character| fonts.unnamed().drawing(LATIN, class, character).scale;
+        assert_eq!(scale(CharacterClass::WesternMark, '…'), 1.0);
+        assert_eq!(scale(CharacterClass::WesternMark, '!'), 2.0);
+        assert_eq!(scale(CharacterClass::Western, '…'), 2.0);
+        assert_eq!(scale(CharacterClass::Inseparable, '!'), 1.0);
+    }
+
+    #[test]
+    fn upright_letters_have_the_latin_script_in_the_latin_font() {
+        let fonts = layout_fonts();
+        let script = |index, class| {
+            let font = fonts.unnamed().drawing(index, class, 'A');
+            font.script_of(class, ShapingScript::Japanese)
+        };
+        let upright = CharacterClass::UprightWestern;
+        assert_eq!(script(LATIN, upright), ShapingScript::LATIN);
+        assert_eq!(script(FALLBACK, upright), ShapingScript::Japanese);
+        assert_eq!(script(0, upright), ShapingScript::Japanese);
+        let digit = CharacterClass::FullWidthWestern;
+        assert_eq!(script(LATIN, digit), ShapingScript::Japanese);
+    }
+
+    #[test]
+    fn a_character_is_missing_when_no_font_has_it() {
+        let fonts = layout_fonts();
+        let has_glyph = |character| fonts.unnamed().have_glyph(character);
+        assert!(has_glyph('é') && has_glyph('海') && !has_glyph('ж'));
+    }
+}

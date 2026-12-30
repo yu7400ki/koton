@@ -94,6 +94,7 @@ fn a_character_is_in_the_first_font_with_a_glyph() {
         ("Aж", vec![LATIN, BODY]),
         // An invisible character needs no glyph.
         ("A\u{200D}A", vec![LATIN; 3]),
+        ("A\u{200D}é", vec![BODY; 3]),
         ("海\u{E0100}", vec![FALLBACK]),
         // The font with a glyph for the first character draws the mark with it.
         ("海\u{3099}", vec![FALLBACK, FALLBACK]),
@@ -102,6 +103,14 @@ fn a_character_is_in_the_first_font_with_a_glyph() {
         for mode in [HorizontalTb, VerticalRl] {
             assert_eq!(fonts_of(&fonts(), text.into(), mode), expected, "{text}");
         }
+    }
+    // The fallback has both the number and the symbol of its unit.
+    let fonts = FontSet::new(minimal_font("capitals.ttf"))
+        .with_latin(minimal_font("latin.ttf"))
+        .with_fallback(serif());
+    assert!(serif().has_glyph('5') && serif().has_glyph('㎏'));
+    for mode in MODES {
+        assert_eq!(fonts_of(&fonts, "5㎏".into(), mode), [LATIN, FALLBACK]);
     }
 }
 
@@ -174,6 +183,84 @@ fn two_characters_have_the_size_of_the_font_without_a_glyph_for_their_mark() {
         FontSet::new(minimal_font("cff.otf")).with_fallback(minimal_font("symbols.ttf")),
     ] {
         assert_eq!(sizes(&fonts, "11\u{711}"), [1.0; 3]);
+    }
+}
+
+#[test]
+fn two_digits_of_one_em_keep_their_size() {
+    // The two digits are 1.12 ems wide at the size of 1.
+    let scale = 1.0 / 1.12;
+    let fonts = fonts().with_latin_scale(scale);
+    for font_size in (1..400).map(|quarters| quarters as f32 / 4.0) {
+        let document = Document::from_iter([Paragraph::from("12").into()]);
+        let options = LayoutOptions::new(font_size);
+        let frame = Frame::grid(VerticalRl, 9, 5);
+        let layout = Layout::new(&document, &fonts, &options, frame).expect("a layout");
+        let sizes: Vec<f32> = layout.glyph_runs().map(|run| run.size()).collect();
+        assert_eq!(sizes, [scale * font_size]);
+    }
+}
+
+#[test]
+fn two_digits_shrink_to_one_em() {
+    // A digit of the Latin font is 0.4 ems wide, and its widest pair `??` is 0.9 ems wide. The font has
+    // no `2`, which is 0.56 ems wide in the body. The body has no `1`.
+    let fonts = |scale| {
+        FontSet::new(minimal_font("no-digit-one.ttf"))
+            .with_latin(minimal_font("narrow-digits.ttf"))
+            .with_latin_scale(scale)
+    };
+    for (scale, text, expected) in [
+        (1.2, "11", [(LATIN, 1.2); 2]),
+        (2.0, "11", [(LATIN, 1.0 / 0.9); 2]),
+        (1.0, "12", [(LATIN, 1.0), (BODY, 1.0)]),
+        (2.0, "12", [(LATIN, 2.0 / 1.36), (BODY, 1.0 / 1.36)]),
+    ] {
+        let layout = lay_out_with(&fonts(scale), text.into(), VerticalRl);
+        let mut glyphs = drawn(&layout, Role::Body);
+        glyphs.sort_by(|a, b| a.across.total_cmp(&b.across));
+        let is_equal = |(glyph, expected): (&Drawn, &(usize, f32))| {
+            glyph.font == expected.0 && is_near(glyph.size, expected.1)
+        };
+        assert!(
+            glyphs.len() == 2 && glyphs.iter().zip(&expected).all(is_equal),
+            "{glyphs:?} are not {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn an_upright_digit_of_the_latin_font_has_its_latin_form() {
+    let digits = minimal_font("narrow-digits.ttf");
+    let glyphs = |fonts: &FontSet, text: &str, mode| -> Vec<u32> {
+        let layout = lay_out_with(fonts, text.into(), mode);
+        let runs = layout.glyph_runs().filter(|run| run.font().has_glyph('3'));
+        let glyphs = runs.flat_map(|run| run.glyphs().map(|glyph| glyph.id()));
+        glyphs.collect()
+    };
+    let latin = FontSet::new(minimal_font("symbols.ttf")).with_latin(digits.clone());
+    let body = FontSet::new(digits);
+    let form = |text, mode| glyphs(&body, text, mode)[0];
+    let (latin_form, japanese_form) = (form("3", HorizontalTb), form("0", HorizontalTb));
+    assert_ne!(latin_form, japanese_form);
+    for (text, count) in [("海3海", 1), ("海33海", 2), ("海333海", 3)] {
+        assert_eq!(glyphs(&latin, text, HorizontalTb), vec![latin_form; count]);
+        assert_eq!(glyphs(&latin, text, VerticalRl), vec![latin_form; count]);
+        let text = text.trim_matches('海');
+        assert_eq!(glyphs(&body, text, VerticalRl), vec![japanese_form; count]);
+        // Ruby has the same forms.
+        let layout = |fonts| {
+            let paragraph = Paragraph::new().ruby("海海", text);
+            lay_out_with(fonts, paragraph, VerticalRl)
+        };
+        for (fonts, form) in [(&latin, latin_form), (&body, japanese_form)] {
+            let layout = layout(fonts);
+            let ruby = layout.glyph_runs().filter(|run| run.role() == Role::Ruby);
+            let ruby: Vec<u32> = ruby
+                .flat_map(|run| run.glyphs().map(|glyph| glyph.id()))
+                .collect();
+            assert_eq!(ruby, vec![form; count]);
+        }
     }
 }
 
@@ -383,6 +470,36 @@ fn a_dash_is_in_the_font_of_the_body_of_its_set() {
 }
 
 #[test]
+fn a_line_for_a_dash_is_as_thick_as_in_the_body_of_its_set() {
+    let thickness = |fonts: &FontSet, decoration: Decoration| {
+        MODES.map(|mode| {
+            let paragraph = Paragraph::new().decorated("――", decoration.clone());
+            let layout = lay_out_with(fonts, paragraph, mode);
+            let shape = layout.shapes().next().expect("a rectangle");
+            let (start, end) = across(&layout, shape.rect);
+            (end - start) / EM
+        })
+    };
+    let [plain, other] = ["symbols.ttf", "only-em-dash.ttf"].map(minimal_font);
+    let alone =
+        [&plain, &other].map(|font| thickness(&FontSet::new(font.clone()), Decoration::new()));
+    assert!(
+        alone[0]
+            .iter()
+            .zip(alone[1])
+            .all(|(&a, b)| (a - b).abs() > 0.005)
+    );
+    let fonts = FontSet::new(plain).with_named("other", other);
+    let of_name = thickness(&fonts, Decoration::new().with_font("other"));
+    assert!(
+        of_name
+            .iter()
+            .zip(alone[1])
+            .all(|(&a, b)| (a - b).abs() < 0.001)
+    );
+}
+
+#[test]
 fn a_font_without_vertical_forms_affects_only_its_own_characters() {
     let fonts = FontSet::new(minimal_font("complete.ttf"))
         .with_named("turned", minimal_font("no-vertical-forms.ttf"));
@@ -392,6 +509,13 @@ fn a_font_without_vertical_forms_affects_only_its_own_characters() {
     let glyphs = drawn(&lay_out_with(&fonts, paragraph, VerticalRl), Role::Body);
     let is_sideways: Vec<bool> = glyphs.iter().map(|glyph| glyph.is_sideways).collect();
     assert_eq!(is_sideways, [false, true]);
+    // The body does not have the character.
+    let fonts = FontSet::new(minimal_font("symbols.ttf"));
+    for (fallback, is_sideways) in [("complete.ttf", false), ("no-vertical-forms.ttf", true)] {
+        let fonts = fonts.clone().with_fallback(minimal_font(fallback));
+        let glyphs = drawn(&lay_out_with(&fonts, "ー".into(), VerticalRl), Role::Body);
+        assert_eq!(glyphs[0].is_sideways, is_sideways);
+    }
 }
 
 #[test]
@@ -407,6 +531,15 @@ fn only_characters_that_no_font_has_are_missing() {
             .map(|missing| (missing.character, missing.position.offset))
             .collect();
         assert_eq!(missing, [('ж', 3), ('漢', 5), ('ж', 8), ('\u{3099}', 14)]);
+    }
+    // The body draws the mark with its letter, and another font has only the mark.
+    let fonts = FontSet::new(minimal_font("symbols.ttf"));
+    assert!(serif().has_glyph('\u{3099}') && !serif().has_glyph('ש'));
+    for (fonts, count) in [(fonts.clone(), 2), (fonts.with_fallback(serif()), 1)] {
+        for mode in MODES {
+            let layout = lay_out_with(&fonts, "ש\u{3099}".into(), mode);
+            assert_eq!(layout.missing_characters().len(), count);
+        }
     }
 }
 
