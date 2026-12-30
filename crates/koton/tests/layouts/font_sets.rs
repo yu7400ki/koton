@@ -470,6 +470,36 @@ fn a_dash_is_in_the_font_of_the_body_of_its_set() {
 }
 
 #[test]
+fn a_line_for_a_dash_is_as_thick_as_in_the_body_of_its_set() {
+    let thickness = |fonts: &FontSet, decoration: Decoration| {
+        MODES.map(|mode| {
+            let paragraph = Paragraph::new().decorated("――", decoration.clone());
+            let layout = lay_out_with(fonts, paragraph, mode);
+            let shape = layout.shapes().next().expect("a rectangle");
+            let (start, end) = across(&layout, shape.rect);
+            (end - start) / EM
+        })
+    };
+    let [plain, other] = ["symbols.ttf", "only-em-dash.ttf"].map(minimal_font);
+    let alone =
+        [&plain, &other].map(|font| thickness(&FontSet::new(font.clone()), Decoration::new()));
+    assert!(
+        alone[0]
+            .iter()
+            .zip(alone[1])
+            .all(|(&a, b)| (a - b).abs() > 0.005)
+    );
+    let fonts = FontSet::new(plain).with_named("other", other);
+    let of_name = thickness(&fonts, Decoration::new().with_font("other"));
+    assert!(
+        of_name
+            .iter()
+            .zip(alone[1])
+            .all(|(&a, b)| (a - b).abs() < 0.001)
+    );
+}
+
+#[test]
 fn a_font_without_vertical_forms_affects_only_its_own_characters() {
     let fonts = FontSet::new(minimal_font("complete.ttf"))
         .with_named("turned", minimal_font("no-vertical-forms.ttf"));
@@ -501,6 +531,15 @@ fn only_characters_that_no_font_has_are_missing() {
             .map(|missing| (missing.character, missing.position.offset))
             .collect();
         assert_eq!(missing, [('ж', 3), ('漢', 5), ('ж', 8), ('\u{3099}', 14)]);
+    }
+    // The body draws the mark with its letter, and another font has only the mark.
+    let fonts = FontSet::new(minimal_font("symbols.ttf"));
+    assert!(serif().has_glyph('\u{3099}') && !serif().has_glyph('ש'));
+    for (fonts, count) in [(fonts.clone(), 2), (fonts.with_fallback(serif()), 1)] {
+        for mode in MODES {
+            let layout = lay_out_with(&fonts, "ש\u{3099}".into(), mode);
+            assert_eq!(layout.missing_characters().len(), count);
+        }
     }
 }
 
