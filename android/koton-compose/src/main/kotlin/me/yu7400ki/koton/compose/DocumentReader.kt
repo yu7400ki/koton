@@ -95,14 +95,14 @@ public fun DocumentReader(
         framePolicy = framePolicy,
         contentInsets = contentInsets,
         modifier = modifier
-    ) {
+    ) { isSubstituted ->
         Box(Modifier.fillMaxSize().background(colors.background).detectsLongPresses(state, onTextLongPress)) {
             val text = state.textOf(document)
             val error = state.failure
             when {
                 error != null -> failure(error, state::retry)
 
-                text == null -> loading()
+                text == null -> if (!isSubstituted) loading()
 
                 else ->
                     Box(Modifier.takesFocusOnceFor(text)) {

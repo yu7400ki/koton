@@ -23,6 +23,7 @@ import org.junit.Test
 /** Tests the plain text that stands in for a layout. */
 class SubstituteTextTest : ReaderTest() {
     private var isPreview = false
+    private val unexpected = mutableListOf<String>()
 
     @Composable
     override fun Text(state: DocumentReaderState) {
@@ -35,6 +36,9 @@ class SubstituteTextTest : ReaderTest() {
                 style = style,
                 framePolicy = framePolicy,
                 image = { BasicText("slot of ${it.key}") },
+                drawBehindText = { unexpected += "drawBehindText" },
+                loading = { unexpected += "loading" },
+                failure = { _, _ -> unexpected += "failure" },
                 pageOverlay = { BasicText("overlay $it") },
                 end = { BasicText("end") }
             )
@@ -75,7 +79,10 @@ class SubstituteTextTest : ReaderTest() {
             composeRule.onNodeWithText("slot of sign").assertIsDisplayed()
             composeRule.onNodeWithText("overlay 0").assertIsDisplayed()
         }
+        change { document = Document.fromPlainText("次の文書") }
+        composeRule.onNodeWithText("次の文書").assertIsDisplayed()
         assertEquals(0, typesetter.requests.size)
+        assertEquals(emptyList<String>(), unexpected)
         assertEquals(1, state.progress?.stopCount)
     }
 

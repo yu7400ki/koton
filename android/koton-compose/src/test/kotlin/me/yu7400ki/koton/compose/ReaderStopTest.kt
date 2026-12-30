@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.WritingMode
@@ -48,6 +49,18 @@ class ReaderStopTest : ReaderTest() {
         swipeBack()
         assertStop(state.startOf(page), MoveCause.User)
         assertEquals(2, stops.size)
+    }
+
+    @Test
+    fun theOnlyPageHasNoStopOfTheUser() {
+        hasEnd = false
+        document = Document.fromPlainText("港の朝は早い。")
+        val state = show()
+        swipeForward()
+        swipeBack()
+        assertEquals(false, move(state::moveForward))
+        assertEquals(MoveCause.Restore, stops.single().cause)
+        assertTrue(stops.single().isTextEndShown)
     }
 
     @Test

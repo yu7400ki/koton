@@ -33,8 +33,17 @@ class WithoutLibraryTest {
     fun aReaderShowsItsTextAndItsEnd() {
         assertFalse(Koton.isAvailable)
         val state = DocumentReaderState("text")
+        val unexpected = mutableListOf<String>()
         composeRule.setContent {
-            DocumentReader(document, TestFont(), Modifier.size(400.dp, 800.dp), state, end = { BasicText("次の話") })
+            DocumentReader(
+                document,
+                TestFont(),
+                Modifier.size(400.dp, 800.dp),
+                state,
+                loading = { unexpected += "loading" },
+                failure = { _, _ -> unexpected += "failure" },
+                end = { BasicText("次の話") }
+            )
         }
         composeRule.onNodeWithText("港の朝は早い。").assertIsDisplayed()
         composeRule.onNodeWithText("霧が晴れた。").assertIsDisplayed()
@@ -45,6 +54,7 @@ class WithoutLibraryTest {
         composeRule.onNodeWithText("次の話").assertIsDisplayed()
         assertTrue(state.isAtEnd)
         assertTrue(checkNotNull(state.settled).isAtEnd)
+        assertEquals(emptyList<String>(), unexpected)
     }
 
     @Test
