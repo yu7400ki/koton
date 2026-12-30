@@ -6,12 +6,13 @@ use std::ops::Range;
 use icu_segmenter::LineSegmenterBorrowed;
 
 use super::blocks::{FigureToPlace, ParagraphToPlace};
-use crate::document::{Block, Caption, Image, Paragraph};
+use crate::document::{Block, Caption, Image, Paragraph, ParagraphFormat};
 use crate::font::Font;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics};
 use crate::position::TextPosition;
 use crate::typeset::{
-    FontSizes, LayoutFonts, LineFormat, Measure, TextStyle, compose_paragraph, line_segmenter,
+    ComposedParagraph, FontSizes, LayoutFonts, LineFormat, Measure, TextStyle, compose_paragraph,
+    line_segmenter,
 };
 
 /// An image with the captions around it.
@@ -123,23 +124,43 @@ impl<'a> Composer<'a> {
         if is_caption {
             format.line_span = None;
         }
-        let mut scale = format.scale;
         if start.note.is_some() {
-            scale *= self.note_style.scale;
             format.indent += self.note_style.indent;
         }
         let alignment = self.options.line_alignment(format.alignment, self.room);
-        let font_size = self.sizes.scaled(self.sizes.body, scale);
-        let style = TextStyle {
+        let style = self.style_of(start, &format);
+        let line_format = LineFormat::new(&format, self.measure, style.font_size, alignment);
+        let composed = compose_paragraph(style, paragraph, line_format, self.segmenter);
+        let font_size = style.font_size;
+        self.to_place(start, paragraph, format, font_size, composed)
+    }
+
+    /// Returns the style of the paragraph with `format` at `start`.
+    fn style_of<'s>(&'s self, start: TextPosition, format: &'s ParagraphFormat) -> TextStyle<'s> {
+        let scale = match start.note {
+            Some(_) => format.scale * self.note_style.scale,
+            None => format.scale,
+        };
+        TextStyle {
             font: self.body_font,
             fonts: self.fonts.unnamed().with_name(format.font.as_deref()),
             sizes: self.sizes,
-            font_size,
+            font_size: self.sizes.scaled(self.sizes.body, scale),
             mode: self.frame.writing_mode(),
             has_ligatures: true,
-        };
-        let line_format = LineFormat::new(&format, self.measure, font_size, alignment);
-        let composed = compose_paragraph(style, paragraph, line_format, self.segmenter);
+        }
+    }
+
+    /// Returns `composed`, which has the lines of `paragraph` with `format` and `font_size`, ready for
+    /// its places.
+    fn to_place<'d>(
+        &self,
+        start: TextPosition,
+        paragraph: &'d Paragraph,
+        format: ParagraphFormat,
+        font_size: f32,
+        composed: ComposedParagraph,
+    ) -> ParagraphToPlace<'d> {
         ParagraphToPlace {
             start,
             note_marks: paragraph.note_marks(),

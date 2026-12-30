@@ -36,7 +36,7 @@ mod word;
 pub(crate) use annotation::{LineGlyph, UNDERLINE_THICKNESS};
 pub(crate) use fonts::LayoutFonts;
 pub(crate) use line::{Justification, Measure, whole_ems};
-pub(crate) use line_break::{LineReach, LineRow, TextLine, line_segmenter};
+pub(crate) use line_break::{ComposedParagraph, LineReach, LineRow, TextLine, line_segmenter};
 pub(crate) use line_format::{Alignment, LineFormat};
 pub(crate) use measures::Measures;
 pub(crate) use orientation::GlyphPlacement;

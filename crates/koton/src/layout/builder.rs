@@ -107,8 +107,8 @@ impl<'a> LayoutBuilder<'a> {
     pub(super) fn push(&mut self, mut block: BlockToPlace<'a>) {
         self.take_annotations(&mut block);
         match block {
-            BlockToPlace::Figure(figure) => {
-                for part in figure.into_parts(&self.places) {
+            BlockToPlace::Figure(_) => {
+                for part in block.into_parts(&self.places) {
                     self.push_part(part);
                 }
             }
@@ -266,10 +266,8 @@ impl<'a> LayoutBuilder<'a> {
                 blocks
                     .iter_mut()
                     .for_each(|block| self.take_annotations(block));
-                let parts = blocks.into_iter().flat_map(|block| match block {
-                    BlockToPlace::Figure(figure) => figure.into_parts(page_notes.empty_places()),
-                    block => vec![block],
-                });
+                let empty = page_notes.empty_places();
+                let parts = blocks.into_iter().flat_map(|block| block.into_parts(empty));
                 units.extend(page_notes.units(parts.collect(), &self.empty_page));
             }
             units
@@ -322,17 +320,17 @@ impl<'a> LayoutBuilder<'a> {
     }
 
     fn add_figure(&mut self, figure: FigureToPlace<'a>, places: FigurePlaces) {
-        self.add_captions(figure.captions_before, places.before);
+        self.add_paragraphs(figure.captions_before, places.before);
         self.add_image(figure.position, figure.image, places.page, places.image);
-        self.add_captions(figure.captions_after, places.after);
+        self.add_paragraphs(figure.captions_after, places.after);
     }
 
-    /// Adds `captions`, whose lines have `places`.
-    fn add_captions(&mut self, captions: Vec<ParagraphToPlace<'a>>, places: Vec<LinePlace>) {
+    /// Adds `paragraphs`, whose lines have `places`.
+    fn add_paragraphs(&mut self, paragraphs: Vec<ParagraphToPlace<'a>>, places: Vec<LinePlace>) {
         let mut places = places.into_iter();
-        for caption in captions {
-            let count = caption.lines().len();
-            self.add_paragraph(caption, places.by_ref().take(count));
+        for paragraph in paragraphs {
+            let count = paragraph.lines().len();
+            self.add_paragraph(paragraph, places.by_ref().take(count));
         }
     }
 

@@ -212,6 +212,14 @@ impl<'a> BlockToPlace<'a> {
         })
     }
 
+    /// Divides the block into the parts that take places one after another on pages of `places`.
+    pub(super) fn into_parts(self, places: &Places) -> Vec<Self> {
+        match self {
+            Self::Figure(figure) => figure.into_parts(places),
+            Self::Paragraph(_) | Self::EmptyLines(_) | Self::PageEnd => vec![self],
+        }
+    }
+
     /// Removes the empty lines after the block.
     pub(super) fn remove_space_after(&mut self) {
         if let Some(paragraph) = self.last_paragraph() {
@@ -343,11 +351,14 @@ impl ParagraphToPlace<'_> {
     }
 
     fn take_places(&self, places: &mut Places) -> Vec<LinePlace> {
-        let lines = self.lines().iter().map(|line| LineToPlace {
+        places.place_paragraph(&self.format, self.metrics, self.lines_to_place())
+    }
+
+    fn lines_to_place(&self) -> impl Iterator<Item = LineToPlace> + Clone {
+        self.lines().iter().map(|line| LineToPlace {
             reach: line.reach,
             is_continued: line.is_continued,
-        });
-        places.place_paragraph(&self.format, self.metrics, lines)
+        })
     }
 
     fn caption_lines(&self) -> impl Iterator<Item = CaptionLine> {
