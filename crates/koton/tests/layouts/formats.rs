@@ -20,7 +20,7 @@ fn along(rect: Rect, mode: WritingMode) -> (f32, f32) {
 
 fn lay_out(paragraph: &Paragraph, options: &LayoutOptions, frame: Frame) -> Layout {
     let document = Document::from_iter([paragraph.clone().into()]);
-    Layout::new(&document, &serif(), options, frame).expect("the document is laid out")
+    Layout::new(&document, serif(), options, frame).expect("the document is laid out")
 }
 
 /// Returns the text of each line of `paragraph` and its sides along it in ems.
@@ -453,7 +453,7 @@ fn characters_are_found_where_they_stand() {
                     },
                 };
                 let hit = layout.hit_test(0, point).expect("a page");
-                (hit.position.offset, hit.inside)
+                (hit.position.offset, hit.is_inside)
             };
             assert_eq!(hit(start - 0.3), (0, false));
             assert_eq!(hit(start + 0.3), (0, true));
@@ -474,11 +474,16 @@ fn an_indent_is_a_finite_length() {
             (format().with_first_indent(value), "first_indent"),
             (format().with_rest_indent(value), "rest_indent"),
         ] {
-            let document = Document::from_iter([Paragraph::from("あ").with_format(format).into()]);
+            let paragraph = Paragraph::from("あ").with_format(format);
+            let document = Document::from_iter([Paragraph::from("山川").into(), paragraph.into()]);
             let options = LayoutOptions::new(EM);
-            let result = Layout::new(&document, &serif(), &options, Frame::continuous(100.0));
+            let result = Layout::new(&document, serif(), &options, Frame::continuous(100.0));
             assert!(
-                matches!(result, Err(LayoutError::InvalidLength { name, .. }) if name == expected),
+                matches!(
+                    result,
+                    Err(LayoutError::InvalidDocument { position, name, .. })
+                        if name == expected && position == TextPosition::new(1, 0)
+                ),
                 "{expected} of {value}: {result:?}"
             );
         }
@@ -559,7 +564,7 @@ fn the_lines_after_a_paragraph_stand_where_those_of_a_plain_document_do() {
 fn a_space_is_too_large_only_on_a_continuous_surface() {
     let format = ParagraphFormat::new().with_lines_before(u32::MAX);
     let document = Document::from_iter([Paragraph::from("あ").with_format(format).into()]);
-    let lay_out = |frame| Layout::new(&document, &serif(), &LayoutOptions::new(EM), frame);
+    let lay_out = |frame| Layout::new(&document, serif(), &LayoutOptions::new(EM), frame);
     let layout = lay_out(Frame::continuous(100.0));
     assert!(matches!(layout, Err(LayoutError::TooLarge)), "{layout:?}");
     for mode in MODES {

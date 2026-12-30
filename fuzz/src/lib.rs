@@ -5,9 +5,9 @@
 use std::sync::LazyLock;
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, GlyphRun, Image, Layout, LayoutOptions,
-    LineAdjustment, Painter, Paragraph, ParagraphFormat, PlacedImage, Point, PositionRange, Shape,
-    Size, TextAlignment, TextOrientation, TextPosition,
+    Block, Caption, Decoration, Document, Emphasis, Font, FontSet, GlyphRun, Image, Layout,
+    LayoutOptions, LineAdjustment, Painter, Paragraph, ParagraphFormat, PlacedImage, Point,
+    PositionRange, Shape, Size, TextAlignment, TextOrientation, TextPosition, Underline,
 };
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 
@@ -28,6 +28,32 @@ pub static FONTS: LazyLock<Vec<Font>> = LazyLock::new(|| {
     let font = |path| Font::from_data(std::fs::read(path).expect("a font"), 0).expect("a font");
     files.into_iter().map(font).collect()
 });
+
+/// The names of the fonts that [`fonts`] returns and [`document`] uses.
+const FONT_NAMES: [&str; 2] = ["first", "second"];
+
+fn unnamed_fonts(u: &mut Unstructured<'_>) -> Result<FontSet> {
+    let mut fonts = FontSet::from(u.choose(&FONTS)?);
+    if u.arbitrary()? {
+        fonts = fonts.with_latin(u.choose(&FONTS)?.clone());
+    }
+    if u.arbitrary()? {
+        fonts = fonts.with_latin_scale(scale(u)?);
+    }
+    for _ in 0..u.int_in_range(0..=2)? {
+        fonts = fonts.with_fallback(u.choose(&FONTS)?.clone());
+    }
+    Ok(fonts)
+}
+
+/// Returns fonts of the tests for the text without a name and for each name.
+pub fn fonts(u: &mut Unstructured<'_>) -> Result<FontSet> {
+    let mut fonts = unnamed_fonts(u)?;
+    for name in FONT_NAMES {
+        fonts = fonts.with_named(name, unnamed_fonts(u)?);
+    }
+    Ok(fonts)
+}
 
 /// Characters that the layout treats in different ways.
 const CHARACTERS: &[char] = &[
@@ -110,6 +136,20 @@ const ALIGNMENTS: [TextAlignment; 4] = [
     TextAlignment::End,
 ];
 
+const EMPHASIS: &[Emphasis] = &[
+    Emphasis::Standard,
+    Emphasis::Sesame,
+    Emphasis::WhiteSesame,
+    Emphasis::Bullet,
+    Emphasis::WhiteBullet,
+    Emphasis::BlackCircle,
+    Emphasis::WhiteCircle,
+    Emphasis::Bullseye,
+    Emphasis::Fisheye,
+    Emphasis::BlackTriangle,
+    Emphasis::WhiteTriangle,
+];
+
 /// Returns a valid indent. Most of them are shorter than a line.
 fn indent(u: &mut Unstructured<'_>) -> Result<f32> {
     if u.ratio(1, 8)? {
@@ -120,8 +160,38 @@ fn indent(u: &mut Unstructured<'_>) -> Result<f32> {
     }
 }
 
+/// Returns a valid multiple of a length. Most of them are near 1.
+fn scale(u: &mut Unstructured<'_>) -> Result<f32> {
+    if u.ratio(1, 8)? {
+        let any = u.arbitrary::<f32>()?.abs();
+        Ok(if any.is_finite() && any > 0.0 {
+            any
+        } else {
+            1.0
+        })
+    } else {
+        Ok(f32::from(u.int_in_range(1..=30_u8)?) / 10.0)
+    }
+}
+
 fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
     let mut format = ParagraphFormat::new();
+    if u.arbitrary()? {
+        format.scale = scale(u)?;
+    }
+    if u.arbitrary()? {
+        format = format.with_font(u.choose(&FONT_NAMES)?);
+    }
+    if u.arbitrary()? {
+        format.line_height_ratio = Some(scale(u)?);
+    }
+    if u.arbitrary()? {
+        format.line_span = Some(if u.ratio(1, 8)? {
+            u.arbitrary()?
+        } else {
+            u.int_in_range(0..=8)?
+        });
+    }
     if u.arbitrary()? {
         format.indent = indent(u)?;
         format.end_indent = indent(u)?;
@@ -145,26 +215,59 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
         if u.arbitrary()? {
             decoration = decoration.with_ruby(&text(u)?);
         }
+        let mut base = None;
+        if u.ratio(1, 3)? {
+            let mut parts = Vec::new();
+            for _ in 0..u.int_in_range(0..=6)? {
+                parts.push((text(u)?, text(u)?));
+            }
+            let with_ruby = parts.iter().map(|(base, ruby)| (&**base, &**ruby));
+            decoration = decoration.with_ruby_parts(with_ruby);
+            if u.ratio(7, 8)? {
+                base = Some(parts.iter().map(|(base, _)| &**base).collect::<String>());
+            }
+        }
         if u.arbitrary()? {
-            decoration = decoration.with_emphasis(Emphasis::Standard);
+            decoration = decoration.with_emphasis(*u.choose(EMPHASIS)?);
+        }
+        if u.arbitrary()? {
+            decoration = decoration.with_underline(Underline::Solid);
+        }
+        if u.arbitrary()? {
+            decoration.scale = scale(u)?;
+        }
+        if u.arbitrary()? {
+            decoration = decoration.with_font(u.choose(&FONT_NAMES)?);
         }
         decoration.orientation = *u.choose(&[
             None,
             Some(TextOrientation::Upright),
             Some(TextOrientation::Sideways),
         ])?;
-        paragraph = paragraph.decorated(&text(u)?, decoration);
+        let base = match base {
+            Some(base) => base,
+            None => text(u)?,
+        };
+        paragraph = paragraph.decorated(&base, decoration);
+    }
+    if u.ratio(1, 4)? {
+        paragraph = paragraph.with_heading(u.arbitrary()?);
+    } else if u.ratio(1, 4)? {
+        let title = paragraph.with_run_in_heading(u.arbitrary()?);
+        paragraph = title.text(&text(u)?);
+    } else if u.arbitrary()? {
+        paragraph = paragraph.with_caption(*u.choose(&[Caption::OfPrevious, Caption::OfNext])?);
     }
     Ok(paragraph)
 }
 
-/// Returns any document. The lengths of its images are any numbers.
+/// Returns any document with the names of [`fonts`]. The lengths of its images are any numbers.
 pub fn document(u: &mut Unstructured<'_>) -> Result<Document> {
     let mut document = Document::new();
     for _ in 0..u.int_in_range(0..=6)? {
         let block = match u.int_in_range(0..=7)? {
             0 => Block::PageBreak,
-            1 => {
+            1..=2 => {
                 let (width, height) = (u.arbitrary()?, u.arbitrary()?);
                 let size = u.arbitrary::<bool>()?.then_some(Size { width, height });
                 Image::new("image", size).into()

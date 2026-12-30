@@ -366,7 +366,7 @@ fn places_are_those_of_the_layout() {
                     character_start: in_utf16(document, hit.character.start()),
                     character_end: in_utf16(document, hit.character.end()),
                     line: hit.line as u32,
-                    inside: hit.inside,
+                    inside: hit.is_inside,
                 });
                 assert_eq!(layout.hit_test(page as u32, x, y), hit);
             }
@@ -559,7 +559,7 @@ fn the_values_have_the_names_of_those_of_koton() {
     for role in [Role::Body, Role::Ruby, Role::Emphasis] {
         assert_same_name(role, FfiRole::from(role));
     }
-    for orientation in [Orientation::Upright, Orientation::Sideways] {
+    for orientation in [GlyphOrientation::Upright, GlyphOrientation::Sideways] {
         assert_same_name(orientation, FfiOrientation::from(orientation));
     }
     for substitution in [

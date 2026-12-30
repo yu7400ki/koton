@@ -1,8 +1,8 @@
 //! Documents and conditions from a fixed random sequence.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment, Paragraph,
-    Size, TextAlignment, TextOrientation, WritingMode,
+    Block, Caption, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment,
+    Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, Underline, WritingMode,
 };
 
 /// A sequence of numbers that depends only on its seed.
@@ -148,6 +148,19 @@ const OTHERS: &[&str] = &[
     "\u{E000}",
 ];
 const RUBY: &[&str] = &["か", "き", "く", "け", "こ", "しょ", "っ", "ー", "ん", "を"];
+const EMPHASIS: &[Emphasis] = &[
+    Emphasis::Standard,
+    Emphasis::Sesame,
+    Emphasis::WhiteSesame,
+    Emphasis::Bullet,
+    Emphasis::WhiteBullet,
+    Emphasis::BlackCircle,
+    Emphasis::WhiteCircle,
+    Emphasis::Bullseye,
+    Emphasis::Fisheye,
+    Emphasis::BlackTriangle,
+    Emphasis::WhiteTriangle,
+];
 
 impl Random {
     pub fn new(seed: u64) -> Self {
@@ -193,7 +206,57 @@ impl Random {
         (0..count).map(|_| *self.pick(RUBY)).collect()
     }
 
-    fn paragraph(&mut self, has_line_ends: bool) -> Paragraph {
+    /// Divides `text` and gives most parts a ruby.
+    fn ruby_parts<'a>(&mut self, text: &'a str) -> Vec<(&'a str, String)> {
+        let mut parts = Vec::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let count = 1 + self.below(2);
+            let end = rest
+                .char_indices()
+                .nth(count)
+                .map_or(rest.len(), |(end, _)| end);
+            let (base, after) = rest.split_at(end);
+            let ruby = if self.one_in(4) {
+                String::new()
+            } else {
+                self.ruby(base)
+            };
+            parts.push((base, ruby));
+            rest = after;
+        }
+        parts
+    }
+
+    fn scale(&mut self) -> f32 {
+        match self.below(4) {
+            0 => 0.3 + 3.0 * self.fraction(),
+            _ => *self.pick(&[0.5, 0.8, 0.9, 1.2, 1.5, 2.0]),
+        }
+    }
+
+    /// Returns a format with any font size and distance of the lines.
+    fn format(&mut self) -> ParagraphFormat {
+        let mut format = ParagraphFormat::new()
+            .with_lines_before(self.below(3) as u32)
+            .with_lines_after(self.below(3) as u32);
+        if self.one_in(2) {
+            format.scale = self.scale();
+        }
+        if self.one_in(4) {
+            format.line_height_ratio = Some(0.8 + 2.0 * self.fraction());
+        }
+        if self.one_in(4) {
+            format.line_span = Some(self.below(6) as u32);
+        }
+        if self.one_in(3) {
+            format.indent = 3.0 * self.fraction();
+            format.first_indent = 2.0 * self.fraction();
+        }
+        format
+    }
+
+    fn paragraph(&mut self, has_line_ends: bool, has_sizes: bool) -> Paragraph {
         let runs = if self.one_in(8) {
             0
         } else {
@@ -219,16 +282,27 @@ impl Random {
                 if has_line_ends && self.one_in(12) {
                     ruby.push_str(self.line_end());
                 }
-                decoration = decoration.with_ruby(&ruby);
+                decoration = if self.one_in(3) {
+                    let parts = self.ruby_parts(&text);
+                    decoration.with_ruby_parts(parts.iter().map(|(base, ruby)| (*base, &**ruby)))
+                } else {
+                    decoration.with_ruby(&ruby)
+                };
             }
             if self.one_in(6) {
-                decoration = decoration.with_emphasis(Emphasis::Standard);
+                decoration = decoration.with_emphasis(*self.pick(EMPHASIS));
+            }
+            if self.one_in(6) {
+                decoration = decoration.with_underline(Underline::Solid);
             }
             decoration.orientation = match self.below(16) {
                 0 => Some(TextOrientation::Upright),
                 1 => Some(TextOrientation::Sideways),
                 _ => None,
             };
+            if has_sizes && self.one_in(6) {
+                decoration.scale = self.scale();
+            }
             paragraph = paragraph.decorated(&text, decoration);
         }
         paragraph
@@ -261,7 +335,7 @@ impl Random {
                 decoration = decoration.with_ruby(&ruby);
             }
             if self.one_in(8) {
-                decoration = decoration.with_emphasis(Emphasis::Standard);
+                decoration = decoration.with_emphasis(*self.pick(EMPHASIS));
             }
             paragraph = paragraph.decorated(&text, decoration);
         }
@@ -271,7 +345,7 @@ impl Random {
     /// Returns paragraphs without line ends in their texts.
     pub fn paragraphs(&mut self) -> Vec<Paragraph> {
         let count = 1 + self.below(5);
-        (0..count).map(|_| self.paragraph(false)).collect()
+        (0..count).map(|_| self.paragraph(false, false)).collect()
     }
 
     fn image(&mut self, font_size: f32) -> Image {
@@ -286,14 +360,54 @@ impl Random {
         Image::new("image", size)
     }
 
-    /// Returns a document with every kind of block. The sizes of its images are for characters
+    /// Returns images with captions of any number of lines, and paragraphs between them.
+    pub fn document_with_figures(&mut self) -> Document {
+        let mut document = Document::new();
+        for _ in 0..1 + self.below(4) {
+            for caption in [Caption::OfNext, Caption::OfPrevious] {
+                for _ in 0..self.below(3) {
+                    let mut format = self.format();
+                    format.lines_before %= 3;
+                    format.lines_after %= 3;
+                    // The lines of the paragraph do not overlap each other.
+                    format.line_height_ratio = format.line_height_ratio.map(|ratio| ratio.max(1.0));
+                    let paragraph = self.paragraph(true, true).with_format(format);
+                    document.push(paragraph.with_caption(caption));
+                }
+                if caption == Caption::OfNext {
+                    document.push(self.image(16.0));
+                }
+            }
+            if self.one_in(2) {
+                document.push(self.paragraph(true, false));
+            }
+        }
+        document
+    }
+
+    /// Returns a document with every kind of block and characters of any size. The sizes of its images are for characters
     /// of `font_size`.
     pub fn document(&mut self, font_size: f32) -> Document {
         let count = self.below(8);
         let blocks = (0..count).map(|_| match self.below(10) {
             0 => Block::PageBreak,
             1..=3 => self.image(font_size).into(),
-            _ => self.paragraph(true).into(),
+            _ => {
+                let paragraph = self.paragraph(true, true);
+                let format = self.format();
+                let paragraph = paragraph.with_format(format);
+                let level = self.below(4) as u8;
+                match self.below(8) {
+                    0 => paragraph.with_heading(level).into(),
+                    1 => {
+                        let text = self.text(5);
+                        paragraph.with_run_in_heading(level).text(&text).into()
+                    }
+                    2 => paragraph.with_caption(Caption::OfNext).into(),
+                    3 => paragraph.with_caption(Caption::OfPrevious).into(),
+                    _ => paragraph.into(),
+                }
+            }
         });
         blocks.collect()
     }

@@ -8,7 +8,8 @@ mod types;
 use std::sync::Arc;
 
 use koton::{
-    Font, FontData, Layout, Line, Metrics, Orientation, Point, PositionRange, ShapeKind, Variation,
+    Font, FontData, GlyphOrientation, Layout, Line, Metrics, Point, PositionRange, ShapeKind,
+    Variation,
 };
 
 use self::offsets::{Utf16Cursor, from_utf16, to_u32};
@@ -163,8 +164,8 @@ impl FfiLayout {
             *id = glyph.id().to_ne_bytes();
             let Point { x, y } = glyph.origin();
             let (x, y) = match run.orientation() {
-                Orientation::Upright => (x, y),
-                Orientation::Sideways => (y, -x),
+                GlyphOrientation::Upright => (x, y),
+                GlyphOrientation::Sideways => (y, -x),
             };
             position[..4].copy_from_slice(&x.to_ne_bytes());
             position[4..].copy_from_slice(&y.to_ne_bytes());
@@ -184,7 +185,7 @@ impl FfiLayout {
             position: cursor.position(hit.position),
             character_end: cursor.position(hit.character.end()),
             line: to_u32(hit.line),
-            inside: hit.inside,
+            inside: hit.is_inside,
         })
     }
 

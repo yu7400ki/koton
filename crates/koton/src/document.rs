@@ -2,8 +2,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::geometry::Size;
-use crate::layout::LayoutError;
 use crate::options::TextAlignment;
+use crate::options::is_positive;
 use crate::position::{PositionRange, TextPosition};
 
 /// A text as a sequence of blocks. The index of a block is its place in the sequence.
@@ -141,9 +141,11 @@ impl From<Image> for Block {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Paragraph {
     text: String,
-    /// The runs cover `text` in order. Two runs without a decoration are never adjacent.
+    /// The runs cover `text` in order. Two runs without a decoration are adjacent only at the end of a
+    /// heading.
     runs: Vec<Run>,
     format: ParagraphFormat,
+    role: ParagraphRole,
 }
 
 impl Paragraph {
@@ -162,13 +164,24 @@ impl Paragraph {
         self.decorated(base, Decoration::new().with_ruby(ruby))
     }
 
+    /// Appends a word with a ruby beside each of its parts. A part is a base and its ruby. A line
+    /// can end between two parts, and each ruby stays with its base.
+    pub fn ruby_parts<'a>(self, parts: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let parts: Vec<(&str, &str)> = parts.into_iter().collect();
+        let base: String = parts.iter().map(|&(base, _)| base).collect();
+        self.decorated(&base, Decoration::new().with_ruby_parts(parts))
+    }
+
     /// Appends `base` with an emphasis mark beside each character.
     pub fn emphasis(self, base: &str) -> Self {
         self.decorated(base, Decoration::new().with_emphasis(Emphasis::Standard))
     }
 
     /// Appends `base` with `decoration`.
-    pub fn decorated(mut self, base: &str, decoration: Decoration) -> Self {
+    pub fn decorated(mut self, base: &str, mut decoration: Decoration) -> Self {
+        if let Some(ruby) = &mut decoration.ruby {
+            ruby.match_base(base);
+        }
         let start = self.text.len();
         self.text.push_str(base);
         let end = self.text.len();
@@ -176,8 +189,11 @@ impl Paragraph {
             if start == end {
                 return self;
             }
+            let ends_heading =
+                matches!(self.role, ParagraphRole::Heading { end: Some(end), .. } if end == start);
             if let Some(last) = self.runs.last_mut()
                 && last.decoration == decoration
+                && !ends_heading
             {
                 last.bytes.end = end;
                 return self;
@@ -190,13 +206,63 @@ impl Paragraph {
         self
     }
 
-    /// Sets where the lines stand.
+    /// Sets the font, the font size, and where the lines stand.
     pub fn with_format(mut self, format: ParagraphFormat) -> Self {
         self.format = format;
         self
     }
 
-    /// Returns where the lines stand.
+    /// Makes the whole paragraph a heading of `level`. The highest level is 1, and 0 stands for it.
+    /// The lines of a heading share a page with the text or the image that follows, when they fit.
+    pub fn with_heading(mut self, level: u8) -> Self {
+        self.role = ParagraphRole::Heading {
+            level: level.max(1),
+            end: None,
+        };
+        self
+    }
+
+    /// Makes the text that the paragraph has so far a heading of `level`. The text that is appended
+    /// later follows it on the same line. The highest level is 1, and 0 stands for it.
+    pub fn with_run_in_heading(mut self, level: u8) -> Self {
+        self.role = ParagraphRole::Heading {
+            level: level.max(1),
+            end: Some(self.text.len()),
+        };
+        self
+    }
+
+    /// Makes the paragraph the caption of an image beside it. Without one there, it is set like
+    /// others. A paragraph is a heading or a caption, whichever is given last.
+    pub fn with_caption(mut self, caption: Caption) -> Self {
+        self.role = ParagraphRole::Caption(caption);
+        self
+    }
+
+    /// Returns which block the paragraph is the caption of.
+    pub fn caption(&self) -> Option<Caption> {
+        match self.role {
+            ParagraphRole::Caption(caption) => Some(caption),
+            ParagraphRole::Text | ParagraphRole::Heading { .. } => None,
+        }
+    }
+
+    /// Returns the heading that the paragraph is or starts with. A title without text is none.
+    pub fn heading(&self) -> Option<Heading> {
+        let ParagraphRole::Heading { level, end } = self.role else {
+            return None;
+        };
+        let bytes = 0..end.unwrap_or(self.text.len());
+        (!bytes.is_empty()).then_some(Heading { level, bytes })
+    }
+
+    /// Returns the end of the title that other text follows on the same line.
+    pub(crate) fn run_in_heading_end(&self) -> Option<usize> {
+        let end = self.heading()?.bytes.end;
+        (end < self.text.len()).then_some(end)
+    }
+
+    /// Returns the font, the font size, and where the lines stand.
     pub fn format(&self) -> &ParagraphFormat {
         &self.format
     }
@@ -210,6 +276,32 @@ impl Paragraph {
     pub fn runs(&self) -> &[Run] {
         &self.runs
     }
+
+    /// Returns the first value of the paragraph that is not a length or a scale: the offset of the
+    /// text that has it, the name of its field, and the value.
+    pub(crate) fn invalid_value(&self) -> Option<(usize, &'static str, f32)> {
+        let of_format = self.format.invalid_field();
+        let of_format = of_format.map(|(name, value)| (0, name, value));
+        of_format.or_else(|| {
+            let scales = self
+                .runs
+                .iter()
+                .map(|run| (run.bytes.start, "scale", run.decoration.scale));
+            scales
+                .into_iter()
+                .find(|&(_, _, value)| !is_positive(value))
+        })
+    }
+
+    /// Returns the names of fonts in the paragraph and the offsets of the texts that have them.
+    pub(crate) fn font_names(&self) -> impl Iterator<Item = (usize, &Arc<str>)> {
+        let of_format = self.format.font.iter().map(|name| (0, name));
+        let of_runs = self.runs.iter().filter_map(|run| {
+            let name = run.decoration.font.as_ref()?;
+            Some((run.bytes.start, name))
+        });
+        of_format.chain(of_runs)
+    }
 }
 
 impl From<&str> for Paragraph {
@@ -218,20 +310,36 @@ impl From<&str> for Paragraph {
     }
 }
 
-/// Where the lines of a [`Paragraph`] stand. By default, they fill the length of the lines, and no
-/// space is around the paragraph.
+/// The font and the font size of a [`Paragraph`], and where its lines stand. By default, they are
+/// those of the body: the lines fill their length, and no space is around the paragraph.
 ///
-/// The indents are multiples of the font size of the body, and are 0 or more.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// The indents are 0 or more.
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphFormat {
-    /// The space before the start of every line.
+    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those without a name.
+    ///
+    /// [`FontSet::with_named`]: crate::FontSet::with_named
+    pub font: Option<Arc<str>>,
+    /// The font size as a multiple of that of the body.
+    pub scale: f32,
+    /// The distance between the starts of two lines as a multiple of the font size of the paragraph.
+    /// With `None`, it is that of the body for a `scale` of 1 without a `line_span`, and leaves half
+    /// of the font size between the characters of two lines for others.
+    pub line_height_ratio: Option<f32>,
+    /// The number of lines of the body that the paragraph takes the place of. It stands in the middle
+    /// of them, and takes more when it does not fit or has several lines. 0 stands for 1. With `None`,
+    /// its lines follow those before it.
+    pub line_span: Option<u32>,
+    /// The space before the start of every line as a multiple of the font size of the body.
     pub indent: f32,
-    /// The space after the end of every line.
+    /// The space after the end of every line as a multiple of the font size of the body.
     pub end_indent: f32,
-    /// The space before the start of the first line, after that of `indent`.
+    /// The space before the start of the first line, after that of `indent`, as a multiple of the
+    /// font size of the paragraph.
     pub first_indent: f32,
-    /// The space before the start of every line but the first, after that of `indent`.
+    /// The space before the start of every line but the first, after that of `indent`, as a multiple
+    /// of the font size of the paragraph.
     pub rest_indent: f32,
     /// Where the lines end. With `None`, it is where the options of the layout say.
     pub alignment: Option<TextAlignment>,
@@ -242,10 +350,53 @@ pub struct ParagraphFormat {
     pub lines_after: u32,
 }
 
+impl Default for ParagraphFormat {
+    fn default() -> Self {
+        Self {
+            font: None,
+            scale: 1.0,
+            line_height_ratio: None,
+            line_span: None,
+            indent: 0.0,
+            end_indent: 0.0,
+            first_indent: 0.0,
+            rest_indent: 0.0,
+            alignment: None,
+            lines_before: 0,
+            lines_after: 0,
+        }
+    }
+}
+
 impl ParagraphFormat {
-    /// Makes the default format.
+    /// Makes the format of the body.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the name of the fonts.
+    pub fn with_font(mut self, name: &str) -> Self {
+        self.font = Some(name.into());
+        self
+    }
+
+    /// Sets the font size as a multiple of that of the body.
+    pub fn with_scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    /// Sets the distance between the starts of two lines as a multiple of the font size of the
+    /// paragraph.
+    pub fn with_line_height_ratio(mut self, ratio: f32) -> Self {
+        self.line_height_ratio = Some(ratio);
+        self
+    }
+
+    /// Sets the number of lines of the body that the paragraph takes the place of.
+    pub fn with_line_span(mut self, lines: u32) -> Self {
+        self.line_span = Some(lines);
+        self
     }
 
     /// Sets the space before the start of every line.
@@ -290,8 +441,12 @@ impl ParagraphFormat {
         self
     }
 
-    /// Checks that the indents are 0 or more.
-    pub(crate) fn validate(&self) -> Result<(), LayoutError> {
+    /// Returns the name and the value of the first field that is not a length or a scale.
+    fn invalid_field(&self) -> Option<(&'static str, f32)> {
+        let scales = [
+            ("scale", self.scale),
+            ("line_height_ratio", self.line_height_ratio.unwrap_or(1.0)),
+        ];
         let indents = [
             ("indent", self.indent),
             ("end_indent", self.end_indent),
@@ -299,11 +454,43 @@ impl ParagraphFormat {
             ("rest_indent", self.rest_indent),
         ];
         let is_indent = |value: f32| value.is_finite() && value >= 0.0;
-        match indents.into_iter().find(|&(_, value)| !is_indent(value)) {
-            Some((name, value)) => Err(LayoutError::InvalidLength { name, value }),
-            None => Ok(()),
-        }
+        let invalid_scale = scales.into_iter().find(|&(_, value)| !is_positive(value));
+        invalid_scale.or_else(|| indents.into_iter().find(|&(_, value)| !is_indent(value)))
     }
+}
+
+/// What a paragraph is in the structure of a document.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ParagraphRole {
+    #[default]
+    Text,
+    Heading {
+        level: u8,
+        /// The end of the title if text can follow it.
+        end: Option<usize>,
+    },
+    Caption(Caption),
+}
+
+/// The image that a [`Paragraph`] is the caption of. The two share a page when they fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Caption {
+    /// The block before the paragraph. Only other captions of it may stand between the two.
+    OfPrevious,
+    /// The block after the paragraph. Only other captions of it may stand between the two.
+    OfNext,
+}
+
+/// The title of a part of a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Heading {
+    /// The place in the structure of the document: 1 for the highest level, and more for the parts of
+    /// a part.
+    pub level: u8,
+    /// The bytes of [`Paragraph::as_str`] that are the title.
+    pub bytes: Range<usize>,
 }
 
 /// A part of the text of a paragraph with one decoration.
@@ -317,16 +504,37 @@ pub struct Run {
 }
 
 /// How the characters of a [`Run`] are set, and what stands beside them.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Decoration {
+    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those of the paragraph.
+    ///
+    /// [`FontSet::with_named`]: crate::FontSet::with_named
+    pub font: Option<Arc<str>>,
+    /// The font size as a multiple of that of the paragraph.
+    pub scale: f32,
     /// The text beside the characters.
     pub ruby: Option<Ruby>,
     /// The mark beside each character.
     pub emphasis: Option<Emphasis>,
+    /// The line along the characters.
+    pub underline: Option<Underline>,
     /// How letters, digits, and signs of half the width stand in vertical lines. With `None`, it
     /// depends on the word that they are in.
     pub orientation: Option<TextOrientation>,
+}
+
+impl Default for Decoration {
+    fn default() -> Self {
+        Self {
+            font: None,
+            scale: 1.0,
+            ruby: None,
+            emphasis: None,
+            underline: None,
+            orientation: None,
+        }
+    }
 }
 
 impl Decoration {
@@ -335,15 +543,43 @@ impl Decoration {
         Self::default()
     }
 
+    /// Sets the name of the fonts.
+    pub fn with_font(mut self, name: &str) -> Self {
+        self.font = Some(name.into());
+        self
+    }
+
+    /// Sets the font size as a multiple of that of the paragraph.
+    pub fn with_scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+
     /// Sets the ruby beside all characters of the run together. An empty `ruby` is no ruby.
     pub fn with_ruby(mut self, ruby: &str) -> Self {
-        self.ruby = (!ruby.is_empty()).then(|| Ruby { text: ruby.into() });
+        self.ruby = Ruby::from_parts([("", ruby)]);
+        self
+    }
+
+    /// Sets a ruby beside each part of the run. A part is a base and its ruby. When the bases together
+    /// are not the text of the run, the rubies stand beside all its characters together.
+    pub fn with_ruby_parts<'a>(
+        mut self,
+        parts: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Self {
+        self.ruby = Ruby::from_parts(parts);
         self
     }
 
     /// Sets the emphasis mark.
     pub fn with_emphasis(mut self, emphasis: Emphasis) -> Self {
         self.emphasis = Some(emphasis);
+        self
+    }
+
+    /// Sets the line along the characters. It is one line with that of the text beside it.
+    pub fn with_underline(mut self, underline: Underline) -> Self {
+        self.underline = Some(underline);
         self
     }
 
@@ -359,12 +595,101 @@ impl Decoration {
 pub struct Ruby {
     /// The text, which is never empty.
     text: Arc<str>,
+    /// At least two parts, or none.
+    parts: Arc<[RubyPart]>,
+}
+
+/// A part of a word and the ruby beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RubyPart {
+    /// The characters that the ruby belongs to.
+    pub base: Arc<str>,
+    /// The bytes of [`Ruby::as_str`], which are empty for a part without a ruby.
+    pub bytes: Range<usize>,
+    /// The start of `base` from that of the word.
+    start: usize,
+}
+
+impl RubyPart {
+    /// Returns the bytes of the base from the start of the word.
+    pub(crate) fn base_bytes(&self) -> Range<usize> {
+        self.start..self.start + self.base.len()
+    }
 }
 
 impl Ruby {
+    /// Returns the ruby of `parts`, or `None` when no part has one. The ruby of a part without a base
+    /// belongs to the part before it, or to the first one with a base.
+    fn from_parts<'a>(parts: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<Self> {
+        let mut text = String::new();
+        let mut with_base: Vec<RubyPart> = Vec::new();
+        for (base, ruby) in parts {
+            let start = text.len();
+            text.push_str(ruby);
+            if !base.is_empty() {
+                let previous = with_base.last();
+                with_base.push(RubyPart {
+                    base: base.into(),
+                    bytes: previous.map_or(0, |_| start)..text.len(),
+                    start: previous.map_or(0, |previous| previous.base_bytes().end),
+                });
+            } else if let Some(previous) = with_base.last_mut() {
+                previous.bytes.end = text.len();
+            }
+        }
+        if with_base.len() < 2 {
+            with_base.clear();
+        }
+        (!text.is_empty()).then(|| Self {
+            text: text.into(),
+            parts: with_base.into(),
+        })
+    }
+
+    /// Joins the parts unless their bases together are `base`.
+    fn match_base(&mut self, base: &str) {
+        let mut rest = Some(base);
+        for part in &*self.parts {
+            rest = rest.and_then(|rest| rest.strip_prefix(&*part.base));
+        }
+        if !self.parts.is_empty() && rest != Some("") {
+            self.parts = Arc::default();
+        }
+    }
+
+    /// Returns the ruby of the characters in `range` of the run. The ruby of a part whose characters
+    /// start before `end_of_others` belongs to others of them.
+    pub(crate) fn within(&self, range: Range<usize>, end_of_others: usize) -> Option<Self> {
+        if self.parts.is_empty() {
+            return (end_of_others == 0).then(|| self.clone());
+        }
+        let first = self
+            .parts
+            .partition_point(|part| part.base_bytes().end <= range.start);
+        let parts = self.parts[first..].iter();
+        Self::from_parts(parts.take_while(|part| part.start < range.end).map(|part| {
+            let base = part.base_bytes();
+            let characters =
+                range.start.max(base.start) - base.start..range.end.min(base.end) - base.start;
+            let ruby = if part.start < end_of_others {
+                ""
+            } else {
+                &self.text[part.bytes.clone()]
+            };
+            (&part.base[characters], ruby)
+        }))
+    }
+
     /// Returns the whole text.
     pub fn as_str(&self) -> &str {
         &self.text
+    }
+
+    /// Returns the parts of a word with the ruby of each, in the order of the text. A ruby beside all
+    /// characters of the run together has none.
+    pub fn parts(&self) -> &[RubyPart] {
+        &self.parts
     }
 }
 
@@ -374,6 +699,34 @@ impl Ruby {
 pub enum Emphasis {
     /// The usual mark of the writing mode: `﹅` in vertical lines, and `•` in horizontal ones.
     Standard,
+    /// `﹅`, U+FE45.
+    Sesame,
+    /// `﹆`, U+FE46.
+    WhiteSesame,
+    /// `•`, U+2022.
+    Bullet,
+    /// `◦`, U+25E6.
+    WhiteBullet,
+    /// `●`, U+25CF.
+    BlackCircle,
+    /// `○`, U+25CB.
+    WhiteCircle,
+    /// `◎`, U+25CE.
+    Bullseye,
+    /// `◉`, U+25C9.
+    Fisheye,
+    /// `▲`, U+25B2.
+    BlackTriangle,
+    /// `△`, U+25B3.
+    WhiteTriangle,
+}
+
+/// A line along the characters: at the right of vertical ones, and below horizontal ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Underline {
+    /// One line without gaps.
+    Solid,
 }
 
 /// How letters, digits, and signs of half the width stand in a vertical line.
@@ -510,6 +863,65 @@ mod tests {
                 (12..15, both),
             ]
         );
+    }
+
+    #[test]
+    fn the_parts_of_a_word_are_those_with_a_base() {
+        let word = |parts: &[(&str, &str)]| Paragraph::new().ruby_parts(parts.iter().copied());
+        let capital = word(&[("東", "とう"), ("京", "きょう")]);
+        assert_eq!(capital.as_str(), "東京");
+        let ruby = capital.runs()[0].decoration.ruby.as_ref().unwrap();
+        assert_eq!(ruby.as_str(), "とうきょう");
+        let parts: Vec<_> = ruby
+            .parts()
+            .iter()
+            .map(|part| (&*part.base, &ruby.as_str()[part.bytes.clone()]))
+            .collect();
+        assert_eq!(parts, [("東", "とう"), ("京", "きょう")]);
+
+        for (parts, expected) in [
+            // The ruby of a part without a base is that of a part beside it.
+            (
+                &[
+                    ("", "と"),
+                    ("東", "う"),
+                    ("", "きょ"),
+                    ("京", "う"),
+                    ("", ""),
+                ][..],
+                &[("東", "とうきょ"), ("京", "う")][..],
+            ),
+            (
+                &[("", "と"), ("", "う"), ("東", ""), ("京", "")],
+                &[("東", "とう"), ("京", "")],
+            ),
+        ] {
+            assert_eq!(word(parts), word(expected), "{parts:?}");
+        }
+        assert_eq!(
+            word(&[("東京", "とうきょう")]),
+            Paragraph::new().ruby("東京", "とうきょう")
+        );
+        assert_eq!(
+            word(&[("", "と"), ("", "う")]),
+            Paragraph::new().ruby("", "とう")
+        );
+        assert_eq!(word(&[("東", ""), ("京", "")]), Paragraph::from("東京"));
+        assert_eq!(word(&[]), Paragraph::new());
+        assert_ne!(capital, Paragraph::new().ruby("東京", "とうきょう"));
+    }
+
+    #[test]
+    fn parts_that_are_not_the_text_have_their_rubies_together() {
+        let decoration = Decoration::new().with_ruby_parts([("東", "とう"), ("京", "きょう")]);
+        let word = Paragraph::new().ruby_parts([("東", "とう"), ("京", "きょう")]);
+        assert_eq!(Paragraph::new().decorated("東京", decoration.clone()), word);
+        for base in ["東", "東京都", "京東", ""] {
+            assert_eq!(
+                Paragraph::new().decorated(base, decoration.clone()),
+                Paragraph::new().ruby(base, "とうきょう"),
+            );
+        }
     }
 
     #[test]

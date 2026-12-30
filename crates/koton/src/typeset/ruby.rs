@@ -1,5 +1,7 @@
 //! Ruby and the space that it takes on a line.
 
+mod word;
+
 use std::ops::Range;
 
 use super::annotation::LineGlyph;
@@ -8,9 +10,12 @@ use super::cluster::ClusteredParagraph;
 use super::line::{ComposedLine, Measure, TextEnd, TextStart};
 use super::line_break::TextLine;
 use super::orientation::{ShapedGlyph, ShapedText, shape_text};
+use super::spacing::Gap;
 use super::style::TextStyle;
 use crate::drawing::Role;
 use crate::font::Font;
+use crate::options::WritingMode;
+use word::{PlacedWord, WordEdge, WordPart, place_word};
 
 /// Ruby text over the clusters from `first` to `end`, which leave out the
 /// spaces that the base starts with unless it has only spaces.
@@ -18,6 +23,10 @@ use crate::font::Font;
 pub(super) struct Ruby {
     pub(super) first: usize,
     pub(super) end: usize,
+    /// The index in [`ClusteredParagraph::words`] of the word that the base is a part of.
+    pub(super) word: Option<usize>,
+    /// The font size of the base.
+    pub(super) base_size: f32,
     pub(super) extent: f32,
     pub(super) glyphs: Vec<ShapedGlyph>,
     /// The start of the text in [`ClusteredParagraph::ruby_text`].
@@ -57,6 +66,8 @@ impl Ruby {
         Self {
             first: clusters.start,
             end: clusters.end,
+            word: None,
+            base_size: style.font_size,
             extent: shaped.extent,
             openings: ruby_openings(&shaped),
             glyphs: shaped.glyphs,
@@ -64,13 +75,18 @@ impl Ruby {
         }
     }
 
+    /// Returns the font size of the ruby.
+    fn em(&self) -> f32 {
+        Font::annotation_font_size(self.base_size)
+    }
+
     /// Returns the space at each opening that spreads the ruby over a base of
     /// the length `base`. The space at both ends is half as wide, up to a limit.
-    pub(super) fn space_over(&self, base: f32, ruby_em: f32) -> f32 {
+    pub(super) fn space_over(&self, base: f32) -> f32 {
         let rest = base - self.extent;
         let openings = self.openings.len() as f32;
         let space = rest / (openings + 1.0);
-        let edge = RUBY_EDGE_LIMIT * ruby_em;
+        let edge = RUBY_EDGE_LIMIT * self.em();
         if space / 2.0 > edge && !self.openings.is_empty() {
             (rest - 2.0 * edge) / openings
         } else {
@@ -173,24 +189,32 @@ pub(super) struct PlacedRuby {
 }
 
 impl ClusteredParagraph {
-    /// Returns how far a ruby may reach over `gap` and the cluster at `index`,
+    /// Returns how far `ruby` may reach over `gap` and the cluster at `index`,
     /// which stands before the base when `before`.
-    fn ruby_room(&self, gap: f32, index: usize, before: bool, font_size: f32) -> f32 {
+    fn ruby_room(&self, ruby: &Ruby, gap: f32, index: usize, before: bool) -> f32 {
         let cluster = &self.clusters[index];
+        // The box of a larger character is in the band next to the base. A space has nothing there.
+        let is_in_band =
+            cluster.font_size > ruby.base_size && cluster.class != CharacterClass::IdeographicSpace;
+        // The ruby of a base with an underline is beyond that of the cluster.
+        let is_over_line = self.mode == WritingMode::VerticalRl
+            && cluster.has_underline
+            && !self.clusters[ruby.first].has_underline;
         // The band next to the body has the ruby or the mark of the cluster.
-        let overhang = if cluster.emphasis || self.is_ruby_base(index) {
+        let is_annotated = cluster.emphasis.is_some() || self.is_ruby_base(index);
+        let overhang = if is_in_band || is_over_line || is_annotated {
             0.0
         } else {
-            cluster.class.ruby_overhang(before) * font_size
+            cluster.class.ruby_overhang(before) * cluster.font_size
         };
-        (gap + overhang.min(cluster.extent)).min(Font::annotation_font_size(font_size))
+        (gap + overhang.min(cluster.extent)).min(ruby.em())
     }
 
     /// Returns the space of up to `share` that a longer `ruby` puts between the clusters of its base.
-    fn base_space(&self, ruby: &Ruby, share: f32, measure: Measure) -> f32 {
+    fn base_space(&self, ruby: &Ruby, share: f32) -> f32 {
         let mut base = self.clusters[ruby.first..ruby.end].iter();
         if base.all(|cluster| cluster.class.can_stand_apart()) {
-            share.min(BASE_SPACE_LIMIT * measure.font_size)
+            share.min(BASE_SPACE_LIMIT * ruby.base_size)
         } else {
             0.0
         }
@@ -207,170 +231,479 @@ impl ClusteredParagraph {
         text_end: TextEnd,
         measure: Measure,
     ) {
-        struct Previous {
-            base_end: usize,
-            end: f32,
-            is_long: bool,
-        }
-        let ruby_em = Font::annotation_font_size(measure.font_size);
-        let start = line.start;
         let bases_end = match text_end {
             TextEnd::HangingMark => line.visible_end - 1,
             TextEnd::Line | TextEnd::Paragraph | TextEnd::Room => line.visible_end,
         };
-        let mut previous: Option<Previous> = None;
-        // The end of the clusters before `next`.
-        let (mut next, mut pen) = (start, 0.0_f32);
-        let first_ruby = self.rubies.partition_point(|ruby| ruby.first < start);
-        for (id, ruby) in self.rubies.iter().enumerate().skip(first_ruby) {
-            let first = ruby.first;
-            if first >= bases_end {
-                break;
-            }
-            let base_end = ruby.end.min(bases_end);
-            for index in next..first {
-                pen += line.gaps[index - start].width + self.clusters[index].extent;
-            }
-            let mut base: f32 = (first..base_end)
-                .map(|index| {
-                    let gap = if index == first {
-                        0.0
-                    } else {
-                        line.gaps[index - start].width
-                    };
-                    gap + self.clusters[index].extent
-                })
-                .sum();
-            let space = ruby.space_over(base, ruby_em);
-            let extent = ruby.extent.min(measure.length) + ruby.spread(space);
-            let mut excess = extent - base;
-            let is_long = excess > 0.0;
-            if is_long {
-                let step = self.base_space(ruby, excess / (base_end - first) as f32, measure);
-                for gap in &mut line.gaps[first + 1 - start..base_end - start] {
-                    gap.width += step;
-                    base += step;
-                    excess -= step;
-                }
-            }
-
-            let original_gap = line.gaps[first - start].natural;
-            let at_end = base_end == bases_end;
-            let font_size = measure.font_size;
-            let room_before = if first == start {
-                0.0
+        let first_ruby = self.rubies.partition_point(|ruby| ruby.first < line.start);
+        let end_ruby = self.rubies.partition_point(|ruby| ruby.first < bases_end);
+        let mut placer = RubyPlacer {
+            paragraph: self,
+            next: line.start,
+            line,
+            text_start,
+            text_end,
+            measure,
+            bases_end,
+            previous: None,
+            pen: 0.0,
+        };
+        let mut id = first_ruby;
+        for rubies in self.rubies[first_ruby..end_ruby]
+            .chunk_by(|previous, next| previous.word.is_some() && previous.word == next.word)
+        {
+            let ids = id..id + rubies.len();
+            id = ids.end;
+            let parts = placer.word_parts(ids.clone());
+            if parts.len() > 1 && placer.has_longer_ruby(&parts) {
+                placer.place_word(&parts);
             } else {
-                self.ruby_room(original_gap, first - 1, true, font_size)
-            };
-            let room_after = if at_end {
-                0.0
-            } else {
-                let gap = line.gaps[base_end - start].width;
-                self.ruby_room(gap, base_end, false, font_size)
-            };
-            let nearest_start = previous.as_ref().map(|previous| {
-                let distance = match previous {
-                    previous if !is_long && !previous.is_long => 0.0,
-                    previous if previous.base_end == first => ruby_em / 2.0,
-                    _ => ruby_em,
-                };
-                previous.end + distance
-            });
-            let current_gap = line.gaps[first - start].width;
-            let gap_with = |before: f32| {
-                let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
-                current_gap
-                    .max(original_gap + (before - room_before).max(0.0))
-                    .max(apart)
-            };
-
-            let half = excess / 2.0;
-            let before = if is_long {
-                let has_room = match text_end {
-                    TextEnd::Room => true,
-                    TextEnd::Paragraph => measure.holds(pen + gap_with(half) + base + half),
-                    TextEnd::Line | TextEnd::HangingMark => false,
-                };
-                let place = if first == start && text_start == TextStart::Line {
-                    BasePlace::LineStart
-                } else if at_end && !has_room {
-                    BasePlace::LineEnd
-                } else if at_end || first == start {
-                    BasePlace::BesideRoom
-                } else {
-                    BasePlace::Inside {
-                        before: nearest_start.map_or(room_before, |nearest| {
-                            between_zero_and(room_before, pen + current_gap - nearest)
-                        }),
-                        after: room_after,
-                    }
-                };
-                place.excess_before(excess, measure.tolerance())
-            } else {
-                half
-            };
-            let after = excess - before;
-            line.rubies.push(PlacedRuby {
-                ruby: id,
-                offset: -before,
-                space,
-            });
-
-            if first == start && text_start == TextStart::Room {
-                line.ruby_before = before.max(0.0);
-            }
-            if first > start {
-                let gap = &mut line.gaps[first - start];
-                gap.width = gap_with(before);
-                pen += gap.width;
-                gap.keep(original_gap.min(before) + (before - room_before).max(0.0));
-            }
-            if let (Some(previous), Some(nearest)) = (&previous, nearest_start) {
-                let mut slack = (pen - before - nearest).max(0.0);
-                for gap in &mut line.gaps[previous.base_end - start..=first - start] {
-                    gap.keep(gap.width - slack);
-                    slack -= gap.width - gap.minimum();
+                for id in ids {
+                    placer.place(id);
                 }
-            }
-            line.ruby_end = pen - before + extent;
-            previous = Some(Previous {
-                base_end,
-                end: line.ruby_end,
-                is_long,
-            });
-            pen += base;
-            next = base_end;
-
-            if at_end {
-                if first == start && text_start == TextStart::Line {
-                    line.length = extent.max(base);
-                }
-                if text_end == TextEnd::Room {
-                    line.ruby_after = after.max(0.0);
-                }
-            } else if is_long {
-                let gap = &mut line.gaps[base_end - start];
-                let gap_after = gap.width;
-                let used = after.min(room_after);
-                gap.keep(gap_after.min(used));
-                gap.width += after - used;
             }
         }
     }
 }
 
-/// Adds the glyphs of `ruby` to `line` from `position` with `space` at each opening,
-/// compressed to `limit` when they are longer.
+/// The clusters of a part of a word on a line, and the index of its ruby.
+struct PartOnLine {
+    clusters: Range<usize>,
+    ruby: Option<usize>,
+}
+
+/// The last ruby that a [`RubyPlacer`] placed.
+struct PreviousRuby {
+    base_end: usize,
+    end: f32,
+    em: f32,
+    is_long: bool,
+}
+
+impl PreviousRuby {
+    /// Returns the first place for the start of `ruby`.
+    fn nearest_start(&self, ruby: &Ruby, is_long: bool) -> f32 {
+        let em = self.em.max(ruby.em());
+        let distance = if !is_long && !self.is_long {
+            0.0
+        } else if self.base_end == ruby.first {
+            em / 2.0
+        } else {
+            em
+        };
+        self.end + distance
+    }
+}
+
+/// The places of the rubies of a word on a line, from the start of its first part.
+struct WordOnLine {
+    placed: PlacedWord,
+    /// The gap before the word.
+    gap: f32,
+    length: f32,
+    ruby_start: f32,
+    ruby_end: f32,
+}
+
+/// Places the rubies of a line in order.
+struct RubyPlacer<'a> {
+    paragraph: &'a ClusteredParagraph,
+    line: &'a mut ComposedLine,
+    text_start: TextStart,
+    text_end: TextEnd,
+    measure: Measure,
+    /// The end of the clusters whose rubies must stay on the line.
+    bases_end: usize,
+    previous: Option<PreviousRuby>,
+    /// The first cluster after those whose places are known.
+    next: usize,
+    /// The end of the clusters before `next`.
+    pen: f32,
+}
+
+impl RubyPlacer<'_> {
+    fn gap(&mut self, index: usize) -> &mut Gap {
+        &mut self.line.gaps[index - self.line.start]
+    }
+
+    /// Returns the length of the clusters in `range`, without the gap before the first one.
+    fn extent(&self, range: Range<usize>) -> f32 {
+        let first = range.start;
+        range
+            .map(|index| {
+                let gap = if index == first {
+                    0.0
+                } else {
+                    self.line.gaps[index - self.line.start].width
+                };
+                gap + self.paragraph.clusters[index].extent
+            })
+            .sum()
+    }
+
+    /// Moves the pen to the end of the cluster before the one at `index`.
+    fn advance_to(&mut self, index: usize) {
+        for index in self.next..index {
+            self.pen += self.gap(index).width + self.paragraph.clusters[index].extent;
+        }
+        self.next = index;
+    }
+
+    /// Returns how far `ruby` may reach over the gap and the cluster before the one at `first`.
+    fn room_before(&self, ruby: &Ruby, first: usize) -> f32 {
+        if first == self.line.start {
+            return 0.0;
+        }
+        let gap = self.line.gaps[first - self.line.start].natural;
+        self.paragraph.ruby_room(ruby, gap, first - 1, true)
+    }
+
+    /// Returns how far `ruby` may reach over the gap and the cluster at `end`.
+    fn room_after(&self, ruby: &Ruby, end: usize) -> f32 {
+        if end == self.bases_end {
+            return 0.0;
+        }
+        let gap = self.line.gaps[end - self.line.start].width;
+        self.paragraph.ruby_room(ruby, gap, end, false)
+    }
+
+    /// Keeps the rubies on both sides of the gaps up to the one before `first` apart when the gaps
+    /// shrink. They are `slack` farther apart than they must be.
+    fn keep_apart(&mut self, first: usize, mut slack: f32) {
+        let Some(previous) = &self.previous else {
+            return;
+        };
+        let start = self.line.start;
+        for gap in &mut self.line.gaps[previous.base_end - start..=first - start] {
+            gap.keep(gap.width - slack);
+            slack -= gap.width - gap.minimum();
+        }
+    }
+
+    /// Returns the parts on the line of the word whose rubies on the line are `ids`, or none for a
+    /// ruby that does not belong to a word.
+    fn word_parts(&self, ids: Range<usize>) -> Vec<PartOnLine> {
+        let paragraph = self.paragraph;
+        let mut parts = Vec::new();
+        let first = &paragraph.rubies[ids.start];
+        let Some(word) = first.word.map(|word| &paragraph.words[word]) else {
+            return parts;
+        };
+        // A line does not start with a part of the word that has only spaces.
+        let mut end = (word.start.max(self.line.start)..first.first)
+            .find(|&index| !paragraph.is_blank(index))
+            .unwrap_or(first.first);
+        for id in ids {
+            let ruby = &paragraph.rubies[id];
+            if end < ruby.first {
+                parts.push(PartOnLine {
+                    clusters: end..ruby.first,
+                    ruby: None,
+                });
+            }
+            end = ruby.end.min(self.bases_end);
+            parts.push(PartOnLine {
+                clusters: ruby.first..end,
+                ruby: Some(id),
+            });
+        }
+        let word_end = word.end.min(self.bases_end);
+        if end < word_end {
+            parts.push(PartOnLine {
+                clusters: end..word_end,
+                ruby: None,
+            });
+        }
+        parts
+    }
+
+    /// Returns the length of `ruby` over a base of the length `base`, and the space at each opening
+    /// that spreads it.
+    fn spread_ruby(&self, ruby: &Ruby, base: f32) -> (f32, f32) {
+        let space = ruby.space_over(base);
+        let extent = ruby.extent.min(self.measure.length) + ruby.spread(space);
+        (extent, space)
+    }
+
+    /// Returns whether a ruby of `parts` is longer than its base.
+    fn has_longer_ruby(&self, parts: &[PartOnLine]) -> bool {
+        parts.iter().any(|part| {
+            let base = self.extent(part.clusters.clone());
+            part.ruby
+                .is_some_and(|id| self.spread_ruby(&self.paragraph.rubies[id], base).0 > base)
+        })
+    }
+
+    /// Places the rubies of a word, one of which is longer than its base, over `parts`.
+    fn place_word(&mut self, parts: &[PartOnLine]) {
+        let paragraph = self.paragraph;
+        let (first, end) = (parts[0].clusters.start, parts[parts.len() - 1].clusters.end);
+        self.advance_to(first);
+        let mut rubies = parts.iter().filter_map(|part| part.ruby);
+        let Some(first_id) = rubies.next() else {
+            return;
+        };
+        let first_ruby = &paragraph.rubies[first_id];
+        let word: Vec<WordPart> = parts
+            .iter()
+            .map(|part| {
+                let base = self.extent(part.clusters.clone());
+                WordPart {
+                    gap: self.line.gaps[part.clusters.start - self.line.start].width,
+                    base,
+                    ruby: part
+                        .ruby
+                        .map(|id| self.spread_ruby(&paragraph.rubies[id], base).0),
+                }
+            })
+            .collect();
+        let is_long = |part: &WordPart| part.ruby.is_some_and(|ruby| ruby > part.base);
+        let nearest_start = self.previous.as_ref().map(|previous| {
+            let first_part = word.iter().find(|part| part.ruby.is_some());
+            previous.nearest_start(first_ruby, first_part.is_some_and(is_long))
+        });
+        let pen = self.pen;
+        let Gap {
+            natural: original_gap,
+            width: current_gap,
+            ..
+        } = *self.gap(first);
+
+        let (at_start, at_end) = (first == self.line.start, end == self.bases_end);
+        let before = if at_start {
+            match self.text_start {
+                TextStart::Line => WordEdge::LineEnd,
+                TextStart::Room => WordEdge::Free,
+            }
+        } else {
+            let room = self.room_before(first_ruby, first);
+            let room = match nearest_start {
+                Some(nearest) => between_zero_and(room, pen + current_gap - nearest),
+                None => room,
+            };
+            WordEdge::Neighbor(room)
+        };
+        let room_after = self.room_after(first_ruby, end);
+        let place = |after: WordEdge| {
+            let (overhang, tolerance) = (first_ruby.em(), self.measure.tolerance());
+            let placed = place_word(&word, before, after, overhang, tolerance);
+            // The places of the parts and the rubies from the start of the first part.
+            let mut starts = Vec::with_capacity(word.len());
+            let mut length = 0.0_f32;
+            let (mut ruby_start, mut ruby_end) = (None, 0.0_f32);
+            for (index, part) in word.iter().enumerate() {
+                if index > 0 {
+                    length += part.gap + placed.spaces[index];
+                }
+                starts.push(length);
+                if let Some(ruby) = part.ruby {
+                    let start = length + placed.offsets[index];
+                    ruby_start.get_or_insert(start);
+                    ruby_end = start + ruby;
+                }
+                length += part.base;
+            }
+            let ruby_start = ruby_start.unwrap_or(0.0);
+            let apart = nearest_start.map_or(0.0, |nearest| nearest - ruby_start - pen);
+            let gap = current_gap.max(original_gap + placed.spaces[0]).max(apart);
+            WordOnLine {
+                placed,
+                gap: if at_start { 0.0 } else { gap },
+                length,
+                ruby_start,
+                ruby_end,
+            }
+        };
+        let after = match self.text_end {
+            _ if !at_end => WordEdge::Neighbor(room_after),
+            TextEnd::Room | TextEnd::Paragraph => WordEdge::Free,
+            TextEnd::Line | TextEnd::HangingMark => WordEdge::LineEnd,
+        };
+        let mut on_line = place(after);
+        if at_end && self.text_end == TextEnd::Paragraph {
+            let end = pen + on_line.gap + on_line.length.max(on_line.ruby_end);
+            if !self.measure.holds(end) {
+                on_line = place(WordEdge::LineEnd);
+            }
+        }
+
+        let WordOnLine {
+            placed,
+            gap: gap_before,
+            length,
+            ruby_start,
+            ruby_end,
+        } = on_line;
+        if !at_start {
+            let space = placed.spaces[0];
+            let gap = self.gap(first);
+            gap.width = gap_before;
+            gap.keep(space + original_gap.min((-ruby_start - space).max(0.0)));
+            self.pen += gap_before;
+        }
+        if let Some(nearest) = nearest_start {
+            self.keep_apart(first, (self.pen + ruby_start - nearest).max(0.0));
+        }
+        for (index, (part, of_word)) in parts.iter().zip(&word).enumerate() {
+            if index > 0 {
+                self.gap(part.clusters.start).width += placed.spaces[index];
+            }
+            let Some(id) = part.ruby else { continue };
+            let ruby = &paragraph.rubies[id];
+            self.line.rubies.push(PlacedRuby {
+                ruby: id,
+                offset: placed.offsets[index],
+                space: self.spread_ruby(ruby, of_word.base).1,
+            });
+            self.previous = Some(PreviousRuby {
+                base_end: part.clusters.end,
+                end: self.pen + ruby_end,
+                em: ruby.em(),
+                is_long: is_long(of_word),
+            });
+        }
+        self.line.ruby_end = self.pen + ruby_end;
+        self.pen += length;
+        self.next = end;
+
+        if at_start && self.text_start == TextStart::Room {
+            self.line.ruby_before = (-ruby_start).max(0.0);
+        }
+        if !at_end {
+            let space = placed.spaces[word.len()];
+            let gap = self.gap(end);
+            let gap_after = gap.width;
+            gap.keep(gap_after.min((ruby_end - length - space).max(0.0)));
+            gap.width += space;
+        } else if self.text_end == TextEnd::Room {
+            self.line.ruby_after = (ruby_end - length).max(0.0);
+        }
+    }
+
+    /// Places the ruby with the index `id` over the whole of its base.
+    fn place(&mut self, id: usize) {
+        let paragraph = self.paragraph;
+        let ruby = &paragraph.rubies[id];
+        let (start, first) = (self.line.start, ruby.first);
+        let base_end = ruby.end.min(self.bases_end);
+        self.advance_to(first);
+        let mut base = self.extent(first..base_end);
+        let (extent, space) = self.spread_ruby(ruby, base);
+        let mut excess = extent - base;
+        let is_long = excess > 0.0;
+        if is_long {
+            let step = paragraph.base_space(ruby, excess / (base_end - first) as f32);
+            for gap in &mut self.line.gaps[first + 1 - start..base_end - start] {
+                gap.width += step;
+                base += step;
+                excess -= step;
+            }
+        }
+
+        let at_end = base_end == self.bases_end;
+        let room_before = self.room_before(ruby, first);
+        let room_after = self.room_after(ruby, base_end);
+        let nearest_start = self
+            .previous
+            .as_ref()
+            .map(|previous| previous.nearest_start(ruby, is_long));
+        let pen = self.pen;
+        let Gap {
+            natural: original_gap,
+            width: current_gap,
+            ..
+        } = *self.gap(first);
+        let gap_with = |before: f32| {
+            let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
+            current_gap
+                .max(original_gap + (before - room_before).max(0.0))
+                .max(apart)
+        };
+
+        let half = excess / 2.0;
+        let before = if is_long {
+            let has_room = match self.text_end {
+                TextEnd::Room => true,
+                TextEnd::Paragraph => self.measure.holds(pen + gap_with(half) + base + half),
+                TextEnd::Line | TextEnd::HangingMark => false,
+            };
+            let place = if first == start && self.text_start == TextStart::Line {
+                BasePlace::LineStart
+            } else if at_end && !has_room {
+                BasePlace::LineEnd
+            } else if at_end || first == start {
+                BasePlace::BesideRoom
+            } else {
+                BasePlace::Inside {
+                    before: nearest_start.map_or(room_before, |nearest| {
+                        between_zero_and(room_before, pen + current_gap - nearest)
+                    }),
+                    after: room_after,
+                }
+            };
+            place.excess_before(excess, self.measure.tolerance())
+        } else {
+            half
+        };
+        let after = excess - before;
+        self.line.rubies.push(PlacedRuby {
+            ruby: id,
+            offset: -before,
+            space,
+        });
+
+        if first == start && self.text_start == TextStart::Room {
+            self.line.ruby_before = before.max(0.0);
+        }
+        if first > start {
+            let gap = self.gap(first);
+            gap.width = gap_with(before);
+            gap.keep(original_gap.min(before) + (before - room_before).max(0.0));
+            self.pen += self.gap(first).width;
+        }
+        if let Some(nearest) = nearest_start {
+            self.keep_apart(first, (self.pen - before - nearest).max(0.0));
+        }
+        self.line.ruby_end = self.pen - before + extent;
+        self.previous = Some(PreviousRuby {
+            base_end,
+            end: self.line.ruby_end,
+            em: ruby.em(),
+            is_long,
+        });
+        self.pen += base;
+        self.next = base_end;
+
+        if at_end {
+            if first == start && self.text_start == TextStart::Line {
+                self.line.length = extent.max(base);
+            }
+            if self.text_end == TextEnd::Room {
+                self.line.ruby_after = after.max(0.0);
+            }
+        } else if is_long {
+            let gap = self.gap(base_end);
+            let gap_after = gap.width;
+            let used = after.min(room_after);
+            gap.keep(gap_after.min(used));
+            gap.width += after - used;
+        }
+    }
+}
+
+/// Adds the glyphs of `ruby` to `line` from `position` with `space` at each opening, at `distance`
+/// from the characters. They are compressed to `limit` when they are longer.
 pub(super) fn place_ruby(
     style: TextStyle<'_>,
     ruby: &Ruby,
+    distance: f32,
     position: f32,
     space: f32,
     limit: f32,
     line: &mut TextLine,
 ) {
     let compression = ruby_compression(ruby.extent, limit, &ruby.glyphs);
-    let (band_dx, band_dy) = style.ruby_offset();
+    let (band_dx, band_dy) = style.ruby_offset(distance);
     for (glyph, openings) in ruby.spread_glyphs() {
         if glyph.is_hidden {
             continue;
@@ -380,6 +713,7 @@ pub(super) fn place_ruby(
             .mode
             .advance(position - glyph.pen + glyph.pen * compression + spread);
         line.glyphs.push(LineGlyph {
+            font: glyph.font,
             glyph_id: glyph.glyph_id,
             size: glyph.size,
             placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),
@@ -411,9 +745,9 @@ fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) ->
 mod tests {
     use super::super::test_support::*;
     use super::{BasePlace, Ruby, between_zero_and};
-    use crate::document::Paragraph;
+    use crate::document::{Decoration, Paragraph, ParagraphFormat};
     use crate::font::Font;
-    use crate::options::WritingMode;
+    use crate::options::{TextAlignment, WritingMode};
     use harfrust::Direction;
 
     #[test]
@@ -513,9 +847,9 @@ mod tests {
             (ruby_center - body_center).abs() < 0.01,
             "vertical ruby center {ruby_center} != base center {body_center}"
         );
-        let column_width = TEST_COLUMN_WIDTH;
+        let character_band = TEST_CHARACTER_BAND;
         assert!(
-            ruby[0].x >= body[0].x + column_width - 0.01,
+            ruby[0].x >= body[0].x + character_band - 0.01,
             "vertical ruby x {} must be right of the base column",
             ruby[0].x
         );
@@ -1228,6 +1562,157 @@ mod tests {
             ],
             &[64.0, 72.0, 80.0, 88.0, 104.0, 112.0, 120.0, 128.0],
         );
+    }
+
+    #[test]
+    fn long_rubies_stay_apart_when_the_spaces_on_both_sides_of_a_character_shrink() {
+        let font = test_font();
+        // The rubies are longer than their bases and have characters of 16.
+        let large = || Decoration::new().with_scale(2.0).with_ruby("かきi");
+        let last_character = horizontal_advances(&font, "i", 16.0)[0];
+        for tail in ["", "iii", "iiii", "V", "1ii", "1V"] {
+            let text = format!("{tail}山山山山山山山山");
+            let start = Paragraph::new().decorated("掌", large()).text("1");
+            let word = Decoration::new()
+                .with_scale(2.0)
+                .with_ruby_parts([("掌", "かきi"), ("山", "")]);
+            for paragraph in [
+                start.clone().decorated("掌", large()),
+                start.decorated("掌山", word),
+            ] {
+                let paragraph = paragraph.text(&text);
+                let [_, ruby] = starts_along_line(&font, &paragraph, false);
+                let end = ruby[2] + last_character;
+                assert!(ruby[3] - end > 16.0 - 0.01, "{tail}: {ruby:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn spaces_that_hold_the_readings_of_a_word_do_not_shrink() {
+        let ruby = "かきくけ";
+        for (separate, word) in [
+            (
+                Paragraph::new()
+                    .text("「あ、い、")
+                    .ruby("掌", ruby)
+                    .text("い「お」かきく"),
+                Paragraph::new()
+                    .text("「あ、い、")
+                    .ruby_parts([("掌", ruby), ("い", "")])
+                    .text("「お」かきく"),
+            ),
+            (
+                Paragraph::new()
+                    .text("「あ、い、い")
+                    .ruby("掌", ruby)
+                    .text("「お、かきく"),
+                Paragraph::new()
+                    .text("「あ、い、")
+                    .ruby_parts([("い", ""), ("掌", ruby)])
+                    .text("「お、かきく"),
+            ),
+        ] {
+            let [separate, word] =
+                [separate, word].map(|text| starts_along_line(&test_font(), &text, false));
+            // The spaces of the line shrink.
+            assert!(separate[0][3] < 40.0 - 0.01, "{separate:?}");
+            for (separate, word) in separate.iter().zip(&word) {
+                let mut pairs = separate.iter().zip(word);
+                let is_equal = pairs.all(|(separate, word)| (separate - word).abs() < 0.01);
+                assert!(is_equal, "{separate:?} are not {word:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_is_centered_with_the_readings_that_reach_beyond_it() {
+        let format = ParagraphFormat::new().with_alignment(TextAlignment::Center);
+        for (first, second) in [("かきくけ", "か"), ("か", "かきくけ")] {
+            let word = Paragraph::new()
+                .ruby_parts([("東", first), ("京", second)])
+                .with_format(format.clone());
+            let [body, ruby] = starts_along_line(&test_font(), &word, false);
+            let (start, end) = (body[0], body[1] + 16.0);
+            let (ruby_start, ruby_end) = (ruby[0], ruby[4] + 8.0);
+            let beyond = (start - ruby_start).max(ruby_end - end);
+            assert!(beyond > 7.0, "{ruby:?} over {body:?}");
+            let center = f32::midpoint(start.min(ruby_start), end.max(ruby_end));
+            assert!((center - 80.0).abs() < 0.01, "{ruby:?} over {body:?}");
+        }
+    }
+
+    #[test]
+    fn a_ruby_can_touch_the_last_reading_of_a_word_that_is_not_longer_than_its_part() {
+        // The first reading is longer than its part, and the last one is as long as its part.
+        let [body, ruby] = starts_along_line(
+            &test_font(),
+            &Paragraph::new()
+                .ruby_parts([("東", "かきく"), ("の", ""), ("京", "かき")])
+                .ruby("山", "かき"),
+            false,
+        );
+        assert!((body[3] - body[2] - 16.0).abs() < 0.01, "{body:?}");
+        assert!((ruby[5] - ruby[3] - 16.0).abs() < 0.01, "{ruby:?}");
+    }
+
+    #[test]
+    fn neighboring_parts_without_a_reading_are_like_one() {
+        // The two digits share one em of a vertical line.
+        let [divided, whole] = [&[("1", ""), ("2", "")][..], &[("12", "")]].map(|digits| {
+            let parts = digits.iter().copied().chain([("東", "ひがし")]);
+            let paragraph = Paragraph::new().ruby_parts(parts).text("山");
+            starts_along_line(&test_font(), &paragraph, true)
+        });
+        assert!(whole[0][0] == whole[0][1], "{whole:?}");
+        assert_eq!(divided, whole);
+    }
+
+    #[test]
+    fn a_space_at_the_start_of_a_word_is_like_one_before_it() {
+        for space in ["　", " "] {
+            for tail in ["山。山山」山山", "山山山山山山", "、「山山、山山"] {
+                let reading = ("東", "ひがし");
+                let last = ("京", "きょう");
+                let word = Paragraph::new()
+                    .text("あい")
+                    .ruby_parts([(space, ""), reading, last]);
+                let separate = Paragraph::new()
+                    .text("あい")
+                    .text(space)
+                    .ruby_parts([reading, last]);
+                let [word, separate] = [word, separate]
+                    .map(|start| starts_along_line(&test_font(), &start.text(tail), false));
+                assert_eq!(word, separate);
+            }
+        }
+    }
+
+    #[test]
+    fn a_part_that_a_line_end_divides_leaves_the_other_readings_in_their_places() {
+        let word = Paragraph::new().ruby_parts([("東\n京", "とう"), ("駅", "えき")]);
+        let [body, ruby] = starts_along_line(&test_font(), &word, false);
+        assert_eq!(body, [0.0, 0.0, 16.0]);
+        assert_eq!(ruby, [0.0, 8.0, 16.0, 24.0]);
+    }
+
+    #[test]
+    fn a_line_from_a_space_within_a_word_is_like_one_with_separate_rubies() {
+        // A line can be divided before the space, but not between it and the bracket.
+        let word = Paragraph::new().ruby_parts([("東", "とう"), (" ", ""), ("）", "きょう")]);
+        let separate = Paragraph::new()
+            .ruby("東", "とう")
+            .text(" ")
+            .ruby("）", "きょう");
+        for width in [16.0, 24.0, 32.0] {
+            let pages = [&word, &separate].map(|paragraph| {
+                let options = horizontal_options(width, 200.0);
+                let page = &layout_runs(&test_font(), paragraph.clone(), options)[0];
+                let glyphs = page.body.upright.iter().chain(&page.ruby.upright);
+                glyphs.map(|glyph| (glyph.x, glyph.y)).collect::<Vec<_>>()
+            });
+            assert_eq!(pages[0], pages[1], "{width}");
+        }
     }
 
     #[test]

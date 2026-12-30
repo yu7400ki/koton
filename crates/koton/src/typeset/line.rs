@@ -1,5 +1,7 @@
 //! One line of clusters and its adjustment to the measure.
 
+use std::ops::Range;
+
 use super::annotation::{LineGlyph, LineShape, place_emphasis};
 use super::character_class::CharacterClass;
 use super::cluster::{ClusterKind, ClusteredParagraph};
@@ -45,6 +47,10 @@ impl Measure {
             length: characters as f32 * font_size,
             font_size,
         }
+    }
+
+    pub(crate) fn length(&self) -> f32 {
+        self.length
     }
 
     pub(crate) fn holds(&self, length: f32) -> bool {
@@ -168,13 +174,15 @@ pub(super) struct ComposedLine {
     pub(super) ruby_end: f32,
 }
 
-fn can_hang(paragraph: &ClusteredParagraph, index: usize, font_size: f32) -> bool {
+fn can_hang(paragraph: &ClusteredParagraph, index: usize) -> bool {
     let cluster = &paragraph.clusters[index];
+    let font_size = cluster.font_size;
     let is_half_width = (cluster.extent - font_size / 2.0).abs() < font_size * TOLERANCE;
     matches!(
         cluster.class,
         CharacterClass::Comma | CharacterClass::FullStop
     ) && is_half_width
+        && font_size <= paragraph.body_size
         && !cluster.has_own_space
         && cluster
             .ruby
@@ -202,7 +210,7 @@ impl ClusteredParagraph {
             let before = length + spaces + gap;
             length = before + cluster.extent;
             spaces = 0.0;
-            let visible = if can_hang(self, index, measure.font_size) {
+            let visible = if can_hang(self, index) {
                 before
             } else {
                 length
@@ -342,8 +350,8 @@ impl ClusteredParagraph {
                 .sum(),
         );
         let last = visible_end - 1;
-        line.end_space = clusters[last].spacing().line_end_space() * measure.font_size;
-        if last > start && can_hang(self, last, measure.font_size) {
+        line.end_space = clusters[last].spacing().line_end_space() * clusters[last].font_size;
+        if last > start && can_hang(self, last) {
             line.hanging_extent = Some(clusters[last].extent);
         }
         line
@@ -465,7 +473,41 @@ impl FittedLine {
     }
 }
 
+/// Neighboring clusters of a line that have one underline together.
+struct UnderlinedPart<'a> {
+    clusters: Range<usize>,
+    /// The style of the largest cluster.
+    style: TextStyle<'a>,
+}
+
 impl ComposedLine {
+    /// Returns the visible clusters with underlines in a line with `style`.
+    fn underlined_parts<'a>(
+        &self,
+        paragraph: &ClusteredParagraph,
+        style: TextStyle<'a>,
+    ) -> Vec<UnderlinedPart<'a>> {
+        let visible = &paragraph.clusters[self.start..self.visible_end];
+        let mut parts: Vec<UnderlinedPart<'a>> = Vec::new();
+        for (index, cluster) in (self.start..).zip(visible) {
+            if !cluster.has_underline {
+                continue;
+            }
+            match parts.last_mut() {
+                Some(part) if part.clusters.end == index => {
+                    part.clusters.end = index + 1;
+                    let font_size = part.style.font_size.max(cluster.font_size);
+                    part.style = part.style.with_size(font_size);
+                }
+                _ => parts.push(UnderlinedPart {
+                    clusters: index..index + 1,
+                    style: style.with_size(cluster.font_size),
+                }),
+            }
+        }
+        parts
+    }
+
     /// Returns the line in `area`.
     fn place(
         self,
@@ -476,11 +518,13 @@ impl ComposedLine {
         alignment: Alignment,
     ) -> TextLine {
         let measure = area.measure;
+        let line_style = style;
         let mut line = TextLine {
             start_byte: paragraph.clusters[self.start].start,
+            has_text: (self.start..self.end).any(|index| !paragraph.is_blank(index)),
             start: area.line_start(self.length_with_ruby(), alignment) + self.ruby_before,
             glyphs: Vec::with_capacity(self.end - self.start),
-            ..TextLine::default()
+            ..TextLine::new(style)
         };
         let mut position = 0.0_f32;
         let mut extent = 0.0_f32;
@@ -496,24 +540,38 @@ impl ComposedLine {
         let mut rubies = self.rubies.iter().peekable();
         // The clusters of the dash that the cluster is a part of.
         let mut dash_run = 0..0;
+        let underlined = self.underlined_parts(paragraph, style);
+        let mut underlined = underlined.iter().peekable();
+        // Where the current underline starts along the line.
+        let mut underline_start = 0.0_f32;
         for (gap, index) in self.gaps.iter().zip(self.start..) {
             let cluster = &paragraph.clusters[index];
+            let style = line_style.with_size(cluster.font_size);
+            let (first_glyph, first_shape) = (line.glyphs.len(), line.shapes.len());
             position += gap.width;
+            let part = underlined
+                .peek()
+                .filter(|part| part.clusters.contains(&index));
+            let underline = part.map(|part| part.style);
+            let to_annotations = style.distance_to_annotations(underline);
             let (dx, dy) = style.mode.advance(position);
-            if cluster.kind == ClusterKind::Dash
-                && let Some(dash) = &paragraph.dash
-            {
+            if let ClusterKind::Dash(dash) = cluster.kind {
+                let dash = &paragraph.dashes[dash];
                 if index >= dash_run.end {
-                    let is_dash =
-                        |index: &usize| paragraph.clusters[*index].kind == ClusterKind::Dash;
+                    let is_dash = |&next: &usize| {
+                        let next_cluster = &paragraph.clusters[next];
+                        let follows_heading = paragraph.heading_end == Some(next_cluster.start);
+                        next_cluster.kind == cluster.kind && (next == index || !follows_heading)
+                    };
                     dash_run = index..index + (index..self.end).take_while(is_dash).count();
                 }
-                match dash.at(index - dash_run.start, dash_run.len(), measure.font_size) {
+                match dash.at(index - dash_run.start, dash_run.len()) {
                     DashPart::Glyphs(glyphs, shift) => {
                         let (dx, dy) = style.mode.advance(position + shift);
                         line.glyphs.extend(glyphs.iter().map(|glyph| LineGlyph {
+                            font: glyph.font,
                             glyph_id: glyph.glyph_id,
-                            size: style.font_size,
+                            size: glyph.size,
                             placement: glyph.placement.shifted(dx, dy),
                             role: Role::Body,
                             text: cluster.start + glyph.text.start..cluster.start + glyph.text.end,
@@ -529,7 +587,7 @@ impl ComposedLine {
                         line.shapes.push(LineShape {
                             kind: ShapeKind::Rectangle,
                             role: Role::Body,
-                            rect: Rect::from_sides(style.mode, along, style.dash_sides()),
+                            rect: Rect::from_sides(style.mode, along, dash.sides),
                         });
                     }
                     DashPart::Nothing => {}
@@ -539,6 +597,7 @@ impl ComposedLine {
                 paragraph.glyphs[cluster.glyphs.clone()]
                     .iter()
                     .map(|glyph| LineGlyph {
+                        font: glyph.font,
                         glyph_id: glyph.glyph_id,
                         size: glyph.size,
                         placement: glyph.placement.shifted(dx, dy),
@@ -546,10 +605,19 @@ impl ComposedLine {
                         text: glyph.text.clone(),
                     }),
             );
-            if cluster.emphasis {
+            if let Some(emphasis) = cluster.emphasis {
+                let mark = style.font.emphasis_mark(emphasis, style.mode);
                 let cluster_text = &text[cluster.start..cluster.end];
                 let has_ruby = paragraph.is_ruby_base(index);
-                place_emphasis(style, cluster, cluster_text, has_ruby, position, &mut line);
+                place_emphasis(
+                    style,
+                    mark,
+                    cluster,
+                    cluster_text,
+                    style.band_center(to_annotations, has_ruby),
+                    position,
+                    &mut line,
+                );
             }
             if let Some(placed) =
                 rubies.next_if(|placed| paragraph.rubies[placed.ruby].first == index)
@@ -557,14 +625,34 @@ impl ComposedLine {
                 place_ruby(
                     style,
                     &paragraph.rubies[placed.ruby],
+                    to_annotations,
                     position + placed.offset,
                     placed.space,
                     measure.length,
                     &mut line,
                 );
             }
+            if style.font_size != line_style.font_size {
+                let (dx, dy) = style.offset_to_center(line_style);
+                for glyph in &mut line.glyphs[first_glyph..] {
+                    glyph.placement = glyph.placement.shifted(dx, dy);
+                }
+                for shape in &mut line.shapes[first_shape..] {
+                    shape.rect = shape.rect.shifted((dx, dy));
+                }
+            }
             let starts = paragraph.character_starts(cluster);
             let is_visible = index < self.visible_end;
+            if is_visible {
+                let has_ruby = paragraph.is_ruby_base(index);
+                line.reach.add(
+                    style,
+                    line_style,
+                    cluster.emphasis.is_some(),
+                    has_ruby,
+                    underline,
+                );
+            }
             for (character, &start_byte) in starts.iter().enumerate() {
                 let start = if is_visible {
                     position + cluster.extent * character as f32 / starts.len() as f32
@@ -573,9 +661,26 @@ impl ComposedLine {
                 };
                 extent = extent.max(add_character(start_byte, start));
             }
+            if part.is_some_and(|part| part.clusters.start == index) {
+                underline_start = position;
+            }
             position += cluster.extent;
             if is_visible {
                 extent = extent.max(position);
+            }
+            if let Some(part) = underlined.next_if(|part| part.clusters.end == index + 1)
+                && position > underline_start
+            {
+                let along = (underline_start, position);
+                line.shapes.push(LineShape {
+                    kind: ShapeKind::Rectangle,
+                    role: Role::Underline,
+                    rect: Rect::from_sides(
+                        style.mode,
+                        along,
+                        part.style.underline_sides(line_style),
+                    ),
+                });
             }
         }
         TextLine {
@@ -650,7 +755,7 @@ mod tests {
                 }
                 GlyphPlacement::Upright { x, y } => (
                     false,
-                    y - font.column_ascent(EM),
+                    y - font.character_ascent(EM),
                     [y + top, y + bottom],
                     [x + left, x + right],
                 ),

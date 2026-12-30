@@ -19,7 +19,7 @@ pub struct Hit {
     /// The index of the line that is nearest to the point.
     pub line: usize,
     /// Whether the point is on a character of the line or on its annotations.
-    pub inside: bool,
+    pub is_inside: bool,
 }
 
 /// A rectangle of a caret or of characters on one line.
@@ -97,7 +97,7 @@ impl Layout {
             position,
             character,
             line,
-            inside: part != LinePart::Outside && start < end && start <= along && along <= end,
+            is_inside: part != LinePart::Outside && start < end && start <= along && along <= end,
         })
     }
 
@@ -123,7 +123,8 @@ impl Layout {
     }
 
     /// Returns the part of `line` at the coordinate `across` the lines, and the distance to the
-    /// center of its characters, or to the line from outside.
+    /// center of its characters, or to the line from outside. The annotation band of a line is as wide
+    /// as its largest character.
     fn part_and_distance(&self, line: usize, across: f32) -> (LinePart, f32) {
         let mode = self.frame().writing_mode();
         let (start, end) = self.0.lines[line].rect.across(mode);
@@ -134,7 +135,7 @@ impl Layout {
             .binary_search_by_key(&line, |image| image.line)
         {
             Ok(_) => 0.0,
-            Err(_) => self.metrics().annotation_band,
+            Err(_) => end - start,
         };
         let (line_start, line_end) = match mode {
             WritingMode::HorizontalTb => (start - band, end),

@@ -137,7 +137,7 @@ fn layout_text(layout: &Layout) -> String {
             position_text(hit.position),
             range_text(hit.character),
             hit.line,
-            u8::from(hit.inside),
+            u8::from(hit.is_inside),
         )
     });
     let pairs = positions.iter().enumerate().flat_map(|(index, start)| {
@@ -231,7 +231,7 @@ fn settings_text(font: &Font) -> String {
         });
         let starts: Vec<String> = starts.collect();
         let glyphs = layout.glyph_runs().flat_map(|run| {
-            let is_sideways = u8::from(run.orientation() == Orientation::Sideways);
+            let is_sideways = u8::from(run.orientation() == GlyphOrientation::Sideways);
             let glyphs: Vec<String> = run
                 .glyphs()
                 .map(|glyph| {

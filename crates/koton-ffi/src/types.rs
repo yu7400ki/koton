@@ -3,8 +3,8 @@
 use std::fmt;
 
 use koton::{
-    Decoration, Document, Emphasis, Frame, Image, LayoutError, LayoutOptions, LineAdjustment,
-    Metrics, Orientation, Paragraph, Rect, Role, Size, Substitution, TextAlignment,
+    Decoration, Document, Emphasis, Frame, GlyphOrientation, Image, LayoutError, LayoutOptions,
+    LineAdjustment, Metrics, Paragraph, Rect, Role, Size, Substitution, TextAlignment,
     TextOrientation, WritingMode,
 };
 
@@ -393,8 +393,8 @@ impl From<Metrics> for FfiMetrics {
             font_size: metrics.font_size,
             line_height: metrics.line_height,
             annotation_band: metrics.annotation_band,
-            column_width: metrics.column_width,
-            column_ascent: metrics.column_ascent,
+            column_width: metrics.character_band,
+            column_ascent: metrics.character_ascent,
         }
     }
 }
@@ -409,11 +409,11 @@ impl From<Role> for FfiRole {
     }
 }
 
-impl From<Orientation> for FfiOrientation {
-    fn from(orientation: Orientation) -> Self {
+impl From<GlyphOrientation> for FfiOrientation {
+    fn from(orientation: GlyphOrientation) -> Self {
         match orientation {
-            Orientation::Upright => Self::Upright,
-            Orientation::Sideways => Self::Sideways,
+            GlyphOrientation::Upright => Self::Upright,
+            GlyphOrientation::Sideways => Self::Sideways,
         }
     }
 }

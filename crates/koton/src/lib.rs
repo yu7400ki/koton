@@ -70,6 +70,7 @@
 mod document;
 mod drawing;
 mod font;
+mod font_set;
 mod geometry;
 mod layout;
 mod options;
@@ -77,13 +78,14 @@ mod position;
 mod typeset;
 
 pub use document::{
-    Block, Decoration, Document, Emphasis, Image, Paragraph, ParagraphFormat, Ruby, Run,
-    TextOrientation,
+    Block, Caption, Decoration, Document, Emphasis, Heading, Image, Paragraph, ParagraphFormat,
+    Ruby, RubyPart, Run, TextOrientation, Underline,
 };
 pub use drawing::{
-    Glyph, GlyphRun, Item, Orientation, Painter, PlacedImage, Role, Shape, ShapeKind,
+    Glyph, GlyphOrientation, GlyphRun, Item, Painter, PlacedImage, Role, Shape, ShapeKind,
 };
 pub use font::{Axis, Font, FontData, FontError, Substitution, Variation};
+pub use font_set::FontSet;
 pub use geometry::{Point, Rect, Size};
 pub use layout::{Hit, Layout, LayoutError, Line, LineRect, MissingCharacter, Page};
 pub use options::{Frame, LayoutOptions, LineAdjustment, Metrics, TextAlignment, WritingMode};
@@ -97,7 +99,7 @@ mod tests {
 
     #[test]
     fn public_types_cross_threads() {
-        assert_send_sync::<(Document, Font, FontData, FontError)>();
+        assert_send_sync::<(Document, Font, FontSet, FontData, FontError)>();
         assert_send_sync::<(LayoutOptions, Frame, Layout, LayoutError)>();
         assert_send_sync::<(Page<'_>, Line<'_>, GlyphRun<'_>, Glyph<'_>, Item<'_>)>();
     }

@@ -44,21 +44,28 @@ impl LineArea {
     /// of `format`.
     ///
     /// The area holds one character at least, if the line does. The end indent gets shorter for it
-    /// before the others do.
+    /// before the others do. The part of an em that justified lines cannot fill is at their end, or at
+    /// the start of characters that are smaller than those of the body.
     fn new(
         format: &ParagraphFormat,
         own_indent: f32,
         measure: Measure,
+        em: f32,
         alignment: Alignment,
     ) -> Self {
-        let em = measure.font_size;
-        let room = measure.length - format.indent * em - format.end_indent * em;
-        let ems = whole_ems(room, em);
+        let body = measure.font_size;
+        let whole_room = measure.length - format.indent * body - format.end_indent * body;
+        let ems = whole_ems(whole_room, em);
         let room = match alignment {
-            Alignment::Justify(_) if ems >= 1.0 => ems * em,
-            _ => room,
+            Alignment::Justify(_) if ems >= 1.0 && ems.is_finite() => ems * em,
+            _ => whole_room,
         };
-        let start = format.indent * em + own_indent * em;
+        let rest = if em < body {
+            (whole_room - room).max(0.0)
+        } else {
+            0.0
+        };
+        let start = format.indent * body + rest + own_indent * em;
         let length = room - own_indent * em;
         let (start, length) = if whole_ems(length, em) < 1.0 {
             let least = em.min(measure.length);
@@ -92,10 +99,15 @@ pub(crate) struct LineFormat {
 }
 
 impl LineFormat {
-    /// Returns the places of the lines of a paragraph with `format` whose characters have to fit in
-    /// `measure`.
-    pub(crate) fn new(format: &ParagraphFormat, measure: Measure, alignment: Alignment) -> Self {
-        let area = |own_indent| LineArea::new(format, own_indent, measure, alignment);
+    /// Returns the places of the lines of a paragraph with `format` whose characters of `font_size`
+    /// have to fit in `measure`, which is that of the body.
+    pub(crate) fn new(
+        format: &ParagraphFormat,
+        measure: Measure,
+        font_size: f32,
+        alignment: Alignment,
+    ) -> Self {
+        let area = |own_indent| LineArea::new(format, own_indent, measure, font_size, alignment);
         Self {
             first: area(format.first_indent),
             rest: area(format.rest_indent),
@@ -135,7 +147,7 @@ mod tests {
             length: ems * EM,
             font_size: EM,
         };
-        let format = LineFormat::new(&format, measure, alignment);
+        let format = LineFormat::new(&format, measure, EM, alignment);
         [0, 1].map(|index| {
             let area = format.area(index);
             (area.start / EM, (area.start + area.measure.length) / EM)

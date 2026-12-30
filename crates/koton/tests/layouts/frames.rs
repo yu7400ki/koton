@@ -9,6 +9,7 @@ use koton::{
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
 use crate::random::Random;
+use crate::support::{figure_of, rebuilt};
 
 const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
 
@@ -107,16 +108,12 @@ fn orientations_change_vertical_lines_only() {
         let blocks = document.blocks().iter().cloned();
         let turned: Document = blocks
             .map(|block| match block {
-                Block::Paragraph(paragraph) => {
-                    let text = paragraph.as_str();
-                    let runs = paragraph.runs().iter().cloned();
-                    runs.fold(Paragraph::new(), |paragraph, mut run| {
-                        let orientation = &mut run.decoration.orientation;
-                        *orientation = orientation.map(|_| TextOrientation::Sideways);
-                        paragraph.decorated(&text[run.bytes], run.decoration)
-                    })
-                    .into()
-                }
+                Block::Paragraph(paragraph) => rebuilt(&paragraph, |mut decoration| {
+                    let orientation = &mut decoration.orientation;
+                    *orientation = orientation.map(|_| TextOrientation::Sideways);
+                    decoration
+                })
+                .into(),
                 block => block,
             })
             .collect();
@@ -315,6 +312,38 @@ fn a_grid_holds_the_given_numbers_of_lines_and_characters() {
     }
 }
 
+/// Returns the number of the boxes with visible characters on `line`.
+fn box_count(layout: &Layout, line: koton::Line<'_>) -> usize {
+    let text = layout.document().text(line.range());
+    let TextPosition { block, offset } = line.range().start();
+    let visible = text
+        .char_indices()
+        .filter(|(_, character)| !character.is_whitespace() && !character.is_control());
+    let mut rects: Vec<Rect> = visible
+        .flat_map(|(start, character)| {
+            let position = |offset| TextPosition { block, offset };
+            let start = offset + start;
+            let end = start + character.len_utf8();
+            layout.rects(PositionRange::new(position(start), position(end)))
+        })
+        .map(|found| found.rect)
+        .collect();
+    rects.dedup();
+    rects.len()
+}
+
+/// Returns whether `text`, which is that of `line`, is one character for a reader. Runs with
+/// different decorations can divide it, and a font can join what the segmentation does not.
+fn is_one_character(line: koton::Line<'_>, text: &str) -> bool {
+    let characters = GraphemeClusterSegmenter::new().segment_str(text);
+    let is_undivided = characters.count() <= 2;
+    is_undivided
+        || line.items().any(|item| match item {
+            Item::Glyphs(run) => run.glyphs().any(|glyph| glyph.text() == Some(text)),
+            _ => false,
+        })
+}
+
 #[test]
 fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
     let mut random = Random::new(17);
@@ -345,11 +374,17 @@ fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
             }
             for line in layout.lines() {
                 let text = document.text(line.range());
-                let boundaries = GraphemeClusterSegmenter::new().segment_str(text.trim());
                 let end = along(line.rect());
-                // One character can be longer than the page.
+                let scale = match &document.blocks()[line.block()] {
+                    Block::Paragraph(paragraph) => paragraph.format().scale.max(1.0),
+                    _ => 1.0,
+                };
+                // One character can be longer than the page. The length of the lines of the body and
+                // that of the characters of another size are both rounded.
                 assert!(
-                    end <= page_end + 0.011 * font_size || boundaries.count() <= 2,
+                    end <= page_end + 0.021 * scale * font_size
+                        || box_count(&layout, line) <= 1
+                        || is_one_character(line, &text),
                     "{context}: {text:?} ends at {end}"
                 );
                 let has_place =
@@ -411,6 +446,30 @@ fn a_page_of_the_size_of_a_grid_has_its_glyphs_at_the_same_places() {
     }
 }
 
+/// Returns the extent of the annotations beside the characters of the font size of the paragraph of
+/// `line`. Those of larger characters are left out.
+fn annotation_extent(layout: &Layout, line: koton::Line<'_>) -> f32 {
+    let Block::Paragraph(paragraph) = &layout.document().blocks()[line.block()] else {
+        return 0.0;
+    };
+    let mut runs = paragraph.runs().iter();
+    if runs.any(|run| run.decoration.scale > 1.0) {
+        return 0.0;
+    }
+    let blocks = layout.document().blocks();
+    if paragraph.format().line_span.is_some() && figure_of(blocks, line.block()).is_none() {
+        // The annotations reach into the band of the first of these lines at most.
+        return layout.metrics().annotation_band;
+    }
+    let rect = line.rect();
+    let across = match layout.frame().writing_mode() {
+        WritingMode::HorizontalTb => rect.bottom - rect.top,
+        WritingMode::VerticalRl => rect.right - rect.left,
+    };
+    let metrics = layout.metrics();
+    metrics.annotation_band * across / metrics.character_band
+}
+
 /// A part of a page that has the characters of a line and its annotations, or an image.
 struct Area {
     page: usize,
@@ -420,11 +479,11 @@ struct Area {
 }
 
 fn areas(layout: &Layout) -> Vec<Area> {
-    let band = layout.metrics().annotation_band;
     let area = |line: koton::Line<'_>| {
         let is_image = matches!(layout.document().blocks()[line.block()], Block::Image(_));
         let mut rect = line.rect();
         if !is_image {
+            let band = annotation_extent(layout, line);
             match layout.frame().writing_mode() {
                 WritingMode::HorizontalTb => rect.top -= band,
                 WritingMode::VerticalRl => rect.right += band,
