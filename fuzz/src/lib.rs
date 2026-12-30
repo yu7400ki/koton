@@ -347,10 +347,7 @@ pub fn read(layout: &Layout, u: &mut Unstructured<'_>) -> Result<()> {
     }
 
     let mut position = || -> Result<TextPosition> {
-        Ok(TextPosition {
-            block: u.int_in_range(0..=8)?,
-            offset: usize::from(u.arbitrary::<u8>()?),
-        })
+        Ok(TextPosition::new(u.int_in_range(0..=8)?, usize::from(u.arbitrary::<u8>()?)))
     };
     let (start, end) = (position()?, position()?);
     layout.caret(start);

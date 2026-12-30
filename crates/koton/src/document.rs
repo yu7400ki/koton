@@ -10,6 +10,7 @@ use crate::position::{PositionRange, TextPosition};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Document {
     blocks: Vec<Block>,
+    notes: Vec<Note>,
 }
 
 impl Document {
@@ -31,30 +32,51 @@ impl Document {
         document
     }
 
-    /// Appends `block` and returns its index.
+    /// Appends `block` to the body and returns its index.
     pub fn push(&mut self, block: impl Into<Block>) -> usize {
         self.blocks.push(block.into());
         self.blocks.len() - 1
     }
 
-    /// Returns the blocks in their order.
+    /// Adds a note and returns its index, which does not depend on the blocks of the body.
+    pub fn push_note(&mut self, note: impl Into<Note>) -> usize {
+        self.notes.push(note.into());
+        self.notes.len() - 1
+    }
+
+    /// Returns the blocks of the body in their order.
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
 
-    /// Returns the block that `position` is in, or `None` in a document without blocks.
-    pub fn block_at(&self, position: TextPosition) -> Option<&Block> {
-        self.blocks.get(self.resolve(position).block)
+    /// Returns the notes in the order in which they were added.
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
     }
 
-    /// Returns the text of `range` without ruby. `\n` stands between two paragraphs.
-    /// Images and page breaks have no text.
+    /// Returns the blocks of the note at the index `note`, or those of the body. A note that does not
+    /// exist has none.
+    pub(crate) fn blocks_of(&self, note: Option<usize>) -> &[Block] {
+        match note {
+            Some(note) => self.notes.get(note).map_or(&[], Note::blocks),
+            None => &self.blocks,
+        }
+    }
+
+    /// Returns the block that `position` is in, or `None` when the body or the note has no blocks.
+    pub fn block_at(&self, position: TextPosition) -> Option<&Block> {
+        let position = self.resolve(position);
+        self.blocks_of(position.note).get(position.block)
+    }
+
+    /// Returns the text of `range` without ruby and the marks of notes. `\n` stands between two
+    /// paragraphs. Images and page breaks have no text.
     pub fn text(&self, range: PositionRange) -> String {
         let start = self.resolve(range.start());
         let end = self.resolve(range.end());
         let mut text = String::new();
         let mut is_first = true;
-        let blocks = self.blocks.iter().enumerate();
+        let blocks = self.blocks_of(start.note).iter().enumerate();
         for (index, block) in blocks.skip(start.block).take(end.block - start.block + 1) {
             let Block::Paragraph(paragraph) = block else {
                 continue;
@@ -79,17 +101,56 @@ impl Document {
         text
     }
 
-    /// Returns the position after the last character of the last block.
+    /// Returns the position after the last character of the last block of the body.
     pub fn end(&self) -> TextPosition {
-        match self.blocks.last() {
-            Some(block) => TextPosition {
-                block: self.blocks.len() - 1,
-                offset: match block {
-                    Block::Paragraph(paragraph) => paragraph.as_str().len(),
-                    Block::Image(_) | Block::PageBreak => 0,
-                },
+        self.end_of(None)
+    }
+
+    /// Returns the position after the last character of the note at the index `note`, or of the body.
+    pub(crate) fn end_of(&self, note: Option<usize>) -> TextPosition {
+        let blocks = self.blocks_of(note);
+        TextPosition {
+            note,
+            block: blocks.len().saturating_sub(1),
+            offset: match blocks.last() {
+                Some(Block::Paragraph(paragraph)) => paragraph.as_str().len(),
+                Some(Block::Image(_) | Block::PageBreak) | None => 0,
             },
-            None => TextPosition::default(),
+        }
+    }
+}
+
+/// A text that marks in the body or in other notes refer to.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Note {
+    blocks: Vec<Block>,
+}
+
+impl Note {
+    /// Returns the blocks in their order.
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+}
+
+impl From<&str> for Note {
+    fn from(text: &str) -> Self {
+        Paragraph::from(text).into()
+    }
+}
+
+impl From<Paragraph> for Note {
+    fn from(paragraph: Paragraph) -> Self {
+        Self {
+            blocks: vec![paragraph.into()],
+        }
+    }
+}
+
+impl FromIterator<Block> for Note {
+    fn from_iter<I: IntoIterator<Item = Block>>(blocks: I) -> Self {
+        Self {
+            blocks: blocks.into_iter().collect(),
         }
     }
 }
@@ -109,6 +170,7 @@ impl FromIterator<Block> for Document {
     fn from_iter<I: IntoIterator<Item = Block>>(blocks: I) -> Self {
         Self {
             blocks: blocks.into_iter().collect(),
+            notes: Vec::new(),
         }
     }
 }
@@ -144,6 +206,8 @@ pub struct Paragraph {
     /// The runs cover `text` in order. Two runs without a decoration are adjacent only at the end of a
     /// heading.
     runs: Vec<Run>,
+    /// The marks in the order of their offsets.
+    note_marks: Vec<NoteMark>,
     format: ParagraphFormat,
     role: ParagraphRole,
 }
@@ -175,6 +239,17 @@ impl Paragraph {
     /// Appends `base` with an emphasis mark beside each character.
     pub fn emphasis(self, base: &str) -> Self {
         self.decorated(base, Decoration::new().with_emphasis(Emphasis::Standard))
+    }
+
+    /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
+    /// empty `text`, the note belongs to this place and nothing is drawn.
+    pub fn note_mark(mut self, text: &str, note: usize) -> Self {
+        self.note_marks.push(NoteMark {
+            offset: self.text.len(),
+            text: text.into(),
+            note,
+        });
+        self
     }
 
     /// Appends `base` with `decoration`.
@@ -267,7 +342,7 @@ impl Paragraph {
         &self.format
     }
 
-    /// Returns the text without ruby.
+    /// Returns the text without ruby and the marks of notes.
     pub fn as_str(&self) -> &str {
         &self.text
     }
@@ -275,6 +350,11 @@ impl Paragraph {
     /// Returns the parts of the text with their decorations, in the order of the text.
     pub fn runs(&self) -> &[Run] {
         &self.runs
+    }
+
+    /// Returns the marks of notes in the order of the text.
+    pub fn note_marks(&self) -> &[NoteMark] {
+        &self.note_marks
     }
 
     /// Returns the first value of the paragraph that is not a length or a scale: the offset of the
@@ -491,6 +571,18 @@ pub struct Heading {
     pub level: u8,
     /// The bytes of [`Paragraph::as_str`] that are the title.
     pub bytes: Range<usize>,
+}
+
+/// A mark in a [`Paragraph`] that refers to a note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NoteMark {
+    /// The number of bytes of [`Paragraph::as_str`] before the mark.
+    pub offset: usize,
+    /// The characters of the mark.
+    pub text: Arc<str>,
+    /// The index of the note in [`Document::notes`]. A document can lack the note.
+    pub note: usize,
 }
 
 /// A part of the text of a paragraph with one decoration.
@@ -817,13 +909,53 @@ mod tests {
         assert_eq!(document.push(Image::new("image", None)), 1);
         assert_eq!(document.push(Block::PageBreak), 2);
         assert_eq!(document.blocks().len(), 3);
-        assert_eq!(
-            document.end(),
-            TextPosition {
-                block: 2,
-                offset: 0
-            }
+        assert_eq!(document.end(), TextPosition::new(2, 0));
+    }
+
+    #[test]
+    fn a_document_has_notes_beside_its_blocks() {
+        let mut document = Document::new();
+        assert_eq!(document.push_note("一の注"), 0);
+        assert_eq!(document.push_note(Paragraph::from("二の注")), 1);
+        let note = Note::from_iter([
+            Paragraph::from("三").into(),
+            Block::PageBreak,
+            Paragraph::from("の注").into(),
+        ]);
+        assert_eq!(document.push_note(note), 2);
+        assert!(document.blocks().is_empty());
+        assert_eq!(document.end(), TextPosition::default());
+        assert_eq!(document.block_at(TextPosition::default()), None);
+        let at = |note, block| document.block_at(TextPosition::in_note(note, block, 0));
+        assert_eq!(at(1, 0), Some(&Paragraph::from("二の注").into()));
+        assert_eq!(at(2, 1), Some(&Block::PageBreak));
+
+        document.push(Paragraph::from("一"));
+        let whole = PositionRange::new(document.end(), TextPosition::default());
+        assert_eq!(document.text(whole), "一");
+        let note = |block, offset| TextPosition::in_note(2, block, offset);
+        let range = PositionRange::new(note(0, 0), note(2, 3));
+        assert_eq!(document.text(range), "三\nの");
+        let first = PositionRange::new(
+            TextPosition::in_note(0, 0, 3),
+            TextPosition::in_note(0, usize::MAX, 0),
         );
+        assert_eq!(document.text(first), "の注");
+    }
+
+    #[test]
+    fn a_mark_is_beside_the_text() {
+        let paragraph = Paragraph::from("山")
+            .note_mark("1", 4)
+            .text("川")
+            .note_mark("", 0);
+        assert_eq!(paragraph.as_str(), "山川");
+        assert_eq!(paragraph.runs().len(), 1);
+        let marks = paragraph.note_marks().iter();
+        let marks: Vec<_> = marks
+            .map(|mark| (mark.offset, &*mark.text, mark.note))
+            .collect();
+        assert_eq!(marks, [(3, "1", 4), (6, "", 0)]);
     }
 
     #[test]
@@ -965,7 +1097,7 @@ mod tests {
             Block::from(Paragraph::from("三四")),
         ]);
         assert_eq!(document.text(whole(&document)), "一二\n\n三四");
-        let at = |block, offset| TextPosition { block, offset };
+        let at = TextPosition::new;
         for (from, to, expected) in [
             (at(0, 3), at(0, 6), "二"),
             (at(0, 3), at(4, 3), "二\n\n三"),

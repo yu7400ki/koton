@@ -382,7 +382,7 @@ impl Layout {
             let PlacedLine { start, rect, .. } = &self.0.lines[*line];
             PlacedImage {
                 image,
-                block: start.block,
+                position: *start,
                 line: *line,
                 rect: *rect,
             }
@@ -398,9 +398,9 @@ impl Layout {
 
     /// Returns the text of the paragraph of the line at `index`.
     pub(crate) fn text_of_line(&self, index: usize) -> &str {
-        match &self.document().blocks()[self.0.lines[index].start.block] {
-            Block::Paragraph(paragraph) => paragraph.as_str(),
-            Block::Image(_) | Block::PageBreak => "",
+        match self.document().block_at(self.0.lines[index].start) {
+            Some(Block::Paragraph(paragraph)) => paragraph.as_str(),
+            Some(Block::Image(_) | Block::PageBreak) | None => "",
         }
     }
 
@@ -564,26 +564,37 @@ impl fmt::Display for LayoutError {
         match self {
             Self::InvalidOption { name, value } => write!(f, "`{name}` cannot be {value}"),
             Self::InvalidDocument {
-                position: TextPosition { block, offset },
+                position,
                 name,
                 value,
-            } => write!(
-                f,
-                "`{name}` cannot be {value} at byte {offset} of block {block}"
-            ),
-            Self::UnknownFontName {
-                position: TextPosition { block, offset },
-                name,
-            } => write!(
-                f,
-                "the font {name:?} at byte {offset} of block {block} is unknown"
-            ),
+            } => write!(f, "`{name}` cannot be {value} at {}", Place(*position)),
+            Self::UnknownFontName { position, name } => {
+                write!(f, "the font {name:?} at {} is unknown", Place(*position))
+            }
             Self::TooLarge => f.write_str("the document is too large"),
         }
     }
 }
 
 impl std::error::Error for LayoutError {}
+
+/// A position in the message of an error.
+struct Place(TextPosition);
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let TextPosition {
+            note,
+            block,
+            offset,
+        } = self.0;
+        write!(f, "byte {offset} of block {block}")?;
+        match note {
+            Some(note) => write!(f, " of note {note}"),
+            None => Ok(()),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests;

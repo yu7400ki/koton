@@ -588,7 +588,7 @@ fn a_name_that_the_fonts_do_not_have_is_an_error() {
     };
     let unknown = |offset, name: &str| {
         Some(LayoutError::UnknownFontName {
-            position: TextPosition { block: 1, offset },
+            position: TextPosition::new(1, offset),
             name: name.into(),
         })
     };
@@ -612,10 +612,7 @@ fn a_name_that_the_fonts_do_not_have_is_an_error() {
     assert_eq!(error(invalid(last)), unknown(6, "other"));
     let first = invalid(paragraph()).decorated("川", named("other"));
     let expected = LayoutError::InvalidDocument {
-        position: TextPosition {
-            block: 1,
-            offset: 6,
-        },
+        position: TextPosition::new(1, 6),
         name: "scale",
         value: 0.0,
     };

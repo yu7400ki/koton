@@ -102,7 +102,7 @@ fn check_boxes(layout: &Layout, context: &str) {
             continue;
         }
         assert!(start >= 0.0, "{context}");
-        let position = |offset| TextPosition { block, offset };
+        let position = |offset| TextPosition::new(block, offset);
         let rect = |range: Range<usize>| -> Option<(f32, f32)> {
             let range = PositionRange::new(position(range.start), position(range.end));
             match layout.rects(range)[..] {
@@ -154,7 +154,7 @@ fn check_hits(layout: &Layout, context: &str) {
         let block = line.block();
         let bytes = bytes_of_line(layout, line.index());
         for offset in bytes.clone().chain([bytes.end]) {
-            let position = TextPosition { block, offset };
+            let position = TextPosition::new(block, offset);
             let caret = layout.caret(position).expect("a line");
             let center = Point {
                 x: (caret.rect.left + caret.rect.right) / 2.0,
@@ -205,10 +205,7 @@ fn check_any_place(layout: &Layout, random: &mut Random, context: &str) {
     let blocks = layout.document().blocks().len();
     let lines = layout.line_count();
     for _ in 0..20 {
-        let mut position = || TextPosition {
-            block: random.below(blocks + 2),
-            offset: random.below(200),
-        };
+        let mut position = || TextPosition::new(random.below(blocks + 2), random.below(200));
         let (a, b) = (position(), position());
         let line = layout.line_of(a);
         assert_eq!(line.is_some(), lines > 0, "{context}");

@@ -302,7 +302,7 @@ impl<'a> LayoutBuilder<'a> {
         self.missing_characters
             .extend(missing.map(|(offset, character)| MissingCharacter {
                 character,
-                position: TextPosition { block, offset },
+                position: TextPosition::new(block, offset),
             }));
         for (line, LinePlace { page, distance }) in paragraph.lines.into_iter().zip(places) {
             self.enter_page(page);
@@ -326,10 +326,7 @@ impl<'a> LayoutBuilder<'a> {
             self.characters.extend(characters);
             self.lines.push(PlacedLine {
                 page,
-                start: TextPosition {
-                    block,
-                    offset: line.start_byte,
-                },
+                start: TextPosition::new(block, line.start_byte),
                 rect: Rect::from_sides(
                     self.frame.writing_mode(),
                     (line.start, line.start + line.extent),
@@ -351,7 +348,7 @@ impl<'a> LayoutBuilder<'a> {
         self.strands.push_line((0.0, 0.0), &[], 0);
         self.lines.push(PlacedLine {
             page,
-            start: TextPosition { block, offset: 0 },
+            start: TextPosition::new(block, 0),
             rect,
             characters: self.characters.len()..self.characters.len(),
         });

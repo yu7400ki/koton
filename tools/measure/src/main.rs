@@ -164,7 +164,7 @@ fn characters_of(layout: &Layout, line: &Line<'_>) -> Vec<Character> {
     characters
         .filter_map(|(offset, character)| {
             let first = start + offset;
-            let position = |offset| TextPosition { block, offset };
+            let position = |offset| TextPosition::new(block, offset);
             let range = PositionRange::new(position(first), position(first + character.len_utf8()));
             let rect = layout.rects(range).first()?.rect;
             let (start, end) = if is_vertical {

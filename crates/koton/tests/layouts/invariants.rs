@@ -76,10 +76,7 @@ fn assert_valid_position(document: &Document, position: TextPosition) {
 
 /// Checks the starts of the pages and the lines, and that their ranges meet.
 fn assert_valid_ranges(document: &Document, layout: &Layout) {
-    let first = TextPosition {
-        block: 0,
-        offset: 0,
-    };
+    let first = TextPosition::new(0, 0);
     let pages: Vec<_> = layout.pages().map(|page| page.range()).collect();
     let lines: Vec<_> = layout.lines().map(|line| line.range()).collect();
     for ranges in [pages, lines] {

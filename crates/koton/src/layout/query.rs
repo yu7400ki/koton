@@ -81,18 +81,13 @@ impl Layout {
             let distance = (along - coordinate).abs();
             distance.total_cmp(&(along - other).abs())
         });
-        let block = placed.start.block;
-        let position = TextPosition {
-            block,
-            offset: nearest.map_or(placed.start.offset, |(offset, _)| offset),
-        };
-        let character = self.character_at(line, along).map_or(
-            PositionRange::new(position, position),
-            |character| {
-                let at = |offset| TextPosition { block, offset };
+        let at = |offset| placed.start.with_offset(offset);
+        let position = nearest.map_or(placed.start, |(offset, _)| at(offset));
+        let character = self
+            .character_at(line, along)
+            .map_or(PositionRange::new(position, position), |character| {
                 PositionRange::new(at(character.start), at(character.end))
-            },
-        );
+            });
         Some(Hit {
             position,
             character,
@@ -231,13 +226,10 @@ impl Layout {
 
     /// Returns the position after the last character of the line at `index` in its block.
     fn line_end(&self, index: usize) -> TextPosition {
-        let block = self.0.lines[index].start.block;
+        let start = self.0.lines[index].start;
         match self.0.lines.get(index + 1) {
-            Some(next) if next.start.block == block => next.start,
-            _ => TextPosition {
-                block,
-                offset: self.text_of_line(index).len(),
-            },
+            Some(next) if next.start.shares_block(start) => next.start,
+            _ => start.with_offset(self.text_of_line(index).len()),
         }
     }
 }

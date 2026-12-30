@@ -55,7 +55,7 @@ fn describe(case: &Case) -> String {
     let size = layout.page_size();
     write(format!("pages {} {}", size.width, size.height));
     for line in layout.lines() {
-        let TextPosition { block, offset } = line.range().start();
+        let TextPosition { block, offset, .. } = line.range().start();
         let (page, rect) = (line.page(), describe_rect(line.rect()));
         write(format!("line {block}:{offset} page {page} rect {rect}"));
         for item in line.items() {

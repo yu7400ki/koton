@@ -431,7 +431,7 @@ fn characters_are_found_where_they_stand() {
         let paragraph = Paragraph::from("あい").with_format(format);
         for mode in MODES {
             let layout = lay_out(&paragraph, &options, Frame::grid(mode, 10, 4));
-            let position = |offset| TextPosition { block: 0, offset };
+            let position = |offset| TextPosition::new(0, offset);
             for (offset, place) in [(0, start), (3, start + 1.0), (6, start + 2.0)] {
                 let caret = layout.caret(position(offset)).expect("a caret").rect;
                 assert_eq!(along(caret, mode), (place * EM, place * EM));

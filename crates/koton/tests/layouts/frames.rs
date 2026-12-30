@@ -66,7 +66,7 @@ fn check_ranges(document: &Document, layout: &Layout, context: &str) {
             .filter(|start| start.block == block)
             .collect();
         let is_line = !matches!(content, Block::PageBreak);
-        let first = is_line.then_some(TextPosition { block, offset: 0 });
+        let first = is_line.then_some(TextPosition::new(block, 0));
         assert_eq!(starts.first().copied(), first, "{context}: block {block}");
         if matches!(content, Block::Image(_)) {
             assert_eq!(starts.len(), 1, "{context}: block {block}");
@@ -315,13 +315,13 @@ fn a_grid_holds_the_given_numbers_of_lines_and_characters() {
 /// Returns the number of the boxes with visible characters on `line`.
 fn box_count(layout: &Layout, line: koton::Line<'_>) -> usize {
     let text = layout.document().text(line.range());
-    let TextPosition { block, offset } = line.range().start();
+    let TextPosition { block, offset, .. } = line.range().start();
     let visible = text
         .char_indices()
         .filter(|(_, character)| !character.is_whitespace() && !character.is_control());
     let mut rects: Vec<Rect> = visible
         .flat_map(|(start, character)| {
-            let position = |offset| TextPosition { block, offset };
+            let position = |offset| TextPosition::new(block, offset);
             let start = offset + start;
             let end = start + character.len_utf8();
             layout.rects(PositionRange::new(position(start), position(end)))

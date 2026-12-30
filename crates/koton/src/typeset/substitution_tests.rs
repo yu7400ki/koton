@@ -125,7 +125,7 @@ fn assert_full_width_boxes(font: &Font, text: &str) {
     for mode in [HorizontalTb, VerticalRl] {
         let layout = lay_out(font, text.into(), mode, 20);
         for (index, (offset, character)) in text.char_indices().enumerate() {
-            let position = |offset| TextPosition { block: 0, offset };
+            let position = |offset| TextPosition::new(0, offset);
             let range =
                 PositionRange::new(position(offset), position(offset + character.len_utf8()));
             let rects = layout.rects(range);
@@ -772,7 +772,7 @@ fn groups_that_are_too_wide_are_reduced_to_one_em() {
     assert!((reduced[0].ink.bottom - baseline).abs() < 0.05);
     assert!((reduced[0].ink.top - (baseline - 0.7 * size)).abs() < 0.05);
 
-    let position = |offset| TextPosition { block: 0, offset };
+    let position = |offset| TextPosition::new(0, offset);
     let group = layout.rects(PositionRange::new(position(3), position(4)));
     assert_eq!(group[0].rect.along(VerticalRl), (EM, 2.0 * EM));
 }
@@ -857,7 +857,7 @@ fn invisible_characters_without_a_glyph_take_their_space_without_a_box() {
                 assert_eq!(texts, [Some("あ"), Some("い")], "{text:?}");
 
                 // The character has a box as wide as that of the font for missing ones.
-                let position = |offset| TextPosition { block: 0, offset };
+                let position = |offset| TextPosition::new(0, offset);
                 let (start, end) = (position(3), position(3 + character.len()));
                 let rects = layout.rects(PositionRange::new(start, end));
                 assert_eq!(rects.len(), 1, "{text:?}");
@@ -977,7 +977,7 @@ fn a_font_can_draw_controls() {
 /// Returns the start of `character` in `text`, which is a horizontal line.
 fn start_of(layout: &Layout, text: &str, character: char) -> f32 {
     let offset = text.find(character).expect("a part of the text");
-    let caret = layout.caret(TextPosition { block: 0, offset });
+    let caret = layout.caret(TextPosition::new(0, offset));
     caret.expect("a line").rect.left
 }
 
@@ -987,20 +987,14 @@ fn a_mark_without_a_glyph_does_not_take_the_space_of_punctuation() {
     for font in test_fonts() {
         for mode in [HorizontalTb, VerticalRl] {
             let layout = lay_out(&font, "あ『\u{0711}い".into(), mode, 20);
-            let start = layout.caret(TextPosition {
-                block: 0,
-                offset: 3,
-            });
+            let start = layout.caret(TextPosition::new(0, 3));
             let start = start.expect("a line").rect.along(mode).0;
             assert!((start - 1.5 * EM).abs() < 0.01, "{start}");
         }
         // The glyph of U+0301 has no width of its own.
         let text = "。\u{0301}い";
         let layout = lay_out(&font, text.into(), HorizontalTb, 20);
-        let caret = layout.caret(TextPosition {
-            block: 0,
-            offset: 5,
-        });
+        let caret = layout.caret(TextPosition::new(0, 5));
         let start = caret.expect("a line").rect.left;
         assert!((start - EM).abs() < 0.01, "{start}");
         // The box of U+10D6B has the same width after Hebrew letters as after Japanese ones.
@@ -1027,7 +1021,7 @@ fn quotation_marks_keep_the_space_beside_japanese() {
             let box_of = |index: usize| {
                 let (offset, character) = text.char_indices().nth(index).expect("a character");
                 let caret = |offset| {
-                    let caret = layout.caret(TextPosition { block: 0, offset });
+                    let caret = layout.caret(TextPosition::new(0, offset));
                     caret.expect("a line").rect.left
                 };
                 (caret(offset), caret(offset + character.len_utf8()))

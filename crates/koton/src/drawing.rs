@@ -4,6 +4,7 @@ use crate::document::Image;
 use crate::font::Font;
 use crate::geometry::{Point, Rect};
 use crate::layout::{Layout, Strand};
+use crate::position::TextPosition;
 
 /// Receives what a page consists of.
 pub trait Painter {
@@ -225,9 +226,9 @@ pub enum ShapeKind {
 pub struct PlacedImage<'a> {
     /// The image of the document.
     pub image: &'a Image,
-    /// The index of the block that is the image.
-    pub block: usize,
-    /// The index of the line that is the image.
+    /// The start of the block that is the image.
+    pub position: TextPosition,
+    /// The index of the line that has the image.
     pub line: usize,
     /// The rectangle to draw the image into.
     pub rect: Rect,
