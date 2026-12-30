@@ -8,8 +8,8 @@ mod types;
 use std::sync::Arc;
 
 use koton::{
-    Document, Font, FontSet, GlyphOrientation, Layout, Line, Metrics, Point, PositionRange,
-    ShapeKind, Variation,
+    Block, Document, Font, FontSet, GlyphOrientation, Layout, Line, Metrics, PlacedNoteMark, Point,
+    PositionRange, ShapeKind, Variation,
 };
 
 use self::offsets::{Utf16Cursor, from_utf16, to_u32};
@@ -105,13 +105,20 @@ pub struct FfiLayout(Layout);
 impl FfiLayout {
     #[uniffi::constructor]
     pub fn new(
-        blocks: Vec<FfiBlock>,
+        document: FfiDocument,
+        part: FfiPart,
         fonts: Arc<FfiFonts>,
         options: FfiOptions,
         frame: FfiFrame,
     ) -> Result<Arc<Self>, FfiError> {
-        let document = types::document_of(blocks);
-        let layout = Layout::new(&document, &fonts.0, &options.into(), frame.into());
+        let document = Document::from(document);
+        let (fonts, options, frame) = (&fonts.0, options.into(), frame.into());
+        let layout = match part {
+            FfiPart::Whole => Layout::new(&document, fonts, &options, frame),
+            FfiPart::Note { index } => {
+                Layout::of_note(&document, index as usize, fonts, &options, frame)
+            }
+        };
         let layout = layout.map_err(|error| FfiError::of_layout(error, &document))?;
         Ok(Arc::new(Self(layout)))
     }
@@ -160,6 +167,15 @@ impl FfiLayout {
                     position: cursor.position(image.position),
                     line: to_u32(image.line),
                     rect: image.rect.into(),
+                })
+                .collect(),
+            note_marks: layout
+                .note_marks()
+                .map(|mark| FfiPlacedNoteMark {
+                    index: to_u32(index_of(mark, layout.document())),
+                    position: cursor.position(mark.position),
+                    line: to_u32(mark.line),
+                    rect: mark.rect.into(),
                 })
                 .collect(),
             missing: layout
@@ -232,6 +248,7 @@ impl FfiLayout {
             character_end: cursor.position(hit.character.end()),
             line: to_u32(hit.line),
             is_inside: hit.is_inside,
+            note_of_mark: hit.note_of_mark.map(to_u32),
         })
     }
 
@@ -245,6 +262,20 @@ impl FfiLayout {
         let rects = self.0.rects(PositionRange::new(start, end));
         rects.into_iter().map(FfiLineRect::from).collect()
     }
+}
+
+/// Returns the number of marks before `placed` in its paragraph of `document`.
+fn index_of(placed: PlacedNoteMark<'_>, document: &Document) -> usize {
+    let Some(Block::Paragraph(paragraph)) = document.block_at(placed.position) else {
+        unreachable!("a mark is in a paragraph");
+    };
+    let marks = paragraph.note_marks();
+    let first = marks.partition_point(|mark| mark.offset < placed.mark.offset);
+    let mut at_position = marks[first..].iter();
+    first
+        + at_position
+            .position(|mark| mark == placed.mark)
+            .expect("the mark is in the paragraph")
 }
 
 fn ffi_line(line: Line<'_>, cursor: &mut Utf16Cursor<'_>) -> FfiLine {

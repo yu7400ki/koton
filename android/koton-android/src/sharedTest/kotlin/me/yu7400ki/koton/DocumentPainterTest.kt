@@ -133,6 +133,41 @@ class DocumentPainterTest {
     }
 
     @Test
+    fun onlyTheMarksOfNotesHaveTheirOwnInk() {
+        val document =
+            buildDocument {
+                paragraph {
+                    text("山――")
+                    noteMark("川", 0)
+                    ruby("山", "あ")
+                }
+            }
+        // The font lacks the dashes, which a line stands in for.
+        val font = loadTestFont("no-dash-characters.ttf")
+        for (mode in WritingMode.entries) {
+            val layout = font.layOut(document, options, frame(mode))
+            val mark = layout.noteMarks.single().rect
+            val draw = { painter: DocumentPainter, parts: TextParts ->
+                newBitmap(layout).also { painter.draw(Canvas(it), layout, 0..0, parts, alpha = 0.5f) }
+            }
+
+            assertEquals(1, layout.drawing.shapes.size)
+            val bitmap = draw(DocumentPainter(Color.BLACK, noteMarkInk = Color.RED), TextParts.All)
+            val inks =
+                List(bitmap.width * bitmap.height) { it % bitmap.width to it / bitmap.width }
+                    .filter { (x, y) -> Color.alpha(bitmap.getPixel(x, y)) > 100 }
+                    .groupBy({ (x, y) -> mark.contains(x.toFloat(), y.toFloat()) }) { (x, y) -> bitmap.getPixel(x, y) }
+            assertTrue("$mode", inks.getValue(true).all { Color.red(it) > 250 })
+            assertTrue("$mode", inks.getValue(false).all { Color.red(it) == 0 })
+            assertNull(ink(draw(DocumentPainter(Color.TRANSPARENT, Color.RED), TextParts.Annotations)))
+
+            val black = draw(DocumentPainter(Color.BLACK), TextParts.All)
+            assertTrue(black.sameAs(draw(DocumentPainter(Color.BLACK, Color.BLACK), TextParts.All)))
+            assertFalse(black.sameAs(bitmap))
+        }
+    }
+
+    @Test
     fun opacitiesOutsideTheRangeCountAsItsEnds() {
         val layout = layOut(WritingMode.VerticalRl)
         val values = listOf(Float.NaN, Float.NEGATIVE_INFINITY, -1f, 0f, 0.5f, 1f, 2f, Float.POSITIVE_INFINITY)

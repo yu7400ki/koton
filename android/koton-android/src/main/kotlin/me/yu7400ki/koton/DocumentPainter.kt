@@ -6,8 +6,12 @@ import android.graphics.Paint
 import androidx.annotation.ColorInt
 import kotlin.math.roundToInt
 
-/** Draws the characters of a [DocumentLayout]. One thread at a time can use it. */
-class DocumentPainter(@ColorInt var ink: Int) {
+/**
+ * Draws the characters of a [DocumentLayout]. One thread at a time can use it.
+ *
+ * @param noteMarkInk the color of the marks of notes. With null, it is [ink].
+ */
+class DocumentPainter(@ColorInt var ink: Int, @ColorInt var noteMarkInk: Int? = null) {
     // The layout has measured the outlines of the font, which hinting would change.
     private val paint =
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { hinting = Paint.HINTING_OFF }
@@ -35,12 +39,19 @@ class DocumentPainter(@ColorInt var ink: Int) {
         }
         require(layout.lines[first].page == layout.lines[last].page) { "The lines $lines are on several pages." }
 
-        val color = ink.withOpacity(alpha.toOpacity())
-        val fadedColor = ink.withOpacity(alpha.toOpacity() * fadeAlpha.toOpacity())
+        val opacity = alpha.toOpacity()
+        val fadedOpacity = opacity * fadeAlpha.toOpacity()
+        val color = ink.withOpacity(opacity)
+        val fadedColor = ink.withOpacity(fadedOpacity)
+        val noteMarkInk = noteMarkInk ?: ink
+        val noteMarkColor = noteMarkInk.withOpacity(opacity)
+        val fadedNoteMarkColor = noteMarkInk.withOpacity(fadedOpacity)
         val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
         for (run in layout.drawing.runs) {
             if (parts.include(run.isAnnotation)) {
-                drawRun(canvas, run, first, last, isVertical, fadeBefore, color, fadedColor)
+                val runColor = if (run.isNoteMark) noteMarkColor else color
+                val fadedRunColor = if (run.isNoteMark) fadedNoteMarkColor else fadedColor
+                drawRun(canvas, run, first, last, isVertical, fadeBefore, runColor, fadedRunColor)
             }
         }
         for (shape in layout.drawing.shapes) {
@@ -172,7 +183,7 @@ private fun Shape.startAlong(isVertical: Boolean): Float = if (isVertical) rect.
 enum class TextParts {
     All,
 
-    /** The characters and the underlines. */
+    /** The characters, the marks of notes, and the underlines. */
     Body,
 
     /** The rubies and the emphasis marks. */

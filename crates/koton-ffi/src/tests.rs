@@ -3,8 +3,9 @@ mod recorded;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use koton::{
-    Block, Caption, Decoration, Emphasis, Frame, Image, LayoutOptions, Paragraph, ParagraphFormat,
-    Role, Size, TextAlignment, TextOrientation, TextPosition, Underline, WritingMode,
+    Block, Caption, Decoration, Emphasis, Frame, Image, LayoutOptions, Note, NotePlacement,
+    Paragraph, ParagraphFormat, Role, ScriptPosition, Size, TextAlignment, TextOrientation,
+    TextPosition, Underline, WritingMode,
 };
 
 use super::*;
@@ -26,6 +27,9 @@ const OPTIONS: FfiOptions = FfiOptions {
     alignment: FfiAlignment::Justify,
     line_adjustment: FfiLineAdjustment::LeastChange,
     hanging_punctuation: true,
+    note_placement: FfiNotePlacement::End,
+    note_scale: 0.75,
+    note_indent: 1.5,
 };
 
 const FRAMES: [FfiFrame; 5] = [
@@ -97,6 +101,18 @@ fn font_sets(data: &[u8]) -> (Arc<FfiFonts>, FontSet) {
     (fonts, expected)
 }
 
+/// Lays out a document of `blocks` without notes.
+fn layout_of(
+    blocks: Vec<FfiBlock>,
+    fonts: &Arc<FfiFonts>,
+    options: FfiOptions,
+    frame: FfiFrame,
+) -> Result<Arc<FfiLayout>, FfiError> {
+    let notes = Vec::new();
+    let document = FfiDocument { blocks, notes };
+    FfiLayout::new(document, FfiPart::Whole, Arc::clone(fonts), options, frame)
+}
+
 fn ruby_part(base: &str, ruby: &str) -> FfiRubyPart {
     FfiRubyPart {
         base: base.to_owned(),
@@ -109,11 +125,18 @@ fn run(text: &str, ruby: Option<&str>, emphasis: Option<FfiEmphasis>) -> FfiRun 
         text: text.to_owned(),
         font: None,
         scale: 1.0,
+        script_position: None,
         ruby: ruby.map(|ruby| ruby_part("", ruby)).into_iter().collect(),
         emphasis,
         underline: None,
         orientation: None,
+        images: Vec::new(),
     }
+}
+
+fn note_mark(offset: u32, text: &str, note: u32) -> FfiNoteMark {
+    let text = text.to_owned();
+    FfiNoteMark { offset, text, note }
 }
 
 const FORMAT: FfiParagraphFormat = FfiParagraphFormat {
@@ -133,6 +156,7 @@ const FORMAT: FfiParagraphFormat = FfiParagraphFormat {
 fn paragraph(runs: Vec<FfiRun>) -> FfiParagraph {
     FfiParagraph {
         runs,
+        note_marks: Vec::new(),
         heading: None,
         caption: None,
         format: FORMAT,
@@ -149,7 +173,15 @@ fn image(id: u32, width: Option<f32>, height: Option<f32>) -> FfiBlock {
 }
 
 /// Returns a document with every kind of block and decoration, as it is on both sides.
-fn documents() -> (Vec<FfiBlock>, Document) {
+fn documents() -> (FfiDocument, Document) {
+    let replacement = |text: &str, id| FfiReplacement {
+        text: text.to_owned(),
+        image: FfiImage {
+            id,
+            width: Some(30.0),
+            height: Some(15.0),
+        },
+    };
     let standard = Some(FfiEmphasis::Standard);
     let blocks = vec![
         block(paragraph(vec![
@@ -166,9 +198,7 @@ fn documents() -> (Vec<FfiBlock>, Document) {
         FfiBlock::PageBreak,
         block(paragraph(vec![run("𠮷\u{e0100}の後の文。", None, None)])),
         block(FfiParagraph {
-            runs: vec![run("山𠮷", None, None)],
             heading: Some(FfiHeading { level: 2, end: 3 }),
-            caption: None,
             format: FfiParagraphFormat {
                 font: Some("capitals".to_owned()),
                 scale: 1.4,
@@ -182,6 +212,7 @@ fn documents() -> (Vec<FfiBlock>, Document) {
                 lines_before: 1,
                 lines_after: 2,
             },
+            ..paragraph(vec![run("山𠮷", None, None)])
         }),
         block(FfiParagraph {
             heading: Some(FfiHeading { level: 3, end: 3 }),
@@ -214,6 +245,45 @@ fn documents() -> (Vec<FfiBlock>, Document) {
             caption: Some(FfiCaption::OfPrevious),
             ..paragraph(vec![run("後", None, None)])
         }),
+        block(FfiParagraph {
+            note_marks: vec![
+                note_mark(0, "", 1),
+                note_mark(2, "1", 0),
+                note_mark(2, "2", 1),
+                note_mark(5, "*", 9),
+                note_mark(11, "123", 1),
+            ],
+            ..paragraph(vec![
+                run("𠮷野川山", None, None),
+                FfiRun {
+                    script_position: Some(FfiScriptPosition::Superscript),
+                    ..run("12", None, None)
+                },
+                FfiRun {
+                    images: vec![replacement("川", 1), replacement("川𠮷", 2)],
+                    ..run("川川𠮷", Some("かわ"), None)
+                },
+                run("。", None, None),
+            ])
+        }),
+    ];
+    let notes = vec![
+        vec![
+            block(FfiParagraph {
+                note_marks: vec![note_mark(3, "2", 1)],
+                ..paragraph(vec![run("𠮷野の星𠮷", None, None)])
+            }),
+            image(3, Some(40.0), Some(20.0)),
+        ],
+        vec![block(paragraph(vec![
+            run("H", None, None),
+            FfiRun {
+                script_position: Some(FfiScriptPosition::Subscript),
+                ..run("2", None, None)
+            },
+            run("O𠮷。", None, None),
+        ]))],
+        Vec::new(),
     ];
     let both = Decoration::new()
         .with_ruby("ひ")
@@ -242,7 +312,12 @@ fn documents() -> (Vec<FfiBlock>, Document) {
         .with_lines_before(1)
         .with_lines_after(2);
     let size = |width, height| Some(Size { width, height });
-    let document = Document::from_iter([
+    let image = |key| Image::new(key, size(30.0, 15.0));
+    let images = Decoration::new()
+        .with_ruby("かわ")
+        .with_image("川", image("1"))
+        .with_image("川𠮷", image("2"));
+    let mut document = Document::from_iter([
         Paragraph::new()
             .text("「𠮷野")
             .ruby("星𠮷", "ほし𠮷")
@@ -270,34 +345,91 @@ fn documents() -> (Vec<FfiBlock>, Document) {
         Paragraph::from("後")
             .with_caption(Caption::OfPrevious)
             .into(),
+        Paragraph::new()
+            .note_mark("", 1)
+            .text("𠮷")
+            .note_mark("1", 0)
+            .note_mark("2", 1)
+            .text("野川山")
+            .note_mark("*", 9)
+            .superscript("12")
+            .decorated("川川𠮷", images)
+            .note_mark("123", 1)
+            .text("。")
+            .into(),
     ]);
-    (blocks, document)
+    let paragraph = Paragraph::from("𠮷野").note_mark("2", 1).text("の星𠮷");
+    document.push_note(Note::from_iter([
+        paragraph.into(),
+        Image::new("3", size(40.0, 20.0)).into(),
+    ]));
+    document.push_note(Paragraph::from("H").subscript("2").text("O𠮷。"));
+    document.push_note(Note::default());
+    (FfiDocument { blocks, notes }, document)
 }
 
-/// Returns the layouts of the document in each frame, with that of `koton`.
+/// Returns the layouts of the document and of its notes in each frame, with those of `koton`.
 fn layouts(data: &[u8]) -> Vec<(Arc<FfiLayout>, Layout)> {
     let (fonts, of_koton) = font_sets(data);
-    let layouts = FRAMES.into_iter().map(|frame| {
-        let (blocks, document) = documents();
-        let expected = Layout::new(
-            &document,
-            &of_koton,
-            &OPTIONS.into(),
-            Frame::from(frame.clone()),
-        );
-        let layout = FfiLayout::new(blocks, Arc::clone(&fonts), OPTIONS, frame);
-        (layout.expect("a layout"), expected.expect("a layout"))
+    let placements = [
+        FfiNotePlacement::End,
+        FfiNotePlacement::AfterParagraph,
+        FfiNotePlacement::Hidden,
+    ];
+    let whole = placements.map(|placement| (FfiPart::Whole, placement));
+    let notes = [0, 1].map(|index| (FfiPart::Note { index }, FfiNotePlacement::End));
+    let parts = whole.into_iter().chain(notes);
+    let layouts = parts.flat_map(|(part, note_placement)| {
+        let options = FfiOptions {
+            note_placement,
+            ..OPTIONS
+        };
+        let (fonts, of_koton) = (&fonts, &of_koton);
+        FRAMES.into_iter().map(move |frame| {
+            let (ffi_document, document) = documents();
+            let options_of_koton = options.clone().into();
+            let frame_of_koton = Frame::from(frame.clone());
+            let expected = match part {
+                FfiPart::Whole => {
+                    Layout::new(&document, of_koton, &options_of_koton, frame_of_koton)
+                }
+                FfiPart::Note { index } => Layout::of_note(
+                    &document,
+                    index as usize,
+                    of_koton,
+                    &options_of_koton,
+                    frame_of_koton,
+                ),
+            };
+            let fonts = Arc::clone(fonts);
+            let layout = FfiLayout::new(ffi_document, part, fonts, options.clone(), frame);
+            (layout.expect("a layout"), expected.expect("a layout"))
+        })
     });
     layouts.collect()
 }
 
+/// Returns the blocks of the body or of a note.
+fn blocks_of(document: &Document, note: Option<usize>) -> &[Block] {
+    match note {
+        Some(note) => document.notes()[note].blocks(),
+        None => document.blocks(),
+    }
+}
+
+/// Returns `None` for the body and the index of each note.
+fn columns(document: &Document) -> impl Iterator<Item = Option<usize>> {
+    std::iter::once(None).chain((0..document.notes().len()).map(Some))
+}
+
 /// Returns `position` in UTF-16 units, counted from the start of the block.
 fn in_utf16(document: &Document, position: TextPosition) -> FfiPosition {
-    let units = match &document.blocks()[position.block] {
+    let units = match &blocks_of(document, position.note)[position.block] {
         Block::Paragraph(paragraph) => paragraph.as_str()[..position.offset].encode_utf16().count(),
         _ => 0,
     };
     FfiPosition {
+        note: position.note.map(|note| note as u32),
         block: position.block as u32,
         offset: units as u32,
     }
@@ -305,15 +437,22 @@ fn in_utf16(document: &Document, position: TextPosition) -> FfiPosition {
 
 /// Returns every position of `document`.
 fn positions(document: &Document) -> Vec<TextPosition> {
-    let blocks = document.blocks().iter().enumerate();
-    let positions = blocks.flat_map(|(block, content)| {
+    let blocks = columns(document).flat_map(|note| {
+        let blocks = blocks_of(document, note).iter().enumerate();
+        blocks.map(move |(block, content)| (note, block, content))
+    });
+    let positions = blocks.flat_map(|(note, block, content)| {
         let text = match content {
             Block::Paragraph(paragraph) => paragraph.as_str(),
             _ => "",
         };
         (0..=text.len())
             .filter(|&offset| text.is_char_boundary(offset))
-            .map(move |offset| TextPosition::new(block, offset))
+            .map(move |offset| TextPosition {
+                note,
+                block,
+                offset,
+            })
     });
     positions.collect()
 }
@@ -358,8 +497,40 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 
 #[test]
 fn a_document_has_the_values_of_the_caller() {
-    let (blocks, expected) = documents();
-    assert_eq!(types::document_of(blocks), expected);
+    let (document, expected) = documents();
+    assert_eq!(Document::from(document), expected);
+}
+
+#[test]
+fn a_mark_is_at_its_offset_or_the_nearest_end_of_a_decorated_run() {
+    let runs = || {
+        vec![
+            run("山𠮷", None, None),
+            run("川𠮷", Some("かわ"), None),
+            run("山", None, None),
+        ]
+    };
+    for (offsets, expected) in [
+        (vec![0, 1, 3], vec![0, 3, 7]),
+        // In a surrogate pair.
+        (vec![2, 2, 3], vec![3, 3, 7]),
+        // In a decorated run.
+        (vec![3, 4, 6], vec![7, 14, 14]),
+        // At the end and after it.
+        (vec![7, 8, u32::MAX], vec![17, 17, 17]),
+        // Before the offset of an earlier one.
+        (vec![3, 1], vec![7, 7]),
+    ] {
+        let marks = offsets.iter().map(|&offset| note_mark(offset, "1", 0));
+        let actual = Paragraph::from(FfiParagraph {
+            note_marks: marks.collect(),
+            ..paragraph(runs())
+        });
+        let marks = actual.note_marks().iter().map(|mark| mark.offset);
+        assert_eq!(marks.collect::<Vec<_>>(), expected, "{offsets:?}");
+        let without_marks = Paragraph::from(paragraph(runs()));
+        assert_eq!(actual.runs(), without_marks.runs());
+    }
 }
 
 #[test]
@@ -382,7 +553,7 @@ fn a_title_ends_at_the_last_run_that_it_has_room_for() {
 
 #[test]
 fn the_lists_have_the_values_of_the_layout() {
-    let mut shapes = 0;
+    let [mut shapes, mut inner_marks] = [0; 2];
     for data in [SERIF, COMPLETE, NO_DASH, NO_MARKS] {
         for (layout, expected) in layouts(data) {
             let document = expected.document();
@@ -445,8 +616,33 @@ fn the_lists_have_the_values_of_the_layout() {
                     (id, position, image.line as u32, image.rect.into())
                 })
                 .collect();
-            assert_eq!(images.len(), 3);
             assert_eq!(images, expected_images);
+
+            let marks = lists.note_marks.iter();
+            let marks: Vec<_> = marks
+                .map(|mark| {
+                    let FfiPosition { note, block, .. } = mark.position;
+                    let blocks = blocks_of(document, note.map(|note| note as usize));
+                    let Block::Paragraph(paragraph) = &blocks[block as usize] else {
+                        panic!("{mark:?} is not in a paragraph");
+                    };
+                    let of_document = &paragraph.note_marks()[mark.index as usize];
+                    (of_document, mark.position, mark.line, mark.rect)
+                })
+                .collect();
+            let expected_marks: Vec<_> = expected
+                .note_marks()
+                .map(|mark| {
+                    let position = in_utf16(document, mark.position);
+                    (mark.mark, position, mark.line as u32, mark.rect.into())
+                })
+                .collect();
+            assert_eq!(marks, expected_marks);
+            inner_marks += lists
+                .note_marks
+                .iter()
+                .filter(|mark| mark.index > 0)
+                .count();
 
             let missing = lists.missing.iter();
             let missing: Vec<_> = missing
@@ -464,6 +660,7 @@ fn the_lists_have_the_values_of_the_layout() {
         }
     }
     assert!(shapes > 0, "no font needs a shape");
+    assert!(inner_marks > 0, "no paragraph has several marks");
 }
 
 #[test]
@@ -540,6 +737,7 @@ fn buffers_of_other_sizes_are_not_written() {
 
 #[test]
 fn places_are_those_of_the_layout() {
+    let mut hits_of_marks = 0;
     for (layout, expected) in layouts(SERIF) {
         let document = expected.document();
         let size = expected.page_size();
@@ -554,7 +752,10 @@ fn places_are_those_of_the_layout() {
                     character_end: in_utf16(document, hit.character.end()),
                     line: hit.line as u32,
                     is_inside: hit.is_inside,
+                    note_of_mark: hit.note_of_mark.map(|note| note as u32),
                 });
+                hits_of_marks +=
+                    usize::from(hit.as_ref().is_some_and(|hit| hit.note_of_mark.is_some()));
                 assert_eq!(layout.hit_test(page as u32, x, y), hit);
             }
         }
@@ -573,15 +774,30 @@ fn places_are_those_of_the_layout() {
             }
         }
     }
+    assert!(hits_of_marks > 0, "no point is on a mark");
 }
 
 #[test]
 fn a_position_outside_the_document_stands_for_the_nearest_one() {
     let (layout, expected) = layouts(SERIF).swap_remove(0);
-    let end = expected.caret(expected.document().end());
-    for (block, offset) in [(10, u32::MAX), (11, 0), (u32::MAX, u32::MAX)] {
-        let caret = layout.caret(FfiPosition { block, offset });
-        assert_eq!(caret, end.map(FfiLineRect::from));
+    let end = expected.document().end();
+    let last = end.block as u32;
+    let end_of_note = TextPosition::in_note(1, 0, usize::MAX);
+    for (note, block, offset, nearest) in [
+        (None, last, u32::MAX, end),
+        (None, last + 1, 0, end),
+        (None, u32::MAX, u32::MAX, end),
+        (Some(3), 0, 0, end),
+        (Some(u32::MAX), 0, 0, end),
+        (Some(1), 0, u32::MAX, end_of_note),
+        (Some(1), 1, 0, end_of_note),
+    ] {
+        let caret = layout.caret(FfiPosition {
+            note,
+            block,
+            offset,
+        });
+        assert_eq!(caret, expected.caret(nearest).map(FfiLineRect::from));
     }
 }
 
@@ -595,9 +811,13 @@ fn a_surrogate_pair_beside_a_decoration_is_one_character() {
             run("山", None, None),
         ];
         let blocks = vec![block(paragraph(runs))];
-        let layout = FfiLayout::new(blocks, Arc::clone(&fonts), OPTIONS, frame);
+        let layout = layout_of(blocks, &fonts, OPTIONS, frame);
         let layout = layout.expect("a layout");
-        let at = |offset| FfiPosition { block: 0, offset };
+        let at = |offset| FfiPosition {
+            note: None,
+            block: 0,
+            offset,
+        };
         for (inside, start) in [(2, 1), (4, 3)] {
             assert_eq!(layout.caret(at(inside)), layout.caret(at(start)));
         }
@@ -614,7 +834,7 @@ fn a_surrogate_pair_beside_a_decoration_is_one_character() {
 #[test]
 fn a_layout_without_characters_is_blank() {
     let fonts = only(SERIF);
-    let layout = |blocks| FfiLayout::new(blocks, Arc::clone(&fonts), OPTIONS, FRAMES[0].clone());
+    let layout = |blocks| layout_of(blocks, &fonts, OPTIONS, FRAMES[0].clone());
     let empty = layout(Vec::new()).expect("a layout").lists();
     assert!(empty.is_blank);
     assert_eq!(empty.page_starts, [0]);
@@ -691,7 +911,7 @@ fn the_errors_of_the_layout_have_their_kinds() {
         };
         let error = fonts.metrics(options()).expect_err("an invalid length");
         assert!(matches!(error, FfiError::InvalidOption { .. }));
-        let error = FfiLayout::new(Vec::new(), Arc::clone(&fonts), options(), FRAMES[0].clone());
+        let error = layout_of(Vec::new(), &fonts, options(), FRAMES[0].clone());
         assert_eq!(
             error.expect_err("an invalid length"),
             fonts.metrics(options()).unwrap_err()
@@ -713,12 +933,12 @@ fn the_errors_of_the_layout_have_their_kinds() {
             line_length: f32::NAN,
         },
     ] {
-        let error = FfiLayout::new(Vec::new(), Arc::clone(&fonts), OPTIONS, frame);
+        let error = layout_of(Vec::new(), &fonts, OPTIONS, frame);
         assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
     }
     for scale in [0.0, f32::MAX] {
         let fonts = FfiFonts::new(font(SERIF), None, Some(scale), Vec::new(), Vec::new());
-        let error = FfiLayout::new(Vec::new(), fonts, OPTIONS, FRAMES[0].clone());
+        let error = layout_of(Vec::new(), &fonts, OPTIONS, FRAMES[0].clone());
         assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
     }
     let error = FfiError::of_layout(koton::LayoutError::TooLarge, &Document::new());
@@ -729,9 +949,15 @@ fn the_errors_of_the_layout_have_their_kinds() {
 #[test]
 fn an_error_of_the_document_has_the_position_of_its_value() {
     let fonts = only(SERIF);
-    let layout = |paragraph| {
-        let blocks = vec![FfiBlock::PageBreak, block(paragraph)];
-        FfiLayout::new(blocks, Arc::clone(&fonts), OPTIONS, FRAMES[0].clone())
+    let layout = |note: Option<u32>, paragraph| {
+        let mut document = FfiDocument::default();
+        let mut blocks = vec![FfiBlock::PageBreak, block(paragraph)];
+        if note.is_some() {
+            document.notes = vec![Vec::new(), std::mem::take(&mut blocks)];
+        }
+        document.blocks = blocks;
+        let frame = FRAMES[0].clone();
+        FfiLayout::new(document, FfiPart::Whole, Arc::clone(&fonts), OPTIONS, frame)
     };
     let zero = FfiRun {
         scale: 0.0,
@@ -756,11 +982,18 @@ fn an_error_of_the_document_has_the_position_of_its_value() {
             "`first_indent` cannot be -1",
         ),
     ] {
-        let error = FfiError::InvalidDocument {
-            detail: detail.to_owned(),
-            position: FfiPosition { block: 1, offset },
-        };
-        assert_eq!(layout(paragraph).expect_err("an invalid value"), error);
+        for note in [None, Some(1)] {
+            let error = FfiError::InvalidDocument {
+                detail: detail.to_owned(),
+                position: FfiPosition {
+                    note,
+                    block: 1,
+                    offset,
+                },
+            };
+            let result = layout(note, paragraph.clone());
+            assert_eq!(result.expect_err("an invalid value"), error);
+        }
     }
 
     let unknown = FfiRun {
@@ -770,12 +1003,14 @@ fn an_error_of_the_document_has_the_position_of_its_value() {
     let error = FfiError::UnknownFontName {
         detail: "the fonts have no `gothic`".to_owned(),
         position: FfiPosition {
+            note: None,
             block: 1,
             offset: 3,
         },
     };
     let paragraph = paragraph(vec![run("𠮷野", None, None), unknown]);
-    assert_eq!(layout(paragraph).expect_err("an unknown name"), error);
+    let result = layout(None, paragraph);
+    assert_eq!(result.expect_err("an unknown name"), error);
 }
 
 #[test]
@@ -835,6 +1070,16 @@ fn the_values_have_the_names_of_those_of_koton() {
     ] {
         assert_same_name(LineAdjustment::from(adjustment), adjustment);
     }
+    for placement in [
+        FfiNotePlacement::End,
+        FfiNotePlacement::AfterParagraph,
+        FfiNotePlacement::Hidden,
+    ] {
+        assert_same_name(NotePlacement::from(placement), placement);
+    }
+    for position in [FfiScriptPosition::Superscript, FfiScriptPosition::Subscript] {
+        assert_same_name(ScriptPosition::from(position), position);
+    }
     for orientation in [FfiTextOrientation::Upright, FfiTextOrientation::Sideways] {
         assert_same_name(TextOrientation::from(orientation), orientation);
     }
@@ -857,7 +1102,13 @@ fn the_values_have_the_names_of_those_of_koton() {
     for caption in [FfiCaption::OfPrevious, FfiCaption::OfNext] {
         assert_same_name(Caption::from(caption), caption);
     }
-    for role in [Role::Body, Role::Ruby, Role::Emphasis, Role::Underline] {
+    for role in [
+        Role::Body,
+        Role::Ruby,
+        Role::Emphasis,
+        Role::Underline,
+        Role::NoteMark,
+    ] {
         assert_same_name(role, FfiRole::from(role));
     }
     for orientation in [GlyphOrientation::Upright, GlyphOrientation::Sideways] {

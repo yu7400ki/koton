@@ -1,12 +1,16 @@
 //! The conversion between positions in UTF-8 bytes and in UTF-16 units.
 
-use koton::{Block, Document, TextPosition};
+use koton::{Block, Document, Note, TextPosition};
 
 use crate::types::FfiPosition;
 
-/// Returns the text of the block at `index`, or an empty one when it has none.
-fn text_of(document: &Document, index: usize) -> &str {
-    match document.blocks().get(index) {
+/// Returns the text of the block of `position`, or an empty one when it has none.
+fn text_of(document: &Document, position: TextPosition) -> &str {
+    let blocks = match position.note {
+        Some(note) => document.notes().get(note).map_or(&[][..], Note::blocks),
+        None => document.blocks(),
+    };
+    match blocks.get(position.block) {
         Some(Block::Paragraph(paragraph)) => paragraph.as_str(),
         _ => "",
     }
@@ -17,19 +21,29 @@ pub(crate) fn to_u32(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
-/// Returns `position` in bytes. An offset in a surrogate pair becomes the start of its character,
-/// and one after the end of the block becomes the end.
-pub(crate) fn from_utf16(document: &Document, position: FfiPosition) -> TextPosition {
-    let block = position.block as usize;
-    let text = text_of(document, block);
-    let mut units = position.offset as usize;
+/// Returns the number of bytes in the first `units` UTF-16 units of `text`. A place in a surrogate
+/// pair becomes the start of its character, and one after the end becomes the end.
+pub(crate) fn to_byte(text: &str, mut units: usize) -> usize {
     for (offset, character) in text.char_indices() {
         let Some(rest) = units.checked_sub(character.len_utf16()) else {
-            return TextPosition::new(block, offset);
+            return offset;
         };
         units = rest;
     }
-    TextPosition::new(block, text.len())
+    text.len()
+}
+
+/// Returns `position` in bytes. The offset becomes the one that [`to_byte`] returns.
+pub(crate) fn from_utf16(document: &Document, position: FfiPosition) -> TextPosition {
+    let start = TextPosition {
+        note: position.note.map(|note| note as usize),
+        block: position.block as usize,
+        offset: 0,
+    };
+    TextPosition {
+        offset: to_byte(text_of(document, start), position.offset as usize),
+        ..start
+    }
 }
 
 /// Converts positions to UTF-16 units. A conversion takes time for the text between the position and
@@ -51,11 +65,14 @@ impl<'a> Utf16Cursor<'a> {
 
     /// Returns the UTF-16 units before the character boundary `position` in its block.
     fn offset(&mut self, position: TextPosition) -> u32 {
-        if position.block != self.position.block {
-            self.position = TextPosition::new(position.block, 0);
+        if (position.note, position.block) != (self.position.note, self.position.block) {
+            self.position = TextPosition {
+                offset: 0,
+                ..position
+            };
             self.units = 0;
         }
-        let text = text_of(self.document, position.block);
+        let text = text_of(self.document, position);
         let units = |from: usize, to: usize| text[from..to].encode_utf16().count();
         if position.offset >= self.position.offset {
             self.units += units(self.position.offset, position.offset);
@@ -68,6 +85,7 @@ impl<'a> Utf16Cursor<'a> {
 
     pub(crate) fn position(&mut self, position: TextPosition) -> FfiPosition {
         FfiPosition {
+            note: position.note.map(to_u32),
             block: to_u32(position.block),
             offset: self.offset(position),
         }
@@ -85,7 +103,12 @@ mod tests {
     }
 
     fn units(block: u32, offset: u32) -> FfiPosition {
-        FfiPosition { block, offset }
+        let note = None;
+        FfiPosition {
+            note,
+            block,
+            offset,
+        }
     }
 
     fn document() -> Document {
@@ -108,7 +131,7 @@ mod tests {
         let document = document();
         let mut cursor = Utf16Cursor::new(&document);
         for block in 0..document.blocks().len() {
-            let text = text_of(&document, block);
+            let text = text_of(&document, at(block, 0));
             let boundaries = (0..=text.len()).filter(|&offset| text.is_char_boundary(offset));
             for offset in boundaries {
                 let converted = cursor.position(at(block, offset));
@@ -131,6 +154,26 @@ mod tests {
             (at(0, 1), units(0, 1)),
         ] {
             assert_eq!(cursor.position(position), expected);
+        }
+    }
+
+    #[test]
+    fn a_cursor_tells_the_blocks_of_the_body_and_of_the_notes_apart() {
+        let mut document = document();
+        document.push_note("山𠮷川");
+        document.push_note("𠮷𠮷");
+        let mut cursor = Utf16Cursor::new(&document);
+        for (position, expected) in [
+            (at(0, 5), units(0, 3)),
+            (TextPosition::in_note(0, 0, 7), units(0, 3)),
+            (TextPosition::in_note(1, 0, 8), units(0, 4)),
+            (TextPosition::in_note(0, 0, 10), units(0, 4)),
+            (at(0, 5), units(0, 3)),
+        ] {
+            let note = position.note.map(|note| note as u32);
+            let expected = FfiPosition { note, ..expected };
+            assert_eq!(cursor.position(position), expected);
+            assert_eq!(from_utf16(&document, expected), position);
         }
     }
 

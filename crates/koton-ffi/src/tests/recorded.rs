@@ -27,18 +27,61 @@ fn document() -> Document {
             .emphasis("葛\u{e0100}城")
             .text("\r\n👨\u{200d}👩\u{200d}👧山\n\n山")
             .into(),
-        Image::new(
-            "",
-            Some(Size {
-                width: 30.0,
-                height: 50.0,
-            }),
-        )
-        .into(),
+        image(0, 30.0, 50.0).into(),
         Paragraph::new().into(),
         Block::PageBreak,
         Paragraph::from("𠮷𠮷か\u{3099}𠮷山川山").into(),
     ])
+}
+
+/// Returns the image with the key `index`.
+fn image(index: usize, width: f32, height: f32) -> Image {
+    Image::new(&index.to_string(), Some(Size { width, height }))
+}
+
+/// Returns a document with notes, their marks, images in text, and superscripts.
+fn document_with_notes() -> Document {
+    let in_text = |index| image(index, 30.0, 20.0);
+    let images = Decoration::new()
+        .with_ruby("かわ")
+        .with_image("川", in_text(0))
+        .with_image("川𠮷", in_text(1))
+        .with_image("\r", in_text(2))
+        .with_image("", in_text(3));
+    let mut document = Document::from_iter([
+        Paragraph::from("山")
+            .note_mark("1", 1)
+            .with_run_in_heading(2)
+            .text("川")
+            .note_mark("", 0)
+            .note_mark("12", 0)
+            .superscript("か")
+            .text("山か")
+            .note_mark("海", 9)
+            .into(),
+        Paragraph::new()
+            .note_mark("3", 3)
+            .decorated("山川川𠮷\r\n川", images.clone())
+            .text("\n")
+            .subscript("2")
+            .into(),
+        image(4, 30.0, 50.0).into(),
+        Paragraph::from("山𠮷").image("川山", in_text(5)).into(),
+    ]);
+    let first = Paragraph::from("か𠮷")
+        .note_mark("4", 3)
+        .decorated("川𠮷山", images)
+        .text("山川山");
+    document.push_note(Note::from_iter([first.into(), image(6, 60.0, 30.0).into()]));
+    document.push_note("川\r\n山");
+    document.push_note(Note::default());
+    document.push_note(Note::from_iter([
+        Block::PageBreak,
+        Paragraph::new().into(),
+        Paragraph::from("𠮷").note_mark("5", 0).into(),
+    ]));
+    document.push_note("か");
+    document
 }
 
 fn frame((kind, characters, lines): (&str, u32, u32)) -> Frame {
@@ -49,35 +92,60 @@ fn frame((kind, characters, lines): (&str, u32, u32)) -> Frame {
     }
 }
 
-/// Returns each position in UTF-16 units that a caller can ask for, with the one that it stands for.
-/// The last one of each block is beyond its end, and the last one of all is beyond the last block.
+/// Returns each position in UTF-16 units that a caller can ask for, with that of its character. The last
+/// one of each block is beyond its end, the last one of the body and of each note is beyond its last
+/// block, and the last one of all is beyond the last note.
 fn asked_positions(document: &Document) -> Vec<(FfiPosition, TextPosition)> {
     let mut positions = Vec::new();
-    for (block, content) in document.blocks().iter().enumerate() {
-        let text = match content {
-            Block::Paragraph(paragraph) => paragraph.as_str(),
-            _ => "",
+    let mut push = |note: Option<usize>, block: usize, units: usize, offset: usize| {
+        let asked = FfiPosition {
+            note: note.map(|note| note as u32),
+            block: block as u32,
+            offset: units as u32,
         };
-        let mut offsets = Vec::new();
-        for (offset, character) in text.char_indices() {
-            offsets.extend(std::iter::repeat_n(offset, character.len_utf16()));
-        }
-        offsets.extend([text.len(); 2]);
-        for (units, offset) in offsets.into_iter().enumerate() {
-            let asked = FfiPosition {
-                block: block as u32,
-                offset: units as u32,
-            };
-            positions.push((asked, TextPosition::new(block, offset)));
-        }
-    }
-    let block = document.blocks().len();
-    let asked = FfiPosition {
-        block: block as u32,
-        offset: 1,
+        let position = TextPosition {
+            note,
+            block,
+            offset,
+        };
+        positions.push((asked, position));
     };
-    positions.push((asked, TextPosition::new(block, 1)));
+    for note in columns(document) {
+        let blocks = blocks_of(document, note);
+        for (block, content) in blocks.iter().enumerate() {
+            let text = match content {
+                Block::Paragraph(paragraph) => paragraph.as_str(),
+                _ => "",
+            };
+            let mut offsets = Vec::new();
+            for (offset, character) in text.char_indices() {
+                offsets.extend(std::iter::repeat_n(offset, character.len_utf16()));
+            }
+            offsets.extend([text.len(); 2]);
+            for (units, offset) in offsets.into_iter().enumerate() {
+                push(note, block, units, offset);
+            }
+        }
+        push(note, blocks.len(), 1, 1);
+    }
+    if !document.notes().is_empty() {
+        push(Some(document.notes().len()), 0, 1, 1);
+    }
     positions
+}
+
+/// Returns `index` as JSON, or -1 for `None`.
+fn index_text(index: Option<impl Into<i64>>) -> String {
+    index.map_or(-1, Into::into).to_string()
+}
+
+fn text_of_position(position: FfiPosition) -> String {
+    let FfiPosition {
+        note,
+        block,
+        offset,
+    } = position;
+    format!("{}, {block}, {offset}", index_text(note))
 }
 
 fn rect_text(rect: koton::Rect) -> String {
@@ -93,10 +161,7 @@ fn rect_text(rect: koton::Rect) -> String {
 /// Returns the values of `layout` as JSON, with one array of numbers for each question.
 fn layout_text(layout: &Layout) -> String {
     let document = layout.document();
-    let position_text = |position| {
-        let FfiPosition { block, offset } = in_utf16(document, position);
-        format!("{block}, {offset}")
-    };
+    let position_text = |position| text_of_position(in_utf16(document, position));
     let range_text = |range: PositionRange| {
         let (start, end) = (position_text(range.start()), position_text(range.end()));
         format!("{start}, {end}")
@@ -109,14 +174,27 @@ fn layout_text(layout: &Layout) -> String {
 
     let lines = layout.lines().map(|line| {
         let (range, rect) = (range_text(line.range()), rect_text(line.rect()));
-        format!("[{}, {}, {range}, {rect}]", line.page(), line.block())
+        format!("[{}, {range}, {rect}]", line.page())
+    });
+    let pages = layout.pages().map(|page| {
+        let start = position_text(page.start());
+        format!("[{start}, {}]", range_text(page.range()))
+    });
+    let images = layout.images().map(|image| {
+        let (position, rect) = (position_text(image.position), rect_text(image.rect));
+        format!("[{}, {position}, {}, {rect}]", image.image.key, image.line)
+    });
+    let note_marks = layout.note_marks().map(|mark| {
+        let (position, rect) = (position_text(mark.position), rect_text(mark.rect));
+        let index = index_of(mark, document);
+        format!("[{index}, {position}, {}, {rect}]", mark.line)
     });
     let carets = positions.iter().map(|&(asked, position)| {
         let page = layout.page_of(position).expect("a page");
         let line = layout.line_of(position).expect("a line");
         let caret = line_rect_text(layout.caret(position).expect("a caret"));
-        let FfiPosition { block, offset } = asked;
-        format!("[{block}, {offset}, {page}, {line}, {caret}]")
+        let asked = text_of_position(asked);
+        format!("[{asked}, {page}, {line}, {caret}]")
     });
     let size = layout.page_size();
     let points = (0..layout.page_count()).flat_map(|page| {
@@ -131,13 +209,14 @@ fn layout_text(layout: &Layout) -> String {
     let hits = points.map(|(page, point)| {
         let hit = layout.hit_test(page, point).expect("a hit");
         format!(
-            "[{page}, {:?}, {:?}, {}, {}, {}, {}]",
+            "[{page}, {:?}, {:?}, {}, {}, {}, {}, {}]",
             point.x,
             point.y,
             position_text(hit.position),
             range_text(hit.character),
             hit.line,
             u8::from(hit.is_inside),
+            index_text(hit.note_of_mark.map(|note| note as u32)),
         )
     });
     let pairs = positions.iter().enumerate().flat_map(|(index, start)| {
@@ -150,15 +229,16 @@ fn layout_text(layout: &Layout) -> String {
             .into_iter()
             .map(|rect| format!(", {}", line_rect_text(rect)))
             .collect();
-        format!(
-            "[{}, {}, {}, {}{rects}]",
-            start.block, start.offset, end.block, end.offset
-        )
+        let [start, end] = [start, end].map(|asked| text_of_position(*asked));
+        format!("[{start}, {end}{rects}]")
     });
 
     let mut text = String::new();
     for (index, (name, values)) in [
         ("lines", lines.collect::<Vec<_>>()),
+        ("pages", pages.collect()),
+        ("images", images.collect()),
+        ("noteMarks", note_marks.collect()),
         ("carets", carets.collect()),
         ("hits", hits.collect()),
         ("rects", rects.collect()),
@@ -189,6 +269,11 @@ fn ruby_text(ruby: &koton::Ruby) -> serde_json::Value {
         .collect()
 }
 
+fn image_text(image: &Image) -> serde_json::Value {
+    let size = image.size.expect("the image has a size");
+    serde_json::json!([&*image.key, size.width, size.height])
+}
+
 fn block_text(block: &Block) -> String {
     match block {
         Block::Paragraph(paragraph) => {
@@ -203,6 +288,8 @@ fn block_text(block: &Block) -> String {
                         emphasis,
                         underline,
                         orientation,
+                        script_position,
+                        ref images,
                         ..
                     } = run.decoration;
                     let ruby = ruby.as_ref().map(ruby_text);
@@ -215,11 +302,22 @@ fn block_text(block: &Block) -> String {
                         name_text(underline),
                         name_text(orientation),
                         font.as_deref(),
+                        name_text(script_position),
+                        images
+                            .iter()
+                            .map(|(text, image)| serde_json::json!([&**text, image_text(image)]))
+                            .collect::<serde_json::Value>(),
                     ]);
                     values.to_string()
                 })
                 .collect();
             let runs = runs.join(", ");
+            let note_marks = paragraph.note_marks().iter().map(|mark| {
+                let before = &paragraph.as_str()[..mark.offset];
+                let offset = before.encode_utf16().count();
+                serde_json::json!([offset, &*mark.text, mark.note])
+            });
+            let note_marks: serde_json::Value = note_marks.collect();
             let ParagraphFormat {
                 ref font,
                 scale,
@@ -254,13 +352,10 @@ fn block_text(block: &Block) -> String {
             });
             let heading = serde_json::json!(heading);
             format!(
-                "{{ \"runs\": [{runs}], \"heading\": {heading}, \"caption\": {caption}, \"format\": {format} }}"
+                "{{ \"runs\": [{runs}], \"noteMarks\": {note_marks}, \"heading\": {heading}, \"caption\": {caption}, \"format\": {format} }}"
             )
         }
-        Block::Image(image) => {
-            let size = image.size.expect("the image has a size");
-            format!("{{ \"image\": [{:?}, {:?}] }}", size.width, size.height)
-        }
+        Block::Image(image) => format!("{{ \"image\": {} }}", image_text(image)),
         _ => "{ \"pageBreak\": true }".to_owned(),
     }
 }
@@ -306,10 +401,6 @@ fn formatted_document() -> Document {
     let upright = Decoration::new()
         .with_underline(Underline::Solid)
         .with_orientation(TextOrientation::Upright);
-    let size = Size {
-        width: 30.0,
-        height: 20.0,
-    };
     Document::from_iter([
         Paragraph::from("山𠮷山")
             .with_heading(1)
@@ -336,7 +427,7 @@ fn formatted_document() -> Document {
             .with_caption(Caption::OfNext)
             .with_format(caption.clone())
             .into(),
-        Image::new("", Some(size)).into(),
+        image(0, 30.0, 20.0).into(),
         Paragraph::from("川")
             .with_caption(Caption::OfPrevious)
             .with_format(caption)
@@ -426,7 +517,7 @@ fn laid_out_text(document: &Document, fonts: &FontSet) -> String {
             .map(|line| {
                 let start = in_utf16(document, line.range().start());
                 let rect = rect_text(line.rect());
-                format!("[{}, {}, {}, {rect}]", line.page(), start.block, start.offset)
+                format!("[{}, {}, {rect}]", line.page(), text_of_position(start))
             })
             .collect();
         let shapes: Vec<String> = layout
@@ -441,10 +532,73 @@ fn laid_out_text(document: &Document, fonts: &FontSet) -> String {
             glyphs_text(&layout)
         )
     });
-    let blocks: Vec<String> = document.blocks().iter().map(block_text).collect();
     format!(
-        "{{\n\"blocks\": [\n{}\n],\n\"layouts\": [\n{}\n]\n}}",
-        blocks.join(",\n"),
+        "{{\n{},\n\"layouts\": [\n{}\n]\n}}",
+        document_text(document),
+        layouts.join(",\n")
+    )
+}
+
+fn blocks_text(blocks: &[Block]) -> String {
+    let blocks: Vec<String> = blocks.iter().map(block_text).collect();
+    format!("[\n{}\n]", blocks.join(",\n"))
+}
+
+/// Returns the blocks and the notes of `document`, and the text from each position to the end of the
+/// body or of its note, as JSON.
+fn document_text(document: &Document) -> String {
+    let notes = document.notes().iter();
+    let notes: Vec<String> = notes.map(|note| blocks_text(note.blocks())).collect();
+    let texts = asked_positions(document)
+        .into_iter()
+        .map(|(asked, position)| {
+            let end = TextPosition {
+                block: usize::MAX,
+                ..position
+            };
+            let text = document.text(PositionRange::new(position, end));
+            let text = serde_json::json!(text);
+            format!("[{}, {text}]", text_of_position(asked))
+        });
+    let texts: Vec<String> = texts.collect();
+    format!(
+        "\"blocks\": {},\n\"notes\": [\n{}\n],\n\"texts\": [\n{}\n]",
+        blocks_text(document.blocks()),
+        notes.join(",\n"),
+        texts.join(",\n")
+    )
+}
+
+/// Returns the document with notes, and its layouts with the notes in each place, as JSON.
+fn notes_text(font: &Font) -> String {
+    let document = document_with_notes();
+    let options = |placement| LayoutOptions::from(OPTIONS).with_note_placement(placement);
+    let mut layouts = Vec::new();
+    let mut push = |layout: Layout, kind, characters, lines, note: Option<u32>| {
+        layouts.push(format!(
+            "{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n\"placement\": \"{:?}\",\n\"note\": {},\n{},\n{}\n}}",
+            layout.options().note_placement(),
+            index_text(note),
+            layout_text(&layout),
+            glyphs_text(&layout)
+        ));
+    };
+    for (kind, characters, lines) in FRAMES {
+        let frame = frame((kind, characters, lines));
+        for placement in [
+            NotePlacement::End,
+            NotePlacement::AfterParagraph,
+            NotePlacement::Hidden,
+        ] {
+            let layout = Layout::new(&document, font, &options(placement), frame);
+            push(layout.expect("a layout"), kind, characters, lines, None);
+        }
+        let layout = Layout::of_note(&document, 0, font, &options(NotePlacement::End), frame);
+        push(layout.expect("a layout"), kind, characters, lines, Some(0));
+    }
+    format!(
+        "{{\n{},\n\"layouts\": [\n{}\n]\n}}",
+        document_text(&document),
         layouts.join(",\n")
     )
 }
@@ -520,7 +674,6 @@ fn settings_text(font: &Font) -> String {
 fn the_places_are_the_recorded_ones() {
     let font = Font::from_data(COMPLETE, 0).expect("the font loads");
     let document = document();
-    let blocks: Vec<String> = document.blocks().iter().map(block_text).collect();
     let layouts = FRAMES.map(|(kind, characters, lines)| {
         let frame = frame((kind, characters, lines));
         let layout = Layout::new(&document, &font, &OPTIONS.into(), frame).expect("a layout");
@@ -528,12 +681,13 @@ fn the_places_are_the_recorded_ones() {
         format!("{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n{layout}\n}}")
     });
     let text = format!(
-        "{{\n\"blocks\": [\n{}\n],\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {}\n}}\n",
-        blocks.join(",\n"),
+        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {}\n}}\n",
+        document_text(&document),
         layouts.join(",\n"),
         settings_text(&font),
         laid_out_text(&formatted_document(), &FontSet::from(&font)),
-        fonts_text()
+        fonts_text(),
+        notes_text(&font)
     );
     if std::env::var_os("KOTON_RECORD").is_some() {
         std::fs::write(PATH, text).expect("the file is writable");

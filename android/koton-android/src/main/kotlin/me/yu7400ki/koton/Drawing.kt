@@ -21,6 +21,7 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
                             face = faces[run.fontIndex.toInt()],
                             size = run.size,
                             isAnnotation = run.role.isAnnotation,
+                            isNoteMark = run.role == FfiRole.NOTE_MARK,
                             isSideways = run.orientation == FfiGlyphOrientation.SIDEWAYS,
                             glyphs =
                                 layout.copyGlyphs(it, run.glyphCount.toInt(), lineCount).withoutThoseBeyondCanvas()
@@ -44,7 +45,7 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
             get() =
                 when (this) {
                     FfiRole.RUBY, FfiRole.EMPHASIS -> true
-                    FfiRole.BODY, FfiRole.UNDERLINE -> false
+                    FfiRole.BODY, FfiRole.UNDERLINE, FfiRole.NOTE_MARK -> false
                 }
 
         private fun FfiLayout.copyGlyphs(run: Int, count: Int, lineCount: Int): Glyphs {
@@ -68,6 +69,7 @@ internal class GlyphRun(
     val face: FontFace,
     val size: Float,
     val isAnnotation: Boolean,
+    val isNoteMark: Boolean,
     val isSideways: Boolean,
     val glyphs: Glyphs
 )

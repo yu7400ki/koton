@@ -165,6 +165,9 @@ class LoadedFontTest {
         assertFails(Reason.InvalidOption) { loadTestFont("variable.ttf", variations = axes(Float.NaN)) }
         assertFails(Reason.InvalidOption) { font.metrics(LayoutOptions(fontSize = 0f)) }
         assertFails(Reason.InvalidOption) { font.layOut(document, LayoutOptions(20f, Float.NaN), frame) }
+        for (invalid in listOf(LayoutOptions(20f, noteScale = 0f), LayoutOptions(20f, noteIndent = -1f))) {
+            assertFails(Reason.InvalidOption) { font.layOut(document, invalid, frame) }
+        }
         for (count in listOf(0, -1)) {
             val invalid = LayoutFrame.grid(WritingMode.VerticalRl, characters = count, lines = 1)
             assertFails(Reason.InvalidOption) { font.layOut(document, options, invalid) }
@@ -211,8 +214,77 @@ class LoadedFontTest {
             position(1, 0) { heading(level, "山") }
             position(1, 0) { heading(level, "") }
         }
+        position(1, 2) {
+            paragraph {
+                text("𠮷")
+                noteMark("1", 0)
+                noteMark("2", -1)
+            }
+        }
         loadTestFont().layOut(buildDocument { heading(255, "山") }, options, frame)
         assertNull(assertFails(Reason.InvalidOption) { loadTestFont().metrics(LayoutOptions(0f)) }.position)
+    }
+
+    @Test
+    fun aValueOfANoteThatIsNotValidHasItsPosition() {
+        for (append in listOf<ParagraphBuilder.() -> Unit>(
+            { decorated(scale = 0f) { text("山") } },
+            { noteMark("1", Int.MIN_VALUE) },
+        )) {
+            val document =
+                buildDocument {
+                    note("山")
+                    note {
+                        pageBreak()
+                        paragraph {
+                            text("𠮷")
+                            append()
+                        }
+                    }
+                }
+            for (note in listOf(null, 0, 1, 2)) {
+                val exception =
+                    assertFails(Reason.InvalidDocument) {
+                        val font = loadTestFont()
+                        if (note == null) {
+                            font.layOut(document, options, frame)
+                        } else {
+                            font.layOutNote(document, note, options, frame)
+                        }
+                    }
+                assertEquals(TextPosition(1, 2, note = 1), exception.position)
+            }
+        }
+    }
+
+    @Test
+    fun aNoteThatTheDocumentLacksHasNoLines() {
+        val document =
+            buildDocument {
+                note("山")
+                paragraph { noteMark("1", 0) }
+            }
+
+        for (note in listOf(-1, Int.MIN_VALUE, 1, Int.MAX_VALUE)) {
+            val layout = loadTestFont().layOutNote(document, note, options, frame)
+            assertTrue(layout.isBlank)
+            assertEquals(0, layout.pageCount)
+            assertNull(layout.lineOf(TextPosition(0, 0, 0)))
+        }
+        assertEquals(1, loadTestFont().layOutNote(document, 0, options, frame).lines.size)
+    }
+
+    @Test
+    fun theOptionsSetTheSizeAndTheIndentOfTheNotes() {
+        val document = buildDocument { note("山") }
+        val frame = LayoutFrame.continuous(200f)
+        val options = LayoutOptions(20f, noteScale = 0.5f, noteIndent = 3f)
+
+        val amongTheBody = loadTestFont().layOut(document, options, frame)
+        val alone = loadTestFont().layOutNote(document, 0, options, frame)
+
+        assertEquals(listOf(10f, 20f), listOf(amongTheBody, alone).map { it.drawing.runs.single().size })
+        assertEquals(listOf(60f, 0f), listOf(amongTheBody, alone).map { it.lines.single().rect.left })
     }
 
     @Test
@@ -493,7 +565,7 @@ class LoadedFontTest {
                     end: FfiPosition,
                 ) = throw InternalException("")
             }
-        val panicking = DocumentLayout(document, layout.font, options, frame, native)
+        val panicking = DocumentLayout(document, layout.font, options, frame, native, emptyList())
 
         assertFails(Reason.Internal) { panicking.hitTest(0, 0f, 0f) }
         assertFails(Reason.Internal) { panicking.caret(TextPosition.Start) }

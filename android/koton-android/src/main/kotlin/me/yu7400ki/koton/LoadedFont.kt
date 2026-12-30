@@ -10,6 +10,7 @@ import me.yu7400ki.koton.ffi.FfiFont
 import me.yu7400ki.koton.ffi.FfiFonts
 import me.yu7400ki.koton.ffi.FfiLayout
 import me.yu7400ki.koton.ffi.FfiNamedFonts
+import me.yu7400ki.koton.ffi.FfiPart
 import me.yu7400ki.koton.ffi.FfiSubstitution
 import me.yu7400ki.koton.ffi.FfiVariation
 
@@ -27,10 +28,25 @@ class LoadedFont private constructor(
 
     @WorkerThread
     @Throws(KotonException::class)
-    fun layOut(document: Document, options: LayoutOptions, frame: LayoutFrame): DocumentLayout = callNative(this) {
-        val layout = FfiLayout(document.toFfi(), native, options.toFfi(), frame.toFfi())
-        DocumentLayout(document, this, options, frame, layout)
-    }
+    fun layOut(document: Document, options: LayoutOptions, frame: LayoutFrame): DocumentLayout =
+        layOut(document, FfiPart.Whole, options, frame)
+
+    /**
+     * Lays the note at [note] out alone in [frame], with the font size of [options] as the size of its text. A document
+     * without the note gives a layout without lines.
+     */
+    @WorkerThread
+    @Throws(KotonException::class)
+    fun layOutNote(document: Document, note: Int, options: LayoutOptions, frame: LayoutFrame): DocumentLayout =
+        // A negative index becomes one beyond all notes.
+        layOut(document, FfiPart.Note(note.toUInt()), options, frame)
+
+    private fun layOut(document: Document, part: FfiPart, options: LayoutOptions, frame: LayoutFrame) =
+        callNative(this) {
+            val converted = ConvertedDocument(document)
+            val layout = FfiLayout(converted.native, part, native, options.toFfi(), frame.toFfi())
+            DocumentLayout(document, this, options, frame, layout, converted.images)
+        }
 
     companion object {
         @WorkerThread

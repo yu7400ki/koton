@@ -29,8 +29,8 @@ class KotonException(
         InvalidOption,
 
         /**
-         * A length or a scale in the document is not finite, is negative, or is 0 where it has to be positive, or a count
-         * or a level is not in its range.
+         * A length or a scale in the document is not finite, is negative, or is 0 where it has to be positive, or a count,
+         * a level, or the index of a note is not in its range.
          */
         InvalidDocument,
 

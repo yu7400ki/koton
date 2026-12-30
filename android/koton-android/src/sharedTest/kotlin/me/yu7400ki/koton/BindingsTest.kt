@@ -7,15 +7,18 @@ import me.yu7400ki.koton.ffi.FfiLineAdjustment
 import me.yu7400ki.koton.ffi.FfiAlignment
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiCaption
+import me.yu7400ki.koton.ffi.FfiDocument
 import me.yu7400ki.koton.ffi.FfiEmphasis
 import me.yu7400ki.koton.ffi.FfiFont
 import me.yu7400ki.koton.ffi.FfiFonts
 import me.yu7400ki.koton.ffi.FfiFrame
 import me.yu7400ki.koton.ffi.FfiLayout
-import me.yu7400ki.koton.ffi.FfiOptions
+import me.yu7400ki.koton.ffi.FfiNotePlacement
 import me.yu7400ki.koton.ffi.FfiParagraph
 import me.yu7400ki.koton.ffi.FfiParagraphFormat
+import me.yu7400ki.koton.ffi.FfiPart
 import me.yu7400ki.koton.ffi.FfiRun
+import me.yu7400ki.koton.ffi.FfiScriptPosition
 import me.yu7400ki.koton.ffi.FfiSubstitution
 import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiUnderline
@@ -30,13 +33,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BindingsTest {
     private val layout by lazy {
-        val run = FfiRun("一一一", null, 1f, emptyList(), null, null, null)
+        val run = FfiRun("一一一", null, 1f, null, emptyList(), null, null, null, emptyList())
         val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, 0u, 0u)
-        val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), null, null, format))
+        val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), emptyList(), null, null, format))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
-        val options = FfiOptions(20f, 34f, FfiAlignment.JUSTIFY, FfiLineAdjustment.LEAST_CHANGE, true)
+        val options = LayoutOptions(20f).toFfi()
         val font = FfiFont(data, 0u, emptyList())
-        FfiLayout(listOf(block), FfiFonts(font, null, null, emptyList(), emptyList()), options, frame)
+        val fonts = FfiFonts(font, null, null, emptyList(), emptyList())
+        FfiLayout(FfiDocument(listOf(block), emptyList()), FfiPart.Whole, fonts, options, frame)
     }
 
     @Test
@@ -69,6 +73,8 @@ class BindingsTest {
         assertSameNames(FfiWritingMode.entries, WritingMode.entries, WritingMode::toFfi)
         assertSameNames(FfiAlignment.entries, TextAlignment.entries, TextAlignment::toFfi)
         assertSameNames(FfiLineAdjustment.entries, LineAdjustment.entries, LineAdjustment::toFfi)
+        assertSameNames(FfiNotePlacement.entries, NotePlacement.entries, NotePlacement::toFfi)
+        assertSameNames(FfiScriptPosition.entries, ScriptPosition.entries, ScriptPosition::toFfi)
         assertSameNames(FfiTextOrientation.entries, TextOrientation.entries, TextOrientation::toFfi)
         assertSameNames(FfiEmphasis.entries, Emphasis.entries, Emphasis::toFfi)
         assertSameNames(FfiUnderline.entries, Underline.entries, Underline::toFfi)

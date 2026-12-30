@@ -4,44 +4,78 @@ import android.graphics.RectF
 import me.yu7400ki.koton.ffi.FfiAlignment
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiCaption
+import me.yu7400ki.koton.ffi.FfiDocument
 import me.yu7400ki.koton.ffi.FfiEmphasis
 import me.yu7400ki.koton.ffi.FfiHeading
 import me.yu7400ki.koton.ffi.FfiImage
 import me.yu7400ki.koton.ffi.FfiLineAdjustment
 import me.yu7400ki.koton.ffi.FfiLineRect
 import me.yu7400ki.koton.ffi.FfiMetrics
+import me.yu7400ki.koton.ffi.FfiNoteMark
+import me.yu7400ki.koton.ffi.FfiNotePlacement
 import me.yu7400ki.koton.ffi.FfiOptions
 import me.yu7400ki.koton.ffi.FfiParagraph
 import me.yu7400ki.koton.ffi.FfiParagraphFormat
 import me.yu7400ki.koton.ffi.FfiPosition
 import me.yu7400ki.koton.ffi.FfiRect
+import me.yu7400ki.koton.ffi.FfiReplacement
 import me.yu7400ki.koton.ffi.FfiRubyPart
 import me.yu7400ki.koton.ffi.FfiRun
+import me.yu7400ki.koton.ffi.FfiScriptPosition
 import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiUnderline
 import me.yu7400ki.koton.ffi.FfiWritingMode
 
 /**
- * Returns the blocks. The id of an image is the index of its block.
+ * The form of [document] for the layout.
  *
- * @throws KotonException when a count or a level is not in its range.
+ * @throws KotonException when a count, a level, or the index of a note is not in its range.
  */
-internal fun Document.toFfi(): List<FfiBlock> = blocks.mapIndexed { index, block -> block.toFfi(index) }
+internal class ConvertedDocument(document: Document) {
+    /** The images, each of which has its index as its id. */
+    val images: List<Block.Image>
 
-private fun Block.toFfi(index: Int): FfiBlock = when (this) {
-    is Block.Paragraph -> FfiBlock.Paragraph(toFfi(TextPosition(index, 0)))
-    is Block.Image -> FfiBlock.Image(FfiImage(index.toUInt(), width, height))
-    else -> FfiBlock.PageBreak
+    val native: FfiDocument
+
+    init {
+        val images = mutableListOf<Block.Image>()
+        native =
+            FfiDocument(
+                blocks = document.blocks.toFfi(null, images),
+                notes = document.notes.mapIndexed { index, note -> note.blocks.toFfi(index, images) }
+            )
+        this.images = images
+    }
 }
 
-private fun Block.Paragraph.toFfi(position: TextPosition): FfiParagraph = FfiParagraph(
-    runs = runs.map { it.toFfi(text.substring(it.start, it.end)) },
+/** Returns the blocks of the body or of [note], and adds their images to [images]. */
+private fun List<Block>.toFfi(note: Int?, images: MutableList<Block.Image>): List<FfiBlock> =
+    mapIndexed { index, block ->
+        when (block) {
+            is Block.Paragraph -> FfiBlock.Paragraph(block.toFfi(TextPosition(index, 0, note), images))
+            is Block.Image -> FfiBlock.Image(block.toFfi(images))
+            else -> FfiBlock.PageBreak
+        }
+    }
+
+private fun Block.Image.toFfi(images: MutableList<Block.Image>): FfiImage {
+    images += this
+    return FfiImage(images.lastIndex.toUInt(), width, height)
+}
+
+private fun Block.Paragraph.toFfi(start: TextPosition, images: MutableList<Block.Image>): FfiParagraph = FfiParagraph(
+    runs = runs.map { it.toFfi(text.substring(it.start, it.end), images) },
     heading =
         givenHeading?.let {
-            FfiHeading(it.level.toCount("level", position, UByte.MAX_VALUE.toInt()).toUByte(), it.end.toUInt())
+            FfiHeading(it.level.toCount("level", start, UByte.MAX_VALUE.toInt()).toUByte(), it.end.toUInt())
         },
     caption = caption?.toFfi(),
-    format = format.toFfi(position)
+    format = format.toFfi(start),
+    noteMarks =
+        noteMarks.map {
+            val note = it.note.toCount("note", TextPosition(start.block, it.offset, start.note))
+            FfiNoteMark(it.offset.toUInt(), it.text.replaceLoneSurrogates(), note)
+        }
 )
 
 private fun ParagraphFormat.toFfi(position: TextPosition): FfiParagraphFormat = FfiParagraphFormat(
@@ -65,18 +99,25 @@ private fun Int.toCount(name: String, position: TextPosition, max: Int = Int.MAX
     return toUInt()
 }
 
-private fun TextRun.toFfi(text: String): FfiRun = FfiRun(
+private fun TextRun.toFfi(text: String, images: MutableList<Block.Image>): FfiRun = FfiRun(
     text = text.replaceLoneSurrogates(),
     font = font?.replaceLoneSurrogates(),
     scale = scale,
+    scriptPosition = scriptPosition?.toFfi(),
     ruby =
         ruby?.pairs.orEmpty().map { (base, ruby) ->
             FfiRubyPart(base.replaceLoneSurrogates(), ruby.replaceLoneSurrogates())
         },
     emphasis = emphasis?.toFfi(),
     underline = underline?.toFfi(),
-    orientation = orientation?.toFfi()
+    orientation = orientation?.toFfi(),
+    images = this.images.map { (text, image) -> FfiReplacement(text.replaceLoneSurrogates(), image.toFfi(images)) }
 )
+
+internal fun ScriptPosition.toFfi(): FfiScriptPosition = when (this) {
+    ScriptPosition.Superscript -> FfiScriptPosition.SUPERSCRIPT
+    ScriptPosition.Subscript -> FfiScriptPosition.SUBSCRIPT
+}
 
 internal fun Caption.toFfi(): FfiCaption = when (this) {
     Caption.OfPrevious -> FfiCaption.OF_PREVIOUS
@@ -122,8 +163,22 @@ internal fun String.replaceLoneSurrogates(): String {
     return String(CharArray(length) { if (isLone(it)) '\uFFFD' else this[it] })
 }
 
-internal fun LayoutOptions.toFfi(): FfiOptions =
-    FfiOptions(fontSize, lineHeight, alignment.toFfi(), lineAdjustment.toFfi(), hangingPunctuation)
+internal fun LayoutOptions.toFfi(): FfiOptions = FfiOptions(
+    fontSize = fontSize,
+    lineHeight = lineHeight,
+    alignment = alignment.toFfi(),
+    lineAdjustment = lineAdjustment.toFfi(),
+    hangingPunctuation = hangingPunctuation,
+    notePlacement = notePlacement.toFfi(),
+    noteScale = noteScale,
+    noteIndent = noteIndent
+)
+
+internal fun NotePlacement.toFfi(): FfiNotePlacement = when (this) {
+    NotePlacement.End -> FfiNotePlacement.END
+    NotePlacement.AfterParagraph -> FfiNotePlacement.AFTER_PARAGRAPH
+    NotePlacement.Hidden -> FfiNotePlacement.HIDDEN
+}
 
 internal fun TextAlignment.toFfi(): FfiAlignment = when (this) {
     TextAlignment.Justify -> FfiAlignment.JUSTIFY
@@ -146,9 +201,9 @@ internal fun FfiMetrics.toPublic(): LayoutMetrics =
     LayoutMetrics(fontSize, lineHeight, annotationBand, characterBand, characterAscent)
 
 /** Returns the position, which has no negative number. */
-internal fun TextPosition.toFfi(): FfiPosition = FfiPosition(block.toUInt(), offset.toUInt())
+internal fun TextPosition.toFfi(): FfiPosition = FfiPosition(note?.toUInt(), block.toUInt(), offset.toUInt())
 
-internal fun FfiPosition.toPublic(): TextPosition = TextPosition(block.toInt(), offset.toInt())
+internal fun FfiPosition.toPublic(): TextPosition = TextPosition(block.toInt(), offset.toInt(), note?.toInt())
 
 internal fun FfiRect.toPublic(): RectF = RectF(left, top, right, bottom)
 

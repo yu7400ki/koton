@@ -4,12 +4,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use koton::{
-    Caption, Decoration, Document, Emphasis, Frame, GlyphOrientation, Image, LayoutError,
-    LayoutOptions, LineAdjustment, Metrics, Paragraph, ParagraphFormat, Rect, Role, Size,
-    Substitution, TextAlignment, TextOrientation, Underline, WritingMode,
+    Block, Caption, Decoration, Document, Emphasis, Frame, GlyphOrientation, Image, LayoutError,
+    LayoutOptions, LineAdjustment, Metrics, Note, NotePlacement, Paragraph, ParagraphFormat, Rect,
+    Role, ScriptPosition, Size, Substitution, TextAlignment, TextOrientation, Underline,
+    WritingMode,
 };
 
-use crate::offsets::{Utf16Cursor, to_u32};
+use crate::offsets::{Utf16Cursor, to_byte, to_u32};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiVariation {
@@ -24,6 +25,9 @@ pub struct FfiOptions {
     pub alignment: FfiAlignment,
     pub line_adjustment: FfiLineAdjustment,
     pub hanging_punctuation: bool,
+    pub note_placement: FfiNotePlacement,
+    pub note_scale: f32,
+    pub note_indent: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -38,6 +42,13 @@ pub enum FfiAlignment {
 pub enum FfiLineAdjustment {
     LeastChange,
     ShrinkFirst,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiNotePlacement {
+    End,
+    AfterParagraph,
+    Hidden,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -63,6 +74,19 @@ pub enum FfiFrame {
     },
 }
 
+/// What of a document is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiPart {
+    Whole,
+    Note { index: u32 },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct FfiDocument {
+    pub blocks: Vec<FfiBlock>,
+    pub notes: Vec<Vec<FfiBlock>>,
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiBlock {
     Paragraph { paragraph: FfiParagraph },
@@ -73,9 +97,19 @@ pub enum FfiBlock {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiParagraph {
     pub runs: Vec<FfiRun>,
+    /// The marks in the order of the text.
+    pub note_marks: Vec<FfiNoteMark>,
     pub heading: Option<FfiHeading>,
     pub caption: Option<FfiCaption>,
     pub format: FfiParagraphFormat,
+}
+
+/// `offset` counts UTF-16 units. It is at an end of a run or in one without decorations.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiNoteMark {
+    pub offset: u32,
+    pub text: String,
+    pub note: u32,
 }
 
 /// `end` counts UTF-16 units, and is the end of a run.
@@ -119,12 +153,27 @@ pub struct FfiRun {
     pub text: String,
     pub font: Option<String>,
     pub scale: f32,
+    pub script_position: Option<FfiScriptPosition>,
     /// Empty without a ruby. One part stands beside all characters of the run together.
     pub ruby: Vec<FfiRubyPart>,
     pub emphasis: Option<FfiEmphasis>,
     pub underline: Option<FfiUnderline>,
     /// `None` leaves the orientation to the rules for words.
     pub orientation: Option<FfiTextOrientation>,
+    pub images: Vec<FfiReplacement>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiScriptPosition {
+    Superscript,
+    Subscript,
+}
+
+/// An image in the place of every `text` of a run.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiReplacement {
+    pub text: String,
+    pub image: FfiImage,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -162,6 +211,7 @@ pub enum FfiTextOrientation {
 /// `offset` counts UTF-16 units.
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
 pub struct FfiPosition {
+    pub note: Option<u32>,
     pub block: u32,
     pub offset: u32,
 }
@@ -196,6 +246,7 @@ pub struct FfiLists {
     pub runs: Vec<FfiGlyphRun>,
     pub shapes: Vec<FfiShape>,
     pub images: Vec<FfiPlacedImage>,
+    pub note_marks: Vec<FfiPlacedNoteMark>,
     pub missing: Vec<FfiMissingCharacter>,
 }
 
@@ -220,6 +271,7 @@ pub enum FfiRole {
     Ruby,
     Emphasis,
     Underline,
+    NoteMark,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -244,6 +296,15 @@ pub struct FfiPlacedImage {
     pub rect: FfiRect,
 }
 
+/// `index` is the number of marks before it in its paragraph.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPlacedNoteMark {
+    pub index: u32,
+    pub position: FfiPosition,
+    pub line: u32,
+    pub rect: FfiRect,
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiMissingCharacter {
     pub code_point: u32,
@@ -257,6 +318,7 @@ pub struct FfiHit {
     pub character_end: FfiPosition,
     pub line: u32,
     pub is_inside: bool,
+    pub note_of_mark: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -361,6 +423,19 @@ impl From<FfiOptions> for LayoutOptions {
             .with_alignment(options.alignment.into())
             .with_line_adjustment(options.line_adjustment.into())
             .with_hanging_punctuation(options.hanging_punctuation)
+            .with_note_placement(options.note_placement.into())
+            .with_note_scale(options.note_scale)
+            .with_note_indent(options.note_indent)
+    }
+}
+
+impl From<FfiNotePlacement> for NotePlacement {
+    fn from(placement: FfiNotePlacement) -> Self {
+        match placement {
+            FfiNotePlacement::End => Self::End,
+            FfiNotePlacement::AfterParagraph => Self::AfterParagraph,
+            FfiNotePlacement::Hidden => Self::Hidden,
+        }
     }
 }
 
@@ -450,6 +525,15 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
     }
 }
 
+impl From<FfiScriptPosition> for ScriptPosition {
+    fn from(position: FfiScriptPosition) -> Self {
+        match position {
+            FfiScriptPosition::Superscript => Self::Superscript,
+            FfiScriptPosition::Subscript => Self::Subscript,
+        }
+    }
+}
+
 impl From<FfiTextOrientation> for TextOrientation {
     fn from(orientation: FfiTextOrientation) -> Self {
         match orientation {
@@ -486,28 +570,36 @@ impl From<FfiFrame> for Frame {
     }
 }
 
-/// Returns the document of `blocks`. The key of an image is its id.
-pub(crate) fn document_of(blocks: Vec<FfiBlock>) -> Document {
-    let mut document = Document::new();
-    for block in blocks {
-        match block {
-            FfiBlock::Paragraph { paragraph } => {
-                document.push(Paragraph::from(paragraph));
-            }
-            FfiBlock::Image { image } => {
-                let size = image.width.zip(image.height);
-                let size = size.map(|(width, height)| Size { width, height });
-                document.push(Image::new(&image.id.to_string(), size));
-            }
-            FfiBlock::PageBreak => {
-                document.push(koton::Block::PageBreak);
-            }
+impl From<FfiDocument> for Document {
+    fn from(FfiDocument { blocks, notes }: FfiDocument) -> Self {
+        let mut document: Self = blocks.into_iter().map(Block::from).collect();
+        for note in notes {
+            document.push_note(note.into_iter().map(Block::from).collect::<Note>());
         }
+        document
     }
-    document
 }
 
-/// Returns the id of an image of a document that [`document_of`] made.
+impl From<FfiBlock> for Block {
+    fn from(block: FfiBlock) -> Self {
+        match block {
+            FfiBlock::Paragraph { paragraph } => Paragraph::from(paragraph).into(),
+            FfiBlock::Image { image } => Image::from(image).into(),
+            FfiBlock::PageBreak => Self::PageBreak,
+        }
+    }
+}
+
+/// The key of the image is its id.
+impl From<FfiImage> for Image {
+    fn from(FfiImage { id, width, height }: FfiImage) -> Self {
+        let size = width.zip(height);
+        let size = size.map(|(width, height)| Size { width, height });
+        Self::new(&id.to_string(), size)
+    }
+}
+
+/// Returns the id of an image that was made from an [`FfiImage`].
 pub(crate) fn id_of(image: &Image) -> u32 {
     image.key.parse().expect("the key of an image is its id")
 }
@@ -516,6 +608,7 @@ impl From<FfiParagraph> for Paragraph {
     fn from(paragraph: FfiParagraph) -> Self {
         let FfiParagraph {
             runs,
+            note_marks,
             heading,
             caption,
             format,
@@ -524,10 +617,26 @@ impl From<FfiParagraph> for Paragraph {
         if let Some(caption) = caption {
             paragraph = paragraph.with_caption(caption.into());
         }
+        let mut note_marks = note_marks.into_iter().peekable();
         let mut units = 0;
         for run in runs {
-            units += run.text.encode_utf16().count();
-            paragraph = with_run(paragraph, run);
+            let mut text = &*run.text;
+            let end = units + text.encode_utf16().count();
+            let decoration = Decoration::from(&run);
+            while let Some(mark) = note_marks.next_if(|mark| {
+                let offset = mark.offset as usize;
+                offset <= units || (offset < end && decoration == Decoration::default())
+            }) {
+                let count = (mark.offset as usize).saturating_sub(units);
+                let (before, after) = text.split_at(to_byte(text, count));
+                paragraph = paragraph
+                    .text(before)
+                    .note_mark(&mark.text, mark.note as usize);
+                units += before.encode_utf16().count();
+                text = after;
+            }
+            paragraph = paragraph.decorated(text, decoration);
+            units = end;
             if let Some(heading) = heading
                 && units <= heading.end as usize
             {
@@ -535,27 +644,38 @@ impl From<FfiParagraph> for Paragraph {
                 paragraph = paragraph.with_run_in_heading(heading.level);
             }
         }
+        for mark in note_marks {
+            paragraph = paragraph.note_mark(&mark.text, mark.note as usize);
+        }
         paragraph
     }
 }
 
-fn with_run(paragraph: Paragraph, run: FfiRun) -> Paragraph {
-    let FfiRun {
-        text,
-        font,
-        scale,
-        ruby,
-        emphasis,
-        underline,
-        orientation,
-    } = run;
-    let parts = ruby.iter().map(|part| (&*part.base, &*part.ruby));
-    let mut decoration = Decoration::new().with_scale(scale).with_ruby_parts(parts);
-    decoration.font = font.map(Arc::from);
-    decoration.emphasis = emphasis.map(Emphasis::from);
-    decoration.underline = underline.map(Underline::from);
-    decoration.orientation = orientation.map(TextOrientation::from);
-    paragraph.decorated(&text, decoration)
+impl From<&FfiRun> for Decoration {
+    fn from(run: &FfiRun) -> Self {
+        let FfiRun {
+            text: _,
+            font,
+            scale,
+            script_position,
+            ruby,
+            emphasis,
+            underline,
+            orientation,
+            images,
+        } = run;
+        let parts = ruby.iter().map(|part| (&*part.base, &*part.ruby));
+        let mut decoration = Self::new().with_scale(*scale).with_ruby_parts(parts);
+        decoration.font = font.as_deref().map(Arc::from);
+        decoration.script_position = script_position.map(ScriptPosition::from);
+        decoration.emphasis = emphasis.map(Emphasis::from);
+        decoration.underline = underline.map(Underline::from);
+        decoration.orientation = orientation.map(TextOrientation::from);
+        for FfiReplacement { text, image } in images {
+            decoration = decoration.with_image(text, image.clone().into());
+        }
+        decoration
+    }
 }
 
 impl From<Rect> for FfiRect {
@@ -597,6 +717,7 @@ impl From<Role> for FfiRole {
             Role::Ruby => Self::Ruby,
             Role::Emphasis => Self::Emphasis,
             Role::Underline => Self::Underline,
+            Role::NoteMark => Self::NoteMark,
             _ => Self::Body,
         }
     }

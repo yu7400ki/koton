@@ -22,7 +22,8 @@ class DocumentLayout internal constructor(
     val font: LoadedFont,
     val options: LayoutOptions,
     val frame: LayoutFrame,
-    @get:VisibleForTesting internal val native: FfiLayout
+    @get:VisibleForTesting internal val native: FfiLayout,
+    imagesOfDocument: List<Block.Image>
 ) {
     val metrics: LayoutMetrics
 
@@ -45,6 +46,12 @@ class DocumentLayout internal constructor(
     val images: List<PlacedImage>
 
     /**
+     * The marks of notes in the order of the lines, and each part of a mark that is on several lines. A mark without
+     * characters has a rectangle without an extent along the line.
+     */
+    val noteMarks: List<PlacedNoteMark>
+
+    /**
      * The visible characters without a glyph in any of their fonts, in the order of the lines. Control characters, format
      * characters, line and paragraph separators, and the characters with the Unicode property
      * `Default_Ignorable_Code_Point` count as invisible.
@@ -60,6 +67,9 @@ class DocumentLayout internal constructor(
     /** The first line of each page, and the number of lines at the end. */
     private val pageStarts: IntArray
 
+    /** The lines in the order of their positions, or null when they have this order on the pages. */
+    private val readingOrder: IntArray?
+
     /** The least top of what each line and those after it draw. */
     private val topsFrom: FloatArray
 
@@ -73,18 +83,31 @@ class DocumentLayout internal constructor(
         pageWidth = lists.pageWidth
         pageHeight = lists.pageHeight
         pageStarts = IntArray(lists.pageStarts.size) { lists.pageStarts[it].toInt() }
-        val starts = lists.lines.map { it.start.toPublic() } + document.end
+        val starts = lists.lines.map { it.start.toPublic() }
+        readingOrder = readingOrderOf(starts)
+        val ranges = arrayOfNulls<PositionRange>(starts.size)
+        for (rank in starts.indices) {
+            val start = starts[lineAt(rank)]
+            val next = if (rank < starts.lastIndex) starts[lineAt(rank + 1)] else null
+            ranges[lineAt(rank)] =
+                PositionRange(start, next?.takeIf { it.note == start.note } ?: document.endOf(start.note))
+        }
         lines =
             (0 until pageStarts.lastIndex).flatMap { page ->
                 (pageStarts[page] until pageStarts[page + 1]).map {
-                    val range = PositionRange(starts[it], starts[it + 1])
-                    LayoutLine(page, starts[it].block, range, lists.lines[it].rect.toPublic())
+                    LayoutLine(page, checkNotNull(ranges[it]), lists.lines[it].rect.toPublic())
                 }
             }
         images =
             lists.images.map {
-                val image = document.blocks[it.id.toInt()] as Block.Image
+                val image = imagesOfDocument[it.id.toInt()]
                 PlacedImage(image, it.position.toPublic(), it.line.toInt(), it.rect.toPublic())
+            }
+        noteMarks =
+            lists.noteMarks.map {
+                val position = it.position.toPublic()
+                val paragraph = document.blockAt(position) as Block.Paragraph
+                PlacedNoteMark(paragraph.noteMarks[it.index.toInt()], position, it.line.toInt(), it.rect.toPublic())
             }
         missingCharacters = lists.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
         isBlank = lists.isBlank
@@ -111,14 +134,28 @@ class DocumentLayout internal constructor(
     fun linesOf(page: Int): IntRange =
         if (page in 0 until pageCount) pageStarts[page] until pageStarts[page + 1] else IntRange.EMPTY
 
-    /** Returns the start of the first line of [page], or null without such a page. [pageOf] returns [page] for it. */
-    fun startOf(page: Int): TextPosition? = rangeOf(linesOf(page))?.start
+    /**
+     * Returns the start of the first line of [page], which can be in a note, or null without such a page. [pageOf]
+     * returns [page] for it, or a later page when [page] starts with a line of nothing but a mark of a note.
+     */
+    fun startOf(page: Int): TextPosition? = linesOf(page).firstOrNull()?.let { lines[it].range.start }
 
-    /** Returns the text of [lines], or null when [lines] has no line of the layout. */
+    /**
+     * Returns the smallest range with those of [lines] that are in the body. The range is empty when all of them are in
+     * notes. Returns null when [lines] has no line of the layout.
+     */
     fun rangeOf(lines: IntRange): PositionRange? {
         val first = lines.first.coerceAtLeast(0)
         val last = lines.last.coerceAtMost(this.lines.lastIndex)
-        return if (first <= last) PositionRange(this.lines[first].range.start, this.lines[last].range.end) else null
+        if (first > last) {
+            return null
+        }
+        // The lines of the body are the first ones in the reading order, and have the same order on the pages.
+        val bodyCount = countOfFirst(this.lines.size) { this.lines[lineAt(it)].note == null }
+        val startOf = { rank: Int -> if (rank < bodyCount) this.lines[lineAt(rank)].range.start else document.end }
+        val start = countOfFirst(bodyCount) { lineAt(it) < first }
+        val end = countOfFirst(bodyCount) { lineAt(it) <= last }
+        return PositionRange(startOf(start), startOf(end))
     }
 
     /**
@@ -130,39 +167,52 @@ class DocumentLayout internal constructor(
         if (!frame.isContinuous || !(top < bottom)) {
             return IntRange.EMPTY
         }
-        val first = countOfFirstLines { bottomsUntil[it] <= top }
-        val end = countOfFirstLines { topsFrom[it] < bottom }
+        val first = countOfFirst(lines.size) { bottomsUntil[it] <= top }
+        val end = countOfFirst(lines.size) { topsFrom[it] < bottom }
         return if (first < end) first until end else IntRange.EMPTY
     }
 
     /** Returns the size of the annotation band of [line], which is that of its largest character. */
     private fun annotationBandOf(line: LayoutLine): Float = when {
-        document.blocks[line.block] is Block.Image -> 0f
+        document.blocksOf(line.note)[line.block] is Block.Image -> 0f
         else -> line.rect.height() * (metrics.annotationBand / metrics.characterBand)
     }
 
-    /**
-     * Returns the last page that starts at [position] or before it, or the first page for a position before all
-     * pages. Returns null without pages.
-     */
+    /** Returns the page of the line that [lineOf] returns. */
     fun pageOf(position: TextPosition): Int? = lineOf(position)?.let { lines[it].page }
 
     /**
-     * Returns the last line that starts at [position] or before it, or the first line for a position before all
-     * lines. Returns null without lines.
+     * Returns the last line of the body or of the note of [position] that starts at [position] or before it, or the first
+     * one for a position before all of them. A position in a note that is not in the layout gives the line with the first
+     * mark of the note, or the last line without such a mark. Returns null without lines.
      */
     fun lineOf(position: TextPosition): Int? {
         if (lines.isEmpty()) {
             return null
         }
         val resolved = document.resolve(position)
-        return (countOfFirstLines { lines[it].range.start <= resolved } - 1).coerceAtLeast(0)
+        val rank = countOfFirst(lines.size) { lines[lineAt(it)].range.start <= resolved }
+        // A position before all lines of its part has none of them at the rank before.
+        for (nearest in listOf(rank - 1, rank)) {
+            if (nearest in lines.indices && lines[lineAt(nearest)].note == resolved.note) {
+                return lineAt(nearest)
+            }
+        }
+        val firstMark = noteMarks.firstOrNull { it.mark.note == resolved.note }
+        // Without a mark, the body is before all lines, and a note is after them.
+        return firstMark?.line ?: lineAt(if (resolved.note == null) 0 else lines.lastIndex)
     }
 
-    /** Returns the number of lines that match [predicate], which no line after another that does not match can do. */
-    private inline fun countOfFirstLines(predicate: (Int) -> Boolean): Int {
+    /** Returns the line at the index [rank] in the reading order. */
+    private fun lineAt(rank: Int): Int = readingOrder?.get(rank) ?: rank
+
+    /**
+     * Returns the number of indexes below [size] that match [predicate], which no index after another that does not match
+     * can do.
+     */
+    private inline fun countOfFirst(size: Int, predicate: (Int) -> Boolean): Int {
         var count = 0
-        var end = lines.size
+        var end = size
         while (count < end) {
             val middle = (count + end) ushr 1
             if (predicate(middle)) count = middle + 1 else end = middle
@@ -177,7 +227,7 @@ class DocumentLayout internal constructor(
         }
         val hit = callNative(this) { native.hitTest(page.toUInt(), x, y) } ?: return null
         val character = PositionRange(hit.characterStart.toPublic(), hit.characterEnd.toPublic())
-        return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.isInside)
+        return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.isInside, hit.noteOfMark?.toInt())
     }
 
     /** Returns a rectangle without an extent along the line at [position], or null without lines. */
@@ -186,7 +236,7 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns the rectangles of the characters of [range], in the order of the text. Characters that follow each
-     * other on a line share one.
+     * other on a line share one, with the marks of notes between them.
      *
      * An invisible character can have no space of its own. [Document.text] returns every character of a range.
      */
@@ -197,29 +247,48 @@ class DocumentLayout internal constructor(
     }
 }
 
+/** Returns the indexes of the lines that start at [starts] in the order of these, or null when they are in this order. */
+private fun readingOrderOf(starts: List<TextPosition>): IntArray? {
+    val isInOrder = (1 until starts.size).all { starts[it - 1] <= starts[it] }
+    return if (isInOrder) null else starts.indices.sortedBy { starts[it] }.toIntArray()
+}
+
 /** A line of characters or an image. */
 class LayoutLine internal constructor(
     val page: Int,
-    /** The index of the block that the line is a part of. */
-    val block: Int,
-    /** The text from the start of the line to that of the next one, or to the end of the document. */
+    /** The text from the start of the line to that of the next one of the body or of the note, or to the end of it. */
     val range: PositionRange,
     /**
      * The rectangle of the characters or the image, without annotations. Across the line, it holds the largest character
      * and one of the font size of the paragraph.
      */
     val rect: RectF
-)
+) {
+    /** The index of the note that the line is a part of, or null for the body. */
+    val note: Int? get() = range.start.note
+
+    /** The index of the block that the line is a part of, in the body or in the note. */
+    val block: Int get() = range.start.block
+}
 
 class PlacedImage internal constructor(
     val image: Block.Image,
-    /** The start of the block that is the image. */
+    /** The start of the characters in the place of which the image is, or of the block that is the image. */
     val position: TextPosition,
     val line: Int,
     val rect: RectF
 )
 
-/** A character of the body or of a ruby. One of a ruby is at the start of its base. */
+class PlacedNoteMark internal constructor(
+    val mark: NoteMark,
+    /** The place of the mark in the text. */
+    val position: TextPosition,
+    val line: Int,
+    /** The rectangle of the mark on the page. Across the line, it has the sides of [LayoutLine.rect]. */
+    val rect: RectF
+)
+
+/** A character of a paragraph, of a ruby, or of the mark of a note. One of a ruby is at the start of its base. */
 class MissingCharacter internal constructor(val codePoint: Int, val position: TextPosition)
 
 /** The position and the character that are nearest to a point. */
@@ -233,7 +302,9 @@ class TextHit internal constructor(
     val character: PositionRange,
     val line: Int,
     /** Whether the point is on a character of the line or on its annotations. */
-    val isInside: Boolean
+    val isInside: Boolean,
+    /** The index of the note that the mark at the point refers to, or null away from a mark. */
+    val noteOfMark: Int?
 )
 
 /** A rectangle of a caret or of characters on one line. */

@@ -17,19 +17,48 @@ enum class WritingMode {
  * @param alignment where the lines end.
  * @param lineAdjustment how the lines of [TextAlignment.Justify] reach their end.
  * @param hangingPunctuation whether a comma or a full stop may stand beyond the end of a line of [TextAlignment.Justify].
+ * @param notePlacement where the notes stand.
+ * @param noteScale the font size of the notes among the body as a multiple of that of the body.
+ * @param noteIndent the space before every line of the notes among the body as a multiple of the font size of the body.
  */
 class LayoutOptions(
     val fontSize: Float,
     val lineHeight: Float = fontSize * 1.7f,
     val alignment: TextAlignment = TextAlignment.Justify,
     val lineAdjustment: LineAdjustment = LineAdjustment.LeastChange,
-    val hangingPunctuation: Boolean = true
+    val hangingPunctuation: Boolean = true,
+    val notePlacement: NotePlacement = NotePlacement.End,
+    val noteScale: Float = 0.8f,
+    val noteIndent: Float = 2f
 ) {
-    private val values get() = listOf(fontSize, lineHeight, alignment, lineAdjustment, hangingPunctuation)
+    private val values
+        get() =
+            listOf(
+                fontSize,
+                lineHeight,
+                alignment,
+                lineAdjustment,
+                hangingPunctuation,
+                notePlacement,
+                noteScale,
+                noteIndent
+            )
 
     override fun equals(other: Any?): Boolean = other is LayoutOptions && other.values == values
 
     override fun hashCode(): Int = values.hashCode()
+}
+
+/** Where the notes of a document stand. */
+enum class NotePlacement {
+    /** After the body. */
+    End,
+
+    /** After the paragraph with the first mark of the note. The notes without a mark are after the body. */
+    AfterParagraph,
+
+    /** Nowhere in the layout. [LoadedFont.layOutNote] lays a note out alone. */
+    Hidden
 }
 
 /** Where the lines of a paragraph end. */
