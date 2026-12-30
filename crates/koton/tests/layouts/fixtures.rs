@@ -2,8 +2,8 @@
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
-    LineAdjustment, Note, NotePlacement, Paragraph, ParagraphFormat, Size, TextAlignment,
-    TextOrientation, Underline, WritingMode,
+    LineAdjustment, Note, NotePlacement, Paragraph, ParagraphFormat, ScriptPosition, Size,
+    TextAlignment, TextOrientation, Underline, WritingMode,
 };
 use serde_json::Value;
 
@@ -464,6 +464,42 @@ fn document_of_images_in_text() -> Document {
     document
 }
 
+fn document_of_scripts() -> Document {
+    let small = |position| Decoration::new().with_script_position(position);
+    let paragraph = Paragraph::new()
+        .text("山か")
+        .superscript("12")
+        .text("、x")
+        .subscript("1")
+        .superscript("2")
+        .text("か")
+        .superscript("14")
+        .text("C川")
+        .decorated("か", small(ScriptPosition::Superscript).with_ruby("き"))
+        .text("か山")
+        .decorated(
+            "A",
+            Decoration::new()
+                .with_scale(1.5)
+                .with_underline(Underline::Solid),
+        )
+        .decorated(
+            "ab",
+            small(ScriptPosition::Subscript)
+                .with_scale(1.5)
+                .with_underline(Underline::Solid),
+        )
+        .text("か")
+        .decorated(
+            "山川",
+            small(ScriptPosition::Subscript)
+                .with_emphasis(Emphasis::Standard)
+                .with_image("川", Image::new("image", None)),
+        )
+        .text("か。");
+    Document::from_iter([Block::from(paragraph)])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -480,6 +516,7 @@ fn written_cases() -> Vec<Case> {
             "underlines" => document_of_underlines(),
             "notes" => document_of_notes(),
             "images in text" => document_of_images_in_text(),
+            "scripts" => document_of_scripts(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -525,6 +562,9 @@ fn written_cases() -> Vec<Case> {
     let images_in_text = frames
         .clone()
         .map(|frame| case("images in text", ("serif", serif()), frame));
+    let scripts = frames
+        .clone()
+        .map(|frame| case("scripts", ("serif", serif()), frame));
     let underlines = frames.map(|frame| case("underlines", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
@@ -542,6 +582,7 @@ fn written_cases() -> Vec<Case> {
         .chain(notes_at_end)
         .chain(notes_after_paragraphs)
         .chain(images_in_text)
+        .chain(scripts)
         .collect()
 }
 

@@ -15,6 +15,8 @@ mod places;
 mod random;
 mod recorded;
 mod ruby_parts;
+mod script_positions;
+
 mod sizes;
 mod spans;
 mod support;

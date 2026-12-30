@@ -19,6 +19,7 @@ mod outline;
 mod random_text_tests;
 mod ruby;
 mod script;
+mod script_position;
 mod section;
 mod shape;
 mod sized_image;

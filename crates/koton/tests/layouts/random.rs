@@ -2,10 +2,11 @@
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment,
-    Note, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, Underline, WritingMode,
+    Note, Paragraph, ParagraphFormat, ScriptPosition, Size, TextAlignment, TextOrientation,
+    Underline, WritingMode,
 };
 
-use crate::support::with_decorations;
+use crate::support::{rebuilt, with_decorations};
 
 /// A sequence of numbers that depends only on its seed.
 pub struct Random(u64);
@@ -451,6 +452,21 @@ impl Random {
         }
         let text = *self.pick(&["1", "12", "", "（3）", "*", "注a", "\n4", "ー—"]);
         paragraph.note_mark(text, self.below(note_count + 1))
+    }
+
+    /// Returns a document like [`Random::document`] with superscripts and subscripts.
+    pub fn document_with_scripts(&mut self, font_size: f32) -> Document {
+        let document = self.document(font_size);
+        let blocks = document.blocks().iter().map(|block| match block {
+            Block::Paragraph(paragraph) => rebuilt(paragraph, |decoration| match self.below(6) {
+                0 => decoration.with_script_position(ScriptPosition::Superscript),
+                1 => decoration.with_script_position(ScriptPosition::Subscript),
+                _ => decoration,
+            })
+            .into(),
+            other => other.clone(),
+        });
+        blocks.collect()
     }
 
     pub fn options(&mut self) -> LayoutOptions {

@@ -250,6 +250,20 @@ impl Paragraph {
         self.decorated(text, Decoration::new().with_image(text, image))
     }
 
+    /// Appends `text` as small characters at the upper side of the characters around it. In vertical
+    /// lines, it is the right side.
+    pub fn superscript(self, text: &str) -> Self {
+        let decoration = Decoration::new().with_script_position(ScriptPosition::Superscript);
+        self.decorated(text, decoration)
+    }
+
+    /// Appends `text` as small characters at the lower side of the characters around it. In vertical
+    /// lines, it is the left side.
+    pub fn subscript(self, text: &str) -> Self {
+        let decoration = Decoration::new().with_script_position(ScriptPosition::Subscript);
+        self.decorated(text, decoration)
+    }
+
     /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
     /// empty `text`, the note belongs to this place and nothing is drawn.
     pub fn note_mark(self, text: &str, note: usize) -> Self {
@@ -651,6 +665,9 @@ pub struct Decoration {
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the paragraph.
     pub scale: f32,
+    /// Whether the characters are a superscript or a subscript. The font size is then that of `scale`
+    /// times 0.6.
+    pub script_position: Option<ScriptPosition>,
     /// The text beside the characters.
     pub ruby: Option<Ruby>,
     /// The mark beside each character.
@@ -669,6 +686,7 @@ impl Default for Decoration {
         Self {
             font: None,
             scale: 1.0,
+            script_position: None,
             ruby: None,
             emphasis: None,
             underline: None,
@@ -693,6 +711,12 @@ impl Decoration {
     /// Sets the font size as a multiple of that of the paragraph.
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.scale = scale;
+        self
+    }
+
+    /// Makes the characters a superscript or a subscript.
+    pub fn with_script_position(mut self, position: ScriptPosition) -> Self {
+        self.script_position = Some(position);
         self
     }
 
@@ -908,6 +932,16 @@ pub enum Emphasis {
     BlackTriangle,
     /// `△`, U+25B3.
     WhiteTriangle,
+}
+
+/// The side of the characters around it that a small character is at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ScriptPosition {
+    /// The upper side of horizontal lines, and the right side of vertical ones.
+    Superscript,
+    /// The lower side of horizontal lines, and the left side of vertical ones.
+    Subscript,
 }
 
 /// A line along the characters: at the right of vertical ones, and below horizontal ones.

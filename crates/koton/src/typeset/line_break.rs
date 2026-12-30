@@ -13,6 +13,7 @@ use super::character_class::{
 use super::cluster::{Cluster, ClusteredParagraph, cluster_paragraph};
 use super::line::{FittedLine, Justification, Measure, Method};
 use super::line_format::{Alignment, LineFormat};
+use super::script_position::{script_groups, with_letters};
 use super::style::TextStyle;
 use crate::document::{Image, NoteMark, Paragraph};
 use crate::drawing::Role;
@@ -409,7 +410,7 @@ enum BreakRank {
 
 /// Returns the rank of the break before each cluster and of the one after the last.
 fn break_ranks(
-    text: &str,
+    paragraph: &Paragraph,
     ClusteredParagraph {
         clusters,
         heading_end,
@@ -417,10 +418,12 @@ fn break_ranks(
     }: &ClusteredParagraph,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> Vec<BreakRank> {
+    let text = paragraph.as_str();
+    let grapheme_breaks: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
+    let text = &*with_letters(text, &script_groups(paragraph));
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
     rule_breaks.extend(japanese_breaks(text));
     rule_breaks.sort_unstable();
-    let grapheme_breaks: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     let size_changes: Vec<usize> = clusters
         .windows(2)
         .filter(|pair| pair[0].font_size != pair[1].font_size)
@@ -473,7 +476,9 @@ fn break_ranks(
             if grapheme_breaks.binary_search(&offset).is_err() {
                 BreakRank::Never
             } else if starts_text_of_heading
-                || (run_break == Some(true) || in_upright_number) && !in_ruby_base
+                || (run_break == Some(true) || in_upright_number)
+                    && !in_ruby_base
+                    && !cluster.is_joined
             {
                 BreakRank::Rule
             } else if in_dash || is_forbidden_break(text, offset) {
@@ -483,6 +488,7 @@ fn break_ranks(
                 && !in_ruby_base
                 && !in_full_width_word
                 && !cluster.is_unit_of_number
+                && !cluster.is_joined
             {
                 BreakRank::Rule
             } else {
@@ -596,7 +602,7 @@ pub(super) fn break_paragraph(
     if !clustered.images.is_empty() {
         clustered.shrink_images(format.least_length());
     }
-    let ranks = break_ranks(text, &clustered, segmenter);
+    let ranks = break_ranks(paragraph, &clustered, segmenter);
 
     let justification = format.alignment.justification();
     let mut lines = Vec::new();
@@ -777,7 +783,7 @@ mod tests {
         let text = paragraph.as_str();
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
         let clustered = cluster_paragraph(style, paragraph);
-        let ranks = break_ranks(text, &clustered, line_segmenter());
+        let ranks = break_ranks(paragraph, &clustered, line_segmenter());
         let measure = Measure::of_characters(characters, TEST_FONT_SIZE);
         let length = f64::from(measure.length);
         let lines = lines_of(paragraph, measure, Some(Justification::default()));
@@ -1341,7 +1347,7 @@ mod tests {
         let text = paragraph.as_str();
         let font = test_font();
         let clustered = cluster_paragraph(text_style(&font, TEST_FONT_SIZE, mode), paragraph);
-        let ranks = break_ranks(text, &clustered, line_segmenter());
+        let ranks = break_ranks(paragraph, &clustered, line_segmenter());
         let clusters = clustered.clusters.iter().zip(&ranks).enumerate();
         clusters
             .map(|(index, (cluster, &rank))| {

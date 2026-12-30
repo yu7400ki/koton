@@ -50,6 +50,14 @@ impl SizedImage {
         }
     }
 
+    /// Moves the image in a line of `mode` by the part of `offset` that is across the line.
+    pub(super) fn shift(&mut self, mode: WritingMode, (dx, dy): (f32, f32)) {
+        self.center += match mode {
+            WritingMode::HorizontalTb => dy,
+            WritingMode::VerticalRl => dx,
+        };
+    }
+
     /// Returns the rectangle of the image, which is at `position` along a line of `mode`, from the start
     /// of the line.
     pub(super) fn rect(&self, mode: WritingMode, position: f32) -> Rect {
