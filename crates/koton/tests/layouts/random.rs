@@ -589,6 +589,32 @@ impl Random {
         document
     }
 
+    /// Returns `document` with one in `count` of the blocks across all columns.
+    pub fn with_column_spans(&mut self, document: &Document, count: usize) -> Document {
+        let mut with_spans = |blocks: &[Block]| {
+            let blocks = blocks.iter().map(|block| {
+                if !self.one_in(count) {
+                    return block.clone();
+                }
+                match block {
+                    Block::Paragraph(paragraph) => {
+                        let format = paragraph.format().clone().with_column_span();
+                        paragraph.clone().with_format(format).into()
+                    }
+                    Block::Image(image) => image.clone().with_column_span().into(),
+                    Block::Table(table) => table.clone().with_column_span().into(),
+                    other => other.clone(),
+                }
+            });
+            blocks.collect::<Vec<_>>()
+        };
+        let mut result = Document::from_iter(with_spans(document.blocks()));
+        for note in document.notes() {
+            result.push_note(Note::from_iter(with_spans(note.blocks())));
+        }
+        result
+    }
+
     pub fn options(&mut self) -> LayoutOptions {
         let font_size = match self.below(4) {
             0 => 1.0 + 99.0 * self.fraction(),

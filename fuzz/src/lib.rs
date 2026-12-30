@@ -210,6 +210,7 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
         format.lines_after = u.int_in_range(0..=30)?;
     }
     format.is_cut_in = u.ratio(1, 4)?;
+    format.spans_columns = u.ratio(1, 4)?;
     Ok(format)
 }
 
@@ -217,7 +218,9 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
 fn image(u: &mut Unstructured<'_>) -> Result<Image> {
     let (width, height) = (u.arbitrary()?, u.arbitrary()?);
     let size = u.arbitrary::<bool>()?.then_some(Size { width, height });
-    Ok(Image::new("image", size))
+    let mut image = Image::new("image", size);
+    image.spans_columns = u.ratio(1, 4)?;
+    Ok(image)
 }
 
 fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
@@ -317,6 +320,9 @@ fn table(u: &mut Unstructured<'_>) -> Result<Table> {
     for _ in 0..u.int_in_range(0..=2)? {
         let alignments = [*u.choose(&ALIGNMENTS)?, *u.choose(&ALIGNMENTS)?];
         table = table.with_alignments(alignments);
+    }
+    if u.ratio(1, 4)? {
+        table = table.with_column_span();
     }
     let columns = u.int_in_range(0..=6)?;
     for _ in 0..u.int_in_range(0..=6)? {

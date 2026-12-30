@@ -15,6 +15,7 @@ const SPACE_BESIDE_ROW: f32 = 0.25;
 const SPACE_BETWEEN_LINES: f32 = 0.25;
 
 /// Where the lines and the rules of a row stand.
+#[derive(Clone)]
 pub(in crate::layout) struct RowPlaces {
     /// The places of the lines of all cells.
     pub(in crate::layout) lines: Vec<LinePlace>,

@@ -14,6 +14,7 @@ impl Places {
             (room - self.metrics.line_extent() + self.tolerance()) / self.metrics.line_height;
         let mut places = Self::new(self.frame, self.metrics, self.line_length);
         places.per_page = None;
+        places.per_whole_page = None;
         places.note_room = Some(NoteRoom {
             places: more.floor().max(0.0) as usize + 1,
             extent: if room > 0.0 { room } else { end },
@@ -35,22 +36,18 @@ impl Places {
         self.page_count
     }
 
-    /// Makes the current page one with nothing but notes if it has nothing. Returns the page.
-    pub(in crate::layout) fn page_of_notes(&mut self) -> usize {
-        if !self.has_content {
-            self.page_count += 1;
-        }
-        self.page()
-    }
-
     /// Returns whether the current page has room for the lines of `notes` and the line before them.
     pub(in crate::layout) fn has_room_for_notes(&self, notes: &Self, space: LineSpace) -> bool {
-        let Some(end) = self.end_of_page() else {
-            return true;
-        };
+        let end = self.end_of_page();
+        end.is_none_or(|end| self.end_with_notes(notes, space) <= end + self.tolerance())
+    }
+
+    /// Returns where the page ends at the earliest with the lines of `notes` and the line before them,
+    /// across the lines.
+    pub(in crate::layout) fn end_with_notes(&self, notes: &Self, space: LineSpace) -> f32 {
         let (start_of_notes, end_of_notes) = notes.sides_of_notes(space);
         let extent = space.thickness + end_of_notes - start_of_notes;
-        self.end_with_space() + extent <= end + self.tolerance()
+        self.end_with_space() + extent
     }
 
     /// Returns how far `notes` have to move from their places, and the rectangle of the line before them,
@@ -88,11 +85,15 @@ impl Places {
     /// lines.
     fn sides_of_notes(&self, space: LineSpace) -> (f32, f32) {
         let space = space.after.max(self.start.overhang);
-        let end = match &self.previous {
+        (self.start.distance - space, self.end_of_content())
+    }
+
+    /// Returns where the last line or image of the page ends, across the lines.
+    pub(in crate::layout) fn end_of_content(&self) -> f32 {
+        match &self.previous {
             Some(line) => line.end(&self.metrics),
             None => self.end_of_block,
-        };
-        (self.start.distance - space, end)
+        }
     }
 
     /// Returns where the last line or image of the page ends with the space of the body between two
