@@ -7,6 +7,7 @@ import java.security.MessageDigest
  * A text as a sequence of blocks. Two documents with equal blocks are equal.
  */
 class Document(blocks: List<Block>) {
+    /** The blocks of the text. */
     val blocks: List<Block> = blocks.toList()
 
     /** The position after the last character of the last block. */

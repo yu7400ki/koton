@@ -75,6 +75,18 @@ class PlacesTest {
     }
 
     @Test
+    fun pagesStartAtTheirFirstLine() {
+        for ((layout, _) in recorded + formatted + inFonts) {
+            val starts = (0 until layout.pageCount).map { page -> layout.lines.first { it.page == page }.range.start }
+
+            assertEquals(starts, (0 until layout.pageCount).map { layout.startOf(it) })
+            assertEquals(starts.indices.toList(), starts.map { layout.pageOf(it) })
+            assertNull(layout.startOf(-1))
+            assertNull(layout.startOf(layout.pageCount))
+        }
+    }
+
+    @Test
     fun caretsAreThoseOfRust() {
         for ((layout, places) in recorded) {
             val rows = places.rows("carets")
@@ -255,6 +267,7 @@ class PlacesTest {
         assertEquals(0, layout.pageCount)
         assertNull(layout.lineOf(TextPosition.Start))
         assertNull(layout.pageOf(TextPosition.Start))
+        assertNull(layout.startOf(0))
         assertNull(layout.caret(TextPosition.Start))
         assertNull(layout.hitTest(0, 0f, 0f))
         assertNull(layout.rangeOf(0..0))

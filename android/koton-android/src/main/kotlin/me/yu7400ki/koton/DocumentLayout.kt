@@ -38,7 +38,10 @@ class DocumentLayout internal constructor(
      */
     val pageHeight: Float
 
+    /** The lines of all pages in their order. An image is one line. */
     val lines: List<LayoutLine>
+
+    /** The images in the order of the lines. */
     val images: List<PlacedImage>
 
     /**
@@ -107,6 +110,9 @@ class DocumentLayout internal constructor(
 
     fun linesOf(page: Int): IntRange =
         if (page in 0 until pageCount) pageStarts[page] until pageStarts[page + 1] else IntRange.EMPTY
+
+    /** Returns the start of the first line of [page], or null without such a page. [pageOf] returns [page] for it. */
+    fun startOf(page: Int): TextPosition? = rangeOf(linesOf(page))?.start
 
     /** Returns the text of [lines], or null when [lines] has no line of the layout. */
     fun rangeOf(lines: IntRange): PositionRange? {
@@ -191,9 +197,12 @@ class DocumentLayout internal constructor(
     }
 }
 
+/** A line of characters or an image. */
 class LayoutLine internal constructor(
     val page: Int,
+    /** The index of the block that the line is a part of. */
     val block: Int,
+    /** The text from the start of the line to that of the next one, or to the end of the document. */
     val range: PositionRange,
     /**
      * The rectangle of the characters or the image, without annotations. Across the line, it holds the largest character
@@ -227,4 +236,10 @@ class TextHit internal constructor(
     val isInside: Boolean
 )
 
-class LineRect internal constructor(val page: Int, val line: Int, val rect: RectF)
+/** A rectangle of a caret or of characters on one line. */
+class LineRect internal constructor(
+    val page: Int,
+    val line: Int,
+    /** The rectangle on the page. Across the line, it has the sides of [LayoutLine.rect]. */
+    val rect: RectF
+)

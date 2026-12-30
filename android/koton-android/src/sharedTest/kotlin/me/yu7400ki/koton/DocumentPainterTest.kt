@@ -217,13 +217,18 @@ class DocumentPainterTest {
             // The line can cover a part of its pixels across it.
             val full = strengths(Float.NEGATIVE_INFINITY).distinct().single()
             for ((index, character) in characters.withIndex()) {
-                val strengths = strengths(character.first - 0.5f)
-                val change = strengths.indexOfFirst { it == full }
-                val expected = character.first - start.toInt()
+                // The middle of the character before belongs to that one, which fades as a whole.
+                val before = characters.getOrNull(index - 1)
+                val values = listOfNotNull(character.first - 0.5f, before?.let { (it.first + it.last) / 2f })
+                for (fadeBefore in values) {
+                    val strengths = strengths(fadeBefore)
+                    val change = strengths.indexOfFirst { it == full }
+                    val expected = character.first - start.toInt()
 
-                assertTrue("$mode $index $change $expected", abs(change - expected) <= 1)
-                assertTrue(strengths.drop(change).all { it == full })
-                assertTrue(strengths.take(maxOf(change - 1, 0)).all { abs(it - full / 2) <= 1 })
+                    assertTrue("$mode $index $fadeBefore $change $expected", abs(change - expected) <= 1)
+                    assertTrue(strengths.drop(change).all { it == full })
+                    assertTrue(strengths.take(maxOf(change - 1, 0)).all { abs(it - full / 2) <= 1 })
+                }
             }
             assertNull(ink(draw(layout, 0..0, fadeBefore = Float.POSITIVE_INFINITY)))
         }

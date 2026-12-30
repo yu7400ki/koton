@@ -99,6 +99,7 @@ public final class me/yu7400ki/koton/DocumentLayout {
 	public final fun pageOf (Lme/yu7400ki/koton/TextPosition;)Ljava/lang/Integer;
 	public final fun rangeOf (Lkotlin/ranges/IntRange;)Lme/yu7400ki/koton/PositionRange;
 	public final fun rects (Lme/yu7400ki/koton/PositionRange;)Ljava/util/List;
+	public final fun startOf (I)Lme/yu7400ki/koton/TextPosition;
 }
 
 public final class me/yu7400ki/koton/DocumentPainter {
