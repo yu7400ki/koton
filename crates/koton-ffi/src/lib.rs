@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use koton::{
     Font, FontData, GlyphOrientation, Layout, Line, Metrics, Point, PositionRange, ShapeKind,
-    Variation,
+    TextPosition, Variation,
 };
 
 use self::offsets::{Utf16Cursor, from_utf16, to_u32};
@@ -71,12 +71,12 @@ impl FfiLayout {
         Ok(Arc::new(Self(layout)))
     }
 
-    pub fn tables(&self) -> FfiTables {
+    pub fn lists(&self) -> FfiLists {
         let layout = &self.0;
         let size = layout.page_size();
         let mut cursor = Utf16Cursor::new(layout.document());
         let page_starts = layout.pages().map(|page| page.lines().start);
-        FfiTables {
+        FfiLists {
             metrics: layout.metrics().into(),
             page_width: size.width,
             page_height: size.height,
@@ -111,7 +111,8 @@ impl FfiLayout {
             images: layout
                 .images()
                 .map(|image| FfiPlacedImage {
-                    block: to_u32(image.block),
+                    id: types::id_of(image.image),
+                    position: cursor.position(TextPosition::new(image.block, 0)),
                     line: to_u32(image.line),
                     rect: image.rect.into(),
                 })
@@ -185,7 +186,7 @@ impl FfiLayout {
             position: cursor.position(hit.position),
             character_end: cursor.position(hit.character.end()),
             line: to_u32(hit.line),
-            inside: hit.is_inside,
+            is_inside: hit.is_inside,
         })
     }
 
@@ -203,8 +204,7 @@ impl FfiLayout {
 
 fn ffi_line(line: Line<'_>, cursor: &mut Utf16Cursor<'_>) -> FfiLine {
     FfiLine {
-        block: to_u32(line.block()),
-        start: cursor.offset(line.range().start()),
+        start: cursor.position(line.range().start()),
         rect: line.rect().into(),
     }
 }

@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -163,6 +164,19 @@ class PlacesTest {
     }
 
     @Test
+    fun anImageIsPlacedAtItsBlock() {
+        for ((layout, _) in recorded) {
+            val placed = layout.images.single()
+            val line = layout.lines[placed.line]
+
+            assertEquals(TextPosition(1, 0), placed.position)
+            assertSame(layout.document.blocks[1], placed.image)
+            assertEquals(placed.position, line.range.start)
+            assertEquals(line.rect, placed.rect)
+        }
+    }
+
+    @Test
     fun onlyTheLinesOfAContinuousFrameAreBetweenTwoHeights() {
         for ((layout, _) in recorded) {
             val expected = if (layout.pageCount == 1) layout.lines.indices else IntRange.EMPTY
@@ -219,7 +233,7 @@ class PlacesTest {
         }
 
     private fun ParagraphBuilder.append(run: JSONArray) {
-        val emphasis = if (run.getBoolean(2)) EmphasisMark.Standard else null
+        val emphasis = if (run.getBoolean(2)) Emphasis.Standard else null
         decorated(emphasis) { ruby(run.getString(0), if (run.isNull(1)) "" else run.getString(1)) }
     }
 

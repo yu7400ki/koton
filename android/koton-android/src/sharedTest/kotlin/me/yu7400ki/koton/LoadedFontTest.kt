@@ -127,12 +127,12 @@ class LoadedFontTest {
     fun valuesThatAreNotFiniteAreInvalid() {
         val font = loadTestFont()
 
-        assertFails(Reason.InvalidOptions) { loadTestFont("variable.ttf", variations = axes(Float.NaN)) }
-        assertFails(Reason.InvalidOptions) { font.metrics(LayoutOptions(fontSize = 0f)) }
-        assertFails(Reason.InvalidOptions) { font.layOut(document, LayoutOptions(20f, Float.NaN), frame) }
+        assertFails(Reason.InvalidOption) { loadTestFont("variable.ttf", variations = axes(Float.NaN)) }
+        assertFails(Reason.InvalidOption) { font.metrics(LayoutOptions(fontSize = 0f)) }
+        assertFails(Reason.InvalidOption) { font.layOut(document, LayoutOptions(20f, Float.NaN), frame) }
         for (count in listOf(0, -1)) {
             val invalid = LayoutFrame.grid(WritingMode.VerticalRl, characters = count, lines = 1)
-            assertFails(Reason.InvalidOptions) { font.layOut(document, options, invalid) }
+            assertFails(Reason.InvalidOption) { font.layOut(document, options, invalid) }
         }
     }
 
@@ -154,7 +154,7 @@ class LoadedFontTest {
         val layout = loadTestFont().layOut(document, options, frame)
         val native =
             object : FfiLayout(NoHandle) {
-                override fun tables() = layout.native.tables()
+                override fun lists() = layout.native.lists()
 
                 override fun copyGlyphs(
                     run: UInt,

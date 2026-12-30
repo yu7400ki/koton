@@ -1,10 +1,11 @@
 package me.yu7400ki.koton
 
 import android.graphics.RectF
-import me.yu7400ki.koton.ffi.FfiAdjustment
 import me.yu7400ki.koton.ffi.FfiAlignment
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiEmphasis
+import me.yu7400ki.koton.ffi.FfiImage
+import me.yu7400ki.koton.ffi.FfiLineAdjustment
 import me.yu7400ki.koton.ffi.FfiLineRect
 import me.yu7400ki.koton.ffi.FfiMetrics
 import me.yu7400ki.koton.ffi.FfiOptions
@@ -14,15 +15,16 @@ import me.yu7400ki.koton.ffi.FfiRun
 import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiWritingMode
 
-internal fun Document.toFfi(): List<FfiBlock> = blocks.map { it.toFfi() }
+/** Returns the blocks. The id of an image is the index of its block. */
+internal fun Document.toFfi(): List<FfiBlock> = blocks.mapIndexed { index, block -> block.toFfi(index.toUInt()) }
 
-private fun Block.toFfi(): FfiBlock = when (this) {
+private fun Block.toFfi(id: UInt): FfiBlock = when (this) {
     is Block.Paragraph -> {
         FfiBlock.Paragraph(runs.map { it.toFfi(text.substring(it.start, it.end)) })
     }
 
     is Block.Image -> {
-        FfiBlock.Image(width, height)
+        FfiBlock.Image(FfiImage(id, width, height))
     }
 
     else -> {
@@ -37,8 +39,8 @@ private fun TextRun.toFfi(text: String): FfiRun = FfiRun(
     orientation?.toFfi()
 )
 
-internal fun EmphasisMark.toFfi(): FfiEmphasis = when (this) {
-    EmphasisMark.Standard -> FfiEmphasis.STANDARD
+internal fun Emphasis.toFfi(): FfiEmphasis = when (this) {
+    Emphasis.Standard -> FfiEmphasis.STANDARD
 }
 
 internal fun TextOrientation.toFfi(): FfiTextOrientation = when (this) {
@@ -70,9 +72,9 @@ internal fun TextAlignment.toFfi(): FfiAlignment = when (this) {
     TextAlignment.Start -> FfiAlignment.START
 }
 
-internal fun LineAdjustment.toFfi(): FfiAdjustment = when (this) {
-    LineAdjustment.LeastChange -> FfiAdjustment.LEAST_CHANGE
-    LineAdjustment.ShrinkFirst -> FfiAdjustment.SHRINK_FIRST
+internal fun LineAdjustment.toFfi(): FfiLineAdjustment = when (this) {
+    LineAdjustment.LeastChange -> FfiLineAdjustment.LEAST_CHANGE
+    LineAdjustment.ShrinkFirst -> FfiLineAdjustment.SHRINK_FIRST
 }
 
 internal fun WritingMode.toFfi(): FfiWritingMode = when (this) {
@@ -81,7 +83,7 @@ internal fun WritingMode.toFfi(): FfiWritingMode = when (this) {
 }
 
 internal fun FfiMetrics.toPublic(): LayoutMetrics =
-    LayoutMetrics(fontSize, lineHeight, annotationBand, columnWidth, columnAscent)
+    LayoutMetrics(fontSize, lineHeight, annotationBand, characterBand, characterAscent)
 
 /** Returns the position, which has no negative number. */
 internal fun TextPosition.toFfi(): FfiPosition = FfiPosition(block.toUInt(), offset.toUInt())

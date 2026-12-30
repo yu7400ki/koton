@@ -16,7 +16,7 @@ class KotonException(val reason: Reason, message: String? = null, cause: Throwab
         FontUnsupported,
 
         /** A length is not a finite positive number, a count is less than 1, or the value of a font axis is not finite. */
-        InvalidOptions,
+        InvalidOption,
 
         /** The text has more characters or lines than a layout can hold. */
         TooLarge,
@@ -37,7 +37,7 @@ internal inline fun <T> callNative(block: () -> T): T = try {
         when (e) {
             is FfiException.FontUnreadable -> KotonException.Reason.FontUnreadable to e.detail
             is FfiException.FontUnsupported -> KotonException.Reason.FontUnsupported to e.detail
-            is FfiException.InvalidOptions -> KotonException.Reason.InvalidOptions to e.detail
+            is FfiException.InvalidOption -> KotonException.Reason.InvalidOption to e.detail
             is FfiException.TooLarge -> KotonException.Reason.TooLarge to "The text is too large."
         }
     throw KotonException(reason, detail, e)

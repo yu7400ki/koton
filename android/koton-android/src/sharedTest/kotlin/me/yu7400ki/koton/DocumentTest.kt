@@ -62,7 +62,7 @@ class DocumentTest {
 
     @Test
     fun eachDecoratedTextIsARun() {
-        val mark = EmphasisMark.Standard
+        val mark = Emphasis.Standard
         val runs =
             runsOf {
                 text("一")
@@ -91,7 +91,7 @@ class DocumentTest {
 
     @Test
     fun aDecorationReachesWhatTheBlockAppends() {
-        val mark = EmphasisMark.Standard
+        val mark = Emphasis.Standard
         val runs =
             runsOf {
                 decorated(emphasis = mark) {
@@ -118,7 +118,7 @@ class DocumentTest {
 
     @Test
     fun theDecorationInsideComesFirstAndTheOthersStay() {
-        val mark = EmphasisMark.Standard
+        val mark = Emphasis.Standard
         val runs =
             runsOf {
                 decorated(orientation = TextOrientation.Upright) {
@@ -152,7 +152,7 @@ class DocumentTest {
     @Test
     fun aSurrogatePairInTwoCallsHasTheDecorationOfTheFirst() {
         val (high, low) = "𠮷".map { it.toString() }
-        val mark = EmphasisMark.Standard
+        val mark = Emphasis.Standard
 
         val divided =
             runsOf {
@@ -187,7 +187,7 @@ class DocumentTest {
         val runs =
             runsOf {
                 assertThrows(IllegalStateException::class.java) {
-                    decorated(emphasis = EmphasisMark.Standard) { error("a defect of the app") }
+                    decorated(emphasis = Emphasis.Standard) { error("a defect of the app") }
                 }
                 text("一")
             }
@@ -292,7 +292,7 @@ class DocumentTest {
                 buildDocument { paragraph { ruby("一二", "に") } },
                 buildDocument { paragraph { ruby("一二", "は") } },
                 buildDocument { paragraph { emphasis("一二") } },
-                buildDocument { paragraph { decorated(EmphasisMark.Standard) { ruby("一二", "に") } } },
+                buildDocument { paragraph { decorated(Emphasis.Standard) { ruby("一二", "に") } } },
                 buildDocument { paragraph { decorated(orientation = TextOrientation.Upright) { text("一二") } } },
                 buildDocument { paragraph { decorated(orientation = TextOrientation.Sideways) { text("一二") } } },
                 buildDocument {
@@ -321,7 +321,7 @@ class DocumentTest {
         start: Int,
         end: Int,
         ruby: Ruby? = null,
-        emphasis: EmphasisMark? = null,
+        emphasis: Emphasis? = null,
         orientation: TextOrientation? = null,
     ) = TextRun(start, end, ruby, emphasis, orientation)
 

@@ -4,32 +4,32 @@ import android.graphics.RectF
 import android.graphics.fonts.Font
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import me.yu7400ki.koton.ffi.FfiGlyphOrientation
 import me.yu7400ki.koton.ffi.FfiLayout
-import me.yu7400ki.koton.ffi.FfiOrientation
+import me.yu7400ki.koton.ffi.FfiLists
 import me.yu7400ki.koton.ffi.FfiRole
-import me.yu7400ki.koton.ffi.FfiTables
 
 /** The glyphs and shapes of a layout in the form in which a canvas draws them. */
 internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
     companion object {
-        fun of(layout: FfiLayout, tables: FfiTables, font: Font): Drawing {
-            val lineCount = tables.lines.size
+        fun of(layout: FfiLayout, lists: FfiLists, font: Font): Drawing {
+            val lineCount = lists.lines.size
             return Drawing(
                 runs =
-                    Array(tables.runs.size) {
-                        val run = tables.runs[it]
+                    Array(lists.runs.size) {
+                        val run = lists.runs[it]
                         GlyphRun(
                             font = font,
                             size = run.size,
                             isAnnotation = run.role != FfiRole.BODY,
-                            isSideways = run.orientation == FfiOrientation.SIDEWAYS,
+                            isSideways = run.orientation == FfiGlyphOrientation.SIDEWAYS,
                             glyphs =
                                 layout.copyGlyphs(it, run.glyphCount.toInt(), lineCount).withoutThoseBeyondCanvas()
                         )
                     },
                 shapes =
-                    Array(tables.shapes.size) {
-                        val shape = tables.shapes[it]
+                    Array(lists.shapes.size) {
+                        val shape = lists.shapes[it]
                         Shape(shape.isEllipse, shape.role != FfiRole.BODY, shape.line.toInt(), shape.rect.toPublic())
                     }
             )

@@ -85,11 +85,11 @@ public final class me/yu7400ki/koton/DocumentPainter {
 	public final fun setInk (I)V
 }
 
-public final class me/yu7400ki/koton/EmphasisMark : java/lang/Enum {
-	public static final field Standard Lme/yu7400ki/koton/EmphasisMark;
+public final class me/yu7400ki/koton/Emphasis : java/lang/Enum {
+	public static final field Standard Lme/yu7400ki/koton/Emphasis;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/EmphasisMark;
-	public static fun values ()[Lme/yu7400ki/koton/EmphasisMark;
+	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/Emphasis;
+	public static fun values ()[Lme/yu7400ki/koton/Emphasis;
 }
 
 public abstract class me/yu7400ki/koton/FontSource {
@@ -140,7 +140,7 @@ public final class me/yu7400ki/koton/KotonException$Reason : java/lang/Enum {
 	public static final field FontUnreadable Lme/yu7400ki/koton/KotonException$Reason;
 	public static final field FontUnsupported Lme/yu7400ki/koton/KotonException$Reason;
 	public static final field Internal Lme/yu7400ki/koton/KotonException$Reason;
-	public static final field InvalidOptions Lme/yu7400ki/koton/KotonException$Reason;
+	public static final field InvalidOption Lme/yu7400ki/koton/KotonException$Reason;
 	public static final field NativeLibraryMissing Lme/yu7400ki/koton/KotonException$Reason;
 	public static final field TooLarge Lme/yu7400ki/koton/KotonException$Reason;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
@@ -171,8 +171,8 @@ public final class me/yu7400ki/koton/LayoutLine {
 
 public final class me/yu7400ki/koton/LayoutMetrics {
 	public final fun getAnnotationBand ()F
-	public final fun getColumnAscent ()F
-	public final fun getColumnWidth ()F
+	public final fun getCharacterAscent ()F
+	public final fun getCharacterBand ()F
 	public final fun getFontSize ()F
 	public final fun getLineHeight ()F
 }
@@ -222,18 +222,18 @@ public final class me/yu7400ki/koton/MissingCharacter {
 }
 
 public final class me/yu7400ki/koton/ParagraphBuilder {
-	public final fun decorated (Lme/yu7400ki/koton/EmphasisMark;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;)V
-	public static synthetic fun decorated$default (Lme/yu7400ki/koton/ParagraphBuilder;Lme/yu7400ki/koton/EmphasisMark;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
-	public final fun emphasis (Ljava/lang/String;Lme/yu7400ki/koton/EmphasisMark;)V
-	public static synthetic fun emphasis$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/String;Lme/yu7400ki/koton/EmphasisMark;ILjava/lang/Object;)V
+	public final fun decorated (Lme/yu7400ki/koton/Emphasis;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun decorated$default (Lme/yu7400ki/koton/ParagraphBuilder;Lme/yu7400ki/koton/Emphasis;Lme/yu7400ki/koton/TextOrientation;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun emphasis (Ljava/lang/String;Lme/yu7400ki/koton/Emphasis;)V
+	public static synthetic fun emphasis$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/String;Lme/yu7400ki/koton/Emphasis;ILjava/lang/Object;)V
 	public final fun ruby (Ljava/lang/String;Ljava/lang/String;)V
 	public final fun text (Ljava/lang/String;)V
 }
 
 public final class me/yu7400ki/koton/PlacedImage {
-	public final fun getBlock ()I
 	public final fun getImage ()Lme/yu7400ki/koton/Block$Image;
 	public final fun getLine ()I
+	public final fun getPosition ()Lme/yu7400ki/koton/TextPosition;
 	public final fun getRect ()Landroid/graphics/RectF;
 }
 
@@ -303,7 +303,7 @@ public final class me/yu7400ki/koton/TextPosition$Companion {
 
 public final class me/yu7400ki/koton/TextRun {
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getEmphasis ()Lme/yu7400ki/koton/EmphasisMark;
+	public final fun getEmphasis ()Lme/yu7400ki/koton/Emphasis;
 	public final fun getEnd ()I
 	public final fun getOrientation ()Lme/yu7400ki/koton/TextOrientation;
 	public final fun getRuby ()Lme/yu7400ki/koton/Ruby;

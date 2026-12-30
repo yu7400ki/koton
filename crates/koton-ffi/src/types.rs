@@ -21,7 +21,7 @@ pub struct FfiOptions {
     pub font_size: f32,
     pub line_height: f32,
     pub alignment: FfiAlignment,
-    pub adjustment: FfiAdjustment,
+    pub line_adjustment: FfiLineAdjustment,
     pub hanging_punctuation: bool,
 }
 
@@ -32,7 +32,7 @@ pub enum FfiAlignment {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
-pub enum FfiAdjustment {
+pub enum FfiLineAdjustment {
     LeastChange,
     ShrinkFirst,
 }
@@ -62,14 +62,17 @@ pub enum FfiFrame {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiBlock {
-    Paragraph {
-        runs: Vec<FfiRun>,
-    },
-    Image {
-        width: Option<f32>,
-        height: Option<f32>,
-    },
+    Paragraph { runs: Vec<FfiRun> },
+    Image { image: FfiImage },
     PageBreak,
+}
+
+/// `id` finds the image again in the document of the caller.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiImage {
+    pub id: u32,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -112,12 +115,13 @@ pub struct FfiMetrics {
     pub font_size: f32,
     pub line_height: f32,
     pub annotation_band: f32,
-    pub column_width: f32,
-    pub column_ascent: f32,
+    pub character_band: f32,
+    pub character_ascent: f32,
 }
 
+/// What the caller keeps of a layout.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct FfiTables {
+pub struct FfiLists {
     pub metrics: FfiMetrics,
     pub page_width: f32,
     pub page_height: f32,
@@ -131,11 +135,9 @@ pub struct FfiTables {
     pub missing: Vec<FfiMissingCharacter>,
 }
 
-/// A line that starts after `start` UTF-16 units of `block`.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiLine {
-    pub block: u32,
-    pub start: u32,
+    pub start: FfiPosition,
     pub rect: FfiRect,
 }
 
@@ -144,7 +146,7 @@ pub struct FfiGlyphRun {
     pub font_index: u32,
     pub size: f32,
     pub role: FfiRole,
-    pub orientation: FfiOrientation,
+    pub orientation: FfiGlyphOrientation,
     pub glyph_count: u32,
 }
 
@@ -156,7 +158,7 @@ pub enum FfiRole {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
-pub enum FfiOrientation {
+pub enum FfiGlyphOrientation {
     Upright,
     Sideways,
 }
@@ -171,7 +173,8 @@ pub struct FfiShape {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiPlacedImage {
-    pub block: u32,
+    pub id: u32,
+    pub position: FfiPosition,
     pub line: u32,
     pub rect: FfiRect,
 }
@@ -188,7 +191,7 @@ pub struct FfiHit {
     pub character_start: FfiPosition,
     pub character_end: FfiPosition,
     pub line: u32,
-    pub inside: bool,
+    pub is_inside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -214,7 +217,7 @@ pub enum FfiSubstitution {
 pub enum FfiError {
     FontUnreadable { detail: String },
     FontUnsupported { detail: String },
-    InvalidOptions { detail: String },
+    InvalidOption { detail: String },
     TooLarge,
 }
 
@@ -223,7 +226,7 @@ impl fmt::Display for FfiError {
         match self {
             Self::FontUnreadable { detail }
             | Self::FontUnsupported { detail }
-            | Self::InvalidOptions { detail } => f.write_str(detail),
+            | Self::InvalidOption { detail } => f.write_str(detail),
             Self::TooLarge => LayoutError::TooLarge.fmt(f),
         }
     }
@@ -239,7 +242,7 @@ impl From<koton::FontError> for FfiError {
         match error {
             FontError::MissingTable { .. } => Self::FontUnsupported { detail },
             FontError::UnknownAxis { .. } | FontError::InvalidAxisValue { .. } => {
-                Self::InvalidOptions { detail }
+                Self::InvalidOption { detail }
             }
             _ => Self::FontUnreadable { detail },
         }
@@ -250,7 +253,7 @@ impl From<LayoutError> for FfiError {
     fn from(error: LayoutError) -> Self {
         match error {
             LayoutError::TooLarge => Self::TooLarge,
-            _ => Self::InvalidOptions {
+            _ => Self::InvalidOption {
                 detail: error.to_string(),
             },
         }
@@ -262,7 +265,7 @@ impl From<FfiOptions> for LayoutOptions {
         Self::new(options.font_size)
             .with_line_height(options.line_height)
             .with_alignment(options.alignment.into())
-            .with_line_adjustment(options.adjustment.into())
+            .with_line_adjustment(options.line_adjustment.into())
             .with_hanging_punctuation(options.hanging_punctuation)
     }
 }
@@ -276,11 +279,11 @@ impl From<FfiAlignment> for TextAlignment {
     }
 }
 
-impl From<FfiAdjustment> for LineAdjustment {
-    fn from(adjustment: FfiAdjustment) -> Self {
+impl From<FfiLineAdjustment> for LineAdjustment {
+    fn from(adjustment: FfiLineAdjustment) -> Self {
         match adjustment {
-            FfiAdjustment::LeastChange => Self::LeastChange,
-            FfiAdjustment::ShrinkFirst => Self::ShrinkFirst,
+            FfiLineAdjustment::LeastChange => Self::LeastChange,
+            FfiLineAdjustment::ShrinkFirst => Self::ShrinkFirst,
         }
     }
 }
@@ -329,8 +332,7 @@ impl From<FfiFrame> for Frame {
     }
 }
 
-/// Returns the document of `blocks`. The caller knows its images by their blocks, so they have no
-/// keys.
+/// Returns the document of `blocks`. The key of an image is its id.
 pub(crate) fn document_of(blocks: Vec<FfiBlock>) -> Document {
     let mut document = Document::new();
     for block in blocks {
@@ -338,11 +340,10 @@ pub(crate) fn document_of(blocks: Vec<FfiBlock>) -> Document {
             FfiBlock::Paragraph { runs } => {
                 document.push(runs.into_iter().fold(Paragraph::new(), with_run));
             }
-            FfiBlock::Image { width, height } => {
-                let size = width
-                    .zip(height)
-                    .map(|(width, height)| Size { width, height });
-                document.push(Image::new("", size));
+            FfiBlock::Image { image } => {
+                let size = image.width.zip(image.height);
+                let size = size.map(|(width, height)| Size { width, height });
+                document.push(Image::new(&image.id.to_string(), size));
             }
             FfiBlock::PageBreak => {
                 document.push(koton::Block::PageBreak);
@@ -350,6 +351,11 @@ pub(crate) fn document_of(blocks: Vec<FfiBlock>) -> Document {
         }
     }
     document
+}
+
+/// Returns the id of an image of a document that [`document_of`] made.
+pub(crate) fn id_of(image: &Image) -> u32 {
+    image.key.parse().expect("the key of an image is its id")
 }
 
 fn with_run(paragraph: Paragraph, run: FfiRun) -> Paragraph {
@@ -393,8 +399,8 @@ impl From<Metrics> for FfiMetrics {
             font_size: metrics.font_size,
             line_height: metrics.line_height,
             annotation_band: metrics.annotation_band,
-            column_width: metrics.character_band,
-            column_ascent: metrics.character_ascent,
+            character_band: metrics.character_band,
+            character_ascent: metrics.character_ascent,
         }
     }
 }
@@ -409,7 +415,7 @@ impl From<Role> for FfiRole {
     }
 }
 
-impl From<GlyphOrientation> for FfiOrientation {
+impl From<GlyphOrientation> for FfiGlyphOrientation {
     fn from(orientation: GlyphOrientation) -> Self {
         match orientation {
             GlyphOrientation::Upright => Self::Upright,

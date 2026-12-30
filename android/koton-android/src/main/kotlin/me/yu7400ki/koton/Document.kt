@@ -166,7 +166,7 @@ class ParagraphBuilder internal constructor() {
     private val runs = mutableListOf<TextRun>()
 
     /** The values of the enclosing calls of [decorated]. */
-    private var emphasis: EmphasisMark? = null
+    private var emphasis: Emphasis? = null
     private var orientation: TextOrientation? = null
 
     fun text(text: String) = append(text)
@@ -175,7 +175,7 @@ class ParagraphBuilder internal constructor() {
     fun ruby(base: String, ruby: String) = append(base, ruby = if (ruby.isEmpty()) null else Ruby(ruby))
 
     /** Appends [base] with [mark] beside each character. */
-    fun emphasis(base: String, mark: EmphasisMark = EmphasisMark.Standard) = append(base, emphasis = mark)
+    fun emphasis(base: String, mark: Emphasis = Emphasis.Standard) = append(base, emphasis = mark)
 
     /**
      * Appends what [build] appends, with the given decorations. A null keeps the decoration outside of [build].
@@ -185,7 +185,7 @@ class ParagraphBuilder internal constructor() {
      * depends on the word that they are in.
      */
     fun decorated(
-        emphasis: EmphasisMark? = null,
+        emphasis: Emphasis? = null,
         orientation: TextOrientation? = null,
         build: ParagraphBuilder.() -> Unit
     ) {
@@ -201,7 +201,7 @@ class ParagraphBuilder internal constructor() {
         }
     }
 
-    private fun append(base: String, ruby: Ruby? = null, emphasis: EmphasisMark? = this.emphasis) {
+    private fun append(base: String, ruby: Ruby? = null, emphasis: Emphasis? = this.emphasis) {
         val start = text.length
         text.append(base)
         val run = TextRun(start, text.length, ruby, emphasis, orientation)
@@ -262,7 +262,7 @@ class TextRun internal constructor(
     val start: Int,
     val end: Int,
     val ruby: Ruby?,
-    val emphasis: EmphasisMark?,
+    val emphasis: Emphasis?,
     /** How letters, digits, and signs of half the width stand in vertical lines, or null when it depends on their word. */
     val orientation: TextOrientation?
 ) {
@@ -285,7 +285,7 @@ class Ruby internal constructor(
     override fun hashCode(): Int = text.hashCode()
 }
 
-enum class EmphasisMark {
+enum class Emphasis {
     /** The usual mark of the writing mode: `﹅` in vertical lines, and `•` in horizontal ones. */
     Standard
 }

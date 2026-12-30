@@ -52,7 +52,7 @@ class DocumentPainterTest {
     fun drawsTheInkOfAGlyphWhereTheFontHasIt() {
         val layout = layOut(WritingMode.HorizontalTb)
         val line = layout.lines[1].rect
-        val baseline = line.top + layout.metrics.columnAscent
+        val baseline = line.top + layout.metrics.characterAscent
 
         val ink = checkNotNull(ink(draw(layout, 1..1)))
 

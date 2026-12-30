@@ -3,7 +3,7 @@ package me.yu7400ki.koton
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import me.yu7400ki.koton.ffi.FfiAdjustment
+import me.yu7400ki.koton.ffi.FfiLineAdjustment
 import me.yu7400ki.koton.ffi.FfiAlignment
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiEmphasis
@@ -27,17 +27,17 @@ class BindingsTest {
     private val layout by lazy {
         val block = FfiBlock.Paragraph(listOf(FfiRun("一一一", null, null, null)))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
-        val options = FfiOptions(20f, 34f, FfiAlignment.JUSTIFY, FfiAdjustment.LEAST_CHANGE, true)
+        val options = FfiOptions(20f, 34f, FfiAlignment.JUSTIFY, FfiLineAdjustment.LEAST_CHANGE, true)
         FfiLayout(FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList()), listOf(block), options, frame)
     }
 
     @Test
     fun copiesGlyphsIntoTheBuffers() {
-        val run = layout.tables().runs.single()
+        val run = layout.lists().runs.single()
         val count = run.glyphCount.toInt()
         val ids = direct(count * 4)
         val positions = direct(count * 8)
-        val lineStarts = direct((layout.tables().lines.size + 1) * 4)
+        val lineStarts = direct((layout.lists().lines.size + 1) * 4)
 
         layout.copyGlyphs(0u, ids, positions, lineStarts)
 
@@ -60,9 +60,9 @@ class BindingsTest {
     fun theValuesHaveTheNamesOfThoseOfRust() {
         assertSameNames(FfiWritingMode.entries, WritingMode.entries, WritingMode::toFfi)
         assertSameNames(FfiAlignment.entries, TextAlignment.entries, TextAlignment::toFfi)
-        assertSameNames(FfiAdjustment.entries, LineAdjustment.entries, LineAdjustment::toFfi)
+        assertSameNames(FfiLineAdjustment.entries, LineAdjustment.entries, LineAdjustment::toFfi)
         assertSameNames(FfiTextOrientation.entries, TextOrientation.entries, TextOrientation::toFfi)
-        assertSameNames(FfiEmphasis.entries, EmphasisMark.entries, EmphasisMark::toFfi)
+        assertSameNames(FfiEmphasis.entries, Emphasis.entries, Emphasis::toFfi)
         assertSameNames(FontSubstitution.entries, FfiSubstitution.entries, FfiSubstitution::toPublic)
     }
 

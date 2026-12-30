@@ -53,7 +53,7 @@ impl<'a> Utf16Cursor<'a> {
     }
 
     /// Returns the UTF-16 units before the character boundary `position` in its block.
-    pub(crate) fn offset(&mut self, position: TextPosition) -> u32 {
+    fn offset(&mut self, position: TextPosition) -> u32 {
         if position.block != self.position.block {
             self.position = TextPosition {
                 block: position.block,

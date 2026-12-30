@@ -21,7 +21,7 @@ const OPTIONS: FfiOptions = FfiOptions {
     font_size: FONT_SIZE,
     line_height: 34.0,
     alignment: FfiAlignment::Justify,
-    adjustment: FfiAdjustment::LeastChange,
+    line_adjustment: FfiLineAdjustment::LeastChange,
     hanging_punctuation: true,
 };
 
@@ -62,6 +62,11 @@ fn run(text: &str, ruby: Option<&str>, emphasis: Option<FfiEmphasis>) -> FfiRun 
     }
 }
 
+fn image(id: u32, width: Option<f32>, height: Option<f32>) -> FfiBlock {
+    let image = FfiImage { id, width, height };
+    FfiBlock::Image { image }
+}
+
 /// Returns a document with every kind of block and decoration, as it is on both sides.
 fn documents() -> (Vec<FfiBlock>, Document) {
     let standard = Some(FfiEmphasis::Standard);
@@ -76,14 +81,8 @@ fn documents() -> (Vec<FfiBlock>, Document) {
                 run("。\r\n\n改行、\u{2028}行", None, None),
             ],
         },
-        FfiBlock::Image {
-            width: Some(40.0),
-            height: Some(60.0),
-        },
-        FfiBlock::Image {
-            width: Some(40.0),
-            height: None,
-        },
+        image(7, Some(40.0), Some(60.0)),
+        image(5, Some(40.0), None),
         FfiBlock::Paragraph { runs: Vec::new() },
         FfiBlock::PageBreak,
         FfiBlock::Paragraph {
@@ -166,12 +165,12 @@ struct Buffers {
 }
 
 impl Buffers {
-    fn new(tables: &FfiTables, run: usize) -> Self {
-        let glyph_count = tables.runs[run].glyph_count as usize;
+    fn new(lists: &FfiLists, run: usize) -> Self {
+        let glyph_count = lists.runs[run].glyph_count as usize;
         Self {
             ids: vec![0xaa; 4 * glyph_count],
             positions: vec![0xaa; 8 * glyph_count],
-            line_starts: vec![0xaa; 4 * (tables.lines.len() + 1)],
+            line_starts: vec![0xaa; 4 * (lists.lines.len() + 1)],
         }
     }
 
@@ -198,36 +197,36 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 }
 
 #[test]
-fn the_tables_have_the_values_of_the_layout() {
+fn the_lists_have_the_values_of_the_layout() {
     let mut shapes = 0;
     for data in [SERIF, COMPLETE, NO_DASH, NO_MARKS] {
         for (layout, expected) in layouts(data) {
             let document = expected.document();
-            let tables = layout.tables();
-            assert_eq!(tables.metrics, expected.metrics().into());
+            let lists = layout.lists();
+            assert_eq!(lists.metrics, expected.metrics().into());
             let size = expected.page_size();
             assert_eq!(
-                (tables.page_width, tables.page_height),
+                (lists.page_width, lists.page_height),
                 (size.width, size.height)
             );
-            assert!(!tables.is_blank);
+            assert!(!lists.is_blank);
 
             let mut page_starts: Vec<u32> = expected
                 .pages()
                 .map(|page| page.lines().start as u32)
                 .collect();
             page_starts.push(expected.line_count() as u32);
-            assert_eq!(tables.page_starts, page_starts);
+            assert_eq!(lists.page_starts, page_starts);
 
-            assert_eq!(tables.lines.len(), expected.line_count());
-            for (line, expected) in tables.lines.iter().zip(expected.lines()) {
+            assert_eq!(lists.lines.len(), expected.line_count());
+            for (line, expected) in lists.lines.iter().zip(expected.lines()) {
                 let start = in_utf16(document, expected.range().start());
-                assert_eq!((line.block, line.start), (start.block, start.offset));
+                assert_eq!(line.start, start);
                 assert_eq!(line.rect, expected.rect().into());
             }
 
-            assert_eq!(tables.runs.len(), expected.glyph_runs().len());
-            for (run, expected) in tables.runs.iter().zip(expected.glyph_runs()) {
+            assert_eq!(lists.runs.len(), expected.glyph_runs().len());
+            for (run, expected) in lists.runs.iter().zip(expected.glyph_runs()) {
                 assert_eq!(run.font_index, 0);
                 assert_eq!(run.size, expected.size());
                 assert_eq!(run.role, expected.role().into());
@@ -243,25 +242,29 @@ fn the_tables_have_the_values_of_the_layout() {
                     (is_ellipse, role, shape.line as u32, shape.rect.into())
                 })
                 .collect();
-            let actual_shapes = tables.shapes.iter();
+            let actual_shapes = lists.shapes.iter();
             let actual_shapes: Vec<(bool, FfiRole, u32, FfiRect)> = actual_shapes
                 .map(|shape| (shape.is_ellipse, shape.role, shape.line, shape.rect))
                 .collect();
             assert_eq!(actual_shapes, expected_shapes);
             shapes += expected_shapes.len();
 
-            let images = tables.images.iter();
+            let images = lists.images.iter();
             let images: Vec<_> = images
-                .map(|image| (image.block, image.line, image.rect))
+                .map(|image| (image.id, image.position, image.line, image.rect))
                 .collect();
             let expected_images: Vec<_> = expected
                 .images()
-                .map(|image| (image.block as u32, image.line as u32, image.rect.into()))
+                .zip([7, 5])
+                .map(|(image, id)| {
+                    let position = in_utf16(document, TextPosition::new(image.block, 0));
+                    (id, position, image.line as u32, image.rect.into())
+                })
                 .collect();
             assert_eq!(images.len(), 2);
             assert_eq!(images, expected_images);
 
-            let missing = tables.missing.iter();
+            let missing = lists.missing.iter();
             let missing: Vec<_> = missing
                 .map(|missing| (missing.code_point, missing.position))
                 .collect();
@@ -283,9 +286,9 @@ fn the_tables_have_the_values_of_the_layout() {
 fn the_glyphs_are_those_of_the_layout() {
     let mut turned = 0;
     for (layout, expected) in layouts(SERIF) {
-        let tables = layout.tables();
+        let lists = layout.lists();
         for (index, run) in expected.glyph_runs().enumerate() {
-            let mut buffers = Buffers::new(&tables, index);
+            let mut buffers = Buffers::new(&lists, index);
             buffers.copy(&layout, index as u32);
 
             let ids: Vec<i32> = run.glyphs().map(|glyph| glyph.id() as i32).collect();
@@ -317,8 +320,8 @@ fn the_glyphs_are_those_of_the_layout() {
 #[test]
 fn buffers_of_other_sizes_are_not_written() {
     let (layout, _) = layouts(SERIF).swap_remove(0);
-    let tables = layout.tables();
-    let run_count = tables.runs.len() as u32;
+    let lists = layout.lists();
+    let run_count = lists.runs.len() as u32;
     type Change = fn(&mut Buffers);
     let changes: [(u32, Change); 10] = [
         (run_count, |_| {}),
@@ -337,7 +340,7 @@ fn buffers_of_other_sizes_are_not_written() {
         }),
     ];
     for (index, (run, change)) in changes.into_iter().enumerate() {
-        let mut buffers = Buffers::new(&tables, 0);
+        let mut buffers = Buffers::new(&lists, 0);
         change(&mut buffers);
         let result = catch_unwind(AssertUnwindSafe(|| buffers.copy(&layout, run)));
         assert!(result.is_err(), "change {index} is accepted");
@@ -366,7 +369,7 @@ fn places_are_those_of_the_layout() {
                     character_start: in_utf16(document, hit.character.start()),
                     character_end: in_utf16(document, hit.character.end()),
                     line: hit.line as u32,
-                    inside: hit.is_inside,
+                    is_inside: hit.is_inside,
                 });
                 assert_eq!(layout.hit_test(page as u32, x, y), hit);
             }
@@ -428,16 +431,16 @@ fn a_surrogate_pair_beside_a_decoration_is_one_character() {
 fn a_layout_without_characters_is_blank() {
     let font = font(SERIF);
     let layout = |blocks| FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, FRAMES[0].clone());
-    let empty = layout(Vec::new()).expect("a layout").tables();
+    let empty = layout(Vec::new()).expect("a layout").lists();
     assert!(empty.is_blank);
     assert_eq!(empty.page_starts, [0]);
     assert!(empty.lines.is_empty() && empty.runs.is_empty());
 
     let runs = Vec::new();
     let line = layout(vec![FfiBlock::Paragraph { runs }]).expect("a layout");
-    let tables = line.tables();
-    assert!(tables.is_blank);
-    assert_eq!(tables.page_starts, [0, 1]);
+    let lists = line.lists();
+    assert!(lists.is_blank);
+    assert_eq!(lists.page_starts, [0, 1]);
 }
 
 #[test]
@@ -458,7 +461,7 @@ fn a_font_ignores_the_variations_of_other_axes() {
     assert_eq!((weight.tag, weight.value), (*b"wght", 650.0));
 
     let error = FfiFont::new(VARIABLE, 0, vec![variation("wght", f32::NAN)]);
-    assert!(matches!(error, Err(FfiError::InvalidOptions { .. })));
+    assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
 }
 
 #[test]
@@ -492,7 +495,7 @@ fn the_errors_of_the_layout_have_their_kinds() {
             ..OPTIONS
         };
         let error = font.metrics(options()).expect_err("an invalid length");
-        assert!(matches!(error, FfiError::InvalidOptions { .. }));
+        assert!(matches!(error, FfiError::InvalidOption { .. }));
         let error = FfiLayout::new(Arc::clone(&font), Vec::new(), options(), FRAMES[0].clone());
         assert_eq!(
             error.expect_err("an invalid length"),
@@ -516,7 +519,7 @@ fn the_errors_of_the_layout_have_their_kinds() {
         },
     ] {
         let error = FfiLayout::new(Arc::clone(&font), Vec::new(), OPTIONS, frame);
-        assert!(matches!(error, Err(FfiError::InvalidOptions { .. })));
+        assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
     }
     let error = FfiError::from(koton::LayoutError::TooLarge);
     assert_eq!(error, FfiError::TooLarge);
@@ -549,7 +552,10 @@ fn the_values_have_the_names_of_those_of_koton() {
     for alignment in [FfiAlignment::Justify, FfiAlignment::Start] {
         assert_same_name(TextAlignment::from(alignment), alignment);
     }
-    for adjustment in [FfiAdjustment::LeastChange, FfiAdjustment::ShrinkFirst] {
+    for adjustment in [
+        FfiLineAdjustment::LeastChange,
+        FfiLineAdjustment::ShrinkFirst,
+    ] {
         assert_same_name(LineAdjustment::from(adjustment), adjustment);
     }
     for orientation in [FfiTextOrientation::Upright, FfiTextOrientation::Sideways] {
@@ -560,7 +566,7 @@ fn the_values_have_the_names_of_those_of_koton() {
         assert_same_name(role, FfiRole::from(role));
     }
     for orientation in [GlyphOrientation::Upright, GlyphOrientation::Sideways] {
-        assert_same_name(orientation, FfiOrientation::from(orientation));
+        assert_same_name(orientation, FfiGlyphOrientation::from(orientation));
     }
     for substitution in [
         Substitution::EmphasisMark,

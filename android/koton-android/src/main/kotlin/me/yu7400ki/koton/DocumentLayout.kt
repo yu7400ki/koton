@@ -10,9 +10,9 @@ class LayoutMetrics internal constructor(
     /** The space for ruby and emphasis marks beside a line: above a horizontal one, at the right of a vertical one. */
     val annotationBand: Float,
     /** The size of the characters of a line across the line. */
-    val columnWidth: Float,
+    val characterBand: Float,
     /** The distance from the top of a horizontal line without its annotation band to its baseline. */
-    val columnAscent: Float
+    val characterAscent: Float
 )
 
 /** A document that is laid out. It does not change, and any thread can use it. Lengths are in pixels. */
@@ -57,27 +57,27 @@ class DocumentLayout internal constructor(
     private val pageStarts: IntArray
 
     init {
-        val tables = native.tables()
-        metrics = tables.metrics.toPublic()
-        pageWidth = tables.pageWidth
-        pageHeight = tables.pageHeight
-        pageStarts = IntArray(tables.pageStarts.size) { tables.pageStarts[it].toInt() }
-        val starts = tables.lines.map { TextPosition(it.block.toInt(), it.start.toInt()) } + document.end
+        val lists = native.lists()
+        metrics = lists.metrics.toPublic()
+        pageWidth = lists.pageWidth
+        pageHeight = lists.pageHeight
+        pageStarts = IntArray(lists.pageStarts.size) { lists.pageStarts[it].toInt() }
+        val starts = lists.lines.map { it.start.toPublic() } + document.end
         lines =
             (0 until pageStarts.lastIndex).flatMap { page ->
                 (pageStarts[page] until pageStarts[page + 1]).map {
                     val range = PositionRange(starts[it], starts[it + 1])
-                    LayoutLine(page, starts[it].block, range, tables.lines[it].rect.toPublic())
+                    LayoutLine(page, starts[it].block, range, lists.lines[it].rect.toPublic())
                 }
             }
         images =
-            tables.images.map {
-                val image = document.blocks[it.block.toInt()] as Block.Image
-                PlacedImage(image, it.block.toInt(), it.line.toInt(), it.rect.toPublic())
+            lists.images.map {
+                val image = document.blocks[it.id.toInt()] as Block.Image
+                PlacedImage(image, it.position.toPublic(), it.line.toInt(), it.rect.toPublic())
             }
-        missingCharacters = tables.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
-        isBlank = tables.isBlank
-        drawing = Drawing.of(native, tables, font.androidFont)
+        missingCharacters = lists.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
+        isBlank = lists.isBlank
+        drawing = Drawing.of(native, lists, font.androidFont)
         drawing.runs.forEach { font.ink.reserve(it.glyphs.ids) }
     }
 
@@ -139,7 +139,7 @@ class DocumentLayout internal constructor(
         }
         val hit = callNative { native.hitTest(page.toUInt(), x, y) } ?: return null
         val character = PositionRange(hit.characterStart.toPublic(), hit.characterEnd.toPublic())
-        return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.inside)
+        return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.isInside)
     }
 
     /** Returns a rectangle without an extent along the line at [position], or null without lines. */
@@ -167,7 +167,13 @@ class LayoutLine internal constructor(
     val rect: RectF
 )
 
-class PlacedImage internal constructor(val image: Block.Image, val block: Int, val line: Int, val rect: RectF)
+class PlacedImage internal constructor(
+    val image: Block.Image,
+    /** The start of the block that is the image. */
+    val position: TextPosition,
+    val line: Int,
+    val rect: RectF
+)
 
 /** A character of the body or of a ruby. One of a ruby is at the start of its base. */
 class MissingCharacter internal constructor(val codePoint: Int, val position: TextPosition)
