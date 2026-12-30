@@ -1,4 +1,9 @@
-# koton
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="/assets/logo/logo-dark.svg">
+    <img src="/assets/logo/logo.svg" alt="koton" height="48">
+  </picture>
+</h1>
 
 koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library.
 
