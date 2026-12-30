@@ -81,8 +81,8 @@ pub(super) struct ClusteredParagraph {
     pub(super) rubies: Vec<Ruby>,
     /// The words whose parts have rubies of their own, without the spaces that they start with.
     pub(super) words: Vec<Range<usize>>,
-    /// The texts of the rubies, one after another.
-    pub(super) ruby_text: String,
+    /// The texts of the annotations, one after another.
+    pub(super) annotation_text: String,
     /// The characters without a glyph and their offsets, in the order of the text. Those of a
     /// ruby have the offset of its base.
     pub(super) missing_characters: Vec<(usize, char)>,
@@ -458,6 +458,37 @@ impl ClusterBuilder<'_> {
         );
     }
 
+    /// Adds the clusters of `pieces`, which are a run or a part of one, with the fonts for them.
+    fn push_pieces(&mut self, pieces: &mut [Piece]) {
+        let units = pieces.iter().map(Piece::unit);
+        if let Some(fonts) = self.style.fonts.of_units(self.text, units) {
+            for (piece, font) in pieces.iter_mut().zip(fonts) {
+                piece.font = font;
+                piece.script = font.script_of(piece.class, piece.script);
+            }
+        }
+        let mut pieces = &*pieces;
+        while let Some(first) = pieces.first() {
+            let length = match first.setting {
+                Setting::Dash | Setting::Group => 1,
+                setting => pieces
+                    .iter()
+                    .position(|piece| {
+                        (piece.setting, piece.script, piece.font)
+                            != (setting, first.script, first.font)
+                    })
+                    .unwrap_or(pieces.len()),
+            };
+            let (segment, rest) = pieces.split_at(length);
+            match first.setting {
+                Setting::Dash => self.push_dash(first),
+                Setting::Group => self.push_group(first),
+                _ => self.push_shaped(segment),
+            }
+            pieces = rest;
+        }
+    }
+
     /// Shapes `pieces`, which share a setting, a script, and a font, together and adds a cluster for
     /// each of them, or one for those that a ligature joins.
     fn push_shaped(&mut self, pieces: &[Piece]) {
@@ -557,7 +588,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         dashes: Vec::new(),
     };
     let character_starts = pieces.iter().map(|piece| piece.start).collect();
-    let mut ruby_text = String::new();
+    let mut annotation_text = String::new();
     let mut rubies: Vec<Ruby> = Vec::new();
     let mut words: Vec<Range<usize>> = Vec::new();
     // The start of the current word and its first ruby.
@@ -572,32 +603,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         let end = remaining.partition_point(|piece| piece.start < run.bytes.end);
         let (pieces, rest) = remaining.split_at_mut(end);
         remaining = rest;
-        if let Some(fonts) = style.fonts.of_units(text, pieces.iter().map(Piece::unit)) {
-            for (piece, font) in pieces.iter_mut().zip(fonts) {
-                piece.font = font;
-                piece.script = font.script_of(piece.class, piece.script);
-            }
-        }
-        let mut pieces = &*pieces;
-        while let Some(first) = pieces.first() {
-            let length = match first.setting {
-                Setting::Dash | Setting::Group => 1,
-                setting => pieces
-                    .iter()
-                    .position(|piece| {
-                        (piece.setting, piece.script, piece.font)
-                            != (setting, first.script, first.font)
-                    })
-                    .unwrap_or(pieces.len()),
-            };
-            let (segment, rest) = pieces.split_at(length);
-            match first.setting {
-                Setting::Dash => builder.push_dash(first),
-                Setting::Group => builder.push_group(first),
-                _ => builder.push_shaped(segment),
-            }
-            pieces = rest;
-        }
+        builder.push_pieces(pieces);
         let end_cluster = builder.clusters.len();
         let run_clusters = &mut builder.clusters[first_cluster..];
         if run.decoration.underline.is_some() {
@@ -625,9 +631,9 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
                 cluster.ruby = Some(rubies.len());
             }
             let clusters = first_cluster + indent..end_cluster;
-            let start = ruby_text.len();
-            ruby_text.extend(ruby.split(['\r', '\n']));
-            let ruby = Ruby::shape(style, &ruby_text, start, clusters);
+            let start = annotation_text.len();
+            annotation_text.extend(ruby.split(['\r', '\n']));
+            let ruby = Ruby::shape(style, &annotation_text, start, clusters);
             let missing = in_text_order(ruby.glyphs.iter().filter_map(|glyph| glyph.missing));
             builder.missing_characters.extend(
                 missing
@@ -687,7 +693,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         character_starts,
         rubies,
         words,
-        ruby_text,
+        annotation_text,
         missing_characters,
         dashes: builder.dashes,
         heading_end,

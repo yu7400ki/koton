@@ -43,8 +43,8 @@ struct LayoutInner {
     /// The shapes in the order of the lines.
     shapes: Vec<Shape>,
     images: Vec<LineImage>,
-    /// The texts of all rubies, one after another.
-    ruby_text: String,
+    /// The texts of all annotations, one after another.
+    annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
 }
 
@@ -404,9 +404,9 @@ impl Layout {
         }
     }
 
-    /// Returns the texts of all rubies, one after another.
-    pub(crate) fn ruby_text(&self) -> &str {
-        &self.0.ruby_text
+    /// Returns the texts of all annotations, one after another.
+    pub(crate) fn annotation_text(&self) -> &str {
+        &self.0.annotation_text
     }
 
     /// Returns the position where the line at `index` starts, or the end of the document

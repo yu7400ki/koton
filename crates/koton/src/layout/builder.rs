@@ -163,7 +163,7 @@ pub(super) struct LayoutBuilder<'a> {
     page_starts: Vec<usize>,
     characters: Vec<PlacedCharacter>,
     images: Vec<LineImage>,
-    ruby_text: String,
+    annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
     /// A heading and the blocks after it, up to the one whose page it shares.
     held: Vec<BlockToPlace<'a>>,
@@ -182,7 +182,7 @@ impl<'a> LayoutBuilder<'a> {
             page_starts: Vec::new(),
             characters: Vec::new(),
             images: Vec::new(),
-            ruby_text: String::new(),
+            annotation_text: String::new(),
             missing_characters: Vec::new(),
             held: Vec::new(),
         }
@@ -310,7 +310,7 @@ impl<'a> LayoutBuilder<'a> {
                 .frame
                 .line_origin(&self.metrics, &metrics, distance, line.start);
             self.strands
-                .push_line(origin, &line.glyphs, self.ruby_text.len());
+                .push_line(origin, &line.glyphs, self.annotation_text.len());
             let shapes = line.shapes.iter().map(|shape| Shape {
                 kind: shape.kind,
                 role: shape.role,
@@ -335,7 +335,7 @@ impl<'a> LayoutBuilder<'a> {
                 characters: first_character..self.characters.len(),
             });
         }
-        self.ruby_text.push_str(&paragraph.ruby_text);
+        self.annotation_text.push_str(&paragraph.annotation_text);
     }
 
     /// Adds the image of `block`, which is at `rect` on `page`.
@@ -380,7 +380,7 @@ impl<'a> LayoutBuilder<'a> {
             shapes: self.shapes,
             characters: self.characters,
             images: self.images,
-            ruby_text: self.ruby_text,
+            annotation_text: self.annotation_text,
             missing_characters: self.missing_characters,
         }
     }

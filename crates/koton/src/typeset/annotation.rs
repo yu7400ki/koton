@@ -25,9 +25,9 @@ pub(crate) struct LineGlyph {
     pub(crate) placement: GlyphPlacement,
     pub(crate) role: Role,
     /// The bytes that the glyph stands for: of the paragraph for the body, and of
-    /// [`ComposedParagraph::ruby_text`] for ruby.
+    /// [`ComposedParagraph::annotation_text`] for ruby.
     ///
-    /// [`ComposedParagraph::ruby_text`]: super::line_break::ComposedParagraph::ruby_text
+    /// [`ComposedParagraph::annotation_text`]: super::line_break::ComposedParagraph::annotation_text
     pub(crate) text: Range<usize>,
 }
 

@@ -21,8 +21,8 @@ use crate::options::{LineAdjustment, WritingMode};
 #[derive(Debug, Default)]
 pub(crate) struct ComposedParagraph {
     pub(crate) lines: Vec<TextLine>,
-    /// The texts of the rubies, one after another.
-    pub(crate) ruby_text: String,
+    /// The texts of the annotations, one after another.
+    pub(crate) annotation_text: String,
     /// The characters without a glyph and their offsets, in the order of the text. Those of a
     /// ruby have the offset of its base.
     pub(crate) missing_characters: Vec<(usize, char)>,
@@ -31,7 +31,7 @@ pub(crate) struct ComposedParagraph {
 impl ComposedParagraph {
     /// Adds the lines of `next`, whose text starts at `start`.
     pub(super) fn append(&mut self, mut next: Self, start: usize) {
-        let ruby_start = self.ruby_text.len();
+        let annotation_start = self.annotation_text.len();
         for line in &mut next.lines {
             line.start_byte += start;
             for character in &mut line.characters {
@@ -40,14 +40,14 @@ impl ComposedParagraph {
             for glyph in &mut line.glyphs {
                 let shift = match glyph.role {
                     Role::Body => start,
-                    Role::Ruby => ruby_start,
+                    Role::Ruby => annotation_start,
                     Role::Emphasis | Role::Underline => 0,
                 };
                 glyph.text = glyph.text.start + shift..glyph.text.end + shift;
             }
         }
         self.lines.append(&mut next.lines);
-        self.ruby_text.push_str(&next.ruby_text);
+        self.annotation_text.push_str(&next.annotation_text);
         let missing = next.missing_characters.into_iter();
         self.missing_characters
             .extend(missing.map(|(offset, character)| (offset + start, character)));
@@ -493,7 +493,7 @@ pub(super) fn break_paragraph(
                 start: format.area(0).line_start(0.0, format.alignment),
                 ..TextLine::new(style)
             }],
-            ruby_text: String::new(),
+            annotation_text: String::new(),
             missing_characters: Vec::new(),
         };
     }
@@ -544,7 +544,7 @@ pub(super) fn break_paragraph(
     }
     ComposedParagraph {
         lines,
-        ruby_text: clustered.ruby_text,
+        annotation_text: clustered.annotation_text,
         missing_characters: clustered.missing_characters,
     }
 }
