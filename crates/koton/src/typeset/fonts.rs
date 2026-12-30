@@ -1,5 +1,6 @@
 //! The choice of a font for each character of a text.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -32,6 +33,9 @@ const ALONE: SetIndexes = SetIndexes {
     latin_scale: None,
     fallbacks: 0..0,
 };
+
+/// The sets beside a font that stands alone.
+static NONE_NAMED: BTreeMap<Arc<str>, SetIndexes> = BTreeMap::new();
 
 impl SetIndexes {
     /// Adds the fonts of `set` to `fonts`.
@@ -70,7 +74,7 @@ impl SetIndexes {
 pub(crate) struct LayoutFonts {
     fonts: Vec<Font>,
     unnamed: SetIndexes,
-    named: Vec<(Arc<str>, SetIndexes)>,
+    named: BTreeMap<Arc<str>, SetIndexes>,
 }
 
 impl LayoutFonts {
@@ -86,6 +90,11 @@ impl LayoutFonts {
             unnamed,
             named,
         }
+    }
+
+    /// Returns whether a set has the name `name`.
+    pub(crate) fn have_name(&self, name: &str) -> bool {
+        self.named.contains_key(name)
     }
 
     /// Returns the fonts of text without a name of its own.
@@ -109,7 +118,7 @@ impl LayoutFonts {
 pub(crate) struct TextFonts<'a> {
     fonts: &'a [Font],
     unnamed: &'a SetIndexes,
-    named: &'a [(Arc<str>, SetIndexes)],
+    named: &'a BTreeMap<Arc<str>, SetIndexes>,
     set: &'a SetIndexes,
 }
 
@@ -118,7 +127,7 @@ impl<'a> From<&'a Font> for TextFonts<'a> {
         Self {
             fonts: std::slice::from_ref(font),
             unnamed: &ALONE,
-            named: &[],
+            named: &NONE_NAMED,
             set: &ALONE,
         }
     }
@@ -203,10 +212,7 @@ impl<'a> TextFonts<'a> {
     /// Returns the fonts of the text with the font `name` beside this one, or those of this one
     /// without a name.
     pub(crate) fn with_name(self, name: Option<&str>) -> Self {
-        let named = name.and_then(|name| {
-            let mut named = self.named.iter();
-            named.find_map(|(other, set)| (**other == *name).then_some(set))
-        });
+        let named = name.and_then(|name| self.named.get(name));
         Self {
             set: named.unwrap_or(self.set),
             ..self

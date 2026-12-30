@@ -111,11 +111,11 @@ fn figures(blocks: &[Block]) -> impl Iterator<Item = (Range<usize>, usize, &Imag
 fn check_paragraph(
     paragraph: &Paragraph,
     index: usize,
-    fonts: &FontSet,
+    fonts: &LayoutFonts,
 ) -> Result<(), LayoutError> {
     let invalid_value = paragraph.invalid_value();
     let mut names = paragraph.font_names();
-    let unknown_name = names.find(|(_, name)| fonts.named(name).is_none());
+    let unknown_name = names.find(|(_, name)| !fonts.have_name(name));
     match (invalid_value, unknown_name) {
         (Some((offset, name, value)), unknown)
             if unknown.is_none_or(|(unknown, _)| offset <= unknown) =>
@@ -174,10 +174,11 @@ impl Layout {
         let metrics = Metrics::of_body(fonts.body(), options)?;
         frame.validate()?;
         fonts.validate()?;
+        let layout_fonts = LayoutFonts::new(fonts);
         let mut byte_count = 0usize;
         for (index, block) in document.blocks().iter().enumerate() {
             if let Block::Paragraph(paragraph) = block {
-                check_paragraph(paragraph, index, fonts)?;
+                check_paragraph(paragraph, index, &layout_fonts)?;
                 byte_count = byte_count.saturating_add(paragraph.as_str().len());
                 for run in paragraph.runs() {
                     let ruby = run.decoration.ruby.as_ref();
@@ -191,7 +192,6 @@ impl Layout {
         let room = frame.line_room(options);
         let measure = frame.measure(room, &metrics);
         let sizes = FontSizes::new(metrics.font_size, frame.largest_size(measure, &metrics));
-        let layout_fonts = LayoutFonts::new(fonts);
         let segmenter = line_segmenter();
         let blocks = document.blocks();
         let last_content = blocks
