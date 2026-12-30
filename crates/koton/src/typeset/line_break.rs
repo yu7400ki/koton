@@ -638,6 +638,31 @@ pub(super) fn find_line(
     })
 }
 
+/// Returns the line from `start` that suits `alignment` best and ends at a break of `rank`, which can be
+/// in a note.
+fn line_with_warichu(
+    paragraph: &mut ClusteredParagraph,
+    ranks: &[BreakRank],
+    rank: BreakRank,
+    start: usize,
+    measure: Measure,
+    alignment: Alignment,
+) -> Option<FittedLine> {
+    let farthest = paragraph.farthest_end(start, measure);
+    let lines = candidates(paragraph, ranks, rank, start, farthest, measure, alignment);
+    let end = lines.first().map_or(start, FittedLine::end);
+    let note = paragraph.warichu_between(end, farthest);
+    let line = note.and_then(|note| {
+        let line_with_note = |paragraph: &mut ClusteredParagraph| {
+            line_with_warichu(paragraph, ranks, rank, start, measure, alignment)
+        };
+        paragraph
+            .line_with_shorter_warichu(note, line_with_note)
+            .or_else(|| paragraph.line_with_part_of_warichu(note, start, rank, measure, alignment))
+    });
+    line.or_else(|| choose_line(lines, alignment.justification()))
+}
+
 /// Adds the marks of `paragraph` without a character to `lines`, each after the character before it.
 fn add_invisible_marks(lines: &mut [TextLine], paragraph: &Paragraph) {
     for (index, mark) in paragraph.note_marks().iter().enumerate() {
@@ -717,22 +742,14 @@ pub(super) fn break_paragraph(
     let (mut clustered, mut ranks) = cluster(style, &apart.paragraph);
     apart.add_to(&mut clustered, &mut ranks, style, longest, cluster);
 
-    let justification = format.alignment.justification();
     let mut lines = Vec::new();
     let mut start = 0usize;
     while start < clustered.clusters.len() {
         let area = format.area(lines.len());
         let measure = area.measure;
-        let farthest = clustered.farthest_end(start, measure);
         let alignment = format.alignment;
         let line = BreakRank::ALLOWED.into_iter().find_map(|rank| {
-            let lines = candidates(
-                &clustered, &ranks, rank, start, farthest, measure, alignment,
-            );
-            let end = lines.first().map_or(start, FittedLine::end);
-            clustered
-                .line_with_part_of_warichu(start, end, farthest, rank, measure, alignment)
-                .or_else(|| choose_line(lines, justification))
+            line_with_warichu(&mut clustered, &ranks, rank, start, measure, alignment)
         });
         let line = line
             .or_else(|| clustered.line_with_least_warichu(start, measure, alignment))
