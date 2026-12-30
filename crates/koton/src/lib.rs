@@ -3,8 +3,8 @@
 //! The library sets Japanese text, with ruby and emphasis marks, in vertical
 //! or horizontal lines.
 //!
-//! A [`Layout`] sets a [`Document`] with a [`Font`] in the pages of a [`Frame`]. A [`Painter`]
-//! receives the glyphs and the other things to draw:
+//! A [`Layout`] sets a [`Document`] with a [`Font`], or with the several ones of a [`FontSet`], in
+//! the pages of a [`Frame`]. A [`Painter`] receives the glyphs and the other things to draw:
 //!
 //! ```
 //! use koton::{

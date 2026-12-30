@@ -219,7 +219,7 @@ impl Layout {
     }
 
     /// Returns the rectangles of the characters of `range`, in the order of the text. Characters that
-    /// follow each other on a line share one.
+    /// follow each other on a line share one, with the marks of notes between them.
     ///
     /// An invisible character can have no space of its own. [`Document::text`] returns every
     /// character of a range.

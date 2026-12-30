@@ -308,7 +308,8 @@ impl Layout {
     }
 
     /// Returns the fonts that [`GlyphRun::font_index`] refers to: the body, the Latin font, and the
-    /// fallbacks of the [`FontSet`], and those of each name in the order of the names.
+    /// fallbacks of the [`FontSet`], and those of each name in the order in which the names were added
+    /// last.
     pub fn fonts(&self) -> &[Font] {
         &self.0.fonts
     }
@@ -423,7 +424,7 @@ impl Layout {
         })
     }
 
-    /// Returns the visible characters without a glyph in the font, in the order of the text.
+    /// Returns the visible characters without a glyph in any of their fonts, in the order of the lines.
     /// Control characters, format characters, line and paragraph separators, and the characters with
     /// the Unicode property `Default_Ignorable_Code_Point` count as invisible.
     pub fn missing_characters(&self) -> &[MissingCharacter] {
