@@ -747,7 +747,7 @@ fn ruby_compression(ruby_extent: f32, span: f32, ruby_glyphs: &[ShapedGlyph]) ->
 mod tests {
     use super::super::test_support::*;
     use super::{BasePlace, Ruby, between_zero_and};
-    use crate::document::Paragraph;
+    use crate::document::{Decoration, Paragraph};
     use crate::font::Font;
     use crate::options::WritingMode;
     use harfrust::Direction;
@@ -1564,6 +1564,44 @@ mod tests {
             ],
             &[64.0, 72.0, 80.0, 88.0, 104.0, 112.0, 120.0, 128.0],
         );
+    }
+
+    #[test]
+    fn long_rubies_stay_apart_when_the_spaces_on_both_sides_of_a_character_shrink() {
+        let font = test_font();
+        // The rubies are longer than their bases and have characters of 16.
+        let large = || Decoration::new().with_scale(2.0).with_ruby("かきi");
+        let last_character = horizontal_advances(&font, "i", 16.0)[0];
+        for tail in ["", "i", "ii", "iii", "V", "VV"] {
+            let text = format!("{tail}山山山山山山山山");
+            let paragraph = Paragraph::new()
+                .decorated("掌", large())
+                .text("1")
+                .decorated("掌", large())
+                .text(&text);
+            let [_, ruby] = starts_along_line(&font, &paragraph, false);
+            let end = ruby[2] + last_character;
+            assert!(ruby[3] - end > 16.0 - 0.01, "{tail}: {ruby:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_from_a_space_within_a_word_is_like_one_with_separate_rubies() {
+        // A line can be divided before the space, but not between it and the bracket.
+        let word = Paragraph::new().ruby_parts([("東", "とう"), (" ", ""), ("）", "きょう")]);
+        let separate = Paragraph::new()
+            .ruby("東", "とう")
+            .text(" ")
+            .ruby("）", "きょう");
+        for width in [16.0, 24.0, 32.0] {
+            let pages = [&word, &separate].map(|paragraph| {
+                let options = horizontal_options(width, 200.0);
+                let page = &layout_runs(&test_font(), paragraph.clone(), options)[0];
+                let glyphs = page.body.upright.iter().chain(&page.ruby.upright);
+                glyphs.map(|glyph| (glyph.x, glyph.y)).collect::<Vec<_>>()
+            });
+            assert_eq!(pages[0], pages[1], "{width}");
+        }
     }
 
     #[test]

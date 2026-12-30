@@ -328,6 +328,29 @@ mod tests {
     }
 
     #[test]
+    fn readings_that_exceed_their_places_by_a_rounding_error_fit() {
+        let excess = TOLERANCE / 2.0;
+        // The readings fill the word, and each of them is beside the center of its part.
+        let filled = parts(&[(2.0, 1.0), (2.0, 3.0 + excess)]);
+        let placed = place_word(&filled, KANA, KANA, 1.0, TOLERANCE);
+        assert!(
+            is_near(&placed.offsets, &[0.0, -1.0]),
+            "{:?}",
+            placed.offsets
+        );
+        assert_eq!(placed.spaces, [0.0; 3]);
+        // They fill the word and what they cover beside it.
+        let filled = parts(&[(2.0, 3.0), (2.0, 3.0 + excess)]);
+        let placed = place_word(&filled, KANA, KANA, 1.0, TOLERANCE);
+        assert!(
+            is_near(&placed.offsets, &[-1.0, 0.0]),
+            "{:?}",
+            placed.offsets
+        );
+        assert_eq!(placed.spaces, [0.0; 3]);
+    }
+
+    #[test]
     fn two_kanji_have_the_places_of_their_readings() {
         // The readings, the edges, the spaces, and the places of the rubies.
         type Case<'a> = ([f32; 2], [WordEdge; 2], [f32; 3], [(f32, f32); 2]);
