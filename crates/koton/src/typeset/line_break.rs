@@ -481,13 +481,13 @@ fn break_ranks(
     paragraph: &Paragraph,
     ClusteredParagraph {
         clusters,
+        grapheme_boundaries,
         heading_end,
         ..
     }: &ClusteredParagraph,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> Vec<BreakRank> {
     let text = paragraph.as_str();
-    let grapheme_breaks: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
     let groups = script_groups(paragraph);
     let text = &*with_letters(text, &groups);
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
@@ -552,7 +552,7 @@ fn break_ranks(
             let run_break = run_breaks.get(&offset).copied();
             let starts_text_of_heading =
                 Some(offset) == *heading_end && !misplaces_character(text, offset);
-            if grapheme_breaks.binary_search(&offset).is_err() {
+            if grapheme_boundaries.binary_search(&offset).is_err() {
                 BreakRank::Never
             } else if starts_text_of_heading
                 || (run_break == Some(true) || in_upright_number)
