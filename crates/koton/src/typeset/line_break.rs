@@ -344,8 +344,6 @@ fn is_japanese_quote_break(text: &str, byte_offset: usize) -> bool {
 /// Returns the breaks that Japanese text allows in addition to UAX #14, which
 /// does not break before an ellipsis or treat curly quotes as brackets.
 fn japanese_breaks(text: &str) -> Vec<usize> {
-    let grapheme_boundaries: Vec<usize> =
-        GraphemeClusterSegmenter::new().segment_str(text).collect();
     let mut offsets = Vec::new();
     for (offset, character) in text.char_indices() {
         let break_offset = match character {
@@ -354,14 +352,17 @@ fn japanese_breaks(text: &str) -> Vec<usize> {
             _ if is_ellipsis(character) => offset,
             _ => continue,
         };
-        if grapheme_boundaries.binary_search(&break_offset).is_err() {
-            continue;
-        }
         if is_japanese_quote_break(text, break_offset)
             || (is_ellipsis(character) && follows_japanese(text, break_offset))
         {
             offsets.push(break_offset);
         }
+    }
+    // Most texts have none of these characters.
+    if !offsets.is_empty() {
+        let graphemes = GraphemeClusterSegmenter::new().segment_str(text);
+        let grapheme_boundaries: Vec<usize> = graphemes.collect();
+        offsets.retain(|offset| grapheme_boundaries.binary_search(offset).is_ok());
     }
     offsets
 }
