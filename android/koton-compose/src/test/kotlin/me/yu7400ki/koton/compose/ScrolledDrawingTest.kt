@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentPainter
+import me.yu7400ki.koton.ParagraphFormat
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.Underline
 import me.yu7400ki.koton.buildDocument
@@ -338,5 +339,26 @@ class ScrolledDrawingTest : ReaderTest() {
         val image = pixels()
         assertTrue(rows.any { it > end(line) - 4 && image[state.rectOf(line).center.x.toInt(), it] != paper })
         image.assertRows(state.uncovered(), rows)
+    }
+
+    @Test
+    fun theRubyOfALargeFirstLineOfAPageIsDrawnWhole() {
+        hasEnd = false
+        document = buildDocument {
+            paragraph(ParagraphFormat(scale = 3f)) { ruby("漢字", "かんじ") }
+            repeat(5) { paragraph("あいう") }
+        }
+        val state = showReady()
+        for (mode in listOf(ReaderMode.HorizontalPages, ReaderMode.VerticalPages)) {
+            change { style = ReaderStyle(mode = mode) }
+            val image = pixels()
+            image.assertRows(state.uncovered(), 0..799)
+            if (mode == ReaderMode.HorizontalPages) {
+                val rect = state.rectOf(0)
+                val rows = image.inkedRows()
+                // The annotations are above the characters, and inside of the page.
+                assertTrue("$rows $rect ${state.origin}", rows.first() < rect.top && rows.first() >= state.origin.y)
+            }
+        }
     }
 }
