@@ -715,6 +715,7 @@ pub(super) fn place_ruby(
             .mode
             .advance(position - glyph.pen + glyph.pen * compression + spread);
         line.glyphs.push(LineGlyph {
+            font: glyph.font,
             glyph_id: glyph.glyph_id,
             size: glyph.size,
             placement: glyph.placement.shifted(dx + band_dx, dy + band_dy),

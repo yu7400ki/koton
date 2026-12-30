@@ -47,6 +47,8 @@ impl GlyphPlacement {
 /// A glyph of a text that is shaped from the start of a line.
 #[derive(Debug, Clone)]
 pub(super) struct ShapedGlyph {
+    /// The index of the font in those of the layout.
+    pub(super) font: usize,
     pub(super) glyph_id: u32,
     pub(super) size: f32,
     pub(super) placement: GlyphPlacement,
@@ -102,6 +104,7 @@ pub(super) fn place_run(
     let glyphs = shaped
         .into_iter()
         .map(|glyph| ShapedGlyph {
+            font: 0,
             glyph_id: glyph.glyph_id,
             size: font_size,
             placement: match mode {
@@ -148,6 +151,7 @@ pub(super) fn place_group(style: TextStyle<'_>, text: &str) -> Vec<ShapedGlyph> 
     }
     let baseline = font.character_center(size) + font.character_band(font_size) / 2.0;
     let glyphs = shaped.into_iter().map(|glyph| ShapedGlyph {
+        font: 0,
         glyph_id: glyph.glyph_id,
         size,
         placement: GlyphPlacement::Upright {

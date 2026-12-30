@@ -18,6 +18,8 @@ use crate::options::WritingMode;
 /// A glyph and its place from the start of a line.
 #[derive(Debug)]
 pub(crate) struct LineGlyph {
+    /// The index of the font in those of the layout.
+    pub(crate) font: usize,
     pub(crate) glyph_id: u32,
     pub(crate) size: f32,
     pub(crate) placement: GlyphPlacement,
@@ -188,6 +190,7 @@ pub(super) fn place_emphasis(
                 let size = scale * font_size;
                 let units = style.font.font_scale(size);
                 line.glyphs.push(LineGlyph {
+                    font: 0,
                     glyph_id,
                     size,
                     placement: GlyphPlacement::Upright {

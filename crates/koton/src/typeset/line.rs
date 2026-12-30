@@ -571,8 +571,9 @@ impl ComposedLine {
                     DashPart::Glyphs(glyphs, shift) => {
                         let (dx, dy) = style.mode.advance(position + shift);
                         line.glyphs.extend(glyphs.iter().map(|glyph| LineGlyph {
+                            font: glyph.font,
                             glyph_id: glyph.glyph_id,
-                            size: style.font_size,
+                            size: glyph.size,
                             placement: glyph.placement.shifted(dx, dy),
                             role: Role::Body,
                             text: cluster.start + glyph.text.start..cluster.start + glyph.text.end,
@@ -598,6 +599,7 @@ impl ComposedLine {
                 paragraph.glyphs[cluster.glyphs.clone()]
                     .iter()
                     .map(|glyph| LineGlyph {
+                        font: glyph.font,
                         glyph_id: glyph.glyph_id,
                         size: glyph.size,
                         placement: glyph.placement.shifted(dx, dy),

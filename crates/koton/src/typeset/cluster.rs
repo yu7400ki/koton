@@ -56,6 +56,8 @@ pub(super) enum ClusterKind {
 /// A glyph and its place from the start of the extent of its cluster.
 #[derive(Debug)]
 pub(super) struct ClusterGlyph {
+    /// The index of the font in those of the layout.
+    pub(super) font: usize,
     pub(super) glyph_id: u32,
     pub(super) size: f32,
     pub(super) placement: GlyphPlacement,
@@ -412,6 +414,7 @@ impl ClusterBuilder<'_> {
                 .iter()
                 .filter(|glyph| !glyph.is_hidden)
                 .map(|glyph| ClusterGlyph {
+                    font: glyph.font,
                     glyph_id: glyph.glyph_id,
                     size: glyph.size,
                     placement: glyph.placement,
@@ -491,8 +494,9 @@ impl ClusterBuilder<'_> {
                     .iter()
                     .filter(|glyph| !glyph.is_hidden)
                     .map(|glyph| ClusterGlyph {
+                        font: glyph.font,
                         glyph_id: glyph.glyph_id,
-                        size: font_size,
+                        size: glyph.size,
                         placement: glyph.placement.shifted(dx, dy),
                         text: first.start + glyph.text.start..first.start + glyph.text.end,
                     }),

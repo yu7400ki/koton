@@ -433,15 +433,22 @@ struct Strands {
 }
 
 impl Strands {
-    /// Returns the strand for glyphs with these properties, which has a start for each line.
-    fn strand(&mut self, role: Role, orientation: GlyphOrientation, size: f32) -> &mut Strand {
+    /// Returns the strand for glyphs like `glyph` with this orientation, which has a start for each
+    /// line.
+    fn strand(&mut self, glyph: &LineGlyph, orientation: GlyphOrientation) -> &mut Strand {
+        let &LineGlyph {
+            font, size, role, ..
+        } = glyph;
         let is_wanted = |strand: &Strand| {
-            strand.role == role && strand.orientation == orientation && strand.size == size
+            strand.role == role
+                && strand.orientation == orientation
+                && strand.size == size
+                && strand.font_index == font
         };
         let index = self.strands.iter().position(is_wanted);
         let index = index.unwrap_or_else(|| {
             self.strands.push(Strand {
-                font_index: 0,
+                font_index: font,
                 size,
                 role,
                 orientation,
@@ -470,7 +477,7 @@ impl Strands {
                 Role::Ruby => ruby_start,
                 Role::Body | Role::Emphasis | Role::Underline => 0,
             };
-            let strand = self.strand(glyph.role, orientation, glyph.size);
+            let strand = self.strand(glyph, orientation);
             strand.glyphs.push(PlacedGlyph {
                 glyph_id: glyph.glyph_id,
                 x: origin_x + x,
@@ -492,7 +499,10 @@ impl Strands {
         for strand in &mut self.strands {
             strand.line_starts.push(strand.glyphs.len());
         }
-        let rank = |strand: &Strand| (strand.role as u8, strand.orientation as u8);
+        let rank = |strand: &Strand| {
+            let kind = (strand.role as u8, strand.orientation as u8);
+            (kind, strand.font_index)
+        };
         self.strands.sort_by(|a, b| {
             let by_size = || b.size.total_cmp(&a.size);
             rank(a).cmp(&rank(b)).then_with(by_size)
