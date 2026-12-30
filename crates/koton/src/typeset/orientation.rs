@@ -6,7 +6,7 @@ use harfrust::Direction;
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::character_class::{
-    CharacterClass, classify, classify_upright, is_dash_character, is_unit_of_number,
+    CharacterClass, Dash, classify, classify_upright, dashes, is_dash_character, is_unit_of_number,
 };
 use super::fonts::{DrawingFont, TextUnit, has_glyphs, is_sideways_cluster};
 use super::script::ShapingScript;
@@ -361,17 +361,20 @@ fn classified_parts(
         }
     });
     let mut parts: Vec<TextPart> = parts.collect();
+    let firsts: Vec<char> = parts.iter().map(|part| first_of(part.start)).collect();
     let ends = parts.iter().skip(1).map(|part| part.start);
     let units = parts
         .iter()
         .zip(ends.chain([text.len()]))
-        .map(|(part, end)| {
+        .zip(firsts.iter().zip(dashes(&firsts)))
+        .map(|((part, end), (&first, dash))| {
             let before = text[..part.start].chars().next_back();
             TextUnit {
                 start: part.start,
                 end,
                 class: part.class,
-                is_unit_of_number: is_unit_of_number(before, first_of(part.start)),
+                is_unit_of_number: is_unit_of_number(before, first),
+                is_western_dash: dash == Some(Dash::Western),
             }
         });
     if let Some(fonts) = style.fonts.of_units(text, units) {

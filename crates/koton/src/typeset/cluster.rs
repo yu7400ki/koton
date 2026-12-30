@@ -6,8 +6,8 @@ use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::annotation::takes_emphasis;
 use super::character_class::{
-    CharacterClass, classify, classify_upright, is_rotated, is_shared_quotation_mark,
-    is_unit_of_number, japanese_dashes,
+    CharacterClass, Dash, classify, classify_upright, dashes, is_rotated, is_shared_quotation_mark,
+    is_unit_of_number,
 };
 use super::dash::DashGlyphs;
 use super::fonts::{DrawingFont, TextFonts, TextUnit, is_sideways_cluster};
@@ -172,6 +172,7 @@ struct Piece {
     setting: Setting,
     /// The class that determines the space around the piece.
     class: CharacterClass,
+    is_western_dash: bool,
     script: ShapingScript,
     font: DrawingFont,
 }
@@ -200,6 +201,7 @@ impl Piece {
             end: self.end,
             class: self.class,
             is_unit_of_number: is_unit_of_number(self.before, self.first),
+            is_western_dash: self.is_western_dash,
         }
     }
 }
@@ -351,11 +353,12 @@ fn split_part(
         .iter()
         .filter_map(|&start| text[start..].chars().next())
         .collect();
-    let dashes = japanese_dashes(&firsts);
+    let dashes = dashes(&firsts);
     let piece = |characters: Range<usize>, setting: Setting| {
         let (start, end) = (boundaries[characters.start], boundaries[characters.end]);
         let first = firsts[characters.start];
-        let is_dash = dashes[characters.start] && end - start == first.len_utf8();
+        let dash = dashes[characters.start];
+        let is_dash = dash == Some(Dash::Japanese) && end - start == first.len_utf8();
         let mut piece = Piece {
             start,
             end,
@@ -364,6 +367,7 @@ fn split_part(
             after: text[end..].chars().next(),
             setting: if is_dash { Setting::Dash } else { setting },
             class: CharacterClass::Symbol,
+            is_western_dash: dash == Some(Dash::Western),
             script: ShapingScript::Japanese,
             font: fonts.body(),
         };

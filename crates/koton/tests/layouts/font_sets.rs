@@ -115,6 +115,47 @@ fn a_character_is_in_the_first_font_with_a_glyph() {
 }
 
 #[test]
+fn a_dash_beside_western_characters_is_in_the_font_for_them() {
+    let fonts = FontSet::new(minimal_font("complete.ttf"))
+        .with_latin(serif())
+        .with_latin_scale(1.5);
+    let (body, latin) = ((BODY, 1.0), (LATIN, 1.5));
+    for dash in ["—", "―", "─"] {
+        for (text, expected) in [
+            ("A—A", vec![latin; 3]),
+            ("1—2", vec![latin; 3]),
+            ("A—山", vec![latin, latin, body]),
+            ("山—A", vec![body, latin, latin]),
+            ("e\u{301}—山", vec![latin, latin, body]),
+            // No Western character is beside it.
+            ("山—山", vec![body; 3]),
+            ("A 山—山", vec![latin, latin, body, body, body]),
+        ] {
+            let text = text.replace('—', dash);
+            for mode in MODES {
+                for role in [Role::Body, Role::Ruby] {
+                    let paragraph = match role {
+                        Role::Body => text.as_str().into(),
+                        _ => Paragraph::new().ruby("山山山山山", &text),
+                    };
+                    let glyphs = drawn(&lay_out_with(&fonts, paragraph, mode), role);
+                    let em = if role == Role::Body { 1.0 } else { 0.5 };
+                    let drawn = glyphs.iter().filter(|glyph| glyph.text != "\u{301}");
+                    let drawn: Vec<_> = drawn.map(|glyph| (glyph.font, glyph.size / em)).collect();
+                    assert_eq!(drawn, expected, "{text} in {mode:?} as {role:?}");
+                }
+            }
+        }
+    }
+    // The body has all characters of the word.
+    let fonts = FontSet::new(serif()).with_latin(minimal_font("no-dash-characters.ttf"));
+    for mode in MODES {
+        assert_eq!(fonts_of(&fonts, "A—A".into(), mode), [BODY; 3]);
+        assert_eq!(fonts_of(&fonts, "A山A".into(), mode), [LATIN, BODY, LATIN]);
+    }
+}
+
+#[test]
 fn two_characters_in_one_em_have_one_font_when_one_has_both() {
     let body = || FontSet::new(minimal_font("capitals.ttf"));
     let digits = |fonts: &FontSet, text: &str| fonts_of(fonts, text.into(), VerticalRl);
