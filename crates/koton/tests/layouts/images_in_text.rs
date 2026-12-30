@@ -142,10 +142,6 @@ fn an_image_is_as_high_as_a_character_and_no_longer_than_a_line() {
         (size(f32::MAX, f32::MIN_POSITIVE), (6.0, 0.0), (0.0, 1.0)),
         // The size is unknown.
         (None, (1.0, 1.0), (1.0, 1.0)),
-        (size(0.0, 4.0), (1.0, 1.0), (1.0, 1.0)),
-        (size(4.0, -1.0), (1.0, 1.0), (1.0, 1.0)),
-        (size(f32::INFINITY, 4.0), (1.0, 1.0), (1.0, 1.0)),
-        (size(4.0, f32::NAN), (1.0, 1.0), (1.0, 1.0)),
     ] {
         assert_size(size, HorizontalTb, horizontal);
         assert_size(size, VerticalRl, vertical);

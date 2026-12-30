@@ -215,13 +215,18 @@ fn check_document(
     for note in std::iter::once(None).chain(notes.map(Some)) {
         for (block, content) in document.blocks_of(note).iter().enumerate() {
             let start = TextPosition::start_of_block(note, block);
-            if let Block::Table(table) = content
-                && !is_positive(table.scale())
-            {
+            let invalid_field = match content {
+                Block::Table(table) if !is_positive(table.scale()) => {
+                    Some(("scale", table.scale()))
+                }
+                Block::Image(image) => image.invalid_field(),
+                _ => None,
+            };
+            if let Some((name, value)) = invalid_field {
                 return Err(LayoutError::InvalidDocument {
                     position: start,
-                    name: "scale",
-                    value: table.scale(),
+                    name,
+                    value,
                 });
             }
             for (offset, paragraph) in content.paragraphs() {
@@ -254,8 +259,8 @@ impl fmt::Debug for Layout {
 impl Layout {
     /// Lays `document` out in `frame`.
     ///
-    /// Returns an error when a length of `options` or `frame`, a `scale`, a `line_height_ratio`, or the
-    /// scale of a Latin font is not a finite positive number, when the scale of a Latin font makes its
+    /// Returns an error when a length of `options`, `frame`, or an image, a `scale`, a `line_height_ratio`,
+    /// or the scale of a Latin font is not a finite positive number, when the scale of a Latin font makes its
     /// characters too large for finite positions, when the indent of the notes, an indent of a
     /// [`ParagraphFormat`], or the gap between two columns is not finite or less than 0, when a count of
     /// `frame` is 0, when `fonts` do not have the name of a font in the document, or when the text or the

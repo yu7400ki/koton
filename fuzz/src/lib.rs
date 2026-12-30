@@ -214,10 +214,12 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
     Ok(format)
 }
 
-/// Returns an image whose lengths are any numbers.
+/// Returns an image whose lengths are any positive numbers.
 fn image(u: &mut Unstructured<'_>) -> Result<Image> {
-    let (width, height) = (u.arbitrary()?, u.arbitrary()?);
-    let size = u.arbitrary::<bool>()?.then_some(Size { width, height });
+    let (width, height): (f32, f32) = (u.arbitrary()?, u.arbitrary()?);
+    let is_length = |length: f32| length.is_finite() && length > 0.0;
+    let is_known = u.arbitrary()? && is_length(width) && is_length(height);
+    let size = is_known.then_some(Size { width, height });
     let mut image = Image::new("image", size);
     image.spans_columns = u.ratio(1, 4)?;
     Ok(image)

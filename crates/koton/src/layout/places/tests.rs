@@ -214,21 +214,13 @@ fn a_large_image_is_scaled_down_to_the_page() {
 
 #[test]
 fn an_image_without_a_known_size_fills_a_page_or_a_square() {
-    let sizes = [
-        None,
-        Some((0.0, 1.0)),
-        Some((1.0, f32::NAN)),
-        Some((f32::INFINITY, 1.0)),
-    ];
-    for size in sizes.map(|size| size.map(|(width, height)| Size { width, height })) {
-        for mode in MODES {
-            let mut places = five_places(mode);
-            assert_eq!(take_line(&mut places), 0);
-            assert_eq!(take_size(&mut places, size, false), (0, 5, (0.0, 128.0)));
-        }
-        let mut places = places(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
-        assert_eq!(take_size(&mut places, size, false), (0, 7, (8.0, 168.0)));
+    for mode in MODES {
+        let mut places = five_places(mode);
+        assert_eq!(take_line(&mut places), 0);
+        assert_eq!(take_size(&mut places, None, false), (0, 5, (0.0, 128.0)));
     }
+    let mut places = places(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
+    assert_eq!(take_size(&mut places, None, false), (0, 7, (8.0, 168.0)));
 }
 
 #[test]

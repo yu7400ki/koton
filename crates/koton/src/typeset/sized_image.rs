@@ -3,7 +3,7 @@
 use super::style::TextStyle;
 use crate::document::Image;
 use crate::geometry::{Rect, Size};
-use crate::options::{WritingMode, is_positive};
+use crate::options::WritingMode;
 
 /// An image in the place of characters.
 #[derive(Debug, Clone)]
@@ -21,10 +21,7 @@ impl SizedImage {
     /// Returns `image` in a text with `style`. It is one em wide across the line, and a square when its
     /// size is unknown.
     pub(super) fn new(image: &Image, style: TextStyle<'_>) -> Self {
-        let size = image
-            .size
-            .filter(|size| is_positive(size.width) && is_positive(size.height));
-        let ratio = size.map_or(1.0, |Size { width, height }| {
+        let ratio = image.size.map_or(1.0, |Size { width, height }| {
             let (width, height) = (f64::from(width), f64::from(height));
             match style.mode {
                 WritingMode::HorizontalTb => width / height,
