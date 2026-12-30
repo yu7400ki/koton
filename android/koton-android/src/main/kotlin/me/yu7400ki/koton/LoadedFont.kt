@@ -29,7 +29,7 @@ class LoadedFont private constructor(
     @WorkerThread
     @Throws(KotonException::class)
     fun layOut(document: Document, options: LayoutOptions, frame: LayoutFrame): DocumentLayout =
-        layOut(document, FfiPart.Whole, options, frame)
+        layOut(document, null, options, frame)
 
     /**
      * Lays the note at [note] out alone in [frame], with the font size of [options] as the size of its text. A document
@@ -38,14 +38,16 @@ class LoadedFont private constructor(
     @WorkerThread
     @Throws(KotonException::class)
     fun layOutNote(document: Document, note: Int, options: LayoutOptions, frame: LayoutFrame): DocumentLayout =
-        // A negative index becomes one beyond all notes.
-        layOut(document, FfiPart.Note(note.toUInt()), options, frame)
+        layOut(document, note, options, frame)
 
-    private fun layOut(document: Document, part: FfiPart, options: LayoutOptions, frame: LayoutFrame) =
+    /** Lays out [noteAlone], or the whole document with null. */
+    private fun layOut(document: Document, noteAlone: Int?, options: LayoutOptions, frame: LayoutFrame) =
         callNative(this) {
+            // A negative index becomes one beyond all notes.
+            val part = noteAlone?.let { FfiPart.Note(it.toUInt()) } ?: FfiPart.Whole
             val converted = ConvertedDocument(document)
             val layout = FfiLayout(converted.native, part, native, options.toFfi(), frame.toFfi())
-            DocumentLayout(document, this, options, frame, layout, converted.images)
+            DocumentLayout(document, this, options, frame, noteAlone, layout, converted.images)
         }
 
     companion object {

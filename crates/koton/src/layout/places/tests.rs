@@ -65,8 +65,11 @@ fn take(
 fn take_image(places: &mut Places, size: Option<Size>, is_last: bool) -> Rect {
     let figure = Figure {
         size,
+        scale: 1.0,
+        before: Vec::new(),
+        after: Vec::new(),
+        is_before_image: false,
         is_last,
-        ..Figure::default()
     };
     places.place_figure(&figure).image
 }

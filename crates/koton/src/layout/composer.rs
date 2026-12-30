@@ -1,10 +1,11 @@
 //! The composition of the blocks of a document.
 
+use std::collections::VecDeque;
 use std::ops::Range;
 
 use icu_segmenter::LineSegmenterBorrowed;
 
-use super::builder::{FigureToPlace, ParagraphToPlace};
+use super::blocks::{FigureToPlace, ParagraphToPlace};
 use crate::document::{Block, Caption, Image, Paragraph};
 use crate::font::Font;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics};
@@ -138,13 +139,18 @@ impl<'a> Composer<'a> {
             has_ligatures: true,
         };
         let line_format = LineFormat::new(&format, self.measure, font_size, alignment);
+        let composed = compose_paragraph(style, paragraph, line_format, self.segmenter);
         ParagraphToPlace {
             start,
             note_marks: paragraph.note_marks(),
-            composed: compose_paragraph(style, paragraph, line_format, self.segmenter),
+            lines: composed.lines.into_iter(),
+            annotation_text: composed.annotation_text,
+            annotation_start: 0,
+            missing_characters: composed.missing_characters.into_iter().peekable(),
             metrics: self
                 .metrics
                 .of_paragraph(self.body_font, &format, font_size),
+            page_notes: VecDeque::new(),
             format,
             is_heading: paragraph.is_heading(),
         }
@@ -182,6 +188,7 @@ impl<'a> Composer<'a> {
             image,
             captions_before: captions(range.start..index),
             captions_after: captions(index + 1..range.end),
+            scale: 1.0,
             is_before_image: matches!(blocks.get(range.end), Some((_, Block::Image(_)))),
             is_last,
         }

@@ -7,8 +7,9 @@
 //! of them.
 
 mod figure;
+mod notes;
 
-pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces};
+pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces, Together};
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, Metrics, WritingMode};
@@ -127,6 +128,32 @@ fn least_between_centers(before: LineReach, after: LineReach) -> Option<f32> {
     of_after.into_iter().chain(of_before).reduce(f32::max)
 }
 
+/// The line before the notes of a page.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LineSpace {
+    pub(super) thickness: f32,
+    /// The least space between the line and the characters after it.
+    pub(super) after: f32,
+}
+
+/// The part of a page that its notes can take.
+#[derive(Debug, Clone, Copy)]
+struct NoteRoom {
+    /// The number of places in it, one at least.
+    places: usize,
+    /// The extent for an image.
+    extent: f32,
+}
+
+/// Where the first line or image of a page starts, across the lines.
+#[derive(Debug, Clone, Copy, Default)]
+struct ContentStart {
+    /// The start of the characters or the image, or of the empty places before them.
+    distance: f32,
+    /// How far the annotations are before it.
+    overhang: f32,
+}
+
 /// Gives places to lines and images in the order of the text.
 #[derive(Clone)]
 pub(super) struct Places {
@@ -136,6 +163,9 @@ pub(super) struct Places {
     line_length: f32,
     /// It is `None` on a continuous surface.
     per_page: Option<usize>,
+    /// The room of a page for the notes at its end, whose places do not start another page. It is
+    /// `None` for everything else.
+    note_room: Option<NoteRoom>,
     /// The number of places on the current page before the first one where a line of the body can
     /// stand.
     taken: usize,
@@ -143,6 +173,10 @@ pub(super) struct Places {
     page_count: usize,
     /// Whether the current page has a line or an image.
     has_content: bool,
+    /// Where the lines and the images of the current page start.
+    start: ContentStart,
+    /// Where the last image of the current page ends with its captions, across the lines.
+    end_of_image: f32,
     /// The line before the next one, unless the start of a page, an image, or an empty place is
     /// there.
     previous: Option<LineOnPage>,
@@ -159,9 +193,12 @@ impl Places {
             metrics,
             line_length,
             per_page: frame.places_per_page(&metrics),
+            note_room: None,
             taken: 0,
             page_count: 0,
             has_content: false,
+            start: ContentStart::default(),
+            end_of_image: 0.0,
             previous: None,
             left_before: 0,
             left_after: 0,
@@ -204,6 +241,9 @@ impl Places {
         lines: impl Iterator<Item = LineToPlace> + Clone,
     ) -> Vec<LinePlace> {
         self.left_before = format.lines_before as usize;
+        if let Some(room) = self.note_room {
+            self.left_before = self.left_before.min(room.places);
+        }
         let in_span = format
             .line_span
             .and_then(|span| self.take_span(span, metrics, lines.clone()));
@@ -240,7 +280,12 @@ impl Places {
             self.end_page();
             first = before.min(per_page - count);
         }
-        self.start_content();
+        let margin = (self.extent_of_span(count) - stack.extent) / 2.0;
+        self.start_content(ContentStart {
+            distance: self.metrics.annotation_band
+                + (first - before.min(first)) as f32 * self.metrics.line_height,
+            overhang: (stack.overhang - margin).max(0.0),
+        });
         self.taken = first.saturating_add(count);
         // What follows has the distance from the span that it has from a line of the body.
         self.previous = Some(LineOnPage {
@@ -248,7 +293,6 @@ impl Places {
             reach: self.plain_reach(),
             distance: Distance::Place(self.taken - 1),
         });
-        let margin = (self.extent_of_span(count) - stack.extent) / 2.0;
         let start = first as f32 * self.metrics.line_height + margin;
         let page = self.page();
         let places = stack.centers.iter().map(|center| LinePlace {
@@ -350,9 +394,10 @@ impl Places {
         line.metrics == self.metrics && line.reach.large == 0.0
     }
 
-    fn start_content(&mut self) {
+    fn start_content(&mut self, start: ContentStart) {
         if !self.has_content {
             self.has_content = true;
+            self.start = start;
             self.page_count += 1;
         }
     }
@@ -370,7 +415,11 @@ impl Places {
         if !self.holds(&line) {
             line = self.line_on_empty_page(metrics, reach, before);
         }
-        self.start_content();
+        let spaces_before = before as f32 * self.metrics.line_height;
+        self.start_content(ContentStart {
+            distance: line.center(&self.metrics) - reach.characters - spaces_before,
+            overhang: reach.overhang(),
+        });
         self.previous = Some(line);
         self.taken = self.place_of_body(0);
         line.distance(&self.metrics)
@@ -543,12 +592,17 @@ impl Places {
         }
     }
 
+    /// Returns the number of places on a page that has nothing else, or `None` on a continuous surface.
+    fn places_of_page(&self) -> Option<usize> {
+        self.per_page.or(self.note_room.map(|room| room.places))
+    }
+
     /// Returns the lengths of an image of `size` along and across the lines. A line and a page hold
     /// it. `is_last` states whether neither a line nor an image follows the image.
     fn extent_of_image(&self, size: Option<Size>, is_last: bool) -> (f32, f32) {
         let mode = self.frame.writing_mode();
         let line_length = self.line_length;
-        let limit = match self.per_page {
+        let limit = match self.places_of_page() {
             Some(count) => self.region_end(count, is_last),
             None => CONTINUOUS_IMAGE_LIMIT * line_length,
         };
@@ -567,7 +621,7 @@ impl Places {
                     (across * scale).min(limit),
                 )
             }
-            None if self.per_page.is_some() => (line_length, limit),
+            None if self.places_of_page().is_some() => (line_length, limit),
             None => (line_length, line_length),
         }
     }
@@ -586,7 +640,6 @@ impl Places {
             let whole_page = self.per_page.unwrap_or(1);
             self.places_for(across, is_last).unwrap_or(whole_page)
         });
-        self.start_content();
         let start = self.region_start();
         self.taken = self.taken.saturating_add(count);
         self.previous = None;
@@ -598,12 +651,24 @@ impl Places {
             }
             _ => room / 2.0,
         };
+        self.start_content(ContentStart {
+            distance: start + shift,
+            overhang: 0.0,
+        });
+        self.end_of_image = start + shift + across;
         start + shift
     }
 
     /// Returns the rectangle of an image in the middle of the line. It has the lengths `along` and
     /// `across` the lines, and starts at `from` across them.
     fn rect_of_image(&self, (along, across): (f32, f32), from: f32) -> Rect {
+        let margin = (self.line_length - along) / 2.0;
+        self.rect((margin, margin + along), from, across)
+    }
+
+    /// Returns the rectangle on a page between the distances `along` the lines from their start that
+    /// starts at `from` across them and has the extent `across`.
+    fn rect(&self, along: (f32, f32), from: f32, across: f32) -> Rect {
         let mode = self.frame.writing_mode();
         let sides = match mode {
             WritingMode::HorizontalTb => (from, from + across),
@@ -612,8 +677,7 @@ impl Places {
                 (right - across, right)
             }
         };
-        let margin = (self.line_length - along) / 2.0;
-        Rect::from_sides(mode, (margin, margin + along), sides)
+        Rect::from_sides(mode, along, sides)
     }
 
     /// Returns the least number of places from the next one that hold an image with the extent
@@ -683,7 +747,10 @@ impl Places {
                 let page_extent = self.frame.extent_across(&self.metrics, 0.0);
                 self.metrics.extent_of_places(per_page).min(page_extent)
             }
-            None => self.metrics.extent_of_places(next),
+            None => {
+                let end = self.metrics.extent_of_places(next);
+                self.note_room.map_or(end, |room| end.min(room.extent))
+            }
         }
     }
 }

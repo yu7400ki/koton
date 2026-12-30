@@ -55,7 +55,7 @@ impl ComposedParagraph {
                 glyph.text = match glyph.role {
                     Role::Body => offset_of(start)..offset_of(end),
                     Role::Ruby | Role::NoteMark => annotation_start + start..annotation_start + end,
-                    Role::Emphasis | Role::Underline => start..end,
+                    Role::Emphasis | Role::Underline | Role::NoteSeparator => start..end,
                 };
             }
             for note_mark in &mut line.note_marks {

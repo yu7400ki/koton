@@ -22,6 +22,8 @@ class DocumentLayout internal constructor(
     val font: LoadedFont,
     val options: LayoutOptions,
     val frame: LayoutFrame,
+    /** The note that is laid out alone, or null when the document is. */
+    private val noteAlone: Int?,
     @get:VisibleForTesting internal val native: FfiLayout,
     imagesOfDocument: List<Block.Image>
 ) {
@@ -141,7 +143,8 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns the smallest range with those of [lines] that are in the body. The range is empty when all of them are in
-     * notes. Returns null when [lines] has no line of the layout.
+     * notes. In a layout of a note alone, the lines are those of the note. Returns null when [lines] has no line of
+     * the layout.
      */
     fun rangeOf(lines: IntRange): PositionRange? {
         val first = lines.first.coerceAtLeast(0)
@@ -149,11 +152,20 @@ class DocumentLayout internal constructor(
         if (first > last) {
             return null
         }
-        // The lines of the body are the first ones in the reading order, and have the same order on the pages.
-        val bodyCount = countOfFirst(this.lines.size) { this.lines[lineAt(it)].note == null }
-        val startOf = { rank: Int -> if (rank < bodyCount) this.lines[lineAt(rank)].range.start else document.end }
-        val start = countOfFirst(bodyCount) { lineAt(it) < first }
-        val end = countOfFirst(bodyCount) { lineAt(it) <= last }
+        // The lines of the body are the first ones in the reading order, and have the same order on the pages. A note
+        // alone has all lines.
+        val count = countOfFirst(this.lines.size) { this.lines[lineAt(it)].note == noteAlone }
+        val startOf = { rank: Int ->
+            if (rank <
+                count
+            ) {
+                this.lines[lineAt(rank)].range.start
+            } else {
+                document.endOf(noteAlone)
+            }
+        }
+        val start = countOfFirst(count) { lineAt(it) < first }
+        val end = countOfFirst(count) { lineAt(it) <= last }
         return PositionRange(startOf(start), startOf(end))
     }
 
@@ -183,7 +195,8 @@ class DocumentLayout internal constructor(
     /**
      * Returns the last line of the body or of the note of [position] that starts at [position] or before it, or the first
      * one for a position before all of them. A position in a note that is not in the layout gives the line with the first
-     * mark of the note, or the last line without such a mark. Returns null without lines.
+     * mark of the note, or the last line without such a mark. In a layout of a note alone, a position outside the note
+     * gives the first line. Returns null without lines.
      */
     fun lineOf(position: TextPosition): Int? {
         if (lines.isEmpty()) {
@@ -196,6 +209,9 @@ class DocumentLayout internal constructor(
             if (nearest in lines.indices && lines[lineAt(nearest)].note == resolved.note) {
                 return lineAt(nearest)
             }
+        }
+        if (noteAlone != null) {
+            return 0
         }
         val firstMark = noteMarks.firstOrNull { it.mark.note == resolved.note }
         // Without a mark, the body is before all lines, and a note is after them.
@@ -229,7 +245,10 @@ class DocumentLayout internal constructor(
         return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.isInside, hit.noteOfMark?.toInt())
     }
 
-    /** Returns a rectangle without an extent along the line at [position], or null without lines. */
+    /**
+     * Returns a rectangle without an extent along the line at [position], or null without lines. In a layout of a note
+     * alone, it is at the start of the first line for a position outside the note.
+     */
     fun caret(position: TextPosition): LineRect? =
         callNative(this) { native.caret(document.resolve(position).toFfi()) }?.toPublic()
 

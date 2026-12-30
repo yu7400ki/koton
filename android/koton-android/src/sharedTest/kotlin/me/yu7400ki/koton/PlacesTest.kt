@@ -301,12 +301,15 @@ class PlacesTest {
 
     @Test
     fun aRangeOfLinesHasThoseOfTheBody() {
-        for ((layout, _) in noted) {
+        for ((layout, places) in noted) {
             val lines = layout.lines
+            // A layout of a note alone has the lines of the note in place of those of the body.
+            val part = places.getInt("note").takeIf { it >= 0 }
+            val partEnd = layout.document.resolve(TextPosition(Int.MAX_VALUE, 0, part))
             for (first in lines.indices) {
                 for (last in first..lines.lastIndex) {
-                    val body = lines.subList(first, last + 1).filter { it.note == null }
-                    val next = lines.drop(last + 1).firstOrNull { it.note == null }?.range?.start ?: layout.document.end
+                    val body = lines.subList(first, last + 1).filter { it.note == part }
+                    val next = lines.drop(last + 1).firstOrNull { it.note == part }?.range?.start ?: partEnd
                     val start = body.minOfOrNull { it.range.start } ?: next
                     val expected = PositionRange(start, body.maxOfOrNull { it.range.end } ?: start)
                     assertEquals("$first..$last", expected, layout.rangeOf(first..last))

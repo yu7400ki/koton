@@ -43,7 +43,7 @@ pub(crate) struct LineShape {
 const UNDERLINE_PLACE: f32 = 0.1;
 
 /// The thickness in ems of an underline, which is in the middle of its place.
-const UNDERLINE_THICKNESS: f32 = 0.04;
+pub(crate) const UNDERLINE_THICKNESS: f32 = 0.04;
 
 fn is_punctuation(character: char) -> bool {
     let category = CodePointMapData::<GeneralCategory>::new().get(character);

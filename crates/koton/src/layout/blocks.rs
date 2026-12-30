@@ -1,0 +1,378 @@
+//! The blocks of a document that are ready for their places.
+
+use std::collections::VecDeque;
+use std::iter::{self, Peekable};
+use std::{slice, vec};
+
+use super::places::{CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places, Together};
+use crate::document::{Image, NoteMark, ParagraphFormat};
+use crate::options::{Metrics, WritingMode};
+use crate::position::TextPosition;
+use crate::typeset::TextLine;
+
+/// The composed blocks of the notes of a mark.
+pub(super) struct ComposedNotes<'a> {
+    /// The index of the mark in the paragraph.
+    pub(super) mark: usize,
+    pub(super) notes: Vec<Vec<BlockToPlace<'a>>>,
+}
+
+/// The composed lines of a paragraph, or a part of them.
+pub(super) struct ParagraphToPlace<'a> {
+    pub(super) start: TextPosition,
+    pub(super) note_marks: &'a [NoteMark],
+    pub(super) lines: vec::IntoIter<TextLine>,
+    /// The texts of the annotations, one after another, until the layout has them.
+    pub(super) annotation_text: String,
+    /// The start of the texts of the annotations in those of the layout.
+    pub(super) annotation_start: usize,
+    /// The characters of the lines without a glyph and their offsets, in the order of the text.
+    pub(super) missing_characters: Peekable<vec::IntoIter<(usize, char)>>,
+    /// The notes that belong on the pages of the lines, in the order of their marks.
+    pub(super) page_notes: VecDeque<ComposedNotes<'a>>,
+    pub(super) format: ParagraphFormat,
+    pub(super) metrics: Metrics,
+    pub(super) is_heading: bool,
+}
+
+/// An image with its captions.
+pub(super) struct FigureToPlace<'a> {
+    /// The position of the image.
+    pub(super) position: TextPosition,
+    pub(super) image: &'a Image,
+    pub(super) captions_before: Vec<ParagraphToPlace<'a>>,
+    pub(super) captions_after: Vec<ParagraphToPlace<'a>>,
+    /// The size of the image as a part of that without captions.
+    pub(super) scale: f32,
+    /// Whether another image follows directly.
+    pub(super) is_before_image: bool,
+    /// Whether neither a line nor an image follows.
+    pub(super) is_last: bool,
+}
+
+/// A part of a document that needs a place.
+pub(super) enum BlockToPlace<'a> {
+    Paragraph(ParagraphToPlace<'a>),
+    Figure(FigureToPlace<'a>),
+    /// The number of places for lines of the body to leave empty, as far as the page has them.
+    EmptyLines(usize),
+    /// The end of a page inside a figure.
+    PageEnd,
+}
+
+impl BlockToPlace<'_> {
+    pub(super) fn is_heading(&self) -> bool {
+        matches!(self, Self::Paragraph(paragraph) if paragraph.is_heading)
+    }
+
+    /// Returns whether the block has the text or the image that the headings before it belong to.
+    pub(super) fn has_content(&self) -> bool {
+        match self {
+            Self::Paragraph(paragraph) => {
+                !paragraph.is_heading && paragraph.first_line_with_text().is_some()
+            }
+            Self::Figure(_) => true,
+            Self::EmptyLines(_) | Self::PageEnd => false,
+        }
+    }
+
+    /// Takes the places of the block.
+    pub(super) fn take_places(&self, places: &mut Places) -> BlockPlaces {
+        match self {
+            Self::Paragraph(paragraph) => BlockPlaces::Lines(paragraph.take_places(places)),
+            Self::Figure(figure) => BlockPlaces::Figure(figure.take_places(places)),
+            Self::EmptyLines(count) => {
+                places.leave_empty(*count);
+                BlockPlaces::Lines(Vec::new())
+            }
+            Self::PageEnd => {
+                places.end_page();
+                BlockPlaces::Lines(Vec::new())
+            }
+        }
+    }
+
+    /// Returns the first and the last page of the part of the block that shares a page with the headings
+    /// before it, which is all of a heading. The block has `taken`, or is on `page` without a line.
+    fn shared_pages(&self, taken: &BlockPlaces, page: usize) -> (usize, usize) {
+        let page_of = |place: Option<&LinePlace>| place.map_or(page, |place| place.page);
+        match (self, taken) {
+            (Self::Paragraph(paragraph), BlockPlaces::Lines(lines)) => {
+                let last = paragraph
+                    .first_line_with_text()
+                    .filter(|_| !paragraph.is_heading)
+                    .and_then(|index| lines.get(index))
+                    .or(lines.last());
+                (page_of(lines.first()), page_of(last))
+            }
+            (_, BlockPlaces::Lines(lines)) => (page_of(lines.first()), page_of(lines.last())),
+            (_, BlockPlaces::Figure(figure)) => (figure.page, figure.page),
+        }
+    }
+}
+
+/// Where the parts of a [`BlockToPlace`] stand.
+pub(super) enum BlockPlaces {
+    /// The places of the lines of a paragraph, or nothing for empty lines.
+    Lines(Vec<LinePlace>),
+    Figure(FigurePlaces),
+}
+
+impl BlockPlaces {
+    /// Returns the same places on `page` and `shift` farther across the lines of `mode`.
+    pub(super) fn moved(self, page: usize, shift: f32, mode: WritingMode) -> Self {
+        let line = |place: LinePlace| LinePlace {
+            page,
+            distance: place.distance + shift,
+        };
+        let lines = |places: Vec<LinePlace>| places.into_iter().map(line).collect();
+        match self {
+            Self::Lines(places) => Self::Lines(lines(places)),
+            Self::Figure(places) => Self::Figure(FigurePlaces {
+                before: lines(places.before),
+                page,
+                image: places.image.shifted(match mode {
+                    WritingMode::HorizontalTb => (0.0, shift),
+                    WritingMode::VerticalRl => (-shift, 0.0),
+                }),
+                after: lines(places.after),
+            }),
+        }
+    }
+}
+
+impl<'a> BlockToPlace<'a> {
+    /// Returns the last paragraph if the block ends with one.
+    fn last_paragraph(&mut self) -> Option<&mut ParagraphToPlace<'a>> {
+        match self {
+            Self::Paragraph(paragraph) => Some(paragraph),
+            Self::Figure(figure) => figure.captions_after.last_mut(),
+            Self::EmptyLines(_) | Self::PageEnd => None,
+        }
+    }
+
+    /// Returns the paragraphs of the block.
+    pub(super) fn paragraphs_mut(&mut self) -> impl Iterator<Item = &mut ParagraphToPlace<'a>> {
+        let [paragraph, before, after]: [&mut [ParagraphToPlace<'a>]; 3] = match self {
+            Self::Paragraph(paragraph) => [slice::from_mut(paragraph), &mut [], &mut []],
+            Self::Figure(figure) => [
+                &mut [],
+                &mut figure.captions_before,
+                &mut figure.captions_after,
+            ],
+            Self::EmptyLines(_) | Self::PageEnd => [&mut [], &mut [], &mut []],
+        };
+        paragraph.iter_mut().chain(before).chain(after)
+    }
+
+    /// Divides a paragraph after its first line with text, unless it takes the places of a number of
+    /// lines of the body on a page that `holds` it. Returns the lines after that one.
+    pub(super) fn divide_after_text(&mut self, holds: impl Fn(&[Self]) -> bool) -> Option<Self> {
+        self.divide_span(holds);
+        let Self::Paragraph(paragraph) = self else {
+            return None;
+        };
+        let count = paragraph.first_line_with_text()? + 1;
+        if paragraph.format.line_span.is_some() || count == paragraph.lines().len() {
+            return None;
+        }
+        let first = paragraph.take_lines(count);
+        Some(Self::Paragraph(std::mem::replace(paragraph, first)))
+    }
+
+    /// Lets the lines of a paragraph that takes the places of a number of lines of the body stand one
+    /// after another when no page `holds` it.
+    fn divide_span(&mut self, holds: impl Fn(&[Self]) -> bool) {
+        let has_span =
+            matches!(self, Self::Paragraph(paragraph) if paragraph.format.line_span.is_some());
+        if has_span
+            && !holds(slice::from_ref(self))
+            && let Self::Paragraph(paragraph) = self
+        {
+            paragraph.format.line_span = None;
+        }
+    }
+
+    /// Divides the block into its lines, except a figure and a paragraph that takes the places of a
+    /// number of lines of the body on a page that `holds` it.
+    pub(super) fn into_lines(
+        mut self,
+        holds: impl Fn(&[Self]) -> bool,
+    ) -> impl Iterator<Item = Self> {
+        self.divide_span(holds);
+        let mut rest = Some(self);
+        iter::from_fn(move || {
+            if let Some(Self::Paragraph(paragraph)) = &mut rest
+                && paragraph.format.line_span.is_none()
+                && paragraph.lines().len() > 1
+            {
+                return Some(Self::Paragraph(paragraph.take_lines(1)));
+            }
+            rest.take()
+        })
+    }
+
+    /// Removes the empty lines after the block.
+    pub(super) fn remove_space_after(&mut self) {
+        if let Some(paragraph) = self.last_paragraph() {
+            paragraph.format.lines_after = 0;
+        }
+    }
+}
+
+/// Divides `paragraphs` after the first `count` lines.
+fn divided(
+    mut paragraphs: Vec<ParagraphToPlace<'_>>,
+    mut count: usize,
+) -> [Vec<ParagraphToPlace<'_>>; 2] {
+    let line_count = |paragraph: &ParagraphToPlace<'_>| paragraph.lines().len();
+    let mut index = 0;
+    while let Some(paragraph) = paragraphs.get(index)
+        && line_count(paragraph) <= count
+    {
+        count -= line_count(paragraph);
+        index += 1;
+    }
+    let mut rest = paragraphs.split_off(index);
+    if count > 0
+        && let Some(first) = rest.first_mut()
+    {
+        paragraphs.push(first.take_lines(count));
+    }
+    [paragraphs, rest]
+}
+
+impl<'a> FigureToPlace<'a> {
+    /// Divides the figure into parts that a page of `places` holds each, as far as one holds a line.
+    pub(super) fn into_parts(mut self, places: &Places) -> Vec<BlockToPlace<'a>> {
+        let before = caption_lines(&self.captions_before);
+        let after = caption_lines(&self.captions_after);
+        let together = places.lines_together(self.image.size, &before, &after);
+        self.scale = together.scale;
+        let Together {
+            before: near_before,
+            after: near_after,
+            ..
+        } = together;
+        let mut parts = Vec::new();
+        let has_captions = near_before + near_after > 0;
+        if near_before < before.len() {
+            let count = before.len() - near_before;
+            let [loose, near] = divided(std::mem::take(&mut self.captions_before), count);
+            self.captions_before = near;
+            parts.extend(loose.into_iter().map(BlockToPlace::Paragraph));
+            parts.extend(has_captions.then_some(BlockToPlace::PageEnd));
+        }
+        let mut loose_after = Vec::new();
+        if near_after < after.len() {
+            let captions = std::mem::take(&mut self.captions_after);
+            [self.captions_after, loose_after] = divided(captions, near_after);
+            self.is_before_image = false;
+        }
+        parts.push(BlockToPlace::Figure(self));
+        if !loose_after.is_empty() {
+            parts.extend(has_captions.then_some(BlockToPlace::PageEnd));
+            parts.extend(loose_after.into_iter().map(BlockToPlace::Paragraph));
+        }
+        parts
+    }
+}
+
+fn caption_lines(captions: &[ParagraphToPlace<'_>]) -> Vec<CaptionLine> {
+    let lines = captions.iter().flat_map(ParagraphToPlace::caption_lines);
+    lines.collect()
+}
+
+impl FigureToPlace<'_> {
+    fn take_places(&self, places: &mut Places) -> FigurePlaces {
+        places.place_figure(&Figure {
+            size: self.image.size,
+            scale: self.scale,
+            before: caption_lines(&self.captions_before),
+            after: caption_lines(&self.captions_after),
+            is_before_image: self.is_before_image,
+            is_last: self.is_last,
+        })
+    }
+}
+
+impl ParagraphToPlace<'_> {
+    pub(super) fn lines(&self) -> &[TextLine] {
+        self.lines.as_slice()
+    }
+
+    fn first_line_with_text(&self) -> Option<usize> {
+        self.lines().iter().position(|line| line.has_text)
+    }
+
+    /// Takes the first `count` lines out of the paragraph, which has more. The lines that are left
+    /// follow them without empty lines between them.
+    fn take_lines(&mut self, count: usize) -> Self {
+        let lines: Vec<TextLine> = self.lines.by_ref().take(count).collect();
+        let next = self.lines().first();
+        let end = next.map_or(usize::MAX, |line| line.start_byte);
+        let missing = &mut self.missing_characters;
+        let missing = iter::from_fn(|| missing.next_if(|&(offset, _)| offset < end));
+        let missing: Vec<_> = missing.collect();
+        let last_mark = lines.iter().rev().find_map(|line| line.note_marks.last());
+        let notes = &mut self.page_notes;
+        let of_lines =
+            |notes: &ComposedNotes<'_>| last_mark.is_some_and(|last| notes.mark <= last.mark);
+        let page_notes = iter::from_fn(|| match notes.front() {
+            Some(next) if of_lines(next) => notes.pop_front(),
+            _ => None,
+        });
+        let page_notes = page_notes.collect();
+        let format = self.format.clone();
+        self.format.lines_before = 0;
+        Self {
+            start: self.start,
+            note_marks: self.note_marks,
+            lines: lines.into_iter(),
+            annotation_text: String::new(),
+            annotation_start: self.annotation_start,
+            missing_characters: missing.into_iter().peekable(),
+            page_notes,
+            format: ParagraphFormat {
+                lines_after: 0,
+                ..format
+            },
+            metrics: self.metrics,
+            is_heading: self.is_heading,
+        }
+    }
+
+    fn take_places(&self, places: &mut Places) -> Vec<LinePlace> {
+        let lines = self.lines().iter().map(|line| LineToPlace {
+            reach: line.reach,
+            is_continued: line.is_continued,
+        });
+        places.place_paragraph(&self.format, self.metrics, lines)
+    }
+
+    fn caption_lines(&self) -> impl Iterator<Item = CaptionLine> {
+        let lines = self.lines();
+        let spaces = |is_there: bool, count: u32| if is_there { count as usize } else { 0 };
+        lines
+            .iter()
+            .enumerate()
+            .map(move |(index, line)| CaptionLine {
+                metrics: self.metrics,
+                reach: line.reach,
+                spaces_before: spaces(index == 0, self.format.lines_before),
+                spaces_after: spaces(index + 1 == lines.len(), self.format.lines_after),
+            })
+    }
+}
+
+/// Returns whether `blocks` start on one page of `places`, and whether the headings among them end on
+/// it as well.
+pub(super) fn share_page(blocks: &[BlockToPlace<'_>], mut places: Places) -> bool {
+    let mut page = None;
+    blocks.iter().all(|block| {
+        let taken = block.take_places(&mut places);
+        let (first, last) = block.shared_pages(&taken, places.page());
+        let page = *page.get_or_insert(first);
+        (first, last) == (page, page)
+    })
+}

@@ -626,7 +626,7 @@ class LoadedFontTest {
                     end: FfiPosition,
                 ) = throw InternalException("")
             }
-        val panicking = DocumentLayout(document, layout.font, options, frame, native, emptyList())
+        val panicking = DocumentLayout(document, layout.font, options, frame, null, native, emptyList())
 
         assertFails(Reason.Internal) { panicking.hitTest(0, 0f, 0f) }
         assertFails(Reason.Internal) { panicking.caret(TextPosition.Start) }
