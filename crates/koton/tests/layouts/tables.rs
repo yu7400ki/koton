@@ -1166,6 +1166,50 @@ fn a_point_finds_the_cell_in_the_parts_of_a_row() {
 }
 
 #[test]
+fn a_page_with_only_repeated_lines_starts_with_a_line_beside_it() {
+    let table = |names: &[usize], row: &[usize]| {
+        let cells = |counts: &[usize]| {
+            let cells = counts.iter().map(|&count| vec!["山"; count].join("\n"));
+            cells.collect::<Vec<_>>()
+        };
+        let table = Table::new().with_header_columns(1).with_scale(1.0);
+        table
+            .header_row(cells(names).iter().map(|cell| &**cell))
+            .row(cells(row).iter().map(|cell| &**cell))
+    };
+    // The last column is beside the first one again. The row that names it takes more than a half of the page,
+    // so that a line of the first column is alone on the next one.
+    let last = table(&[3, 1, 4], &[3, 3, 2]);
+    for mode in MODES {
+        for is_followed in [false, true] {
+            let mut document = Document::from_iter([Block::from(last.clone())]);
+            if is_followed {
+                document.push(Block::PageBreak);
+                document.push(Paragraph::from("川"));
+            }
+            let layout = Layout::new(&document, serif(), &options(), Frame::grid(mode, 4, 6));
+            let layout = layout.expect("a layout");
+            let is_repeated = |line: usize| layout.line(line).expect("a line").is_repeated();
+            let pages = layout.pages().filter(|page| page.lines().all(is_repeated));
+            let pages: Vec<_> = pages.collect();
+            assert_eq!(pages.len(), 1);
+            let page = pages[0];
+            assert_eq!(page.index() + 1 == layout.page_count(), !is_followed);
+            let mut lines = layout.lines().filter(|line| !line.is_repeated());
+            let line = if is_followed {
+                lines.find(|line| line.page() > page.index())
+            } else {
+                lines.last()
+            };
+            let line = line.expect("a line");
+            assert_eq!(page.start(), line.range().start());
+            assert_eq!(layout.page_of(page.start()), Some(line.page()));
+            assert!(layout.pages().map(|page| page.start()).is_sorted());
+        }
+    }
+}
+
+#[test]
 fn the_rules_of_a_divided_row_end_after_its_underlines() {
     let text = "川\n".repeat(30) + "川";
     let cell =
