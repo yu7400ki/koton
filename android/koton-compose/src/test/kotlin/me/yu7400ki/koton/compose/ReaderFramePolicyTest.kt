@@ -1,15 +1,24 @@
 package me.yu7400ki.koton.compose
 
+import android.app.Activity
 import android.graphics.Insets
 import android.graphics.Rect
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.FrameLayout.LayoutParams
 import androidx.compose.ui.unit.Density
 import me.yu7400ki.koton.WritingMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** Tests the default frames. The lengths of the screens are in dp, and a dp is 3 pixels. */
 @RunWith(RobolectricTestRunner::class)
@@ -135,5 +144,20 @@ class ReaderFramePolicyTest {
         assertEquals(bars, bars.within(Rect(0, 0, 400, 800), windowWidth = 400, windowHeight = 800))
         assertEquals(Insets.NONE, bars.within(Rect(0, 40, 400, 776), windowWidth = 400, windowHeight = 800))
         assertEquals(Insets.of(0, 10, 0, 4), bars.within(Rect(0, 30, 400, 780), windowWidth = 400, windowHeight = 800))
+    }
+
+    @Test
+    fun aWindowThatMovesUpForTheKeyboardDoesNotMoveTheView() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val view = View(activity)
+        activity.setContentView(FrameLayout(activity).apply { addView(view, LayoutParams(200, 100, Gravity.CENTER)) })
+        shadowOf(Looper.getMainLooper()).idle()
+        val before = view.boundsInRoot()
+        assertEquals(200, before.width())
+        assertTrue(before.top > 0)
+
+        ReflectionHelpers.setField(view.rootView.parent, "mCurScrollY", 300)
+        assertEquals(before.top - 300, IntArray(2).also(view::getLocationInWindow)[1])
+        assertEquals(before, view.boundsInRoot())
     }
 }

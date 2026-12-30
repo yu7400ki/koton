@@ -162,8 +162,14 @@ private fun View.coveredEdges(): Insets {
         rootWindowInsets?.getInsetsIgnoringVisibility(Type.systemBars() or Type.displayCutout()) ?: return Insets.NONE
     // Before the first layout, the view counts as one that fills its window.
     if (!isLaidOut) return insets
+    return insets.within(boundsInRoot(), rootView.width, rootView.height)
+}
+
+/** Returns the bounds in the root view, which a window that moves up for the keyboard does not change. */
+internal fun View.boundsInRoot(): Rect {
+    val (rootLeft, rootTop) = IntArray(2).also(rootView::getLocationInWindow)
     val (left, top) = IntArray(2).also(::getLocationInWindow)
-    return insets.within(Rect(left, top, left + width, top + height), rootView.width, rootView.height)
+    return Rect(0, 0, width, height).apply { offset(left - rootLeft, top - rootTop) }
 }
 
 /** Returns the parts of these insets of a window that are in [bounds]. */
