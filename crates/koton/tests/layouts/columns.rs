@@ -384,6 +384,70 @@ fn every_line_is_once_in_the_order_of_the_text() {
 }
 
 #[test]
+fn a_column_is_like_a_page() {
+    let mut random = Random::new(75);
+    let mut notes = 0;
+    for index in 0..300 {
+        let with_breaks = random.document_with_tables(EM);
+        let blocks = with_breaks.blocks().iter();
+        let blocks = blocks.filter(|block| !matches!(block, Block::PageBreak));
+        let mut document = document(blocks.cloned());
+        for note in with_breaks.notes() {
+            document.push_note(note.clone());
+        }
+        let options = random.options().with_note_placement(match index % 3 {
+            0 | 1 => NotePlacement::PageEnd,
+            _ => NotePlacement::End,
+        });
+        let (characters, per_page) = (1 + random.below(20), 1 + random.below(20));
+        let (count, gap) = (2 + random.below(3), 0.5 + random.below(3) as f32);
+        // Vertical columns are filled one after another.
+        let mode = WritingMode::VerticalRl;
+        let frame = Frame::grid(mode, characters as u32, per_page as u32);
+        let pages = lay_out_with(&options, &document, frame);
+        let columns = lay_out_with(&options, &document, frame.with_columns(count as u32, gap));
+        let distance = (characters as f32 + gap) * options.font_size();
+        let shifted = |page: usize, rect: koton::Rect| {
+            let start = (page % count) as f32 * distance;
+            let round = |value: f32| (value * 10.0).round() as i32;
+            let rect = [rect.left, rect.top + start, rect.right, rect.bottom + start];
+            (page / count, rect.map(round))
+        };
+        assert_eq!(pages.line_count(), columns.line_count(), "{document:?}");
+        for (of_page, of_column) in pages.lines().zip(columns.lines()) {
+            assert_eq!(of_page.range(), of_column.range());
+            let expected = shifted(of_page.page(), of_page.rect());
+            let actual = shifted(of_column.page() * count, of_column.rect());
+            let is_near = expected
+                .1
+                .iter()
+                .zip(actual.1)
+                .all(|(a, b)| a.abs_diff(b) <= 1);
+            assert!(is_near && expected.0 == actual.0, "{expected:?} {actual:?}");
+            notes += usize::from(of_page.note().is_some());
+        }
+        assert_eq!(pages.shapes().len(), columns.shapes().len());
+        for (of_page, of_column) in pages.shapes().zip(columns.shapes()) {
+            let page = pages.line(of_page.line).expect("a line").page();
+            let expected = shifted(page, of_page.rect).1;
+            let actual = shifted(0, of_column.rect).1;
+            assert_eq!(
+                (of_page.role, of_page.line),
+                (of_column.role, of_column.line)
+            );
+            assert!(expected.iter().zip(actual).all(|(a, b)| a.abs_diff(b) <= 1));
+        }
+        for (of_page, of_column) in pages.images().zip(columns.images()) {
+            let page = pages.line(of_page.line).expect("a line").page();
+            let expected = shifted(page, of_page.rect).1;
+            let actual = shifted(0, of_column.rect).1;
+            assert!(expected.iter().zip(actual).all(|(a, b)| a.abs_diff(b) <= 1));
+        }
+    }
+    assert!(notes > 500, "{notes}");
+}
+
+#[test]
 fn the_pages_have_the_same_lines_with_columns_of_any_length() {
     let mut random = Random::new(74);
     for _ in 0..400 {

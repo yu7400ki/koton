@@ -300,6 +300,18 @@ impl Places {
         Some(self.take_stack(count, metrics, &stack))
     }
 
+    /// Returns whether a page holds `lines`, which have `metrics`, in the places of `span` lines of the body
+    /// or more.
+    pub(super) fn has_room_for_span(
+        &self,
+        span: u32,
+        metrics: Metrics,
+        lines: impl Iterator<Item = LineToPlace> + Clone,
+    ) -> bool {
+        let stack = Stack::new(metrics.line_height, lines.clone().map(|line| line.reach));
+        self.count_of_span(span, metrics, &stack, lines).is_some()
+    }
+
     /// Takes `count` places, which a page has, and puts the lines of `stack` in the middle.
     fn take_stack(&mut self, count: usize, metrics: Metrics, stack: &Stack) -> Vec<LinePlace> {
         let before = std::mem::take(&mut self.left_before);

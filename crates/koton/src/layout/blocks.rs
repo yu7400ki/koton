@@ -527,7 +527,7 @@ impl ParagraphToPlace<'_> {
         places.place_paragraph(&self.format, self.metrics, self.lines_to_place())
     }
 
-    fn lines_to_place(&self) -> impl Iterator<Item = LineToPlace> + Clone {
+    pub(super) fn lines_to_place(&self) -> impl Iterator<Item = LineToPlace> + Clone {
         self.lines().iter().map(|line| LineToPlace {
             reach: line.reach,
             is_continued: line.is_continued,

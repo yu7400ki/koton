@@ -415,7 +415,9 @@ impl<'a> Pages<'a> {
         })
     }
 
-    /// Divides a table between its rows if no column has room for it and its notes.
+    /// Divides a table between its rows if no column has room for it and its notes. The lines of a
+    /// paragraph that a column does not hold in the places of a number of lines of the body are ordinary
+    /// ones.
     fn divided(&self, block: BlockToPlace<'a>) -> Vec<BlockToPlace<'a>> {
         match block {
             BlockToPlace::Table(table) if table.is_whole() => {
@@ -440,6 +442,18 @@ impl<'a> Pages<'a> {
                 } else {
                     table.into_rows(&self.empty_column)
                 }
+            }
+            BlockToPlace::Paragraph(mut paragraph) => {
+                if let Some(span) = paragraph.format.line_span
+                    && !self.empty_column.has_room_for_span(
+                        span,
+                        paragraph.metrics,
+                        paragraph.lines_to_place(),
+                    )
+                {
+                    paragraph.format.line_span = None;
+                }
+                vec![BlockToPlace::Paragraph(paragraph)]
             }
             block => vec![block],
         }
