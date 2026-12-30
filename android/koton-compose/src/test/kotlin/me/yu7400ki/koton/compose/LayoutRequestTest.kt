@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.NotePlacement
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextAlignment
 import me.yu7400ki.koton.TextPosition
@@ -101,6 +102,23 @@ class LayoutRequestTest {
             val lines = lines(ReaderMode.HorizontalScroll, characters = 1, width = 20 + 2 * margin, stopAfter = 4)
             assertEquals(margin.toFloat(), lines.left, 0.01f)
             assertEquals(margin + if (margin < 10) 20f else 30f, lines.right, 0.01f)
+        }
+    }
+
+    @Test
+    fun notesHaveTheIndentOfTheirPlacementOrOfTheStyle() {
+        fun indentOf(style: ReaderStyle) = ReaderInput(
+            Document.fromPlainText("あ"),
+            TestFont(),
+            style,
+            ReaderFramePolicy.Default,
+            ReaderArea(400, 800),
+            Density(1f)
+        ).request.conditions.options.noteIndent
+        for (placement in NotePlacement.entries) {
+            val style = ReaderStyle(notePlacement = placement)
+            assertEquals("$placement", if (placement == NotePlacement.PageEnd) 0f else 2f, indentOf(style), 0f)
+            assertEquals("$placement", 1f, indentOf(style.copy(noteIndent = 1f)), 0f)
         }
     }
 }

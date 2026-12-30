@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -7,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -116,6 +118,26 @@ class HeadingBesideLinesTest : ReaderTest() {
     }
 
     @Test
+    fun aHeadingIsReadOnlyWithTheWholeOfTheLineBesideIt() {
+        style = style.copy(mode = ReaderMode.HorizontalScroll)
+        contentInsets = WindowInsets(0, 0, 0, 0)
+        screenReader.turnOn()
+        val state = showReady()
+        change { state.requestScrollTo(TextPosition(4, 0)) }
+        val layout = checkNotNull(state.layout)
+        val (heading, beside) = layout.linesIn(4).first() to layout.linesIn(5).first()
+        val name = "第${'甲' + 2}章"
+        assertEquals(name, screenReader.read().order.first())
+        val scrolled = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        composeRule.onNode(scrolled).performSemanticsAction(SemanticsActions.ScrollBy) {
+            it(0f, state.topOf(beside) + 2)
+        }
+        composeRule.waitForIdle()
+        assertTrue(state.topOf(beside) < 0 && state.topOf(heading) >= 0)
+        assertTrue(screenReader.read().order.none { it == name })
+    }
+
+    @Test
     fun theLastHeadingIsWholeAtTheEndOfTheText() {
         document = buildDocument {
             for (i in 0..20) paragraph(body)
@@ -130,6 +152,12 @@ class HeadingBesideLinesTest : ReaderTest() {
         val heading = layout.linesIn(21).last()
         assertTrue(layout.lines[heading].rect.bottom > layout.lines[layout.linesIn(22).last()].rect.bottom)
         change { state.requestScrollTo(TextPosition(22, 0)) }
+        val bounds = VisibleText.of(
+            layout,
+            layout.linesIn(21).first()..layout.linesIn(22).last(),
+            Offset.Zero
+        )?.bounds()
+        assertEquals(layout.lines[heading].rect.bottom, checkNotNull(bounds).bottom.toFloat(), 1f)
         assertEquals(true, state.settled?.isTextEndShown)
         assertTrue("${state.bottomOf(heading)}", state.bottomOf(heading) <= 800f)
         assertEquals(listOf("第一章の長い見出し", "霧が晴れた。"), screenReader.read().order.takeLast(2))
