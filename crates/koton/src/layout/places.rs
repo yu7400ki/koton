@@ -9,9 +9,11 @@
 mod cut_in;
 mod figure;
 mod notes;
+mod table;
 
 pub(super) use self::cut_in::Area;
 pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces, Together};
+use super::table::TableStack;
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, Metrics, WritingMode};
@@ -185,8 +187,10 @@ pub(super) struct Places {
     has_content: bool,
     /// Where the lines and the images of the current page start.
     start: ContentStart,
-    /// Where the last image of the current page ends with its captions, across the lines.
-    end_of_image: f32,
+    /// Where the last image or table of the current page ends with its captions, across the lines.
+    end_of_block: f32,
+    /// The last table of the current page, unless an image follows it.
+    table: Option<TableStack>,
     /// The line before the next one, unless the start of a page, an image, or an empty place is
     /// there.
     previous: Option<LineOnPage>,
@@ -208,7 +212,8 @@ impl Places {
             page_count: 0,
             has_content: false,
             start: ContentStart::default(),
-            end_of_image: 0.0,
+            end_of_block: 0.0,
+            table: None,
             previous: None,
             left_before: 0,
             left_after: 0,
@@ -231,6 +236,7 @@ impl Places {
             self.taken = 0;
             self.has_content = false;
             self.previous = None;
+            self.table = None;
             self.left_after = 0;
         }
     }
@@ -392,6 +398,7 @@ impl Places {
     pub(super) fn extent(&self) -> f32 {
         match &self.previous {
             Some(line) => line.end(&self.metrics),
+            None if self.table.is_some() => self.end_of_block,
             None => self.metrics.extent_of_places(self.taken),
         }
     }
@@ -672,6 +679,7 @@ impl Places {
         let start = self.region_start();
         self.taken = self.taken.saturating_add(count);
         self.previous = None;
+        self.table = None;
         let room = (self.region_end(self.taken, is_last) - start - across).max(0.0);
         let shift = match space_before {
             Some(space_before) if !self.ends_with_characters(self.taken, is_last) => {
@@ -684,7 +692,7 @@ impl Places {
             distance: start + shift,
             overhang: 0.0,
         });
-        self.end_of_image = start + shift + across;
+        self.end_of_block = start + shift + across;
         start + shift
     }
 

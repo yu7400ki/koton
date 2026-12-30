@@ -99,6 +99,10 @@ impl Document {
         };
         let offset = match block {
             Block::Paragraph(paragraph) => resolve_offset(paragraph, position.offset),
+            Block::Table(table) => table.cell_at(position.offset).map_or(0, |cell| {
+                let start = cell.bytes.start;
+                start + resolve_offset(cell.paragraph, position.offset - start)
+            }),
             Block::Image(_) | Block::PageBreak => 0,
         };
         position.with_offset(offset)

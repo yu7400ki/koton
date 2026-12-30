@@ -268,7 +268,7 @@ impl Layout {
         let block = self.document().block_at(self.0.lines[line].start);
         let band = match block {
             Some(Block::Image(_)) => 0.0,
-            Some(Block::Paragraph(_) | Block::PageBreak) | None => end - start,
+            Some(Block::Paragraph(_) | Block::Table(_) | Block::PageBreak) | None => end - start,
         };
         let (line_start, line_end) = match mode {
             WritingMode::HorizontalTb => (start - band, end),
@@ -390,7 +390,12 @@ impl Layout {
 
     /// Returns the position after the last character of the line at `index` in its block.
     fn line_end(&self, index: usize) -> TextPosition {
-        let start = self.0.lines[index].start;
+        let PlacedLine {
+            start, repeated_to, ..
+        } = self.0.lines[index];
+        if let Some(end) = repeated_to {
+            return start.with_offset(end);
+        }
         let order = &self.0.reading_order;
         let next = order.line(order.rank(index) + 1);
         match next.map(|next| self.0.lines[next].start) {

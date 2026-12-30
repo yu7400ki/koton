@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use icu_segmenter::LineSegmenterBorrowed;
 
-use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph};
-use super::line_format::LineFormat;
+use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph, measure_text};
+use super::line_format::{Alignment, LineFormat};
 use super::stand_in::StandIns;
 use super::style::TextStyle;
 use super::warichu::warichu_brackets;
@@ -136,6 +136,46 @@ pub(crate) fn compose_paragraph(
         }
     }
     composed
+}
+
+/// The lengths that the text of a paragraph needs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TextLengths {
+    /// The length of the text up to the first line end.
+    pub(crate) first: f32,
+    /// The length of the longest text after a line end, or `None` without line ends.
+    pub(crate) others: Option<f32>,
+    /// The length of the longest part that no line divides by the rules.
+    pub(crate) undivided: f32,
+}
+
+/// Returns the lengths that the text of `paragraph` needs without its indents.
+pub(crate) fn measure_paragraph(
+    style: TextStyle<'_>,
+    paragraph: &Paragraph,
+    alignment: Alignment,
+    segmenter: LineSegmenterBorrowed<'static>,
+) -> TextLengths {
+    let mut lengths = TextLengths {
+        first: 0.0,
+        others: None,
+        undivided: 0.0,
+    };
+    let stand_ins = StandIns::new(paragraph);
+    let brackets = warichu_brackets(&stand_ins.paragraph);
+    let sections = sections(&stand_ins.paragraph);
+    for (index, section) in sections.iter().enumerate() {
+        let brackets = section.brackets(&brackets);
+        let (whole, undivided) =
+            measure_text(style, &section.paragraph, alignment, segmenter, &brackets);
+        if index == 0 {
+            lengths.first = whole;
+        } else {
+            lengths.others = Some(lengths.others.map_or(whole, |longest| longest.max(whole)));
+        }
+        lengths.undivided = lengths.undivided.max(undivided);
+    }
+    lengths
 }
 
 #[cfg(test)]

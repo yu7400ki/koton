@@ -44,10 +44,10 @@ pub(in crate::layout) struct FigurePlaces {
     pub(in crate::layout) after: Vec<LinePlace>,
 }
 
-/// The lines on one side of an image, counted from the image.
-struct Side {
+/// The lines on one side of an image or a table, counted from it.
+pub(super) struct Side {
     /// The distance from the image to the center of each line.
-    centers: Vec<f32>,
+    pub(super) centers: Vec<f32>,
     /// The extent beside the image that the first lines need, for each number of them.
     extents: Vec<f32>,
 }
@@ -65,7 +65,7 @@ pub(in crate::layout) struct Together {
 
 impl Side {
     /// Returns the extent beside the image that all lines need.
-    fn extent(&self) -> f32 {
+    pub(super) fn extent(&self) -> f32 {
         self.extents.last().copied().unwrap_or(0.0)
     }
 }
@@ -177,7 +177,7 @@ impl Places {
         }
     }
 
-    fn side_before(&self, lines: &[CaptionLine]) -> Side {
+    pub(super) fn side_before(&self, lines: &[CaptionLine]) -> Side {
         let mut side = Side {
             centers: Vec::with_capacity(lines.len()),
             extents: vec![0.0],
@@ -200,7 +200,7 @@ impl Places {
         side
     }
 
-    fn side_after(&self, lines: &[CaptionLine]) -> Side {
+    pub(super) fn side_after(&self, lines: &[CaptionLine]) -> Side {
         let mut side = Side {
             centers: Vec::with_capacity(lines.len()),
             extents: vec![0.0],
@@ -222,13 +222,13 @@ impl Places {
         side
     }
 
-    fn extent_of_spaces(&self, count: usize) -> f32 {
+    pub(super) fn extent_of_spaces(&self, count: usize) -> f32 {
         count as f32 * self.metrics.line_height
     }
 
     /// Returns the space between the characters of `line` and what is beside its captions. It is the
     /// one between two lines of the body, or more where the annotations of `line` need it.
-    fn space_beside(&self, line: &CaptionLine) -> f32 {
+    pub(super) fn space_beside(&self, line: &CaptionLine) -> f32 {
         (self.metrics.line_height - self.metrics.character_band)
             .max(line.metrics.annotation_band)
             .max(line.reach.overhang())

@@ -22,5 +22,6 @@ mod script_positions;
 mod sizes;
 mod spans;
 mod support;
+mod tables;
 mod underlines;
 mod warichu;

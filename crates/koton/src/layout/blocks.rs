@@ -8,7 +8,9 @@ use super::page_notes::Unit;
 use super::places::{
     Area, CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places, Together,
 };
+use super::table::{RowPlaces, RowToPlace, TablePlaces, TableToPlace};
 use crate::document::{Image, NoteMark, ParagraphFormat};
+use crate::geometry::Rect;
 use crate::options::{Metrics, WritingMode};
 use crate::position::TextPosition;
 use crate::typeset::TextLine;
@@ -37,6 +39,10 @@ pub(super) struct ParagraphToPlace<'a> {
     pub(super) metrics: Metrics,
     pub(super) is_heading: bool,
     pub(super) sides: SidesAlong,
+    /// The offset in the block of the end of the text, with the character between two cells after it.
+    pub(super) end: usize,
+    /// Whether the same text stands somewhere before.
+    pub(super) is_repeated: bool,
 }
 
 /// The part of a page along the lines that is that of a line. Everything beside it is nearer to
@@ -95,6 +101,7 @@ pub(super) enum BlockToPlace<'a> {
     Paragraph(ParagraphToPlace<'a>),
     Figure(FigureToPlace<'a>),
     CutIn(CutInToPlace<'a>),
+    Table(TableToPlace<'a>),
     /// The number of places for lines of the body to leave empty, as far as the page has them.
     EmptyLines(usize),
     /// The end of a page inside a figure.
@@ -112,7 +119,7 @@ impl BlockToPlace<'_> {
             Self::Paragraph(paragraph) => {
                 !paragraph.is_heading && paragraph.first_line_with_text().is_some()
             }
-            Self::Figure(_) | Self::CutIn(_) => true,
+            Self::Figure(_) | Self::CutIn(_) | Self::Table(_) => true,
             Self::EmptyLines(_) | Self::PageEnd => false,
         }
     }
@@ -123,6 +130,7 @@ impl BlockToPlace<'_> {
             Self::Paragraph(paragraph) => BlockPlaces::Lines(paragraph.take_places(places)),
             Self::Figure(figure) => BlockPlaces::Figure(figure.take_places(places)),
             Self::CutIn(cut_in) => BlockPlaces::CutIn(cut_in.take_places(places)),
+            Self::Table(table) => BlockPlaces::Table(places.place_table(table)),
             Self::EmptyLines(count) => {
                 places.leave_empty(*count);
                 BlockPlaces::Lines(Vec::new())
@@ -153,6 +161,7 @@ impl BlockToPlace<'_> {
                 page_of(lines.heading.first()),
                 page_of(lines.beside.first()),
             ),
+            (_, BlockPlaces::Table(_)) => (page, page),
         }
     }
 }
@@ -163,6 +172,7 @@ pub(super) enum BlockPlaces {
     Lines(Vec<LinePlace>),
     Figure(FigurePlaces),
     CutIn(CutInPlaces),
+    Table(TablePlaces),
 }
 
 impl BlockPlaces {
@@ -173,15 +183,30 @@ impl BlockPlaces {
             distance: place.distance + shift,
         };
         let lines = |places: Vec<LinePlace>| places.into_iter().map(line).collect();
+        let rect = |rect: Rect| {
+            rect.shifted(match mode {
+                WritingMode::HorizontalTb => (0.0, shift),
+                WritingMode::VerticalRl => (-shift, 0.0),
+            })
+        };
         match self {
             Self::Lines(places) => Self::Lines(lines(places)),
+            Self::Table(places) => {
+                let row = |row: RowPlaces| RowPlaces {
+                    lines: lines(row.lines),
+                    rules: row.rules.into_iter().map(rect).collect(),
+                };
+                Self::Table(TablePlaces {
+                    before: lines(places.before),
+                    header: places.header.into_iter().map(row).collect(),
+                    rows: places.rows.into_iter().map(row).collect(),
+                    after: lines(places.after),
+                })
+            }
             Self::Figure(places) => Self::Figure(FigurePlaces {
                 before: lines(places.before),
                 page,
-                image: places.image.shifted(match mode {
-                    WritingMode::HorizontalTb => (0.0, shift),
-                    WritingMode::VerticalRl => (-shift, 0.0),
-                }),
+                image: rect(places.image),
                 after: lines(places.after),
             }),
             Self::CutIn(places) => Self::CutIn(CutInPlaces {
@@ -199,17 +224,19 @@ impl<'a> BlockToPlace<'a> {
             Self::Paragraph(paragraph) => Some(paragraph),
             Self::Figure(figure) => figure.captions_after.last_mut(),
             Self::CutIn(cut_in) => cut_in.beside.last_mut(),
+            Self::Table(table) => table.captions_after.last_mut(),
             Self::EmptyLines(_) | Self::PageEnd => None,
         }
     }
 
     /// Returns the paragraphs of the block.
     pub(super) fn paragraphs_mut(&mut self) -> impl Iterator<Item = &mut ParagraphToPlace<'a>> {
-        let [paragraph, before, after]: [&mut [ParagraphToPlace<'a>]; 3] = match self {
-            Self::Paragraph(paragraph) => [slice::from_mut(paragraph), &mut [], &mut []],
+        let mut rows: &mut [RowToPlace<'a>] = &mut [];
+        let [before, paragraph, after]: [&mut [ParagraphToPlace<'a>]; 3] = match self {
+            Self::Paragraph(paragraph) => [&mut [], slice::from_mut(paragraph), &mut []],
             Self::Figure(figure) => [
-                &mut [],
                 &mut figure.captions_before,
+                &mut [],
                 &mut figure.captions_after,
             ],
             Self::CutIn(cut_in) => [
@@ -217,9 +244,18 @@ impl<'a> BlockToPlace<'a> {
                 &mut cut_in.beside,
                 &mut [],
             ],
+            Self::Table(table) => {
+                rows = &mut table.rows;
+                [
+                    &mut table.captions_before,
+                    &mut [],
+                    &mut table.captions_after,
+                ]
+            }
             Self::EmptyLines(_) | Self::PageEnd => [&mut [], &mut [], &mut []],
         };
-        paragraph.iter_mut().chain(before).chain(after)
+        let cells = rows.iter_mut().flat_map(|row| &mut row.cells);
+        before.iter_mut().chain(paragraph).chain(cells).chain(after)
     }
 
     /// Divides a paragraph after its first line with text, unless it takes the places of a number of
@@ -274,6 +310,7 @@ impl<'a> BlockToPlace<'a> {
         match self {
             Self::Figure(figure) => figure.into_parts(places),
             Self::CutIn(cut_in) => cut_in.into_parts(),
+            Self::Table(table) => table.into_parts(places),
             Self::Paragraph(_) | Self::EmptyLines(_) | Self::PageEnd => vec![self],
         }
     }
@@ -391,7 +428,8 @@ impl CutInToPlace<'_> {
     }
 }
 
-fn caption_lines(captions: &[ParagraphToPlace<'_>]) -> Vec<CaptionLine> {
+/// Returns the lines of `captions`.
+pub(super) fn caption_lines(captions: &[ParagraphToPlace<'_>]) -> Vec<CaptionLine> {
     let lines = captions.iter().flat_map(ParagraphToPlace::caption_lines);
     lines.collect()
 }
@@ -418,12 +456,12 @@ impl ParagraphToPlace<'_> {
         self.lines().iter().position(|line| line.has_text)
     }
 
-    /// Takes the first `count` lines out of the paragraph, which has more. The lines that are left
-    /// follow them without empty lines between them.
-    fn take_lines(&mut self, count: usize) -> Self {
+    /// Takes the first `count` lines out of the paragraph. The lines that are left follow them without
+    /// empty lines between them.
+    pub(super) fn take_lines(&mut self, count: usize) -> Self {
         let lines: Vec<TextLine> = self.lines.by_ref().take(count).collect();
-        let next = self.lines().first();
-        let end = next.map_or(usize::MAX, |line| line.start_byte);
+        let next_start = self.lines().first().map(|line| line.start_byte);
+        let end = next_start.unwrap_or(usize::MAX);
         let missing = &mut self.missing_characters;
         let missing = iter::from_fn(|| missing.next_if(|&(offset, _)| offset < end));
         let missing: Vec<_> = missing.collect();
@@ -453,6 +491,28 @@ impl ParagraphToPlace<'_> {
             metrics: self.metrics,
             is_heading: self.is_heading,
             sides: self.sides,
+            end: next_start.map_or(self.end, |next| self.start.offset + next),
+            is_repeated: self.is_repeated,
+        }
+    }
+
+    /// Returns the same lines for another place. The notes and the characters without a glyph are only
+    /// at the first one.
+    pub(super) fn repeated(&self) -> Self {
+        Self {
+            start: self.start,
+            note_marks: self.note_marks,
+            lines: self.lines().to_vec().into_iter(),
+            annotation_text: String::new(),
+            annotation_start: self.annotation_start,
+            missing_characters: Vec::new().into_iter().peekable(),
+            page_notes: VecDeque::new(),
+            format: self.format.clone(),
+            metrics: self.metrics,
+            is_heading: self.is_heading,
+            sides: self.sides,
+            end: self.end,
+            is_repeated: true,
         }
     }
 

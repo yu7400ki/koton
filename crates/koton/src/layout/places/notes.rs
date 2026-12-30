@@ -80,7 +80,7 @@ impl Places {
     }
 
     /// Returns where the characters of the last line of a page end, across the lines.
-    fn end_of_page(&self) -> Option<f32> {
+    pub(super) fn end_of_page(&self) -> Option<f32> {
         self.per_page.map(|count| self.region_end(count, false))
     }
 
@@ -90,7 +90,7 @@ impl Places {
         let space = space.after.max(self.start.overhang);
         let end = match &self.previous {
             Some(line) => line.end(&self.metrics),
-            None => self.end_of_image,
+            None => self.end_of_block,
         };
         (self.start.distance - space, end)
     }
@@ -103,7 +103,7 @@ impl Places {
         }
         let between_lines = (self.metrics.line_height - self.metrics.character_band).max(0.0);
         let Some(line) = &self.previous else {
-            return self.end_of_image + between_lines;
+            return self.end_of_block + between_lines;
         };
         let end = line.end(&self.metrics) + between_lines;
         end.max(line.center(&self.metrics) + line.reach.underline)

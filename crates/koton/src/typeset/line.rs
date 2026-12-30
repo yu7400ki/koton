@@ -46,6 +46,11 @@ impl Measure {
         }
     }
 
+    /// Returns the measure of lines that are `length` long.
+    pub(crate) fn of_length(length: f32, font_size: f32) -> Self {
+        Self { length, font_size }
+    }
+
     /// Returns the measure that is `characters` ems long.
     pub(crate) fn of_characters(characters: u32, font_size: f32) -> Self {
         Self {

@@ -146,14 +146,30 @@ impl<'a> PageNotes<'a> {
         notes: &[Vec<Unit<'a>>],
         is_first: bool,
     ) -> bool {
+        self.holds_after(self.places.clone(), body, notes, is_first)
+    }
+
+    /// Returns whether a page without other notes has room for `notes` beside `body`.
+    pub(super) fn holds(&self, body: &Places, notes: &[&[Unit<'a>]]) -> bool {
+        self.holds_after(self.empty.clone(), body, notes, false)
+    }
+
+    /// Returns whether the page of `body` has room for the notes that have `places` and for `notes`.
+    fn holds_after(
+        &self,
+        mut places: Places,
+        body: &Places,
+        notes: &[impl AsRef<[Unit<'a>]>],
+        is_first: bool,
+    ) -> bool {
         let (whole, begun) = match notes {
             [] => (notes, None),
-            [first, ..] if is_first => (&notes[..0], first.first()),
-            [whole @ .., last] => (whole, last.first()),
+            [first, ..] if is_first => (&notes[..0], first.as_ref().first()),
+            [whole @ .., last] => (whole, last.as_ref().first()),
         };
-        let mut places = self.places.clone();
+        let whole = whole.iter().flat_map(|units| units.as_ref());
         self.has_room(body, &places)
-            && whole.iter().flatten().chain(begun).all(|unit| {
+            && whole.chain(begun).all(|unit| {
                 take_places(unit, &mut places);
                 self.has_room(body, &places)
             })
@@ -168,6 +184,11 @@ impl<'a> PageNotes<'a> {
     /// takes a unit in any case.
     pub(super) fn place_waiting(&mut self, body: &Places) {
         while let Some(unit) = self.waiting.front() {
+            // The notes of a page do not start with empty lines.
+            if self.is_page_empty() && matches!(unit[..], [BlockToPlace::EmptyLines(_)]) {
+                self.waiting.pop_front();
+                continue;
+            }
             let mut places = self.places.clone();
             let taken = take_places(unit, &mut places);
             let is_alone = !body.has_content() && self.is_page_empty();

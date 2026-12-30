@@ -22,7 +22,7 @@ impl Alignment {
     }
 
     /// Returns the same alignment for lines that no mark hangs from.
-    pub(super) fn without_hanging(self) -> Self {
+    pub(crate) fn without_hanging(self) -> Self {
         match self {
             Self::Justify(justification) => Self::Justify(Justification {
                 hangs: false,
@@ -182,6 +182,23 @@ impl LineFormat {
         Self {
             areas: areas_after(0.0),
             beside: beside.map(|space| (space.line_count, areas_after(space.length))),
+            next: 0,
+            alignment,
+        }
+    }
+
+    /// Returns the places of the lines of a paragraph with `format` whose characters of `font_size`
+    /// have to fit in `measure` after `start`.
+    pub(crate) fn after_start(
+        start: f32,
+        format: &ParagraphFormat,
+        measure: Measure,
+        font_size: f32,
+        alignment: Alignment,
+    ) -> Self {
+        Self {
+            areas: ParagraphAreas::new(start, format, measure, font_size, alignment),
+            beside: None,
             next: 0,
             alignment,
         }

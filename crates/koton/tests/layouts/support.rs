@@ -79,24 +79,24 @@ pub fn assert_places<const N: usize>(
     }
 }
 
-/// Returns the indexes of the image that the block at `index` is or belongs to, and of its captions.
+/// Returns the indexes of the image or the table that the block at `index` is or belongs to, and of its captions.
 /// Returns `None` for other blocks.
 pub fn figure_of(blocks: &[Block], index: usize) -> Option<Range<usize>> {
     let caption = |index: usize| match blocks.get(index) {
         Some(Block::Paragraph(paragraph)) => paragraph.caption(),
         _ => None,
     };
-    let mut image = index;
-    while caption(image) == Some(Caption::OfNext) {
-        image += 1;
+    let mut content = index;
+    while caption(content) == Some(Caption::OfNext) {
+        content += 1;
     }
-    while image > 0 && caption(image) == Some(Caption::OfPrevious) {
-        image -= 1;
+    while content > 0 && caption(content) == Some(Caption::OfPrevious) {
+        content -= 1;
     }
-    if !matches!(blocks.get(image), Some(Block::Image(_))) {
+    if !matches!(blocks.get(content), Some(Block::Image(_) | Block::Table(_))) {
         return None;
     }
-    let mut figure = image..image + 1;
+    let mut figure = content..content + 1;
     while figure.start > 0 && caption(figure.start - 1) == Some(Caption::OfNext) {
         figure.start -= 1;
     }
