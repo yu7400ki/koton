@@ -6,9 +6,11 @@
 //! again. A paragraph can also take the places of a number of lines of the body and stand in the middle
 //! of them.
 
+mod cut_in;
 mod figure;
 mod notes;
 
+pub(super) use self::cut_in::Area;
 pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces, Together};
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};

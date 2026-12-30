@@ -5,15 +5,28 @@ use std::ops::Range;
 
 use icu_segmenter::LineSegmenterBorrowed;
 
-use super::blocks::{FigureToPlace, ParagraphToPlace};
+use super::blocks::{CutInToPlace, FigureToPlace, ParagraphToPlace, SidesAlong};
+use super::places::Places;
 use crate::document::{Block, Caption, Image, Paragraph, ParagraphFormat};
 use crate::font::Font;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics};
 use crate::position::TextPosition;
 use crate::typeset::{
-    ComposedParagraph, FontSizes, LayoutFonts, LineFormat, Measure, TextStyle, compose_paragraph,
-    line_segmenter,
+    ComposedParagraph, CutInHeading, FontSizes, LayoutFonts, LineFormat, Measure, SpaceBeside,
+    TextStyle, compose_cut_in_heading, compose_paragraph, ems_for, line_segmenter, whole_ems,
 };
+
+/// The space before a heading that other lines stand beside, in ems of the body.
+const SPACE_BEFORE_CUT_IN: f32 = 0.5;
+
+/// The least space between such a heading and the lines beside it in ems of the body.
+const SPACE_AFTER_CUT_IN: f32 = 1.0;
+
+/// The least length of the lines beside a heading in ems of the body.
+const LEAST_LENGTH_BESIDE: f32 = 8.0;
+
+/// The space between the lines of a heading that other lines stand beside, in ems of the heading.
+const SPACE_BETWEEN_LINES_OF_CUT_IN: f32 = 0.25;
 
 /// An image with the captions around it.
 pub(super) struct Figure<'a> {
@@ -50,6 +63,14 @@ pub(super) fn figures<'a>(blocks: &[IndexedBlock<'a>]) -> impl Iterator<Item = F
                 image,
             })
         })
+}
+
+/// Returns whether the block can stand beside a heading.
+fn can_stand_beside((_, block): &IndexedBlock<'_>) -> bool {
+    matches!(block, Block::Paragraph(paragraph)
+        if !paragraph.is_heading()
+            && !paragraph.format().is_cut_in
+            && paragraph.format().line_span.is_none())
 }
 
 fn is_caption((_, block): &IndexedBlock<'_>, caption: Caption) -> bool {
@@ -120,6 +141,17 @@ impl<'a> Composer<'a> {
         paragraph: &'d Paragraph,
         is_caption: bool,
     ) -> ParagraphToPlace<'d> {
+        self.paragraph_beside(start, paragraph, is_caption, None)
+    }
+
+    /// Composes `paragraph` like [`Composer::paragraph`]. `beside` takes a part of its first lines.
+    fn paragraph_beside<'d>(
+        &self,
+        start: TextPosition,
+        paragraph: &'d Paragraph,
+        is_caption: bool,
+        beside: Option<SpaceBeside>,
+    ) -> ParagraphToPlace<'d> {
         let mut format = paragraph.format().clone();
         if is_caption {
             format.line_span = None;
@@ -129,7 +161,8 @@ impl<'a> Composer<'a> {
         }
         let alignment = self.options.line_alignment(format.alignment, self.room);
         let style = self.style_of(start, &format);
-        let line_format = LineFormat::new(&format, self.measure, style.font_size, alignment);
+        let line_format =
+            LineFormat::new(&format, self.measure, style.font_size, alignment, beside);
         let composed = compose_paragraph(style, paragraph, line_format, self.segmenter);
         let font_size = style.font_size;
         self.to_place(start, paragraph, format, font_size, composed)
@@ -174,7 +207,118 @@ impl<'a> Composer<'a> {
             page_notes: VecDeque::new(),
             format,
             is_heading: paragraph.is_heading(),
+            sides: SidesAlong::WHOLE,
         }
+    }
+
+    /// Composes the heading that `blocks` of the body or of `note` start with, and the paragraphs beside
+    /// it. The heading is on a page of `places`, which has nothing. No image and no caption is among
+    /// `blocks`.
+    ///
+    /// Returns `None` when the heading stands on lines of its own.
+    pub(super) fn cut_in<'d>(
+        &self,
+        note: Option<usize>,
+        blocks: &[IndexedBlock<'d>],
+        places: &Places,
+    ) -> Option<CutInToPlace<'d>> {
+        let (&(index, Block::Paragraph(heading)), following) = blocks.split_first()? else {
+            return None;
+        };
+        if !heading.format().is_cut_in {
+            return None;
+        }
+        following.first().filter(|block| can_stand_beside(block))?;
+
+        let em = self.sizes.body;
+        let indent = note.map_or(0.0, |_| self.note_style.indent * em);
+        let ems = whole_ems(self.measure.length() - indent, em) - LEAST_LENGTH_BESIDE;
+        let limit = (ems - SPACE_BEFORE_CUT_IN - SPACE_AFTER_CUT_IN) * em;
+        let heading = self.heading_of_cut_in(
+            TextPosition::start_of_block(note, index),
+            heading,
+            indent + SPACE_BEFORE_CUT_IN * em,
+            limit,
+        )?;
+        let (mut heading, length) = heading;
+        let ends = length / em + SPACE_BEFORE_CUT_IN + SPACE_AFTER_CUT_IN;
+        let length = ems_for(ends * em, em) * em;
+        let least_count = if heading.lines().len() == 1 { 2 } else { 3 };
+        let span = heading.format.line_span.unwrap_or(0) as usize;
+        let place_count = heading.count_of_area(least_count.max(span), places)?;
+        heading.sides.end = indent + length;
+
+        let mut places = places.clone();
+        let area = heading.start_area(place_count, &mut places);
+        let mut cut_in = CutInToPlace {
+            heading,
+            place_count,
+            beside: Vec::new(),
+            last_count: 0,
+            is_passed: false,
+        };
+        let following = following.iter().take_while(|block| can_stand_beside(block));
+        for &(index, block) in following {
+            let Block::Paragraph(paragraph) = block else {
+                break;
+            };
+            let start = TextPosition::start_of_block(note, index);
+            let compose = |line_count: usize| {
+                let beside = SpaceBeside { length, line_count };
+                let mut composed = self.paragraph_beside(start, paragraph, false, Some(beside));
+                composed.sides.start = indent + length;
+                let mut places = places.clone();
+                let count = composed.take_places_beside(&area, &mut places);
+                (composed, count, places)
+            };
+            let (mut composed, mut count, mut next_places) = compose(usize::MAX);
+            if 0 < count && count < composed.lines().len() {
+                let next;
+                (composed, next, next_places) = compose(count);
+                // The next line has the whole length now. When it has larger characters there and
+                // starts beside the heading, it stays short.
+                if next > count {
+                    count += 1;
+                    (composed, _, next_places) = compose(count);
+                }
+            }
+            if count == 0 {
+                break;
+            }
+            places = next_places;
+            cut_in.is_passed = count < composed.lines().len();
+            cut_in.last_count = count;
+            cut_in.beside.push(composed);
+            if cut_in.is_passed {
+                break;
+            }
+        }
+        (!cut_in.beside.is_empty()).then_some(cut_in)
+    }
+
+    /// Composes `heading`, which starts at `start` and stands beside other lines. Its lines start after
+    /// `indent`. Returns it with the length of its lines, or `None` when they are longer than `limit`.
+    fn heading_of_cut_in<'d>(
+        &self,
+        start: TextPosition,
+        heading: &'d Paragraph,
+        indent: f32,
+        limit: f32,
+    ) -> Option<(ParagraphToPlace<'d>, f32)> {
+        let format = heading.format().clone();
+        let alignment = self.options.line_alignment(format.alignment, self.room);
+        let style = self.style_of(start, &format);
+        let font_size = style.font_size;
+        let CutInHeading { composed, length } =
+            compose_cut_in_heading(style, heading, indent, limit, alignment, self.segmenter)?;
+        let has_line_height = format.line_height_ratio.is_some();
+        let mut heading = self.to_place(start, heading, format, font_size, composed);
+        if !has_line_height {
+            let metrics = &mut heading.metrics;
+            metrics.line_height =
+                metrics.character_band + SPACE_BETWEEN_LINES_OF_CUT_IN * font_size;
+        }
+        Some((heading, length))
     }
 
     /// Composes the captions of `figure`, which is among `blocks` of the body or of `note`. `is_last`

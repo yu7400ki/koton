@@ -1,7 +1,8 @@
 //! The assembly of a layout from its blocks.
 
 use super::blocks::{
-    BlockPlaces, BlockToPlace, ComposedNotes, FigureToPlace, ParagraphToPlace, share_page,
+    BlockPlaces, BlockToPlace, ComposedNotes, FigureToPlace, ParagraphToPlace, SidesAlong,
+    share_page,
 };
 use super::page_notes::{PageNotes, Unit, units};
 use super::places::{FigurePlaces, LinePlace, Places};
@@ -95,6 +96,12 @@ impl<'a> LayoutBuilder<'a> {
             .max(self.strands.glyph_count())
     }
 
+    /// Returns the places of a page without a line, those for its notes if `is_for_notes`.
+    pub(super) fn empty_places(&self, is_for_notes: bool) -> &Places {
+        let page_notes = self.page_notes.as_ref().filter(|_| is_for_notes);
+        page_notes.map_or(&self.empty_page, PageNotes::empty_places)
+    }
+
     /// Notes that the next line is on `page`.
     fn enter_page(&mut self, page: usize) {
         if page == self.page_starts.len() {
@@ -107,7 +114,7 @@ impl<'a> LayoutBuilder<'a> {
     pub(super) fn push(&mut self, mut block: BlockToPlace<'a>) {
         self.take_annotations(&mut block);
         match block {
-            BlockToPlace::Figure(_) => {
+            BlockToPlace::Figure(_) | BlockToPlace::CutIn(_) => {
                 for part in block.into_parts(&self.places) {
                     self.push_part(part);
                 }
@@ -314,6 +321,10 @@ impl<'a> LayoutBuilder<'a> {
             (BlockToPlace::Figure(figure), BlockPlaces::Figure(places)) => {
                 self.add_figure(figure, places);
             }
+            (BlockToPlace::CutIn(cut_in), BlockPlaces::CutIn(places)) => {
+                self.add_paragraph(cut_in.heading, places.heading);
+                self.add_paragraphs(cut_in.beside, places.beside);
+            }
             // Empty lines have nothing to add.
             _ => {}
         }
@@ -347,6 +358,7 @@ impl<'a> LayoutBuilder<'a> {
             annotation_start,
             missing_characters,
             metrics,
+            sides,
             ..
         } = paragraph;
         let missing = missing_characters.map(|(offset, character)| MissingCharacter {
@@ -411,6 +423,7 @@ impl<'a> LayoutBuilder<'a> {
                     across,
                 ),
                 characters: first_character..self.characters.len(),
+                sides,
             });
         }
     }
@@ -430,6 +443,7 @@ impl<'a> LayoutBuilder<'a> {
             start: position,
             rect,
             characters: self.characters.len()..self.characters.len(),
+            sides: SidesAlong::WHOLE,
         });
     }
 

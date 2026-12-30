@@ -13,6 +13,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use self::blocks::SidesAlong;
 pub(crate) use self::builder::COUNT_LIMIT;
 use self::builder::{LayoutBuilder, check_count};
 use self::composer::{Composer, NoteStyle};
@@ -69,6 +70,7 @@ struct PlacedLine {
     rect: Rect,
     /// The indexes in [`LayoutInner::characters`].
     characters: Range<usize>,
+    sides: SidesAlong,
 }
 
 /// An image that is a line, or that is within one.

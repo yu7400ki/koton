@@ -30,6 +30,8 @@ pub(crate) struct ComposedParagraph {
     /// The characters without a glyph and their offsets, in the order of the text. Those of a
     /// ruby have the offset of its base.
     pub(crate) missing_characters: Vec<(usize, char)>,
+    /// Whether a line ends where the rules do not allow it.
+    pub(super) breaks_rules: bool,
 }
 
 impl ComposedParagraph {
@@ -41,6 +43,7 @@ impl ComposedParagraph {
         mark_count: usize,
         offset_of: impl Fn(usize) -> usize,
     ) {
+        self.breaks_rules |= next.breaks_rules;
         let annotation_start = self.annotation_text.len();
         for line in &mut next.lines {
             line.start_byte = offset_of(line.start_byte);
@@ -730,6 +733,7 @@ pub(super) fn break_paragraph(
             lines: vec![line],
             annotation_text: String::new(),
             missing_characters: Vec::new(),
+            breaks_rules: false,
         };
     }
     let cluster = |style: TextStyle<'_>, paragraph: &Paragraph| {
@@ -743,15 +747,19 @@ pub(super) fn break_paragraph(
     apart.add_to(&mut clustered, &mut ranks, style, longest, cluster);
 
     let mut lines = Vec::new();
+    let mut breaks_rules = false;
     let mut start = 0usize;
     while start < clustered.clusters.len() {
         let area = format.area(lines.len());
         let measure = area.measure;
         let alignment = format.alignment;
-        let line = BreakRank::ALLOWED.into_iter().find_map(|rank| {
+        let found = BreakRank::ALLOWED.into_iter().find_map(|rank| {
             line_with_warichu(&mut clustered, &ranks, rank, start, measure, alignment)
+                .map(|line| (line, rank))
         });
-        let line = line
+        breaks_rules |= !matches!(found, Some((_, BreakRank::Rule)));
+        let line = found
+            .map(|(line, _)| line)
             .or_else(|| clustered.line_with_least_warichu(start, measure, alignment))
             .unwrap_or_else(|| {
                 let end = (start + 1..ranks.len())
@@ -773,6 +781,7 @@ pub(super) fn break_paragraph(
         lines,
         annotation_text: clustered.annotation_text,
         missing_characters: clustered.missing_characters,
+        breaks_rules,
     }
 }
 
@@ -1025,7 +1034,7 @@ mod tests {
                 .with_rest_indent(rest_indent);
             let measure = Measure::of_characters(6, TEST_FONT_SIZE);
             let alignment = Alignment::Justify(Justification::default());
-            let format = LineFormat::new(&format, measure, measure.font_size, alignment);
+            let format = LineFormat::new(&format, measure, measure.font_size, alignment, None);
             let lines = break_paragraph(style, &paragraph, format, line_segmenter(), &[]).lines;
             let glyphs: usize = lines.iter().map(|line| line.glyphs.len()).sum();
             assert_eq!(glyphs, 6, "{first_indent} {rest_indent}");

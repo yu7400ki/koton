@@ -7,6 +7,7 @@ use super::blocks::{BlockToPlace, ComposedNotes};
 use super::builder::{LayoutBuilder, check_count};
 use super::composer::{Composer, IndexedBlock, figures};
 use super::notes::{NotesOfMark, Part};
+use super::places::Places;
 use crate::document::{Block, Document};
 use crate::position::TextPosition;
 
@@ -116,11 +117,13 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         builder: &mut LayoutBuilder<'d>,
         count_limit: usize,
     ) -> Result<(), LayoutError> {
-        for block in self.compose(composer) {
+        let empty_page = builder.empty_places(false).clone();
+        let page_of_notes = builder.empty_places(true).clone();
+        for block in self.compose(composer, &empty_page) {
             match block {
                 Some(mut block) => {
                     if !page_notes.is_empty() {
-                        add_page_notes(document, page_notes, composer, &mut block);
+                        add_page_notes(document, page_notes, composer, &page_of_notes, &mut block);
                     }
                     builder.push(block);
                 }
@@ -135,31 +138,41 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         Ok(())
     }
 
-    /// Composes the blocks one after another. A page break gives `None`.
-    fn compose(&self, composer: &Composer<'_>) -> impl Iterator<Item = Option<BlockToPlace<'d>>> {
+    /// Composes the blocks one after another for pages like `empty_page`. A page break gives `None`.
+    fn compose(
+        &self,
+        composer: &Composer<'_>,
+        empty_page: &Places,
+    ) -> impl Iterator<Item = Option<BlockToPlace<'d>>> {
         let last_content = last_content(self.blocks).filter(|_| !self.is_followed);
         let mut figures = figures(self.blocks).peekable();
         let mut next = 0;
         iter::from_fn(move || {
             let &(index, block) = self.blocks.get(next)?;
+            let figure = figures.next_if(|figure| figure.range.start == next);
+            let next_figure = figures.peek().map(|figure| figure.range.start);
+            let text = next..next_figure.unwrap_or(self.blocks.len());
             let mut end = next + 1;
-            let mut block =
-                if let Some(figure) = figures.next_if(|figure| figure.range.start == next) {
-                    end = figure.range.end;
-                    let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
-                    let figure = composer.figure(self.note, self.blocks, figure, is_last);
-                    Some(BlockToPlace::Figure(figure))
-                } else {
-                    match block {
-                        Block::Paragraph(paragraph) => {
-                            let start = TextPosition::start_of_block(self.note, index);
-                            let paragraph = composer.paragraph(start, paragraph, false);
-                            Some(BlockToPlace::Paragraph(paragraph))
-                        }
-                        // An image is a figure.
-                        Block::Image(_) | Block::PageBreak => None,
+            let mut block = if let Some(figure) = figure {
+                end = figure.range.end;
+                let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
+                let figure = composer.figure(self.note, self.blocks, figure, is_last);
+                Some(BlockToPlace::Figure(figure))
+            } else if let Some(cut_in) = composer.cut_in(self.note, &self.blocks[text], empty_page)
+            {
+                end += cut_in.beside.len();
+                Some(BlockToPlace::CutIn(cut_in))
+            } else {
+                match block {
+                    Block::Paragraph(paragraph) => {
+                        let start = TextPosition::start_of_block(self.note, index);
+                        let paragraph = composer.paragraph(start, paragraph, false);
+                        Some(BlockToPlace::Paragraph(paragraph))
                     }
-                };
+                    // An image is a figure.
+                    Block::Image(_) | Block::PageBreak => None,
+                }
+            };
             if let Some(block) = &mut block
                 && end == self.blocks.len()
                 && !self.keeps_space_after
@@ -177,6 +190,7 @@ fn add_page_notes<'d>(
     document: &'d Document,
     page_notes: &[NotesOfMark],
     composer: &Composer<'_>,
+    page_of_notes: &Places,
     block: &mut BlockToPlace<'d>,
 ) {
     let compose = |note: usize| {
@@ -186,7 +200,7 @@ fn add_page_notes<'d>(
             is_followed: false,
             keeps_space_after: true,
         };
-        run.compose(composer).flatten().collect()
+        run.compose(composer, page_of_notes).flatten().collect()
     };
     for paragraph in block.paragraphs_mut() {
         let index = paragraph.start.block;

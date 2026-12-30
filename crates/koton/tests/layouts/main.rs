@@ -1,6 +1,7 @@
 //! Tests of the public interface with the documents and the fonts of `fixtures`.
 
 mod captions;
+mod cut_in;
 mod fixtures;
 mod font_sets;
 mod fonts;
