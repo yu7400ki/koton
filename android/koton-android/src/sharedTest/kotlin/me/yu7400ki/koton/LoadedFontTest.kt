@@ -436,9 +436,9 @@ class LoadedFontTest {
     }
 
     @Test
-    fun theScaleOfTheLatinFontIsPositive() {
+    fun theScaleOfTheLatinFontIsPositiveAndLeavesFinitePositions() {
         val body = FontSource.of(testFont())
-        for (scale in listOf(0f, Float.NaN)) {
+        for (scale in listOf(0f, Float.NaN, Float.MAX_VALUE)) {
             for (latin in listOf(null, FontSource.of(testFont("latin.ttf")))) {
                 val font = LoadedFont.load(FontSet(body, latin, scale))
                 assertFails(Reason.InvalidOption) { font.layOut(document, options, frame) }

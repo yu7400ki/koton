@@ -716,9 +716,11 @@ fn the_errors_of_the_layout_have_their_kinds() {
         let error = FfiLayout::new(Vec::new(), Arc::clone(&fonts), OPTIONS, frame);
         assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
     }
-    let fonts = FfiFonts::new(font(SERIF), None, Some(0.0), Vec::new(), Vec::new());
-    let error = FfiLayout::new(Vec::new(), fonts, OPTIONS, FRAMES[0].clone());
-    assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
+    for scale in [0.0, f32::MAX] {
+        let fonts = FfiFonts::new(font(SERIF), None, Some(scale), Vec::new(), Vec::new());
+        let error = FfiLayout::new(Vec::new(), fonts, OPTIONS, FRAMES[0].clone());
+        assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
+    }
     let error = FfiError::of_layout(koton::LayoutError::TooLarge, &Document::new());
     assert_eq!(error, FfiError::TooLarge);
     assert_eq!(error.to_string(), koton::LayoutError::TooLarge.to_string());
