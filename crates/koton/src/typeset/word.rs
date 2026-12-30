@@ -2,6 +2,9 @@
 
 use std::ops::Range;
 
+use icu_properties::CodePointMapData;
+use icu_properties::props::CanonicalCombiningClass;
+
 use super::character_class::{is_japanese_width, is_unit_of_number, is_western};
 
 /// How characters stand in a vertical line.
@@ -30,6 +33,22 @@ impl OrientedPart {
 
     fn is_group(&self) -> bool {
         self.orientation == Orientation::Group
+    }
+}
+
+/// Returns the character that stands for `cluster` in its word. A letter whose accent is another
+/// character is like one with both, so that `e` and U+0301 stand in the same way as `é`.
+pub(super) fn character_in_word(cluster: &str) -> char {
+    let mut characters = cluster.chars();
+    let first = characters.next().unwrap_or_default();
+    let is_accent = |mark| {
+        let class = CodePointMapData::<CanonicalCombiningClass>::new().get(mark);
+        class != CanonicalCombiningClass::NotReordered && !is_japanese_width(mark)
+    };
+    if first.is_ascii_alphabetic() && characters.any(is_accent) {
+        'é'
+    } else {
+        first
     }
 }
 

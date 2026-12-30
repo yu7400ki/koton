@@ -17,7 +17,7 @@ use super::ruby::Ruby;
 use super::script::ShapingScript;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
-use super::word::{Orientation, oriented_parts};
+use super::word::{Orientation, character_in_word, oriented_parts};
 use crate::document::{Decoration, Emphasis, NoteMark, Paragraph, TextOrientation};
 use crate::options::WritingMode;
 
@@ -404,7 +404,11 @@ fn split_part(
         }
     };
     let settings: Vec<_> = firsts.iter().zip(boundaries).map(setting).collect();
-    oriented_parts(&firsts, &is_sideways, &settings, is_divided)
+    let clusters = boundaries.windows(2);
+    let characters: Vec<char> = clusters
+        .map(|bounds| character_in_word(&text[bounds[0]..bounds[1]]))
+        .collect();
+    oriented_parts(&characters, &is_sideways, &settings, is_divided)
         .into_iter()
         .map(|part| {
             let setting = match part.orientation {

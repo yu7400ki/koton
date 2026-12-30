@@ -1,6 +1,7 @@
 //! What holds for the pages and the lines of the sample document.
 
 use crate::fixtures::{fonts, minimal_fonts, sample_document, serif};
+use crate::support::lay_out;
 use koton::{
     Document, Frame, GlyphOrientation, GlyphRun, Item, Layout, LayoutOptions, Paragraph, Role,
     TextPosition, WritingMode,
@@ -219,6 +220,51 @@ fn every_font_and_length_has_a_result() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A letter and its accent can be one character or two.
+#[test]
+fn an_accent_of_its_own_does_not_turn_a_letter() {
+    let words = [
+        ("é", "e\u{301}"),
+        ("É", "E\u{301}"),
+        ("OÉCD", "OE\u{301}CD"),
+    ];
+    for role in [Role::Body, Role::Ruby] {
+        let orientations = |text: &str| {
+            let paragraph = match role {
+                Role::Body => Paragraph::from("山").text(text).text("川"),
+                _ => Paragraph::new().ruby("山川山川", text),
+            };
+            let layout = lay_out([paragraph], Frame::grid(WritingMode::VerticalRl, 20, 5));
+            let runs = layout.glyph_runs().filter(|run| run.role() == role);
+            let glyphs = runs.flat_map(|run| {
+                let orientation = run.orientation();
+                run.glyphs()
+                    .map(move |glyph| (orientation, glyph))
+                    .collect::<Vec<_>>()
+            });
+            let mut letters: Vec<_> = glyphs
+                .filter_map(|(orientation, glyph)| {
+                    let letter = glyph.text()?.chars().next()?;
+                    let is_letter = matches!(letter, 'A'..='Z' | 'e' | 'é' | 'É');
+                    is_letter.then_some((glyph.origin().y, orientation))
+                })
+                .collect();
+            letters.sort_by(|a, b| a.0.total_cmp(&b.0));
+            letters.into_iter().map(|(_, orientation)| orientation)
+        };
+        for (composed, decomposed) in words {
+            let expected = vec![GlyphOrientation::Sideways; composed.chars().count()];
+            for text in [composed, decomposed] {
+                assert_eq!(orientations(text).collect::<Vec<_>>(), expected, "{text}");
+            }
+        }
+        // The marks of kana are not accents.
+        for text in ["E", "E\u{3099}"] {
+            assert_eq!(orientations(text).next(), Some(GlyphOrientation::Upright));
         }
     }
 }

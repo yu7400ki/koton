@@ -12,7 +12,7 @@ use super::fonts::{DrawingFont, TextUnit, has_glyphs, is_sideways_cluster};
 use super::script::ShapingScript;
 use super::shape::{RunGlyph, Shaping, shape_group, shape_run};
 use super::style::TextStyle;
-use super::word::{Orientation, oriented_parts};
+use super::word::{Orientation, character_in_word, oriented_parts};
 use crate::font::Font;
 use crate::options::WritingMode;
 
@@ -331,7 +331,7 @@ fn text_parts(style: TextStyle<'_>, text: &str, boundaries: &[usize]) -> Vec<Tex
         let parts = starts.map(|&start| (start, Orientation::Upright));
         return classified_parts(style, text, parts);
     }
-    let characters: Vec<char> = clusters.clone().filter_map(|c| c.chars().next()).collect();
+    let characters: Vec<char> = clusters.clone().map(character_in_word).collect();
     let is_sideways: Vec<bool> = clusters
         .map(|cluster| is_sideways_cluster(cluster, || style.fonts))
         .collect();
