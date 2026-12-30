@@ -1159,6 +1159,24 @@ fn a_page_with_only_repeated_lines_starts_with_the_next_line() {
 }
 
 #[test]
+fn the_rules_of_a_divided_row_end_after_its_underlines() {
+    let text = "川\n".repeat(30) + "川";
+    let cell =
+        Paragraph::new().decorated(&text, Decoration::new().with_underline(Underline::Solid));
+    let table = Table::new().with_rules(TableRules::Grid).row([cell]);
+    let layout = lay_out([table], grid(WritingMode::HorizontalTb, 8));
+    assert!(layout.page_count() > 2);
+    for page in layout.pages() {
+        let end = |role: Role| {
+            let of_role = layout.shapes().filter(|shape| shape.role == role);
+            let of_role = of_role.filter(|shape| page.lines().contains(&shape.line));
+            of_role.map(|shape| shape.rect.bottom).fold(0.0, f32::max)
+        };
+        assert!(end(Role::Underline) <= end(Role::TableRule) + 0.001);
+    }
+}
+
+#[test]
 fn a_point_finds_the_part_of_a_row_in_its_column() {
     let caption = Paragraph::from("森").with_caption(Caption::OfNext);
     let table = Table::new().row(["山", &*("川\n".repeat(19) + "川")]);

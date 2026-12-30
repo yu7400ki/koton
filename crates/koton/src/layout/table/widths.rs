@@ -214,6 +214,17 @@ mod tests {
     }
 
     #[test]
+    fn no_column_gets_its_whole_width_after_a_shorter_one_without_it() {
+        // The rest of 2 characters is enough for the column of 6 ones, but not for those of 5 ones.
+        assert_widths(
+            &[(5, 1), (5, 1), (5, 1), (6, 1), (40, 20)],
+            40.5,
+            &[4, 4, 4, 4, 22],
+            0.25,
+        );
+    }
+
+    #[test]
     fn columns_without_text_are_not_longer_together_than_the_line() {
         let parts = divide_columns(&needs(&[(0, 0); 90]), 0, 20.0);
         let counts: Vec<usize> = parts.iter().map(|part| part.indexes.len()).collect();
