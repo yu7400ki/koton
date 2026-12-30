@@ -669,9 +669,9 @@ impl ComposedLine {
                 extent = extent.max(position);
             }
             if let Some(part) = underlined.next_if(|part| part.clusters.end == index + 1)
-                && extent > underline_start
+                && position > underline_start
             {
-                let along = (underline_start, extent);
+                let along = (underline_start, position);
                 line.shapes.push(LineShape {
                     kind: ShapeKind::Rectangle,
                     role: Role::Underline,
