@@ -56,6 +56,12 @@ class DocumentLayout internal constructor(
     /** The first line of each page, and the number of lines at the end. */
     private val pageStarts: IntArray
 
+    /** The least top of what each line and those after it draw. */
+    private val topsFrom: FloatArray
+
+    /** The greatest bottom of what each line and those before it draw. */
+    private val bottomsUntil: FloatArray
+
     init {
         val lists = native.lists()
         metrics = lists.metrics.toPublic()
@@ -79,6 +85,19 @@ class DocumentLayout internal constructor(
         isBlank = lists.isBlank
         drawing = Drawing.of(native, lists, font.androidFont)
         drawing.runs.forEach { font.ink.reserve(it.glyphs.ids) }
+
+        val tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
+        val bottoms = FloatArray(lines.size) { lines[it].rect.bottom }
+        for (shape in drawing.shapes) {
+            tops[shape.line] = minOf(tops[shape.line], shape.rect.top)
+            bottoms[shape.line] = maxOf(bottoms[shape.line], shape.rect.bottom)
+        }
+        for (line in 1 until lines.size) {
+            bottoms[line] = maxOf(bottoms[line], bottoms[line - 1])
+            tops[lines.size - 1 - line] = minOf(tops[lines.size - 1 - line], tops[lines.size - line])
+        }
+        topsFrom = tops
+        bottomsUntil = bottoms
     }
 
     /** The number of pages, which is 1 for a continuous frame with a line and 0 without lines. */
@@ -96,19 +115,23 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns the lines of a continuous frame of which a part is between [top] and [bottom], or an empty range for
-     * pages. The annotation band is a part of its line. A line that only touches [top] or [bottom] is outside.
+     * pages. The annotation band and the underlines are parts of their line. A line that only touches [top] or
+     * [bottom] is outside.
      */
     fun linesBetween(top: Float, bottom: Float): IntRange {
         if (!frame.isContinuous || !(top < bottom)) {
             return IntRange.EMPTY
         }
-        val first = countOfFirstLines { it.rect.bottom <= top }
-        val end = countOfFirstLines { it.rect.top - annotationBandOf(it) < bottom }
+        val first = countOfFirstLines { bottomsUntil[it] <= top }
+        val end = countOfFirstLines { topsFrom[it] < bottom }
         return if (first < end) first until end else IntRange.EMPTY
     }
 
-    private fun annotationBandOf(line: LayoutLine) =
-        if (document.blocks[line.block] is Block.Image) 0f else metrics.annotationBand
+    /** Returns the size of the annotation band of [line], which is that of its largest character. */
+    private fun annotationBandOf(line: LayoutLine): Float = when {
+        document.blocks[line.block] is Block.Image -> 0f
+        else -> line.rect.height() * (metrics.annotationBand / metrics.characterBand)
+    }
 
     /**
      * Returns the last page that starts at [position] or before it, or the first page for a position before all
@@ -125,12 +148,19 @@ class DocumentLayout internal constructor(
             return null
         }
         val resolved = document.resolve(position)
-        return (countOfFirstLines { it.range.start <= resolved } - 1).coerceAtLeast(0)
+        return (countOfFirstLines { lines[it].range.start <= resolved } - 1).coerceAtLeast(0)
     }
 
     /** Returns the number of lines that match [predicate], which no line after another that does not match can do. */
-    private inline fun countOfFirstLines(crossinline predicate: (LayoutLine) -> Boolean): Int =
-        -lines.binarySearch { if (predicate(it)) -1 else 1 } - 1
+    private inline fun countOfFirstLines(predicate: (Int) -> Boolean): Int {
+        var count = 0
+        var end = lines.size
+        while (count < end) {
+            val middle = (count + end) ushr 1
+            if (predicate(middle)) count = middle + 1 else end = middle
+        }
+        return count
+    }
 
     /** Returns the position nearest to ([x], [y]) on [page], or null without such a page. */
     fun hitTest(page: Int, x: Float, y: Float): TextHit? {
@@ -163,7 +193,10 @@ class LayoutLine internal constructor(
     val page: Int,
     val block: Int,
     val range: PositionRange,
-    /** The rectangle of the characters or the image, without annotations. */
+    /**
+     * The rectangle of the characters or the image, without annotations. Across the line, it holds the largest character
+     * and one of the font size of the paragraph.
+     */
     val rect: RectF
 )
 

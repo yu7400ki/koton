@@ -16,7 +16,7 @@ class DocumentPainter(@ColorInt var ink: Int) {
      * Draws [parts] of [lines] with the origin of their page at the origin of [canvas].
      *
      * The opacity of the ink is multiplied by [alpha]. The characters whose ink starts
-     * before [fadeBefore] along their line are drawn with [fadeAlpha] times that opacity.
+     * before [fadeBefore] along their line are drawn with [fadeAlpha] times that opacity, and so are their underlines.
      * [alpha] and [fadeAlpha] are from 0 to 1. A lower one or NaN counts as 0, and a higher one as 1.
      */
     fun draw(
@@ -45,10 +45,42 @@ class DocumentPainter(@ColorInt var ink: Int) {
         }
         for (shape in layout.drawing.shapes) {
             if (shape.line in first..last && parts.include(shape.isAnnotation)) {
-                val start = if (isVertical) shape.rect.top else shape.rect.left
-                paint.color = if (start < fadeBefore) fadedColor else color
-                if (shape.isEllipse) canvas.drawOval(shape.rect, paint) else canvas.drawRect(shape.rect, paint)
+                val isFaded = shape.startAlong(isVertical) < fadeBefore
+                paint.color = if (isFaded) fadedColor else color
+                when {
+                    shape.isEllipse -> canvas.drawOval(shape.rect, paint)
+
+                    isFaded && shape.isUnderline ->
+                        drawFadedUnderline(canvas, layout, shape, isVertical, fadeBefore, color, fadedColor)
+
+                    else -> canvas.drawRect(shape.rect, paint)
+                }
             }
+        }
+    }
+
+    /** Draws the underline [shape] with [fadedColor] up to the first character after [fadeBefore]. */
+    private fun drawFadedUnderline(
+        canvas: Canvas,
+        layout: DocumentLayout,
+        shape: Shape,
+        isVertical: Boolean,
+        fadeBefore: Float,
+        color: Int,
+        fadedColor: Int
+    ) {
+        val rect = shape.rect
+        val end = if (isVertical) rect.bottom else rect.right
+        val change = minOf(end, layout.drawing.firstCharacterFrom(fadeBefore, shape.line, layout.font.ink, isVertical))
+        paint.color = fadedColor
+        if (isVertical) {
+            canvas.drawRect(rect.left, rect.top, rect.right, change, paint)
+            paint.color = color
+            canvas.drawRect(rect.left, change, rect.right, rect.bottom, paint)
+        } else {
+            canvas.drawRect(rect.left, rect.top, change, rect.bottom, paint)
+            paint.color = color
+            canvas.drawRect(change, rect.top, rect.right, rect.bottom, paint)
         }
     }
 
@@ -105,7 +137,39 @@ private fun GlyphRun.inkStart(index: Int, ink: GlyphInk, isAlongY: Boolean): Flo
     }
 }
 
-enum class TextParts { All, Body, Annotations }
+/** Returns where the first ink of a character of [line] at [start] or after it starts, or infinity without one. */
+private fun Drawing.firstCharacterFrom(start: Float, line: Int, ink: GlyphInk, isVertical: Boolean): Float {
+    var first = Float.POSITIVE_INFINITY
+    for (run in runs) {
+        if (run.isAnnotation) {
+            continue
+        }
+        for (index in run.glyphs.lineStarts[line] until run.glyphs.lineStarts[line + 1]) {
+            val inkStart = run.inkStart(index, ink, isVertical && !run.isSideways)
+            if (inkStart >= start) {
+                first = minOf(first, inkStart)
+            }
+        }
+    }
+    for (shape in shapes) {
+        if (shape.line == line && !shape.isAnnotation && !shape.isUnderline && shape.startAlong(isVertical) >= start) {
+            first = minOf(first, shape.startAlong(isVertical))
+        }
+    }
+    return first
+}
+
+private fun Shape.startAlong(isVertical: Boolean): Float = if (isVertical) rect.top else rect.left
+
+enum class TextParts {
+    All,
+
+    /** The characters and the underlines. */
+    Body,
+
+    /** The rubies and the emphasis marks. */
+    Annotations
+}
 
 private fun TextParts.include(isAnnotation: Boolean): Boolean = when (this) {
     TextParts.All -> true

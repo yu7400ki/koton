@@ -8,8 +8,8 @@ mod types;
 use std::sync::Arc;
 
 use koton::{
-    Font, FontData, GlyphOrientation, Layout, Line, Metrics, Point, PositionRange, ShapeKind,
-    TextPosition, Variation,
+    Document, Font, FontData, GlyphOrientation, Layout, Line, Metrics, Point, PositionRange,
+    ShapeKind, TextPosition, Variation,
 };
 
 use self::offsets::{Utf16Cursor, from_utf16, to_u32};
@@ -50,7 +50,9 @@ impl FfiFont {
     }
 
     pub fn metrics(&self, options: FfiOptions) -> Result<FfiMetrics, FfiError> {
-        Ok(Metrics::new(&self.0, &options.into())?.into())
+        let metrics = Metrics::new(&self.0, &options.into());
+        let metrics = metrics.map_err(|error| FfiError::of_layout(error, &Document::new()));
+        Ok(metrics?.into())
     }
 }
 
@@ -67,7 +69,8 @@ impl FfiLayout {
         frame: FfiFrame,
     ) -> Result<Arc<Self>, FfiError> {
         let document = types::document_of(blocks);
-        let layout = Layout::new(&document, &font.0, &options.into(), frame.into())?;
+        let layout = Layout::new(&document, &font.0, &options.into(), frame.into());
+        let layout = layout.map_err(|error| FfiError::of_layout(error, &document))?;
         Ok(Arc::new(Self(layout)))
     }
 

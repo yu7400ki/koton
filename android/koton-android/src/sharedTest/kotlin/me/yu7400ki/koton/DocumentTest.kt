@@ -292,7 +292,7 @@ class DocumentTest {
                 buildDocument { paragraph { ruby("一二", "に") } },
                 buildDocument { paragraph { ruby("一二", "は") } },
                 buildDocument { paragraph { emphasis("一二") } },
-                buildDocument { paragraph { decorated(Emphasis.Standard) { ruby("一二", "に") } } },
+                buildDocument { paragraph { decorated(emphasis = Emphasis.Standard) { ruby("一二", "に") } } },
                 buildDocument { paragraph { decorated(orientation = TextOrientation.Upright) { text("一二") } } },
                 buildDocument { paragraph { decorated(orientation = TextOrientation.Sideways) { text("一二") } } },
                 buildDocument {
@@ -317,14 +317,128 @@ class DocumentTest {
         }
     }
 
+    @Test
+    fun everyValueOfAParagraphIsAPartOfItsContent() {
+        fun document(build: BlocksBuilder.() -> Unit) = buildDocument(build)
+
+        fun decorated(
+            scale: Float? = null,
+            emphasis: Emphasis? = null,
+            underline: Underline? = null,
+            orientation: TextOrientation? = null,
+        ) = document { paragraph { decorated(scale, emphasis, underline, orientation) { text("山川") } } }
+
+        val formats =
+            listOf(
+                ParagraphFormat(scale = 2f),
+                ParagraphFormat(lineHeightRatio = 2f),
+                ParagraphFormat(lineSpan = 2),
+                ParagraphFormat(indent = 2f),
+                ParagraphFormat(endIndent = 2f),
+                ParagraphFormat(firstIndent = 2f),
+                ParagraphFormat(restIndent = 2f),
+                ParagraphFormat(linesBefore = 2),
+                ParagraphFormat(linesAfter = 2),
+            ) + TextAlignment.entries.map { ParagraphFormat(alignment = it) }
+        val documents =
+            formats.map { document { paragraph("山川", it) } } +
+                Emphasis.entries.map { decorated(emphasis = it) } +
+                Caption.entries.map { document { caption(it, "山川") } } +
+                TextOrientation.entries.map { decorated(orientation = it) } +
+                listOf(
+                    document { paragraph("山川") },
+                    decorated(scale = 2f),
+                    decorated(underline = Underline.Solid),
+                    document { paragraph { ruby("山川", "に") } },
+                    document { heading(1, "山川") },
+                    document { heading(2, "山川") },
+                    document {
+                        paragraph {
+                            text("山")
+                            runInHeading(1)
+                            text("川")
+                        }
+                    },
+                )
+
+        assertEquals(documents.size, documents.toSet().size)
+        assertEquals(documents.size, documents.map { it.contentKey }.toSet().size)
+        for ((format, other) in formats.zip(formats.drop(1))) {
+            assertNotEquals(format, other)
+        }
+        assertEquals(ParagraphFormat.Default, ParagraphFormat())
+        assertEquals(ParagraphFormat.Default.hashCode(), ParagraphFormat().hashCode())
+    }
+
+    @Test
+    fun aBlockHasTheHeadingTheCaptionAndTheFormatOfItsFunction() {
+        val format = ParagraphFormat(scale = 1.5f)
+        val document =
+            buildDocument {
+                assertEquals(0, heading(2, "山川", format))
+                assertEquals(1, heading(0) { ruby("山", "やま") })
+                assertEquals(2, caption(Caption.OfNext, "川", format))
+                assertEquals(3, caption(Caption.OfPrevious) { runInHeading(1) })
+                assertEquals(4, paragraph("終"))
+                assertEquals(5, heading(1, ""))
+            }
+        val paragraphs = document.blocks.map { it as Block.Paragraph }
+
+        assertEquals(listOf(Heading(2, 0, 2), Heading(1, 0, 1), null, null, null, null), paragraphs.map { it.heading })
+        assertEquals(listOf(null, null, Caption.OfNext, Caption.OfPrevious, null, null), paragraphs.map { it.caption })
+        val default = ParagraphFormat.Default
+        assertEquals(listOf(format, default, format, default, default, default), paragraphs.map { it.format })
+        assertEquals(listOf(run(0, 1, Ruby("やま"))), paragraphs[1].runs)
+    }
+
+    @Test
+    fun aHeadingInAParagraphIsTheTextBeforeIt() {
+        val (high, low) = "𠮷".map { it.toString() }
+        val paragraph =
+            buildDocument {
+                paragraph {
+                    text("山")
+                    runInHeading(1)
+                    text(high)
+                    runInHeading(2)
+                    text("${low}川")
+                    text("山")
+                }
+            }.blocks.single() as Block.Paragraph
+
+        assertEquals(Heading(2, 0, 3), paragraph.heading)
+        assertEquals(listOf(run(0, 1), run(1, 3), run(3, 5)), paragraph.runs)
+    }
+
+    @Test
+    fun scalesAndUnderlinesReachWhatTheBlockAppends() {
+        val runs =
+            runsOf {
+                decorated(scale = 2f, underline = Underline.Solid) {
+                    ruby("山", "やま")
+                    decorated(scale = 0.5f, emphasis = Emphasis.Fisheye) { text("川") }
+                    decorated(scale = 1f) { text("終") }
+                }
+            }
+
+        val line = Underline.Solid
+        val expected =
+            listOf(
+                Decoration(scale = 2f, ruby = Ruby("やま"), underline = line),
+                Decoration(scale = 0.5f, emphasis = Emphasis.Fisheye, underline = line),
+                Decoration(scale = 1f, underline = line),
+            )
+        assertEquals(expected.mapIndexed { index, decoration -> TextRun(index, index + 1, decoration) }, runs)
+    }
+
     private fun run(
         start: Int,
         end: Int,
         ruby: Ruby? = null,
         emphasis: Emphasis? = null,
         orientation: TextOrientation? = null,
-    ) = TextRun(start, end, ruby, emphasis, orientation)
+    ) = TextRun(start, end, Decoration(ruby = ruby, emphasis = emphasis, orientation = orientation))
 
     private fun runsOf(build: ParagraphBuilder.() -> Unit): List<TextRun> =
-        (buildDocument { paragraph(build) }.blocks.single() as Block.Paragraph).runs
+        (buildDocument { paragraph(build = build) }.blocks.single() as Block.Paragraph).runs
 }

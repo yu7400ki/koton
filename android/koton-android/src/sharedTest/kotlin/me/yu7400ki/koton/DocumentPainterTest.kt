@@ -189,6 +189,46 @@ class DocumentPainterTest {
     }
 
     @Test
+    fun anUnderlineFadesUpToTheFirstCharacterThatDoesNot() {
+        val document =
+            buildDocument {
+                paragraph { decorated(underline = Underline.Solid) { ruby("山山山", "あ") } }
+                paragraph("山山山")
+            }
+        for (mode in WritingMode.entries) {
+            val layout = font.layOut(document, options, frame(mode))
+            val line = layout.drawing.shapes.single { it.isUnderline }.rect
+            val start = if (mode == WritingMode.VerticalRl) line.top else line.left
+            val characters = inksAlong(draw(layout, 1..1), mode)
+
+            assertNull(ink(draw(layout, 1..1, TextParts.Annotations)))
+            fun strengths(fadeBefore: Float): List<Int> {
+                val bitmap = draw(layout, 0..0, TextParts.Body, fadeBefore = fadeBefore, fadeAlpha = 0.5f)
+                return List(characters.size * 40) {
+                    val along = (start + it).toInt()
+                    when (mode) {
+                        WritingMode.VerticalRl -> bitmap.getPixel(line.centerX().toInt(), along)
+                        WritingMode.HorizontalTb -> bitmap.getPixel(along, line.centerY().toInt())
+                    }.let(Color::alpha)
+                }
+            }
+
+            // The line can cover a part of its pixels across it.
+            val full = strengths(Float.NEGATIVE_INFINITY).distinct().single()
+            for ((index, character) in characters.withIndex()) {
+                val strengths = strengths(character.first - 0.5f)
+                val change = strengths.indexOfFirst { it == full }
+                val expected = character.first - start.toInt()
+
+                assertTrue("$mode $index $change $expected", abs(change - expected) <= 1)
+                assertTrue(strengths.drop(change).all { it == full })
+                assertTrue(strengths.take(maxOf(change - 1, 0)).all { abs(it - full / 2) <= 1 })
+            }
+            assertNull(ink(draw(layout, 0..0, fadeBefore = Float.POSITIVE_INFINITY)))
+        }
+    }
+
+    @Test
     fun aCharacterWithItsOriginBeforeTheLineIsWholeAtTheStartOfTheLine() {
         val document = buildDocument { paragraph("「山」") }
         for (mode in WritingMode.entries) {

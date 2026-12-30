@@ -3,8 +3,8 @@ mod recorded;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, Paragraph, Role, Size,
-    TextPosition, WritingMode,
+    Block, Caption, Decoration, Emphasis, Frame, Image, LayoutOptions, Paragraph, ParagraphFormat,
+    Role, Size, TextAlignment, TextOrientation, Underline, WritingMode,
 };
 
 use super::*;
@@ -56,10 +56,38 @@ fn font(data: &[u8]) -> Arc<FfiFont> {
 fn run(text: &str, ruby: Option<&str>, emphasis: Option<FfiEmphasis>) -> FfiRun {
     FfiRun {
         text: text.to_owned(),
+        scale: 1.0,
         ruby: ruby.map(str::to_owned),
         emphasis,
+        underline: None,
         orientation: None,
     }
+}
+
+const FORMAT: FfiParagraphFormat = FfiParagraphFormat {
+    scale: 1.0,
+    line_height_ratio: None,
+    line_span: None,
+    indent: 0.0,
+    end_indent: 0.0,
+    first_indent: 0.0,
+    rest_indent: 0.0,
+    alignment: None,
+    lines_before: 0,
+    lines_after: 0,
+};
+
+fn paragraph(runs: Vec<FfiRun>) -> FfiParagraph {
+    FfiParagraph {
+        runs,
+        heading: None,
+        caption: None,
+        format: FORMAT,
+    }
+}
+
+fn block(paragraph: FfiParagraph) -> FfiBlock {
+    FfiBlock::Paragraph { paragraph }
 }
 
 fn image(id: u32, width: Option<f32>, height: Option<f32>) -> FfiBlock {
@@ -71,31 +99,80 @@ fn image(id: u32, width: Option<f32>, height: Option<f32>) -> FfiBlock {
 fn documents() -> (Vec<FfiBlock>, Document) {
     let standard = Some(FfiEmphasis::Standard);
     let blocks = vec![
-        FfiBlock::Paragraph {
-            runs: vec![
-                run("「𠮷野", None, None),
-                run("星𠮷", Some("ほし𠮷"), None),
-                run("か\u{3099}――12月のWi-Fi", None, None),
-                run("静か", None, standard),
-                run("灯", Some("ひ"), standard),
-                run("。\r\n\n改行、\u{2028}行", None, None),
-            ],
-        },
+        block(paragraph(vec![
+            run("「𠮷野", None, None),
+            run("星𠮷", Some("ほし𠮷"), None),
+            run("か\u{3099}――12月のWi-Fi", None, None),
+            run("静か", None, standard),
+            run("灯", Some("ひ"), standard),
+            run("。\r\n\n改行、\u{2028}行", None, None),
+        ])),
         image(7, Some(40.0), Some(60.0)),
         image(5, Some(40.0), None),
-        FfiBlock::Paragraph { runs: Vec::new() },
+        block(paragraph(Vec::new())),
         FfiBlock::PageBreak,
-        FfiBlock::Paragraph {
-            runs: vec![run("𠮷\u{e0100}の後の文。", None, None)],
-        },
+        block(paragraph(vec![run("𠮷\u{e0100}の後の文。", None, None)])),
+        block(FfiParagraph {
+            runs: vec![run("山𠮷", None, None)],
+            heading: Some(FfiHeading { level: 2, end: 3 }),
+            caption: None,
+            format: FfiParagraphFormat {
+                scale: 1.4,
+                line_height_ratio: Some(1.5),
+                line_span: Some(3),
+                indent: 0.125,
+                end_indent: 0.25,
+                first_indent: 0.375,
+                rest_indent: 0.5,
+                alignment: Some(FfiAlignment::Center),
+                lines_before: 1,
+                lines_after: 2,
+            },
+        }),
+        block(FfiParagraph {
+            heading: Some(FfiHeading { level: 3, end: 3 }),
+            ..paragraph(vec![
+                run("山𠮷", None, None),
+                FfiRun {
+                    scale: 1.2,
+                    emphasis: Some(FfiEmphasis::BlackCircle),
+                    underline: Some(FfiUnderline::Solid),
+                    orientation: Some(FfiTextOrientation::Upright),
+                    ..run("川ab", Some("かわ"), None)
+                },
+            ])
+        }),
+        block(FfiParagraph {
+            caption: Some(FfiCaption::OfNext),
+            ..paragraph(vec![run("前", None, None)])
+        }),
+        image(9, Some(40.0), Some(20.0)),
+        block(FfiParagraph {
+            caption: Some(FfiCaption::OfPrevious),
+            ..paragraph(vec![run("後", None, None)])
+        }),
     ];
     let both = Decoration::new()
         .with_ruby("ひ")
         .with_emphasis(Emphasis::Standard);
-    let size = Size {
-        width: 40.0,
-        height: 60.0,
-    };
+    let all = Decoration::new()
+        .with_scale(1.2)
+        .with_ruby("かわ")
+        .with_emphasis(Emphasis::BlackCircle)
+        .with_underline(Underline::Solid)
+        .with_orientation(TextOrientation::Upright);
+    let format = ParagraphFormat::new()
+        .with_scale(1.4)
+        .with_line_height_ratio(1.5)
+        .with_line_span(3)
+        .with_indent(0.125)
+        .with_end_indent(0.25)
+        .with_first_indent(0.375)
+        .with_rest_indent(0.5)
+        .with_alignment(TextAlignment::Center)
+        .with_lines_before(1)
+        .with_lines_after(2);
+    let size = |width, height| Some(Size { width, height });
     let document = Document::from_iter([
         Paragraph::new()
             .text("「𠮷野")
@@ -105,11 +182,24 @@ fn documents() -> (Vec<FfiBlock>, Document) {
             .decorated("灯", both)
             .text("。\r\n\n改行、\u{2028}行")
             .into(),
-        Image::new("", Some(size)).into(),
-        Image::new("", None).into(),
+        Image::new("7", size(40.0, 60.0)).into(),
+        Image::new("5", None).into(),
         Paragraph::new().into(),
         Block::PageBreak,
         Paragraph::from("𠮷\u{e0100}の後の文。").into(),
+        Paragraph::from("山𠮷")
+            .with_run_in_heading(2)
+            .with_format(format)
+            .into(),
+        Paragraph::from("山𠮷")
+            .with_run_in_heading(3)
+            .decorated("川ab", all)
+            .into(),
+        Paragraph::from("前").with_caption(Caption::OfNext).into(),
+        Image::new("9", size(40.0, 20.0)).into(),
+        Paragraph::from("後")
+            .with_caption(Caption::OfPrevious)
+            .into(),
     ]);
     (blocks, document)
 }
@@ -197,6 +287,30 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 }
 
 #[test]
+fn a_document_has_the_values_of_the_caller() {
+    let (blocks, expected) = documents();
+    assert_eq!(types::document_of(blocks), expected);
+}
+
+#[test]
+fn a_title_ends_at_the_last_run_that_it_has_room_for() {
+    let runs = || vec![run("山", None, None), run("川𠮷", None, None)];
+    for (end, title) in [
+        (0, None),
+        (1, Some("山")),
+        (3, Some("山")),
+        (4, Some("山川𠮷")),
+    ] {
+        let paragraph = Paragraph::from(FfiParagraph {
+            heading: Some(FfiHeading { level: 1, end }),
+            ..paragraph(runs())
+        });
+        let heading = paragraph.heading().map(|heading| heading.bytes);
+        assert_eq!(heading.map(|bytes| &paragraph.as_str()[bytes]), title);
+    }
+}
+
+#[test]
 fn the_lists_have_the_values_of_the_layout() {
     let mut shapes = 0;
     for data in [SERIF, COMPLETE, NO_DASH, NO_MARKS] {
@@ -255,13 +369,13 @@ fn the_lists_have_the_values_of_the_layout() {
                 .collect();
             let expected_images: Vec<_> = expected
                 .images()
-                .zip([7, 5])
-                .map(|(image, id)| {
+                .map(|image| {
+                    let id = image.image.key.parse::<u32>().expect("an id");
                     let position = in_utf16(document, TextPosition::new(image.block, 0));
                     (id, position, image.line as u32, image.rect.into())
                 })
                 .collect();
-            assert_eq!(images.len(), 2);
+            assert_eq!(images.len(), 3);
             assert_eq!(images, expected_images);
 
             let missing = lists.missing.iter();
@@ -395,7 +509,7 @@ fn places_are_those_of_the_layout() {
 fn a_position_outside_the_document_stands_for_the_nearest_one() {
     let (layout, expected) = layouts(SERIF).swap_remove(0);
     let end = expected.caret(expected.document().end());
-    for (block, offset) in [(5, u32::MAX), (6, 0), (u32::MAX, u32::MAX)] {
+    for (block, offset) in [(10, u32::MAX), (11, 0), (u32::MAX, u32::MAX)] {
         let caret = layout.caret(FfiPosition { block, offset });
         assert_eq!(caret, end.map(FfiLineRect::from));
     }
@@ -410,7 +524,7 @@ fn a_surrogate_pair_beside_a_decoration_is_one_character() {
             run("𠮷", None, Some(FfiEmphasis::Standard)),
             run("山", None, None),
         ];
-        let blocks = vec![FfiBlock::Paragraph { runs }];
+        let blocks = vec![block(paragraph(runs))];
         let layout = FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, frame);
         let layout = layout.expect("a layout");
         let at = |offset| FfiPosition { block: 0, offset };
@@ -436,8 +550,7 @@ fn a_layout_without_characters_is_blank() {
     assert_eq!(empty.page_starts, [0]);
     assert!(empty.lines.is_empty() && empty.runs.is_empty());
 
-    let runs = Vec::new();
-    let line = layout(vec![FfiBlock::Paragraph { runs }]).expect("a layout");
+    let line = layout(vec![block(paragraph(Vec::new()))]).expect("a layout");
     let lists = line.lists();
     assert!(lists.is_blank);
     assert_eq!(lists.page_starts, [0, 1]);
@@ -521,9 +634,47 @@ fn the_errors_of_the_layout_have_their_kinds() {
         let error = FfiLayout::new(Arc::clone(&font), Vec::new(), OPTIONS, frame);
         assert!(matches!(error, Err(FfiError::InvalidOption { .. })));
     }
-    let error = FfiError::from(koton::LayoutError::TooLarge);
+    let error = FfiError::of_layout(koton::LayoutError::TooLarge, &Document::new());
     assert_eq!(error, FfiError::TooLarge);
     assert_eq!(error.to_string(), koton::LayoutError::TooLarge.to_string());
+}
+
+#[test]
+fn an_error_of_the_document_has_the_position_of_its_value() {
+    let font = font(SERIF);
+    let layout = |paragraph| {
+        let blocks = vec![FfiBlock::PageBreak, block(paragraph)];
+        FfiLayout::new(Arc::clone(&font), blocks, OPTIONS, FRAMES[0].clone())
+    };
+    let zero = FfiRun {
+        scale: 0.0,
+        ..run("川", None, None)
+    };
+    let format = FfiParagraphFormat {
+        first_indent: -1.0,
+        ..FORMAT
+    };
+    for (paragraph, offset, detail) in [
+        (
+            paragraph(vec![run("𠮷野", None, None), zero]),
+            3,
+            "`scale` cannot be 0",
+        ),
+        (
+            FfiParagraph {
+                format,
+                ..paragraph(Vec::new())
+            },
+            0,
+            "`first_indent` cannot be -1",
+        ),
+    ] {
+        let error = FfiError::InvalidDocument {
+            detail: detail.to_owned(),
+            position: FfiPosition { block: 1, offset },
+        };
+        assert_eq!(layout(paragraph).expect_err("an invalid value"), error);
+    }
 }
 
 #[test]
@@ -540,7 +691,7 @@ fn the_metrics_and_substitutions_are_those_of_the_font() {
 
 #[test]
 fn the_values_have_the_names_of_those_of_koton() {
-    use koton::{LineAdjustment, Substitution, TextAlignment, TextOrientation};
+    use koton::{LineAdjustment, Substitution};
 
     fn assert_same_name(of_koton: impl std::fmt::Debug, of_ffi: impl std::fmt::Debug) {
         assert_eq!(format!("{of_koton:?}"), format!("{of_ffi:?}"));
@@ -549,7 +700,12 @@ fn the_values_have_the_names_of_those_of_koton() {
     for mode in [FfiWritingMode::HorizontalTb, FfiWritingMode::VerticalRl] {
         assert_same_name(WritingMode::from(mode), mode);
     }
-    for alignment in [FfiAlignment::Justify, FfiAlignment::Start] {
+    for alignment in [
+        FfiAlignment::Justify,
+        FfiAlignment::Start,
+        FfiAlignment::Center,
+        FfiAlignment::End,
+    ] {
         assert_same_name(TextAlignment::from(alignment), alignment);
     }
     for adjustment in [
@@ -561,8 +717,26 @@ fn the_values_have_the_names_of_those_of_koton() {
     for orientation in [FfiTextOrientation::Upright, FfiTextOrientation::Sideways] {
         assert_same_name(TextOrientation::from(orientation), orientation);
     }
-    assert_same_name(Emphasis::from(FfiEmphasis::Standard), FfiEmphasis::Standard);
-    for role in [Role::Body, Role::Ruby, Role::Emphasis] {
+    for emphasis in [
+        FfiEmphasis::Standard,
+        FfiEmphasis::Sesame,
+        FfiEmphasis::WhiteSesame,
+        FfiEmphasis::Bullet,
+        FfiEmphasis::WhiteBullet,
+        FfiEmphasis::BlackCircle,
+        FfiEmphasis::WhiteCircle,
+        FfiEmphasis::Bullseye,
+        FfiEmphasis::Fisheye,
+        FfiEmphasis::BlackTriangle,
+        FfiEmphasis::WhiteTriangle,
+    ] {
+        assert_same_name(Emphasis::from(emphasis), emphasis);
+    }
+    assert_same_name(Underline::from(FfiUnderline::Solid), FfiUnderline::Solid);
+    for caption in [FfiCaption::OfPrevious, FfiCaption::OfNext] {
+        assert_same_name(Caption::from(caption), caption);
+    }
+    for role in [Role::Body, Role::Ruby, Role::Emphasis, Role::Underline] {
         assert_same_name(role, FfiRole::from(role));
     }
     for orientation in [GlyphOrientation::Upright, GlyphOrientation::Sideways] {

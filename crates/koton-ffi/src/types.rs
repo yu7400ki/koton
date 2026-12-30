@@ -3,12 +3,12 @@
 use std::fmt;
 
 use koton::{
-    Decoration, Document, Emphasis, Frame, GlyphOrientation, Image, LayoutError, LayoutOptions,
-    LineAdjustment, Metrics, Paragraph, Rect, Role, Size, Substitution, TextAlignment,
-    TextOrientation, WritingMode,
+    Caption, Decoration, Document, Emphasis, Frame, GlyphOrientation, Image, LayoutError,
+    LayoutOptions, LineAdjustment, Metrics, Paragraph, ParagraphFormat, Rect, Role, Size,
+    Substitution, TextAlignment, TextOrientation, Underline, WritingMode,
 };
 
-use crate::offsets::to_u32;
+use crate::offsets::{Utf16Cursor, to_u32};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiVariation {
@@ -29,6 +29,8 @@ pub struct FfiOptions {
 pub enum FfiAlignment {
     Justify,
     Start,
+    Center,
+    End,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -62,9 +64,44 @@ pub enum FfiFrame {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiBlock {
-    Paragraph { runs: Vec<FfiRun> },
+    Paragraph { paragraph: FfiParagraph },
     Image { image: FfiImage },
     PageBreak,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiParagraph {
+    pub runs: Vec<FfiRun>,
+    pub heading: Option<FfiHeading>,
+    pub caption: Option<FfiCaption>,
+    pub format: FfiParagraphFormat,
+}
+
+/// `end` counts UTF-16 units, and is the end of a run.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct FfiHeading {
+    pub level: u8,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiCaption {
+    OfPrevious,
+    OfNext,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiParagraphFormat {
+    pub scale: f32,
+    pub line_height_ratio: Option<f32>,
+    pub line_span: Option<u32>,
+    pub indent: f32,
+    pub end_indent: f32,
+    pub first_indent: f32,
+    pub rest_indent: f32,
+    pub alignment: Option<FfiAlignment>,
+    pub lines_before: u32,
+    pub lines_after: u32,
 }
 
 /// `id` finds the image again in the document of the caller.
@@ -78,8 +115,10 @@ pub struct FfiImage {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiRun {
     pub text: String,
+    pub scale: f32,
     pub ruby: Option<String>,
     pub emphasis: Option<FfiEmphasis>,
+    pub underline: Option<FfiUnderline>,
     /// `None` leaves the orientation to the rules for words.
     pub orientation: Option<FfiTextOrientation>,
 }
@@ -87,6 +126,21 @@ pub struct FfiRun {
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum FfiEmphasis {
     Standard,
+    Sesame,
+    WhiteSesame,
+    Bullet,
+    WhiteBullet,
+    BlackCircle,
+    WhiteCircle,
+    Bullseye,
+    Fisheye,
+    BlackTriangle,
+    WhiteTriangle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiUnderline {
+    Solid,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -155,6 +209,7 @@ pub enum FfiRole {
     Body,
     Ruby,
     Emphasis,
+    Underline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -215,9 +270,19 @@ pub enum FfiSubstitution {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Error)]
 pub enum FfiError {
-    FontUnreadable { detail: String },
-    FontUnsupported { detail: String },
-    InvalidOption { detail: String },
+    FontUnreadable {
+        detail: String,
+    },
+    FontUnsupported {
+        detail: String,
+    },
+    InvalidOption {
+        detail: String,
+    },
+    InvalidDocument {
+        detail: String,
+        position: FfiPosition,
+    },
     TooLarge,
 }
 
@@ -226,7 +291,8 @@ impl fmt::Display for FfiError {
         match self {
             Self::FontUnreadable { detail }
             | Self::FontUnsupported { detail }
-            | Self::InvalidOption { detail } => f.write_str(detail),
+            | Self::InvalidOption { detail }
+            | Self::InvalidDocument { detail, .. } => f.write_str(detail),
             Self::TooLarge => LayoutError::TooLarge.fmt(f),
         }
     }
@@ -249,9 +315,18 @@ impl From<koton::FontError> for FfiError {
     }
 }
 
-impl From<LayoutError> for FfiError {
-    fn from(error: LayoutError) -> Self {
+impl FfiError {
+    /// Returns the error of a layout of `document`.
+    pub(crate) fn of_layout(error: LayoutError, document: &Document) -> Self {
         match error {
+            LayoutError::InvalidDocument {
+                position,
+                name,
+                value,
+            } => Self::InvalidDocument {
+                detail: format!("`{name}` cannot be {value}"),
+                position: Utf16Cursor::new(document).position(position),
+            },
             LayoutError::TooLarge => Self::TooLarge,
             _ => Self::InvalidOption {
                 detail: error.to_string(),
@@ -275,6 +350,8 @@ impl From<FfiAlignment> for TextAlignment {
         match alignment {
             FfiAlignment::Justify => Self::Justify,
             FfiAlignment::Start => Self::Start,
+            FfiAlignment::Center => Self::Center,
+            FfiAlignment::End => Self::End,
         }
     }
 }
@@ -292,7 +369,63 @@ impl From<FfiEmphasis> for Emphasis {
     fn from(emphasis: FfiEmphasis) -> Self {
         match emphasis {
             FfiEmphasis::Standard => Self::Standard,
+            FfiEmphasis::Sesame => Self::Sesame,
+            FfiEmphasis::WhiteSesame => Self::WhiteSesame,
+            FfiEmphasis::Bullet => Self::Bullet,
+            FfiEmphasis::WhiteBullet => Self::WhiteBullet,
+            FfiEmphasis::BlackCircle => Self::BlackCircle,
+            FfiEmphasis::WhiteCircle => Self::WhiteCircle,
+            FfiEmphasis::Bullseye => Self::Bullseye,
+            FfiEmphasis::Fisheye => Self::Fisheye,
+            FfiEmphasis::BlackTriangle => Self::BlackTriangle,
+            FfiEmphasis::WhiteTriangle => Self::WhiteTriangle,
         }
+    }
+}
+
+impl From<FfiUnderline> for Underline {
+    fn from(underline: FfiUnderline) -> Self {
+        match underline {
+            FfiUnderline::Solid => Self::Solid,
+        }
+    }
+}
+
+impl From<FfiCaption> for Caption {
+    fn from(caption: FfiCaption) -> Self {
+        match caption {
+            FfiCaption::OfPrevious => Self::OfPrevious,
+            FfiCaption::OfNext => Self::OfNext,
+        }
+    }
+}
+
+impl From<FfiParagraphFormat> for ParagraphFormat {
+    fn from(format: FfiParagraphFormat) -> Self {
+        let FfiParagraphFormat {
+            scale,
+            line_height_ratio,
+            line_span,
+            indent,
+            end_indent,
+            first_indent,
+            rest_indent,
+            alignment,
+            lines_before,
+            lines_after,
+        } = format;
+        let mut format = Self::new()
+            .with_scale(scale)
+            .with_indent(indent)
+            .with_end_indent(end_indent)
+            .with_first_indent(first_indent)
+            .with_rest_indent(rest_indent)
+            .with_lines_before(lines_before)
+            .with_lines_after(lines_after);
+        format.line_height_ratio = line_height_ratio;
+        format.line_span = line_span;
+        format.alignment = alignment.map(TextAlignment::from);
+        format
     }
 }
 
@@ -337,8 +470,8 @@ pub(crate) fn document_of(blocks: Vec<FfiBlock>) -> Document {
     let mut document = Document::new();
     for block in blocks {
         match block {
-            FfiBlock::Paragraph { runs } => {
-                document.push(runs.into_iter().fold(Paragraph::new(), with_run));
+            FfiBlock::Paragraph { paragraph } => {
+                document.push(Paragraph::from(paragraph));
             }
             FfiBlock::Image { image } => {
                 let size = image.width.zip(image.height);
@@ -358,18 +491,50 @@ pub(crate) fn id_of(image: &Image) -> u32 {
     image.key.parse().expect("the key of an image is its id")
 }
 
+impl From<FfiParagraph> for Paragraph {
+    fn from(paragraph: FfiParagraph) -> Self {
+        let FfiParagraph {
+            runs,
+            heading,
+            caption,
+            format,
+        } = paragraph;
+        let mut paragraph = Self::new().with_format(format.into());
+        if let Some(caption) = caption {
+            paragraph = paragraph.with_caption(caption.into());
+        }
+        let mut units = 0;
+        for run in runs {
+            units += run.text.encode_utf16().count();
+            paragraph = with_run(paragraph, run);
+            if let Some(heading) = heading
+                && units <= heading.end as usize
+            {
+                // The title is the text so far. The last run of the title sets the whole.
+                paragraph = paragraph.with_run_in_heading(heading.level);
+            }
+        }
+        paragraph
+    }
+}
+
 fn with_run(paragraph: Paragraph, run: FfiRun) -> Paragraph {
-    let mut decoration = Decoration::new();
-    if let Some(ruby) = run.ruby {
+    let FfiRun {
+        text,
+        scale,
+        ruby,
+        emphasis,
+        underline,
+        orientation,
+    } = run;
+    let mut decoration = Decoration::new().with_scale(scale);
+    if let Some(ruby) = ruby {
         decoration = decoration.with_ruby(&ruby);
     }
-    if let Some(emphasis) = run.emphasis {
-        decoration = decoration.with_emphasis(emphasis.into());
-    }
-    if let Some(orientation) = run.orientation {
-        decoration = decoration.with_orientation(orientation.into());
-    }
-    paragraph.decorated(&run.text, decoration)
+    decoration.emphasis = emphasis.map(Emphasis::from);
+    decoration.underline = underline.map(Underline::from);
+    decoration.orientation = orientation.map(TextOrientation::from);
+    paragraph.decorated(&text, decoration)
 }
 
 impl From<Rect> for FfiRect {
@@ -410,6 +575,7 @@ impl From<Role> for FfiRole {
         match role {
             Role::Ruby => Self::Ruby,
             Role::Emphasis => Self::Emphasis,
+            Role::Underline => Self::Underline,
             _ => Self::Body,
         }
     }

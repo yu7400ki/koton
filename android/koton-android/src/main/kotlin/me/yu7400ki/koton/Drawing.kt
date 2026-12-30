@@ -21,7 +21,7 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
                         GlyphRun(
                             font = font,
                             size = run.size,
-                            isAnnotation = run.role != FfiRole.BODY,
+                            isAnnotation = run.role.isAnnotation,
                             isSideways = run.orientation == FfiGlyphOrientation.SIDEWAYS,
                             glyphs =
                                 layout.copyGlyphs(it, run.glyphCount.toInt(), lineCount).withoutThoseBeyondCanvas()
@@ -30,10 +30,23 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
                 shapes =
                     Array(lists.shapes.size) {
                         val shape = lists.shapes[it]
-                        Shape(shape.isEllipse, shape.role != FfiRole.BODY, shape.line.toInt(), shape.rect.toPublic())
+                        Shape(
+                            isEllipse = shape.isEllipse,
+                            isAnnotation = shape.role.isAnnotation,
+                            isUnderline = shape.role == FfiRole.UNDERLINE,
+                            line = shape.line.toInt(),
+                            rect = shape.rect.toPublic()
+                        )
                     }
             )
         }
+
+        private val FfiRole.isAnnotation: Boolean
+            get() =
+                when (this) {
+                    FfiRole.RUBY, FfiRole.EMPHASIS -> true
+                    FfiRole.BODY, FfiRole.UNDERLINE -> false
+                }
 
         private fun FfiLayout.copyGlyphs(run: Int, count: Int, lineCount: Int): Glyphs {
             val ids = allocate(count * Int.SIZE_BYTES)
@@ -86,5 +99,11 @@ internal class Glyphs(val ids: IntArray, val positions: FloatArray, val lineStar
     private fun isDrawable(id: Int) = id ushr 16 == 0
 }
 
-/** A filled rectangle or ellipse in place of a glyph. */
-internal class Shape(val isEllipse: Boolean, val isAnnotation: Boolean, val line: Int, val rect: RectF)
+/** A filled rectangle or ellipse, which is an underline or in place of a glyph. */
+internal class Shape(
+    val isEllipse: Boolean,
+    val isAnnotation: Boolean,
+    val isUnderline: Boolean,
+    val line: Int,
+    val rect: RectF
+)

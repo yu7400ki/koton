@@ -137,6 +137,50 @@ class LoadedFontTest {
     }
 
     @Test
+    fun aValueOfTheDocumentThatIsNotValidHasItsPosition() {
+        fun position(block: Int, offset: Int, append: BlocksBuilder.() -> Unit) {
+            val document =
+                buildDocument {
+                    pageBreak()
+                    append()
+                }
+            val exception = assertFails(Reason.InvalidDocument) { loadTestFont().layOut(document, options, frame) }
+            assertEquals(TextPosition(block, offset), exception.position)
+        }
+
+        for (scale in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            position(1, 0) { paragraph("山", ParagraphFormat(scale = scale)) }
+            position(1, 2) {
+                paragraph {
+                    text("𠮷")
+                    decorated(scale = scale) { text("山") }
+                }
+            }
+        }
+        for (format in listOf(
+            ParagraphFormat(lineHeightRatio = 0f),
+            ParagraphFormat(indent = -1f),
+            ParagraphFormat(endIndent = Float.NaN),
+            ParagraphFormat(firstIndent = -1f),
+            ParagraphFormat(restIndent = -1f),
+            ParagraphFormat(lineSpan = -1),
+            ParagraphFormat(linesBefore = -1),
+            ParagraphFormat(linesAfter = Int.MIN_VALUE),
+        )) {
+            position(2, 0) {
+                paragraph("山")
+                paragraph("川", format)
+            }
+        }
+        for (level in listOf(-1, 256)) {
+            position(1, 0) { heading(level, "山") }
+            position(1, 0) { heading(level, "") }
+        }
+        loadTestFont().layOut(buildDocument { heading(255, "山") }, options, frame)
+        assertNull(assertFails(Reason.InvalidOption) { loadTestFont().metrics(LayoutOptions(0f)) }.position)
+    }
+
+    @Test
     fun aTextBeyondTheLimitIsTooLarge() {
         assertFails(Reason.TooLarge) { callNative { throw FfiException.TooLarge() } }
     }
