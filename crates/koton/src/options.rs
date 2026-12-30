@@ -58,7 +58,8 @@ impl LayoutOptions {
     }
 
     /// Sets whether a comma or a full stop may stand beyond the end of a line of
-    /// [`TextAlignment::Justify`]. By default, it may.
+    /// [`TextAlignment::Justify`]. By default, it may. None does when these options have another
+    /// alignment, not even in a paragraph that is justified.
     pub fn with_hanging_punctuation(mut self, hangs: bool) -> Self {
         self.hanging_punctuation = hangs;
         self
@@ -169,7 +170,9 @@ enum FrameKind {
 }
 
 impl Frame {
-    /// Pages of `width` by `height` that hold as many lines and characters as fit.
+    /// Pages of `width` by `height` that hold as many lines and characters as fit. When punctuation
+    /// may hang, as by default, the last half of an em of the length of the lines is the place for it,
+    /// so that a length of 20 em has lines of 19 characters.
     pub fn page(mode: WritingMode, width: f32, height: f32) -> Self {
         Self(FrameKind::Page {
             mode,
@@ -187,7 +190,8 @@ impl Frame {
         })
     }
 
-    /// One surface of horizontal lines of `line_length`.
+    /// One surface of horizontal lines of `line_length`. When punctuation may hang, as by default, the
+    /// last half of an em is the place for it, so that a length of 20 em has lines of 19 characters.
     pub fn continuous(line_length: f32) -> Self {
         Self(FrameKind::Continuous { line_length })
     }
