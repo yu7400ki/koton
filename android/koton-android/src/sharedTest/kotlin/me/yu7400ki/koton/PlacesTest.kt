@@ -362,9 +362,23 @@ class PlacesTest {
         }
     }
 
+    private fun tableInParts() =
+        buildDocument {
+            table(scale = 1f) {
+                headerRow("山山山", "川川川", "山山山", "川川川")
+                repeat(8) { row("山", "川", "山", "川") }
+            }
+        }
+
     @Test
     fun aRangeOfLinesHasThoseOfTheBody() {
-        for ((layout, places) in noted + withPageNotes + withCutIns + withTables) {
+        val withParts = font.layOut(tableInParts(), options, LayoutFrame.grid(WritingMode.HorizontalTb, 8, 10))
+        // The first columns of a table end, and the others start, on a page that starts with a repeated row.
+        val pageWithParts =
+            withParts.linesOf(1).map { withParts.lines[it] }.also { assertTrue(it.first().isRepeated) }.filter { !it.isRepeated }
+        assertTrue(pageWithParts.first().range.start > pageWithParts.minOf { it.range.start })
+        val layouts = noted + withPageNotes + withCutIns + withTables + (withParts to JSONObject())
+        for ((layout, places) in layouts) {
             val lines = layout.lines
             // A layout of a note or a block alone has its lines in place of those of the body.
             val block = places.optJSONArray("block")?.numbers().orEmpty()
@@ -476,7 +490,13 @@ class PlacesTest {
 
     @Test
     fun theLinesBetweenTwoHeightsHaveAllRulesThere() {
-        for (layout in withTables.map { it.first }.filter { it.frame.isContinuous }) {
+        // The rule before the row is above the space for the annotations of its small characters.
+        val small =
+            buildDocument {
+                table(scale = 1f) { row { cell("山", ParagraphFormat(scale = 0.25f)) } }
+            }
+        val layouts = withTables.map { it.first } + font.layOut(small, options, LayoutFrame.continuous(130f))
+        for (layout in layouts.filter { it.frame.isContinuous }) {
             val shapes = layout.drawing.shapes
             val places = shapes.flatMap { listOf(it.rect.top - 0.01f, it.rect.centerY(), it.rect.bottom + 0.01f) }.sorted()
             for (top in places) {
