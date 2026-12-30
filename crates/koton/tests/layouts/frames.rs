@@ -331,6 +331,15 @@ fn box_count(layout: &Layout, line: koton::Line<'_>) -> usize {
     rects.len()
 }
 
+/// Returns whether one glyph of `line` stands for its whole `text`. A font or a mark that the Unicode data
+/// of the segmentation lacks can join characters.
+fn is_one_glyph(line: koton::Line<'_>, text: &str) -> bool {
+    line.items().any(|item| match item {
+        Item::Glyphs(run) => run.glyphs().any(|glyph| glyph.text() == Some(text)),
+        _ => false,
+    })
+}
+
 #[test]
 fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
     let mut random = Random::new(17);
@@ -362,10 +371,16 @@ fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
             for line in layout.lines() {
                 let text = document.text(line.range());
                 let end = along(line.rect());
+                let scale = match &document.blocks()[line.block()] {
+                    Block::Paragraph(paragraph) => paragraph.format().scale.max(1.0),
+                    _ => 1.0,
+                };
                 // One character can be longer than the page. The length of the lines of the body and
                 // that of the characters of another size are both rounded.
                 assert!(
-                    end <= page_end + 0.021 * font_size || box_count(&layout, line) <= 1,
+                    end <= page_end + 0.021 * scale * font_size
+                        || box_count(&layout, line) <= 1
+                        || is_one_glyph(line, &text),
                     "{context}: {text:?} ends at {end}"
                 );
                 let has_place =

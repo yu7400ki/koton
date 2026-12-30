@@ -187,6 +187,9 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
     }
     if u.ratio(1, 4)? {
         paragraph = paragraph.with_heading(u.arbitrary()?);
+    } else if u.ratio(1, 4)? {
+        let title = paragraph.with_run_in_heading(u.arbitrary()?);
+        paragraph = title.text(&text(u)?);
     }
     Ok(paragraph)
 }

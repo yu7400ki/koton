@@ -280,6 +280,34 @@ fn document_of_sizes() -> Document {
     ])
 }
 
+/// Returns a document with headings that wrap, follow each other, and start a page.
+fn document_of_headings() -> Document {
+    let format = |scale, lines| {
+        ParagraphFormat::new()
+            .with_scale(scale)
+            .with_line_span(lines)
+    };
+    let title = |text: &str, level: u8, format: ParagraphFormat| {
+        Paragraph::from(text)
+            .with_heading(level)
+            .with_format(format)
+            .into()
+    };
+    Document::from_iter([
+        title("山川かき", 1, format(1.6, 3)),
+        title("山か", 2, format(1.2, 2)),
+        Paragraph::from("山か「川か」、山かきか。").into(),
+        title("山川かきか、山か", 1, format(1.6, 3)),
+        Paragraph::from("山か川か、山かきか。山か").into(),
+        title("山か", 3, ParagraphFormat::new()),
+        Paragraph::new()
+            .decorated("山川", Decoration::new().with_scale(1.25))
+            .with_run_in_heading(4)
+            .text("「山か」川か、山かきか。")
+            .into(),
+    ])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -290,6 +318,7 @@ fn written_cases() -> Vec<Case> {
             "rubies" => document_of_rubies(),
             "formats" => document_of_formats(),
             "sizes" => document_of_sizes(),
+            "headings" => document_of_headings(),
             _ => document_of_substitutes(),
         },
         font: font.1,
@@ -309,7 +338,10 @@ fn written_cases() -> Vec<Case> {
     let formats = frames
         .clone()
         .map(|frame| case("formats", ("serif", serif()), frame));
-    let sizes = frames.map(|frame| case("sizes", ("serif", serif()), frame));
+    let sizes = frames
+        .clone()
+        .map(|frame| case("sizes", ("serif", serif()), frame));
+    let headings = frames.map(|frame| case("headings", ("serif", serif()), frame));
     let substitutes = minimal_fonts()
         .into_iter()
         .flat_map(|font| grids.map(|frame| case("substitutes", font.clone(), frame)));
@@ -319,6 +351,7 @@ fn written_cases() -> Vec<Case> {
         .chain(rubies)
         .chain(formats)
         .chain(sizes)
+        .chain(headings)
         .collect()
 }
 

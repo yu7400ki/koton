@@ -168,7 +168,8 @@ impl Layout {
                         composed,
                         format,
                         metrics: metrics.of_paragraph(font, format, font_size),
-                        is_heading: paragraph.heading().is_some(),
+                        is_heading: paragraph.heading().is_some()
+                            && paragraph.run_in_heading_end().is_none(),
                     }));
                 }
                 Block::Image(image) => builder.push(BlockToPlace::Image(ImageToPlace {

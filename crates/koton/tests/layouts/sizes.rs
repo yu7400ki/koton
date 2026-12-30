@@ -2,23 +2,12 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Frame, Item, Layout, LayoutError, Line, Paragraph,
-    ParagraphFormat, Point, PositionRange, Rect, Role, TextPosition, WritingMode,
+    ParagraphFormat, Point, PositionRange, Role, TextPosition, WritingMode,
 };
 
 use crate::fixtures::{fonts, serif};
 use crate::random::Random;
 use crate::support::*;
-
-fn scale(scale: f32) -> Decoration {
-    Decoration::new().with_scale(scale)
-}
-
-fn along(rect: Rect, mode: WritingMode) -> (f32, f32) {
-    match mode {
-        WritingMode::HorizontalTb => (rect.left, rect.right),
-        WritingMode::VerticalRl => (rect.top, rect.bottom),
-    }
-}
 
 /// Returns the start in ems of the character at `offset` along its line.
 fn start_of(layout: &Layout, offset: usize) -> f32 {

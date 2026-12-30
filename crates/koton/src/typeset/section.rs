@@ -43,12 +43,16 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
             .as_ref()
             .map_or(text.len(), |line_end| line_end.start);
         let mut section = Paragraph::new();
+        let heading_end = paragraph.run_in_heading_end().filter(|&end| end > start);
         let first = runs.partition_point(|run| run.bytes.end < start);
         let following = runs[first..].iter().zip(&mut is_continued[first..]);
         for (run, is_continued) in following.take_while(|(run, _)| run.bytes.start <= end) {
             let part = &text[run.bytes.start.max(start)..run.bytes.end.min(end)];
             if part.is_empty() && !run.bytes.is_empty() {
                 continue;
+            }
+            if Some(run.bytes.start) == heading_end {
+                section = section.with_run_in_heading(1);
             }
             let mut decoration = run.decoration.clone();
             if *is_continued {

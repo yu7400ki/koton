@@ -31,6 +31,15 @@ impl Gap {
         }
     }
 
+    /// Returns a gap of `width` that does not change.
+    pub(super) fn fixed(width: f32) -> Self {
+        Self {
+            natural: width,
+            width,
+            ..Self::default()
+        }
+    }
+
     /// Returns this gap with a fixed size.
     pub(super) fn rigid(self) -> Self {
         Self {

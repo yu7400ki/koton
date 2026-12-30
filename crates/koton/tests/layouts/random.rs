@@ -328,8 +328,13 @@ impl Random {
                 let paragraph = self.paragraph(true, true);
                 let format = self.format();
                 let paragraph = paragraph.with_format(format);
-                match self.below(4) {
-                    0 => paragraph.with_heading(self.below(4) as u8).into(),
+                let level = self.below(4) as u8;
+                match self.below(6) {
+                    0 => paragraph.with_heading(level).into(),
+                    1 => {
+                        let text = self.text(5);
+                        paragraph.with_run_in_heading(level).text(&text).into()
+                    }
                     _ => paragraph.into(),
                 }
             }

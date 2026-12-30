@@ -172,17 +172,23 @@ fn is_inseparable(character: char) -> bool {
     INSEPARABLE.contains(character)
 }
 
+/// Returns whether a break at `byte_offset` puts a character at the end or the start of a line where it
+/// may not stand.
+fn misplaces_character(text: &str, byte_offset: usize) -> bool {
+    let before = text[..byte_offset].chars().next_back();
+    let after = text[byte_offset..].chars().next();
+    before.is_some_and(is_line_end_prohibited) || after.is_some_and(is_line_head_prohibited)
+}
+
 /// Returns whether a rule for the start or the end of a line forbids a break at `byte_offset`.
 fn is_forbidden_break(text: &str, byte_offset: usize) -> bool {
     let before = text[..byte_offset].chars().next_back();
     let after = text[byte_offset..].chars().next();
-    let ends_with_open = before.is_some_and(is_line_end_prohibited);
-    let starts_with_close = after.is_some_and(is_line_head_prohibited);
     let between_inseparable = matches!(
         (before, after),
         (Some(left), Some(right)) if left == right && is_inseparable(left)
     );
-    ends_with_open || starts_with_close || between_inseparable
+    misplaces_character(text, byte_offset) || between_inseparable
 }
 
 /// Returns the segmenter to pass to [`break_paragraph`].
@@ -325,7 +331,11 @@ enum BreakRank {
 /// Returns the rank of the break before each cluster and of the one after the last.
 fn break_ranks(
     text: &str,
-    clusters: &[Cluster],
+    ClusteredParagraph {
+        clusters,
+        heading_end,
+        ..
+    }: &ClusteredParagraph,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> Vec<BreakRank> {
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
@@ -357,9 +367,13 @@ fn break_ranks(
             let in_dash =
                 cluster.kind == ClusterKind::Dash && previous.is_dash_of(cluster.font_size);
             let run_break = run_breaks.get(&offset).copied();
+            let starts_text_of_heading =
+                Some(offset) == *heading_end && !misplaces_character(text, offset);
             if grapheme_breaks.binary_search(&offset).is_err() {
                 BreakRank::Never
-            } else if (run_break == Some(true) || in_upright_number) && !in_ruby_base {
+            } else if starts_text_of_heading
+                || (run_break == Some(true) || in_upright_number) && !in_ruby_base
+            {
                 BreakRank::Rule
             } else if in_dash || is_forbidden_break(text, offset) {
                 BreakRank::Forbidden
@@ -449,7 +463,7 @@ pub(super) fn break_paragraph(
     if clustered.longest_ligature > format.least_length() {
         clustered = cluster_paragraph(style.without_ligatures(), paragraph);
     }
-    let ranks = break_ranks(text, &clustered.clusters, segmenter);
+    let ranks = break_ranks(text, &clustered, segmenter);
 
     let justification = format.alignment.justification();
     let mut lines = Vec::new();
@@ -629,7 +643,7 @@ mod tests {
         let text = paragraph.as_str();
         let style = text_style(&font, TEST_FONT_SIZE, WritingMode::HorizontalTb);
         let clustered = cluster_paragraph(style, paragraph);
-        let ranks = break_ranks(text, &clustered.clusters, line_segmenter());
+        let ranks = break_ranks(text, &clustered, line_segmenter());
         let measure = Measure::of_characters(characters, TEST_FONT_SIZE);
         let length = f64::from(measure.length);
         let lines = lines_of(paragraph, measure, Some(Justification::default()));
@@ -1192,7 +1206,7 @@ mod tests {
         let text = paragraph.as_str();
         let font = test_font();
         let clustered = cluster_paragraph(text_style(&font, TEST_FONT_SIZE, mode), paragraph);
-        let ranks = break_ranks(text, &clustered.clusters, line_segmenter());
+        let ranks = break_ranks(text, &clustered, line_segmenter());
         let clusters = clustered.clusters.iter().zip(&ranks).enumerate();
         clusters
             .map(|(index, (cluster, &rank))| {

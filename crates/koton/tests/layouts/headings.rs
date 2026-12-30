@@ -1,6 +1,9 @@
 //! Headings and the pages that they stand on.
 
-use koton::{Block, Document, Frame, Heading, Image, Layout, Paragraph, ParagraphFormat, Size};
+use koton::{
+    Block, Document, Frame, Heading, Image, Layout, Paragraph, ParagraphFormat, PositionRange,
+    Size, TextPosition, WritingMode,
+};
 
 use crate::fixtures::serif;
 use crate::random::Random;
@@ -13,6 +16,12 @@ fn heading(text: &str) -> Paragraph {
 fn lines(count: usize) -> Block {
     let text = vec!["山"; count].join("\n");
     Paragraph::from(text.as_str()).into()
+}
+
+/// Returns whether all of `paragraph` is a heading.
+fn is_display_heading(paragraph: &Paragraph) -> bool {
+    let heading = paragraph.heading();
+    heading.is_some_and(|heading| heading.bytes.end == paragraph.as_str().len())
 }
 
 /// Returns the pages of the lines and the images on pages of 5 lines with 7 characters.
@@ -57,6 +66,143 @@ fn a_heading_has_a_level_and_a_title() {
     assert_eq!(found(paragraph), Some((2, 0..6)));
     assert_eq!(found(body()), None);
     assert_eq!(found(heading("")), None);
+    let run_in = Paragraph::from("山川").with_run_in_heading(0);
+    assert_eq!(found(run_in.clone()), Some((1, 0..6)));
+    assert_eq!(found(run_in.text("山")), Some((1, 0..6)));
+    let without_title = Paragraph::new().with_run_in_heading(1).text("山");
+    assert_eq!(found(without_title), None);
+    // The last call is the one that counts.
+    let whole = Paragraph::from("山").with_run_in_heading(1).text("川");
+    assert_eq!(found(whole.with_heading(2)), Some((2, 0..6)));
+}
+
+/// Returns the starts in ems of the characters of the first line of `title` with `text` after it.
+fn run_in(title: Paragraph, text: &str, mode: WritingMode) -> Vec<f32> {
+    let paragraph = title.with_run_in_heading(1).text(text);
+    let characters = paragraph.as_str().to_owned();
+    let layout = lay_out([paragraph], Frame::grid(mode, 12, 5));
+    let end = layout.line(0).expect("a line").range().end().offset;
+    let offsets = characters.char_indices().map(|(offset, _)| offset);
+    offsets
+        .take_while(|&offset| offset < end)
+        .map(|offset| {
+            let caret = layout.caret(TextPosition::new(0, offset)).expect("a line");
+            match mode {
+                WritingMode::HorizontalTb => caret.rect.left / EM,
+                WritingMode::VerticalRl => caret.rect.top / EM,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn text_follows_a_run_in_heading_after_one_em() {
+    let plain = |text: &str| Paragraph::from(text);
+    for mode in MODES {
+        let assert_starts = |title: Paragraph, text: &str, expected: &[f32]| {
+            let starts = run_in(title.clone(), text, mode);
+            let is_equal = starts.len() == expected.len()
+                && starts.iter().zip(expected).all(|(&a, &b)| is_near(a, b));
+            assert!(is_equal, "{title:?} {text}: {starts:?} in {mode:?}");
+        };
+        assert_starts(plain("山"), "川山", &[0.0, 2.0, 3.0]);
+        // The space is not added to that of the punctuation.
+        assert_starts(plain("山」"), "川", &[0.0, 1.0, 2.5]);
+        assert_starts(plain("山"), "「川", &[0.0, 2.0, 2.5]);
+        // The text has its own space.
+        assert_starts(plain("山"), "　川", &[0.0, 1.0, 2.0]);
+        // The space depends on the font size of the paragraph, not on that of the title.
+        let large = Paragraph::new().decorated("山", scale(2.0));
+        assert_starts(large, "川", &[0.0, 3.0]);
+        // The numbers are two words.
+        assert_starts(plain("1"), "2", &run_in(plain("1"), "2山", mode)[..2]);
+    }
+    // Two digits of one word share one em of a vertical line.
+    let starts = run_in(plain("第1"), "2山", WritingMode::VerticalRl);
+    assert!(is_near(starts[2] - starts[1], 2.0), "{starts:?}");
+}
+
+#[test]
+fn the_space_after_a_run_in_heading_does_not_change_with_the_line() {
+    let mut random = Random::new(53);
+    let mut compared = 0;
+    for index in 0..300 {
+        let title = random.japanese_paragraph().text("山");
+        let start = title.as_str().len();
+        let paragraph = title
+            .with_run_in_heading(1)
+            .text("川山山山山山山山山山山山山山");
+        for mode in MODES {
+            let layout = lay_out([paragraph.clone()], Frame::grid(mode, 20, 9));
+            let ruby = |run: &koton::Run| run.decoration.ruby.is_some();
+            if paragraph.runs().iter().any(ruby) {
+                continue;
+            }
+            let rect = |start| {
+                let position = |offset| TextPosition::new(0, offset);
+                layout.rects(PositionRange::new(position(start), position(start + 3)))[0]
+            };
+            let (title, text) = (rect(start - 3), rect(start));
+            if title.line != text.line {
+                continue;
+            }
+            // The last character of the title is 1 em long as well.
+            let distance = (along(text.rect, mode).0 - along(title.rect, mode).0) / EM;
+            assert!(is_near(distance, 2.0), "document {index}: {distance}");
+            compared += 1;
+        }
+    }
+    assert!(compared > 50, "{compared} spaces are compared");
+}
+
+#[test]
+fn a_line_can_end_between_a_run_in_heading_and_the_text() {
+    for mode in MODES {
+        let lay_out = |title: &str, text: &str| {
+            let paragraph = Paragraph::from(title).with_run_in_heading(1).text(text);
+            let layout = lay_out([paragraph], Frame::grid(mode, 7, 5));
+            let starts = layout.lines().map(|line| line.range().start().offset);
+            let start = layout.line(1).map(|line| along(line.rect(), mode).0);
+            (starts.collect::<Vec<_>>(), start)
+        };
+        // The space is not at the start of the line.
+        assert_eq!(lay_out("山山山山山山山", "川"), (vec![0, 21], Some(0.0)));
+        assert_eq!(lay_out("山山山山山山", "川"), (vec![0, 18], Some(0.0)));
+        // A bracket that closes does not start a line.
+        assert_eq!(lay_out("山山山山山山", "）").0, [0, 15]);
+        // The letters are two words.
+        assert_eq!(lay_out("abcabcabc", "abcabcabc").0, [0, 9]);
+    }
+}
+
+#[test]
+fn a_run_in_heading_can_be_at_the_end_of_a_page() {
+    let paragraph = Paragraph::from("山").with_run_in_heading(1).text("川\n山");
+    assert_eq!(pages(&[lines(4), paragraph.into()]), [0, 0, 0, 0, 0, 1]);
+    // Without text after it, it is like other headings.
+    let alone = Paragraph::from("山").with_run_in_heading(1);
+    assert_eq!(
+        pages(&[lines(4), alone.into(), lines(1)]),
+        [0, 0, 0, 0, 1, 1]
+    );
+}
+
+#[test]
+fn a_line_end_is_between_a_run_in_heading_and_the_text() {
+    for (title, text) in [("山\n", "川"), ("山", "\n川"), ("山\n川", "山")] {
+        for mode in MODES {
+            let paragraph = Paragraph::from(title).with_run_in_heading(1).text(text);
+            let layout = lay_out([paragraph.clone()], Frame::grid(mode, 7, 5));
+            assert_eq!(layout.line_count(), 2, "{title:?} {text:?}");
+            let last = layout.line(1).expect("a line").rect();
+            let (start, end) = along(last, mode);
+            let expected = if title.ends_with('川') { 3.0 } else { 1.0 };
+            assert!(
+                is_near(start, 0.0) && is_near(end / EM, expected),
+                "{title:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -165,7 +311,7 @@ fn a_surface_has_headings_where_paragraphs_are() {
         let font_size = 16.0;
         let document = random.document(font_size);
         let plain = document.blocks().iter().map(|block| match block {
-            Block::Paragraph(paragraph) => {
+            Block::Paragraph(paragraph) if is_display_heading(paragraph) => {
                 let copy = Paragraph::new().with_format(paragraph.format().clone());
                 let text = paragraph.as_str();
                 let runs = paragraph.runs().iter().cloned();
@@ -212,13 +358,13 @@ fn a_heading_that_stands_alone_does_not_fit_with_the_text() {
             let Block::Paragraph(paragraph) = block else {
                 continue;
             };
-            if paragraph.heading().is_none() {
+            if !is_display_heading(paragraph) {
                 continue;
             }
             let start = lines.iter().position(|line| line.block() == first);
             let start = start.expect("a heading has a line");
             let is_heading = |line: &koton::Line<'_>| match &blocks[line.block()] {
-                Block::Paragraph(paragraph) => paragraph.heading().is_some(),
+                Block::Paragraph(paragraph) => is_display_heading(paragraph),
                 _ => false,
             };
             let content = lines[start..]
@@ -242,5 +388,5 @@ fn a_heading_that_stands_alone_does_not_fit_with_the_text() {
             assert!(last.page() > 0, "document {index}, block {first}");
         }
     }
-    assert!(together > 100 && apart > 20, "{together} and {apart}");
+    assert!(together > 50 && apart > 50, "{together} and {apart}");
 }

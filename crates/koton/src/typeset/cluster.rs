@@ -82,6 +82,8 @@ pub(super) struct ClusteredParagraph {
     pub(super) missing_characters: Vec<(usize, char)>,
     /// What draws the dashes of each font size.
     pub(super) dashes: Vec<DashGlyphs>,
+    /// The start of the text that follows a heading on the same line.
+    pub(super) heading_end: Option<usize>,
     pub(super) body_size: f32,
 }
 
@@ -183,9 +185,10 @@ fn in_text_order(missing: impl Iterator<Item = (usize, char)>) -> Vec<(usize, ch
     missing
 }
 
-/// Splits `text` into the pieces that are set in one way each.
+/// Splits the text of `paragraph` into the pieces that are set in one way each.
 ///
-/// No piece crosses the end of a run.
+/// No piece crosses the end of a run. A heading and the text after it on the same line do not form words
+/// together.
 fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Piece> {
     let (text, runs) = (paragraph.as_str(), paragraph.runs());
     let run_ends: Vec<usize> = runs.iter().map(|run| run.bytes.end).collect();
@@ -193,6 +196,33 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
     boundaries.extend(&run_ends);
     boundaries.sort_unstable();
     boundaries.dedup();
+    let end_of_heading = paragraph
+        .run_in_heading_end()
+        .and_then(|end| boundaries.binary_search(&end).ok());
+    let split = |boundaries: &[usize]| split_part(font, paragraph, mode, &run_ends, boundaries);
+    match end_of_heading {
+        Some(index) => {
+            let mut pieces = split(&boundaries[..=index]);
+            pieces.extend(split(&boundaries[index..]));
+            pieces
+        }
+        None => split(&boundaries),
+    }
+}
+
+/// Splits the text between the first and the last of `boundaries`, which a piece has at both ends.
+fn split_part(
+    font: &Font,
+    paragraph: &Paragraph,
+    mode: WritingMode,
+    run_ends: &[usize],
+    boundaries: &[usize],
+) -> Vec<Piece> {
+    let runs = paragraph.runs();
+    let (Some(&part_start), Some(&part_end)) = (boundaries.first(), boundaries.last()) else {
+        return Vec::new();
+    };
+    let text = &paragraph.as_str()[..part_end];
     let firsts: Vec<char> = boundaries[..boundaries.len() - 1]
         .iter()
         .filter_map(|&start| text[start..].chars().next())
@@ -206,7 +236,7 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
             start,
             end,
             first,
-            before: text[..start].chars().next_back(),
+            before: text[part_start..start].chars().next_back(),
             after: text[end..].chars().next(),
             setting: if is_dash { Setting::Dash } else { setting },
             class: CharacterClass::Symbol,
@@ -239,7 +269,7 @@ fn split_pieces(font: &Font, paragraph: &Paragraph, mode: WritingMode) -> Vec<Pi
             TextOrientation::Sideways => Some(Orientation::Sideways),
         }
     };
-    let settings: Vec<_> = firsts.iter().zip(&boundaries).map(setting).collect();
+    let settings: Vec<_> = firsts.iter().zip(boundaries).map(setting).collect();
     oriented_parts(&firsts, &is_sideways, &settings, is_divided)
         .into_iter()
         .map(|part| {
@@ -484,6 +514,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         }
     }
     let clusters = builder.clusters;
+    let heading_end = paragraph.run_in_heading_end();
     let gaps = clusters
         .iter()
         .enumerate()
@@ -491,6 +522,9 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
             let Some(previous) = index.checked_sub(1).map(|index| &clusters[index]) else {
                 return Gap::default();
             };
+            if Some(cluster.start) == heading_end && !cluster.class.is_space() {
+                return Gap::fixed(style.font_size);
+            }
             let gap = gap_between(previous.spacing(), cluster.spacing());
             if cluster.ruby.is_some() && cluster.ruby == previous.ruby {
                 gap.rigid()
@@ -523,6 +557,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         ruby_text,
         missing_characters,
         dashes,
+        heading_end,
         body_size: style.sizes.body,
     }
 }

@@ -81,11 +81,27 @@ pub fn assert_places<const N: usize>(
 pub fn rebuilt(paragraph: &Paragraph, decorate: impl Fn(Decoration) -> Decoration) -> Paragraph {
     let text = paragraph.as_str();
     let mut copy = Paragraph::new().with_format(paragraph.format().clone());
+    let heading = paragraph.heading();
     for run in paragraph.runs() {
         copy = copy.decorated(&text[run.bytes.clone()], decorate(run.decoration.clone()));
+        if let Some(heading) = heading
+            .as_ref()
+            .filter(|title| title.bytes.end == run.bytes.end)
+        {
+            copy = copy.with_run_in_heading(heading.level);
+        }
     }
-    match paragraph.heading() {
-        Some(heading) => copy.with_heading(heading.level),
-        None => copy,
+    copy
+}
+
+pub fn scale(scale: f32) -> Decoration {
+    Decoration::new().with_scale(scale)
+}
+
+/// Returns the start and the end of `rect` along the lines.
+pub fn along(rect: Rect, mode: WritingMode) -> (f32, f32) {
+    match mode {
+        WritingMode::HorizontalTb => (rect.left, rect.right),
+        WritingMode::VerticalRl => (rect.top, rect.bottom),
     }
 }

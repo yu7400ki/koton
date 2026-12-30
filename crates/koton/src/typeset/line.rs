@@ -515,8 +515,11 @@ impl ComposedLine {
                 && let Some(dash) = dashes.find(|dash| dash.font_size == style.font_size)
             {
                 if index >= dash_run.end {
-                    let is_dash =
-                        |index: &usize| paragraph.clusters[*index].is_dash_of(style.font_size);
+                    let is_dash = |&next: &usize| {
+                        let cluster = &paragraph.clusters[next];
+                        let follows_heading = paragraph.heading_end == Some(cluster.start);
+                        cluster.is_dash_of(style.font_size) && (next == index || !follows_heading)
+                    };
                     dash_run = index..index + (index..self.end).take_while(is_dash).count();
                 }
                 match dash.at(index - dash_run.start, dash_run.len()) {
