@@ -1657,6 +1657,46 @@ mod tests {
     }
 
     #[test]
+    fn neighboring_parts_without_a_reading_are_like_one() {
+        // The two digits share one em of a vertical line.
+        let [divided, whole] = [&[("1", ""), ("2", "")][..], &[("12", "")]].map(|digits| {
+            let parts = digits.iter().copied().chain([("東", "ひがし")]);
+            let paragraph = Paragraph::new().ruby_parts(parts).text("山");
+            starts_along_line(&test_font(), &paragraph, true)
+        });
+        assert!(whole[0][0] == whole[0][1], "{whole:?}");
+        assert_eq!(divided, whole);
+    }
+
+    #[test]
+    fn a_space_at_the_start_of_a_word_is_like_one_before_it() {
+        for space in ["　", " "] {
+            for tail in ["山。山山」山山", "山山山山山山", "、「山山、山山"] {
+                let reading = ("東", "ひがし");
+                let last = ("京", "きょう");
+                let word = Paragraph::new()
+                    .text("あい")
+                    .ruby_parts([(space, ""), reading, last]);
+                let separate = Paragraph::new()
+                    .text("あい")
+                    .text(space)
+                    .ruby_parts([reading, last]);
+                let [word, separate] = [word, separate]
+                    .map(|start| starts_along_line(&test_font(), &start.text(tail), false));
+                assert_eq!(word, separate);
+            }
+        }
+    }
+
+    #[test]
+    fn a_part_that_a_line_end_divides_leaves_the_other_readings_in_their_places() {
+        let word = Paragraph::new().ruby_parts([("東\n京", "とう"), ("駅", "えき")]);
+        let [body, ruby] = starts_along_line(&test_font(), &word, false);
+        assert_eq!(body, [0.0, 0.0, 16.0]);
+        assert_eq!(ruby, [0.0, 8.0, 16.0, 24.0]);
+    }
+
+    #[test]
     fn a_line_from_a_space_within_a_word_is_like_one_with_separate_rubies() {
         // A line can be divided before the space, but not between it and the bracket.
         let word = Paragraph::new().ruby_parts([("東", "とう"), (" ", ""), ("）", "きょう")]);
