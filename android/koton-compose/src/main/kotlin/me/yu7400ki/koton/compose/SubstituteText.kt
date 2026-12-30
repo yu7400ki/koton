@@ -48,12 +48,14 @@ internal fun Document.blockInBody(position: TextPosition): Int {
 }
 
 /**
- * The blocks of [request] from [firstBlock] on as plain text in horizontal lines, in the area that a layout would have.
+ * The blocks of the body or the note of [request] from [firstBlock] on as plain text in horizontal lines, in the area that a layout would have.
  * [modifier] is applied to that area.
  */
 @Composable
 internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextLook, modifier: Modifier = Modifier) {
-    val (document, _, _, options) = request.conditions
+    val document = request.conditions.document
+    val note = request.conditions.note
+    val options = request.conditions.options
     val density = LocalDensity.current
     val style =
         with(density) {
@@ -64,9 +66,11 @@ internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextL
             )
         }
     val blocks =
-        remember(document, firstBlock, request.size.height, options.lineHeight) {
+        remember(document, note, firstBlock, request.size.height, options.lineHeight) {
             // Each paragraph takes a line at least.
-            document.blocks.drop(firstBlock).take(ceil(request.size.height / options.lineHeight).toInt() + 1)
+            document.blocksIn(
+                note
+            ).orEmpty().drop(firstBlock).take(ceil(request.size.height / options.lineHeight).toInt() + 1)
         }
     val area = Rect(Offset(request.left, request.top), request.size).roundToIntRect()
     Column(

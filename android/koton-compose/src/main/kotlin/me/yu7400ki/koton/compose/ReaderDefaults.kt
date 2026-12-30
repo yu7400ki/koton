@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -51,7 +52,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import me.yu7400ki.koton.Block
+import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
 
 /** The default values of a reader. */
@@ -114,6 +118,51 @@ public object ReaderDefaults {
     }
 
     /**
+     * A window over the text with [DocumentNote] and a button that calls [close].
+     *
+     * The back gesture and a tap beside the window call it as well.
+     */
+    @Composable
+    public fun Note(
+        document: Document,
+        note: Int,
+        font: FontSpec,
+        close: () -> Unit,
+        modifier: Modifier = Modifier,
+        selection: ReaderSelection? = null,
+        style: ReaderStyle = ReaderStyle.Default,
+        colors: ReaderColors = ReaderDefaults.colors(),
+        selectionLabels: ReaderSelectionLabels = ReaderSelectionLabels.Default,
+        image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
+        selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) }
+    ) {
+        Dialog(onDismissRequest = close) {
+            Column(
+                modifier =
+                    modifier
+                        .background(colors.background, RoundedCornerShape(16.dp))
+                        .padding(start = 24.dp, top = 16.dp, end = 24.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                DocumentNote(
+                    document,
+                    note,
+                    font,
+                    Modifier.weight(1f, fill = false),
+                    selection,
+                    style,
+                    colors,
+                    selectionLabels = selectionLabels,
+                    image = image,
+                    selectionMenu = selectionMenu
+                )
+                LabelButton(stringResource(R.string.koton_compose_close_note), colors, close)
+            }
+        }
+    }
+
+    /**
      * The menu of the device for selected text, beside [SelectedText.bounds]. It has the actions to copy the text and to
      * select all of it, [items] between the two, and the actions of other apps that process text.
      *
@@ -138,19 +187,24 @@ public object ReaderDefaults {
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = textStyle(colors)
                 )
-                Box(
-                    modifier =
-                        Modifier
-                            .border(1.dp, colors.text, RoundedCornerShape(percent = 50))
-                            .clickable(role = Role.Button, onClick = retry)
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    BasicText(stringResource(R.string.koton_compose_retry), style = textStyle(colors))
-                }
+                LabelButton(stringResource(R.string.koton_compose_retry), colors, retry)
             }
         }
+    }
+}
+
+@Composable
+private fun LabelButton(label: String, colors: ReaderColors, onClick: () -> Unit) {
+    Box(
+        modifier =
+            Modifier
+                .border(1.dp, colors.text, RoundedCornerShape(percent = 50))
+                .clickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        BasicText(label, style = textStyle(colors))
     }
 }
 

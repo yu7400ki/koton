@@ -193,6 +193,9 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     /** Whether the last line is shown whole or is above the screen. */
     val isTextEndShown: Boolean by derivedStateOf { strip.showsTextEnd(top) }
 
+    /** The height of the text with the spaces above and below it. */
+    val height: Int by derivedStateOf { view.beginning + strip.sectionStart + view.restCover }
+
     private val stop: Int by derivedStateOf { strip.stopAt(top) }
     private val percent: Int by derivedStateOf { strip.percentAt(top) }
 

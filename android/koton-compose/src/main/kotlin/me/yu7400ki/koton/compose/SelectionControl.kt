@@ -199,11 +199,12 @@ internal class SelectionControl(
     private val radius = with(density) { handleDiameter.toPx() / 2 }
 
     /**
-     * Returns the middle of the circle of [handle] on the reader. On a page, which the user cannot scroll, the handle of
-     * a character below a bar is beside the bar.
+     * Returns the middle of the circle of [handle] on the reader. A handle without room at a side of the reader is in it.
+     * On a page, which the user cannot scroll, the handle of a character below a bar is beside the bar.
      */
     fun centerOf(handle: SelectionHandle): Offset {
-        val center = handle.center(radius) + (state.layoutOrigin ?: Offset.Zero)
+        val place = handle.center(radius) + (state.layoutOrigin ?: Offset.Zero)
+        val center = place.copy(x = place.x.coerceIn(radius, maxOf(radius, readerWidth - radius)))
         if (isScrolled) return center
         val top = topCover + radius
         val bottom = with(density) { state.area.height - obscuredEdges().bottom.restingHeight.toPx() } - radius

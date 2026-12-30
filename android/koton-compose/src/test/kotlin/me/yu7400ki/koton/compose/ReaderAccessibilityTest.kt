@@ -693,14 +693,14 @@ class ReaderAccessibilityTest : ReaderTest() {
         show()
         for (mode in ReaderMode.entries) {
             change { style = ReaderStyle(mode = mode) }
-            val text = listOf("少年は灯台を見た。", "霧が晴れた。", "初めの注。", "次の注。", "注の見出し")
+            val text = listOf("少年は灯台(note 一)を見た。", "霧が晴れた。(note 二)", "初めの注。", "次の注。", "注の見出し")
             assertEquals("$mode", text, screenReader.read().order.take(text.size))
             composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertCountEquals(1)
         }
     }
 
     @Test
-    fun imagesInTheTextAreReadAsTheirCharacters() {
+    fun imagesInTheTextAreReadByTheirDescriptionsOrCharacters() {
         hasControls = true
         document = buildDocument {
             paragraph {
@@ -715,7 +715,7 @@ class ReaderAccessibilityTest : ReaderTest() {
         for (mode in ReaderMode.entries) {
             change { style = ReaderStyle(mode = mode) }
             val order = screenReader.read().order
-            assertEquals("$mode", "船が舩と鴎を見た。", order.first())
+            assertEquals("$mode", "船が異体字と鴎を見た。", order.first())
             assertTrue("$mode $order", order.none { "button of" in it || it == "異体字" })
             assertEquals(setOf("old", "gull"), shownImages)
             shownImages.clear()

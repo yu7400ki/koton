@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import me.yu7400ki.koton.Block
@@ -52,6 +56,7 @@ import me.yu7400ki.koton.pager.TapZones
  * @param labels what screen readers call the zones. The default is Japanese or English.
  * @param contentLabels what screen readers call a blank page or an image without a description. The default is Japanese
  * or English.
+ * @param noteLabels what screen readers say of the marks of notes. The default is [ReaderNoteLabels.Default].
  * @param selectionLabels what the reader says about a selection. The default is Japanese or English.
  * @param onCenterTap called for a tap in the middle of a page, or anywhere on scrolled text. Null, the default, leaves
  * these taps alone.
@@ -63,6 +68,8 @@ import me.yu7400ki.koton.pager.TapZones
  * when the image has no description. The default is false.
  * @param selectionMenu shows what the user can do with the selected text, over the whole reader. It is shown while the
  * selection rests. The default is [ReaderDefaults.SelectionMenu].
+ * @param note shows the note of the given index in [Document.notes], which a tap on its mark opens, over the text. The
+ * second argument closes it, as the back gesture does. The default is [ReaderDefaults.Note].
  * @param loading shown until the first layout is ready. The default is [ReaderDefaults.Loading].
  * @param failure shown when the font or the layout failed. The second argument tries again. The default is
  * [ReaderDefaults.Failure].
@@ -88,6 +95,7 @@ public fun DocumentReader(
     tapZones: TapZones = TapZones.Default,
     labels: ReaderPagerLabels = ReaderPagerLabels.Default,
     contentLabels: ReaderContentLabels = ReaderContentLabels.Default,
+    noteLabels: ReaderNoteLabels = ReaderNoteLabels.Default,
     selectionLabels: ReaderSelectionLabels = ReaderSelectionLabels.Default,
     onCenterTap: (() -> Unit)? = null,
     onTextLongPress: ((TextHit) -> Unit)? = null,
@@ -95,6 +103,20 @@ public fun DocumentReader(
     image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
     imageHasControls: (Block.Image) -> Boolean = { false },
     selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) },
+    note: @Composable (note: Int, close: () -> Unit) -> Unit = { note, close ->
+        ReaderDefaults.Note(
+            document,
+            note,
+            font,
+            close,
+            selection = selection?.let { rememberReaderSelection() },
+            style = style,
+            colors = colors,
+            selectionLabels = selectionLabels,
+            image = image,
+            selectionMenu = selectionMenu
+        )
+    },
     loading: @Composable () -> Unit = { ReaderDefaults.Loading(colors) },
     failure: @Composable (KotonException, retry: () -> Unit) -> Unit = { error, retry ->
         ReaderDefaults.Failure(error, retry, colors)
@@ -103,8 +125,10 @@ public fun DocumentReader(
     end: (@Composable EndScope.() -> Unit)? = null
 ) {
     val control = selection?.let { rememberSelectionControl(state, it, selectionLabels.names(), obscuredEdges) }
+    var openNote by rememberSaveable(document.contentKey) { mutableStateOf<Int?>(null) }
+    val notes = rememberNoteControl(state, noteLabels.names()) { openNote = it }
     val look =
-        TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls, control)
+        TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls, control, notes)
     if (selection != null) {
         LaunchedEffect(selection) { selection.forgetRequests() }
         SideEffect { selection.moveTo(document) }
@@ -153,12 +177,20 @@ public fun DocumentReader(
         }
         // The menu is beside the text and not in it, so that the gestures of the text do not take its touches.
         control?.openMenu?.let { Box(Modifier.fillMaxSize()) { selectionMenu(it) } }
+        openNote?.let { index ->
+            val close = {
+                openNote = null
+                notes.onClosed()
+            }
+            if (LocalOnBackPressedDispatcherOwner.current != null) BackHandler(onBack = close)
+            Box(Modifier.fillMaxSize()) { note(index, close) }
+        }
     }
 }
 
 /** Lets the back gesture end the selection of [control] before it does anything else. */
 @Composable
-private fun ClearsSelectionOnBack(control: SelectionControl) {
+internal fun ClearsSelectionOnBack(control: SelectionControl) {
     // A handler that enters the composition later comes first.
     if (control.isTextSelected && LocalOnBackPressedDispatcherOwner.current != null) {
         BackHandler { control.selection.clear() }

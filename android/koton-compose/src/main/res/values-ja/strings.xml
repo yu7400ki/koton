@@ -15,4 +15,8 @@
     <string name="koton_compose_blank_page">空白のページ</string>
     <string name="koton_compose_image">画像</string>
     <string name="koton_compose_copy_failed">長すぎるためコピーできません</string>
+    <string name="koton_compose_note_mark">注%s</string>
+    <string name="koton_compose_open_note">注%sを開く</string>
+    <string name="koton_compose_back_to_note_mark">注%sの本文に戻る</string>
+    <string name="koton_compose_close_note">注を閉じる</string>
 </resources>

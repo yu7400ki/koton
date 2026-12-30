@@ -8,18 +8,22 @@ import androidx.compose.ui.graphics.Color
  *
  * @param text the color of the characters.
  * @param background the color of the page.
+ * @param noteMark the color of the marks of notes in the text. The default is that of the text.
  */
 @Immutable
 public class ReaderColors(
     /** The color of the characters. */
     public val text: Color,
     /** The color of the page. */
-    public val background: Color
+    public val background: Color,
+    /** The color of the marks of notes in the text. */
+    public val noteMark: Color = text
 ) {
-    override fun equals(other: Any?): Boolean =
-        other is ReaderColors && text == other.text && background == other.background
+    private val values get() = listOf(text, background, noteMark)
 
-    override fun hashCode(): Int = text.hashCode() * 31 + background.hashCode()
+    override fun equals(other: Any?): Boolean = other is ReaderColors && values == other.values
 
-    override fun toString(): String = "ReaderColors(text=$text, background=$background)"
+    override fun hashCode(): Int = values.hashCode()
+
+    override fun toString(): String = "ReaderColors(text=$text, background=$background, noteMark=$noteMark)"
 }

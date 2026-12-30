@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -40,6 +41,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -76,8 +79,21 @@ internal class TextLook(
     val image: @Composable (Block.Image) -> Unit,
     val imageHasControls: (Block.Image) -> Boolean = { false },
     /** What the user selects, or null when the text cannot be selected. */
-    val selection: SelectionControl? = null
-)
+    val selection: SelectionControl? = null,
+    /** What the marks of notes do, or null when they are nothing but characters. */
+    val notes: NoteControl? = null
+) {
+    /** Takes a tap at a place that is for the selection or for a mark. It is null when none is. */
+    val takesTap: ((Offset) -> Boolean)?
+        get() =
+            if (selection == null && notes == null) {
+                null
+            } else {
+                { point -> selection?.takesTap(point) == true || notes?.takesTap(point) == true }
+            }
+
+    fun painter() = DocumentPainter(colors.text.toArgb(), colors.noteMark.toArgb())
+}
 
 /**
  * The pages of [pages], which [state] follows, and [end] after them.
@@ -107,7 +123,7 @@ internal fun ReaderPages(
         tapInsets = insets,
         labels = labels,
         onCenterTap = onCenterTap,
-        takesTap = look.selection?.let { it::takesTap },
+        takesTap = look.takesTap,
         layer = { if (state.substituted == null) PagesParts(state, pages, look, hasEnd = end != null, overlay) },
         end = end?.let { content ->
             {
@@ -154,7 +170,7 @@ private fun PagerLayerScope.PagesParts(
     val savedImages = rememberSaveableStateHolder()
     val savedOverlays = rememberSaveableStateHolder()
     PartsArea(parts, Modifier.scrollsPages(state, pages, hasEnd)) {
-        SpokenParts(parts)
+        SpokenParts(parts, look)
         for (page in visiblePages) {
             savedImages.SaveableStateProvider(page) {
                 val images = if (page == current) parts.images else pages.rememberTextOn(page)?.images().orEmpty()
@@ -269,7 +285,7 @@ internal fun LaidOutPage(text: VisibleText, look: TextLook) {
     PageDrawing(text, look)
     val parts = rememberPageParts(text, look, pageBounds = null)
     PartsArea(parts) {
-        SpokenParts(parts)
+        SpokenParts(parts, look)
         PageImages(parts.images, parts, look)
     }
 }
@@ -277,7 +293,7 @@ internal fun LaidOutPage(text: VisibleText, look: TextLook) {
 /** Draws the characters of [text] and what is behind them. */
 @Composable
 private fun PageDrawing(text: VisibleText, look: TextLook) {
-    val painter = remember(look.colors) { DocumentPainter(look.colors.text.toArgb()) }
+    val painter = remember(look.colors) { look.painter() }
     val highlight = LocalTextSelectionColors.current.backgroundColor
     Spacer(
         Modifier.fillMaxSize().graphicsLayer().drawBehind {
@@ -320,7 +336,7 @@ private class PageParts(val reading: Reading, val images: List<ImagePlace>, priv
 /** Returns the parts of [text]. A page without a part to read gets a name in [pageBounds], unless that is null. */
 @Composable
 private fun rememberPageParts(text: VisibleText?, look: TextLook, pageBounds: IntRect?): PageParts {
-    val spoken = remember(text) { text?.spokenParts().orEmpty() }
+    val spoken = rememberSpokenParts(text, look)
     val images = remember(text) { text?.images().orEmpty() }
     val lines = text?.lines ?: 0..0
     return PageParts(readingOf(spoken, images, look, pageBounds, lines.first), images, lines.last)
@@ -338,10 +354,10 @@ private fun PartsArea(parts: PageParts, modifier: Modifier = Modifier, content: 
 }
 
 @Composable
-private fun SpokenParts(parts: PageParts) {
+private fun SpokenParts(parts: PageParts, look: TextLook) {
     for (part in parts.reading.parts) {
         // A screen reader that finds the part that it has read on another page would go on after it.
-        key(part.key) { SpokenText(part, parts.orderOf(part.firstLine), parts.placeOf(part.bounds)) }
+        key(part.key) { SpokenText(part, parts.orderOf(part.firstLine), look.notes, parts.placeOf(part.bounds)) }
     }
 }
 
@@ -365,14 +381,24 @@ private fun PageImages(
     }
 }
 
-/** What screen readers read of [part]. Its line has the place [order]. */
+/** Remembers what screen readers read of the characters of [text]. */
 @Composable
-internal fun SpokenText(part: SpokenPart, order: Float, modifier: Modifier = Modifier) {
+internal fun rememberSpokenParts(text: VisibleText?, look: TextLook): List<SpokenPart> {
+    val names = look.notes?.names
+    return remember(text, names) { text?.spokenParts(names).orEmpty() }
+}
+
+/** What screen readers read of [part] and do with its [notes]. Its line has the place [order]. */
+@Composable
+internal fun SpokenText(part: SpokenPart, order: Float, notes: NoteControl?, modifier: Modifier = Modifier) {
     Spacer(
         modifier.semantics {
             if (part.isName) contentDescription = part.text else text = AnnotatedString(part.text)
             if (part.isHeading) heading()
             traversalIndex = order + part.orderOnLine
+            notes?.actionsOf(part)?.takeIf { it.isNotEmpty() }?.let { customActions = it }
+            // The change of the focus leads a screen reader here.
+            if (notes?.leadsTo(part) == true) focused = true
         }
     )
 }

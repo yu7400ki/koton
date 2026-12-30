@@ -22,7 +22,10 @@ internal class Layouts(
     private val fonts = mutableMapOf<FontSpec, WeakReference<LoadedFont>>()
 
     override suspend fun layOut(conditions: Conditions): DocumentLayout = withContext(dispatcher) {
-        fontOf(conditions.font).layOut(conditions.document, conditions.options, conditions.frame)
+        val font = fontOf(conditions.font)
+        with(conditions) {
+            if (note == null) font.layOut(document, options, frame) else font.layOutNote(document, note, options, frame)
+        }
     }
 
     private fun fontOf(font: FontSpec): LoadedFont {

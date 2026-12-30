@@ -29,7 +29,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -60,7 +59,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlin.math.abs
 import kotlinx.coroutines.flow.filterNotNull
 import me.yu7400ki.koton.DocumentLayout
-import me.yu7400ki.koton.DocumentPainter
 import me.yu7400ki.koton.pager.ReaderPagerLabels
 
 /** The lines of [text], which [state] follows, and [end] below them. */
@@ -103,7 +101,7 @@ internal fun ReaderScroll(
             .scrollsText(text)
             .tapsText { point ->
                 focusRequester.requestFocus()
-                if (look.selection?.takesTap(point) == true) return@tapsText true
+                if (look.takesTap?.invoke(point) == true) return@tapsText true
                 onCenterTap?.invoke()
                 onCenterTap != null
             }.semantics { isTraversalGroup = true }
@@ -137,7 +135,7 @@ private fun CenterButton(labels: ReaderPagerLabels, onPress: () -> Unit, modifie
 /** Draws the characters of [text] on the screen and what is behind them. */
 @Composable
 private fun StripDrawing(text: ScrolledText, look: TextLook) {
-    val painter = remember(look.colors) { DocumentPainter(look.colors.text.toArgb()) }
+    val painter = remember(look.colors) { look.painter() }
     val highlight = LocalTextSelectionColors.current.backgroundColor
     Spacer(
         Modifier.fillMaxSize().graphicsLayer().drawBehind {
@@ -163,7 +161,7 @@ private class PartsOrigin {
 @Composable
 private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: TextLook, end: (@Composable () -> Unit)?) {
     val readable = rememberReadableText(text)
-    val paragraphs = remember(readable) { readable?.spokenParts().orEmpty() }
+    val paragraphs = rememberSpokenParts(readable, look)
     val readableImages = remember(readable) { readable?.images().orEmpty() }
     // In the content after the text, that is what a screen reader goes on with.
     val reading =
@@ -183,7 +181,7 @@ private fun StripParts(state: DocumentReaderState, text: ScrolledText, look: Tex
         contents =
             listOf(
                 {
-                    for (part in spoken) key(part.key) { SpokenText(part, order(part.firstLine)) }
+                    for (part in spoken) key(part.key) { SpokenText(part, order(part.firstLine), look.notes) }
                     for (placed in images) {
                         // An image that is cut is read when it is whole.
                         val isRead = readable != null && placed.line in readable.lines && !placed.isInText

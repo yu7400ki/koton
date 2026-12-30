@@ -17,7 +17,9 @@ internal data class Conditions(
     val font: FontSpec,
     val mode: ReaderMode,
     val options: LayoutOptions,
-    val frame: LayoutFrame
+    val frame: LayoutFrame,
+    /** The note that is laid out alone, or null for the whole document. */
+    val note: Int? = null
 )
 
 /** The size of a reader and its content insets in pixels. */
@@ -39,7 +41,8 @@ internal class ReaderInput(
     val area: ReaderArea,
     val density: Density,
     /** Whether the text is shown without a layout. */
-    val isSubstituted: Boolean = false
+    val isSubstituted: Boolean = false,
+    private val note: Int? = null
 ) {
     val request: LayoutRequest = requestWith(style.fontSize)
 
@@ -78,7 +81,7 @@ internal class ReaderInput(
             )
 
         fun request(frame: LayoutFrame, left: Float, top: Float, size: Size) =
-            LayoutRequest(Conditions(document, font, style.mode, options, frame), fontSize, left, top, size)
+            LayoutRequest(Conditions(document, font, style.mode, options, frame, note), fontSize, left, top, size)
 
         return with(policy) {
             if (style.mode == ReaderMode.HorizontalScroll) {

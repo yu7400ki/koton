@@ -1,6 +1,10 @@
+public final class me/yu7400ki/koton/compose/DocumentNoteKt {
+	public static final fun DocumentNote (Lme/yu7400ki/koton/Document;ILme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderSelection;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderNoteLabels;Lme/yu7400ki/koton/compose/ReaderSelectionLabels;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;III)V
+}
+
 public final class me/yu7400ki/koton/compose/DocumentReaderKt {
 	public static final fun DocumentReader (Ljava/lang/String;Lme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/runtime/Composer;II)V
-	public static final fun DocumentReader (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/DocumentReaderState;Lme/yu7400ki/koton/compose/ReaderSelection;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Landroidx/compose/foundation/layout/WindowInsets;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/pager/TapZones;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lme/yu7400ki/koton/compose/ReaderContentLabels;Lme/yu7400ki/koton/compose/ReaderSelectionLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;IIII)V
+	public static final fun DocumentReader (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/DocumentReaderState;Lme/yu7400ki/koton/compose/ReaderSelection;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Landroidx/compose/foundation/layout/WindowInsets;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/pager/TapZones;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lme/yu7400ki/koton/compose/ReaderContentLabels;Lme/yu7400ki/koton/compose/ReaderNoteLabels;Lme/yu7400ki/koton/compose/ReaderSelectionLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;IIII)V
 }
 
 public final class me/yu7400ki/koton/compose/DocumentReaderState {
@@ -94,9 +98,11 @@ public final class me/yu7400ki/koton/compose/PageFrame {
 
 public final class me/yu7400ki/koton/compose/ReaderColors {
 	public static final field $stable I
-	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JJJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JJJLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBackground-0d7_KjU ()J
+	public final fun getNoteMark-0d7_KjU ()J
 	public final fun getText-0d7_KjU ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -125,6 +131,7 @@ public final class me/yu7400ki/koton/compose/ReaderDefaults {
 	public final fun Failure (Lme/yu7400ki/koton/KotonException;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 	public final fun Image (Lme/yu7400ki/koton/Block$Image;Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
 	public final fun Loading (Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+	public final fun Note (Lme/yu7400ki/koton/Document;ILme/yu7400ki/koton/FontSpec;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderSelection;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderSelectionLabels;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
 	public final fun SelectionMenu (Lme/yu7400ki/koton/compose/SelectedText;Ljava/util/List;Landroidx/compose/runtime/Composer;II)V
 	public final fun colors (Landroidx/compose/runtime/Composer;I)Lme/yu7400ki/koton/compose/ReaderColors;
 	public final fun getContentInsets (Landroidx/compose/runtime/Composer;I)Landroidx/compose/foundation/layout/WindowInsets;
@@ -147,6 +154,24 @@ public final class me/yu7400ki/koton/compose/ReaderMode : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/compose/ReaderMode;
 	public static fun values ()[Lme/yu7400ki/koton/compose/ReaderMode;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderNoteLabels {
+	public static final field $stable I
+	public static final field Companion Lme/yu7400ki/koton/compose/ReaderNoteLabels$Companion;
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBackToNoteMark ()Ljava/lang/String;
+	public final fun getNoteMark ()Ljava/lang/String;
+	public final fun getOpenNote ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class me/yu7400ki/koton/compose/ReaderNoteLabels$Companion {
+	public final fun getDefault ()Lme/yu7400ki/koton/compose/ReaderNoteLabels;
 }
 
 public final class me/yu7400ki/koton/compose/ReaderSelection {

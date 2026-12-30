@@ -23,7 +23,7 @@ import me.yu7400ki.koton.FontSpec
 internal val LocalTypesetter = staticCompositionLocalOf<Typesetter?> { if (hasOnlySubstitute) null else Layouts.Shared }
 
 /**
- * Lays [document] out for the space that it is given, and lets [state] follow the result.
+ * Lays [document], or only its [note], out for the space that it is given, and lets [state] follow the result.
  *
  * It fills the space. While that is empty, it lays nothing out. [content] shows the state, and receives the part of
  * [contentInsets] that no parent has consumed.
@@ -37,6 +37,7 @@ internal fun LaidOutText(
     framePolicy: ReaderFramePolicy,
     contentInsets: WindowInsets,
     modifier: Modifier = Modifier,
+    note: Int? = null,
     content: @Composable (insets: WindowInsets) -> Unit
 ) {
     // A preview does not even look for the native library.
@@ -64,8 +65,8 @@ internal fun LaidOutText(
             )
         if (area.width > 0 && area.height > 0) {
             val input =
-                remember(document, font, style, framePolicy, area, density, isSubstituted) {
-                    ReaderInput(document, font, style, framePolicy, area, density, isSubstituted)
+                remember(document, note, font, style, framePolicy, area, density, isSubstituted) {
+                    ReaderInput(document, font, style, framePolicy, area, density, isSubstituted, note)
                 }
             if (isSubstituted) {
                 // A preview can be a picture of the first frame, which has the text only when it is set before the content.
