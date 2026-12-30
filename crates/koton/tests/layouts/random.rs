@@ -2,8 +2,8 @@
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment,
-    Note, Paragraph, ParagraphFormat, ScriptPosition, Size, TextAlignment, TextOrientation,
-    Underline, WritingMode,
+    Note, Paragraph, ParagraphFormat, ScriptPosition, Size, Table, TableRules, TextAlignment,
+    TextOrientation, Underline, WritingMode,
 };
 
 use crate::support::{rebuilt, with_decorations};
@@ -490,6 +490,129 @@ impl Random {
             other => other.clone(),
         });
         blocks.collect()
+    }
+
+    /// Returns the text of a cell of a table.
+    fn cell(&mut self) -> Paragraph {
+        let mut cell = match self.below(8) {
+            0 => return Paragraph::new(),
+            1 => self.paragraph(true, true),
+            2..=4 => {
+                let pieces = 1 + self.below(3);
+                Paragraph::from(&*self.text(pieces))
+            }
+            _ => {
+                let count = 1 + self.below(20);
+                let text = (0..count).map(|_| *self.pick(LETTERS));
+                Paragraph::from(&*text.collect::<String>())
+            }
+        };
+        if self.one_in(6) {
+            cell = cell.with_format(self.format());
+        }
+        cell
+    }
+
+    /// Returns a table with cells of any length.
+    pub fn table(&mut self) -> Table {
+        let mut table = Table::new()
+            .with_header_columns(self.below(3))
+            .with_rules(*self.pick(&[
+                TableRules::Rows,
+                TableRules::Header,
+                TableRules::Grid,
+                TableRules::None,
+            ]));
+        if self.one_in(4) {
+            table = table.with_scale(self.scale());
+        }
+        if self.one_in(3) {
+            let alignments = [
+                TextAlignment::Justify,
+                TextAlignment::Center,
+                TextAlignment::End,
+            ];
+            let count = 1 + self.below(3);
+            table = table.with_alignments((0..count).map(|_| *self.pick(&alignments)));
+        }
+        let columns = 1 + self.below(6);
+        for _ in 0..self.below(3) {
+            table = table.header_row((0..columns).map(|_| self.cell()));
+        }
+        for _ in 0..self.below(8) {
+            let count = if self.one_in(6) {
+                self.below(columns + 1)
+            } else {
+                columns
+            };
+            table = table.row((0..count).map(|_| self.cell()));
+        }
+        table
+    }
+
+    /// Returns a document like [`Random::document_with_notes`] with tables, whose cells have marks as well.
+    pub fn document_with_tables(&mut self, font_size: f32) -> Document {
+        let notes = self.document_with_notes(font_size);
+        let count = notes.notes().len();
+        let mut with_tables = |blocks: &[Block]| {
+            let mut result = Vec::new();
+            for block in blocks {
+                if self.one_in(3) {
+                    let table = self.table();
+                    let mut marked = Table::new()
+                        .with_header_columns(table.header_columns())
+                        .with_scale(table.scale())
+                        .with_rules(table.rules())
+                        .with_alignments(table.alignments().to_vec());
+                    for row in 0..table.row_count() {
+                        let cells = (0..table.column_count()).filter_map(|column| {
+                            let cell = table.cell(row, column)?;
+                            Some(self.with_mark(cell.paragraph.clone(), count))
+                        });
+                        let cells: Vec<Paragraph> = cells.collect();
+                        marked = if row < table.header_rows() {
+                            marked.header_row(cells)
+                        } else {
+                            marked.row(cells)
+                        };
+                    }
+                    result.push(marked.into());
+                }
+                result.push(block.clone());
+            }
+            result
+        };
+        let mut document = Document::from_iter(with_tables(notes.blocks()));
+        for note in notes.notes() {
+            document.push_note(Note::from_iter(with_tables(note.blocks())));
+        }
+        document
+    }
+
+    /// Returns `document` with one in `count` of the blocks across all columns.
+    pub fn with_column_spans(&mut self, document: &Document, count: usize) -> Document {
+        let mut with_spans = |blocks: &[Block]| {
+            let blocks = blocks.iter().map(|block| {
+                if !self.one_in(count) {
+                    return block.clone();
+                }
+                match block {
+                    Block::Paragraph(paragraph) => {
+                        let format = paragraph.format().clone().with_column_span();
+                        paragraph.clone().with_format(format).into()
+                    }
+                    Block::Image(image) => image.clone().with_column_span().into(),
+                    Block::Table(table) => table.clone().with_column_span().into(),
+                    other => other.clone(),
+                }
+            });
+            blocks.collect::<Vec<_>>()
+        };
+        let mut result = Document::from_iter(with_spans(document.blocks()));
+        for note in document.notes() {
+            result.push_note(Note::from_iter(with_spans(note.blocks())));
+        }
+        result
     }
 
     pub fn options(&mut self) -> LayoutOptions {

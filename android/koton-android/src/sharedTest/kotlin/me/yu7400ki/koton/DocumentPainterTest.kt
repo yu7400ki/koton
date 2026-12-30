@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -195,6 +196,49 @@ class DocumentPainterTest {
                 assertEquals("$mode $parts", 0, Color.red(pixels.getValue(parts)))
             }
             assertNull(ink(drawings.getValue(TextParts.Annotations)))
+        }
+    }
+
+    @Test
+    fun theRulesOfATableAreOnEachOfItsPages() {
+        val document =
+            buildDocument {
+                table(scale = 1f, rules = TableRules.Grid) {
+                    headerRow("山", "川")
+                    repeat(6) { row("川", "山\n川") }
+                }
+            }
+        for (mode in WritingMode.entries) {
+            val layout = font.layOut(document, options, frame(mode))
+            assertTrue("$mode", layout.pageCount > 1)
+            for (page in 0 until layout.pageCount) {
+                val lines = layout.linesOf(page)
+                val rules = layout.drawing.shapes.filter { it.line in lines }.map { it.rect }
+                val texts = lines.map { layout.lines[it].rect }
+                val body = draw(layout, lines, TextParts.Body)
+
+                assertTrue("$mode $page", rules.size > 4)
+                for (rule in rules) {
+                    val pixel = body.getPixel(rule.centerX().toInt(), rule.centerY().toInt())
+                    assertTrue("$mode $page $rule", Color.alpha(pixel) > 0)
+                }
+                val hasRuleAfter = { text: RectF ->
+                    rules.any { if (mode == WritingMode.VerticalRl) it.right <= text.left else it.top >= text.bottom }
+                }
+                for (text in texts) {
+                    val isBetweenColumns =
+                        when (mode) {
+                            WritingMode.VerticalRl -> rules.any { it.bottom <= text.top } && rules.any { it.top >= text.bottom }
+                            WritingMode.HorizontalTb -> rules.any { it.right <= text.left } && rules.any { it.left >= text.right }
+                        }
+                    val hasRuleBefore =
+                        rules.any { if (mode == WritingMode.VerticalRl) it.left >= text.right else it.bottom <= text.top }
+                    assertTrue("$mode $page", isBetweenColumns && hasRuleBefore)
+                }
+                // The table is open where it goes on to the next page.
+                assertEquals("$mode $page", page == layout.pageCount - 1, hasRuleAfter(texts.last()))
+                assertNull(ink(draw(layout, lines, TextParts.Annotations)))
+            }
         }
     }
 

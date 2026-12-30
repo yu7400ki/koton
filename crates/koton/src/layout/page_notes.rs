@@ -5,8 +5,9 @@
 //! that do not fit go on at the start of the notes of the next one.
 
 use std::collections::VecDeque;
+use std::ops::Deref;
 
-use super::blocks::{BlockPlaces, BlockToPlace};
+use super::blocks::{BlockToPlace, take_places};
 use super::places::{LineSpace, Places};
 use crate::geometry::Rect;
 use crate::typeset::UNDERLINE_THICKNESS;
@@ -54,45 +55,38 @@ pub(super) fn units<'a>(
     units
 }
 
-/// Takes the places of `unit`.
-fn take_places(unit: &[BlockToPlace<'_>], places: &mut Places) -> Vec<BlockPlaces> {
-    unit.iter().map(|block| block.take_places(places)).collect()
+/// Returns the number of the units of notes that share the page with their marks. The units of each note
+/// end at `note_ends` in those of all notes.
+///
+/// The last note needs only its first unit on the page, and the ones before it need all of theirs. If the
+/// line with the marks `is_first` on the page, the first unit of the first note is enough.
+pub(super) fn needed_count(note_ends: &[usize], is_first: bool) -> usize {
+    match note_ends {
+        [] => 0,
+        [first, ..] if is_first => 1.min(*first),
+        [.., before, last] => (before + 1).min(*last),
+        [last] => 1.min(*last),
+    }
 }
 
-/// The notes of the current page and those that wait for a page.
-pub(super) struct PageNotes<'a> {
+/// The room for the notes at the ends of the pages.
+pub(super) struct PageNotes {
     /// The places on a page without notes. The distances of the places of notes are not from the start
     /// of the page.
     empty: Places,
-    places: Places,
-    on_page: Vec<(BlockToPlace<'a>, BlockPlaces)>,
-    waiting: VecDeque<Unit<'a>>,
     space_before: LineSpace,
 }
 
-/// The notes of a page and where they stand.
-pub(super) struct NotesOnPage<'a> {
-    pub(super) blocks: Vec<(BlockToPlace<'a>, BlockPlaces)>,
-    /// How far the notes are from their places.
-    pub(super) shift: f32,
-    /// The rectangle of the line before the notes.
-    pub(super) separator: Rect,
-}
-
-impl<'a> PageNotes<'a> {
-    /// Returns the notes for the pages of `body`, which has none yet. The font size of the notes is
-    /// `font_size`. Returns `None` on a continuous surface.
-    pub(super) fn new(body: &Places, font_size: f32) -> Option<Self> {
+impl PageNotes {
+    /// Returns the room for the notes on pages like `empty_page`, which has nothing. The font size of the
+    /// notes is `font_size`. Returns `None` on a continuous surface.
+    pub(super) fn new(empty_page: &Places, font_size: f32) -> Option<Self> {
         let space_before = LineSpace {
-            thickness: UNDERLINE_THICKNESS * body.font_size(),
+            thickness: UNDERLINE_THICKNESS * empty_page.font_size(),
             after: SPACE_AFTER_SEPARATOR * font_size,
         };
-        let empty = body.for_notes(space_before)?;
         Some(Self {
-            places: empty.clone(),
-            empty,
-            on_page: Vec::new(),
-            waiting: VecDeque::new(),
+            empty: empty_page.for_notes(space_before)?,
             space_before,
         })
     }
@@ -102,19 +96,10 @@ impl<'a> PageNotes<'a> {
         &self.empty
     }
 
-    pub(super) fn has_waiting(&self) -> bool {
-        !self.waiting.is_empty()
-    }
-
-    /// Returns whether the current page has no notes.
-    pub(super) fn is_page_empty(&self) -> bool {
-        self.on_page.is_empty()
-    }
-
     /// Divides the blocks of a note into units. `empty_page` has nothing.
     ///
     /// The ends of pages in a figure are left out, because no page has room for the parts around one.
-    pub(super) fn units(
+    pub(super) fn units<'a>(
         &self,
         mut note: Vec<BlockToPlace<'a>>,
         empty_page: &Places,
@@ -130,78 +115,43 @@ impl<'a> PageNotes<'a> {
     }
 
     /// Returns whether a page with the lines of `body` has room for `notes`.
-    fn has_room(&self, body: &Places, notes: &Places) -> bool {
+    pub(super) fn has_room(&self, body: &Places, notes: &Places) -> bool {
         !notes.has_content() || body.has_room_for_notes(notes, self.space_before)
     }
 
-    /// Returns whether the page has room for its notes beside `body`, which ends with a unit that has
-    /// the marks of `notes`.
-    ///
-    /// The last of `notes` needs only its first unit on the page, and the ones before it need all of
-    /// theirs. If the unit of the body `is_first` on the page, the first unit of the first note is
-    /// enough.
-    pub(super) fn has_room_for(
+    /// Returns a number of places. A page with fewer of them has no room for `notes` and the lines of `body`.
+    pub(super) fn least_count(&self, body: &Places, notes: &Places) -> usize {
+        let end = if notes.has_content() {
+            body.end_with_notes(notes, self.space_before)
+        } else {
+            body.end_of_content()
+        };
+        body.count_to(end)
+    }
+
+    /// Returns whether the page of `body` has room for the notes that have `places` and for `units`.
+    pub(super) fn holds<'a>(
         &self,
         body: &Places,
-        notes: &[Vec<Unit<'a>>],
-        is_first: bool,
+        mut places: Places,
+        units: &[impl Deref<Target = Unit<'a>>],
     ) -> bool {
-        let (whole, begun) = match notes {
-            [] => (notes, None),
-            [first, ..] if is_first => (&notes[..0], first.first()),
-            [whole @ .., last] => (whole, last.first()),
-        };
-        let mut places = self.places.clone();
         self.has_room(body, &places)
-            && whole.iter().flatten().chain(begun).all(|unit| {
+            && units.iter().all(|unit| {
                 take_places(unit, &mut places);
                 self.has_room(body, &places)
             })
     }
 
-    /// Lets `notes` wait for places after those that wait already.
-    pub(super) fn push(&mut self, notes: Vec<Vec<Unit<'a>>>) {
-        self.waiting.extend(notes.into_iter().flatten());
-    }
-
-    /// Places the waiting notes on the page of `body` as far as it has room. A page without anything
-    /// takes a unit in any case.
-    pub(super) fn place_waiting(&mut self, body: &Places) {
-        while let Some(unit) = self.waiting.front() {
-            let mut places = self.places.clone();
-            let taken = take_places(unit, &mut places);
-            let is_alone = !body.has_content() && self.is_page_empty();
-            if !is_alone && !self.has_room(body, &places) {
-                break;
-            }
-            self.places = places;
-            if let Some(unit) = self.waiting.pop_front() {
-                self.on_page.extend(unit.into_iter().zip(taken));
-            }
-        }
-    }
-
-    /// Takes the notes of the page of `body`, if there are any. The next ones are on another page.
-    /// `is_before_break` states whether a page break or the end of the document follows the page.
-    pub(super) fn take_page(
-        &mut self,
+    /// Returns how far the notes that have `places` are from them on the page of `body`, and the rectangle
+    /// of the line before them. `is_before_break` states whether a page break or the end of the document
+    /// follows the page.
+    pub(super) fn position(
+        &self,
         body: &Places,
+        places: &Places,
         is_before_break: bool,
-    ) -> Option<NotesOnPage<'a>> {
-        let places = std::mem::replace(&mut self.places, self.empty.clone());
-        if self.on_page.is_empty() {
-            return None;
-        }
-        let (shift, separator) = body.position_of_notes(
-            &places,
-            self.space_before,
-            SEPARATOR_LENGTH,
-            is_before_break,
-        );
-        Some(NotesOnPage {
-            blocks: std::mem::take(&mut self.on_page),
-            shift,
-            separator,
-        })
+    ) -> (f32, Rect) {
+        body.position_of_notes(places, self.space_before, SEPARATOR_LENGTH, is_before_break)
     }
 }

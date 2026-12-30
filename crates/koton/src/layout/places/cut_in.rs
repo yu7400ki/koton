@@ -1,6 +1,7 @@
 //! The places of a heading that other lines stand beside.
 
 use super::{Distance, LineOnPage, LinePlace, LineToPlace, Places, Stack};
+use crate::geometry::Rect;
 use crate::options::Metrics;
 use crate::typeset::LineReach;
 
@@ -12,6 +13,8 @@ pub(in crate::layout) struct Area {
     end: usize,
     /// The places of the lines of the heading.
     pub(in crate::layout) heading: Vec<LinePlace>,
+    /// The part of the page from the characters of its first place to those of its last one.
+    pub(in crate::layout) rect: Rect,
 }
 
 /// Stacks the lines of a heading, which are `line_height` apart, or more where their annotations need
@@ -53,11 +56,14 @@ impl Places {
         let heading = self.take_stack(count, metrics, &stack);
         let end = self.taken;
         self.taken = end.saturating_sub(count);
+        let start = self.taken as f32 * self.metrics.line_height + self.metrics.annotation_band;
+        let extent = self.metrics.extent_of_places(end) - start;
         self.previous = None;
         Area {
             page: self.page(),
             end,
             heading,
+            rect: self.rect((0.0, self.line_length), start, extent),
         }
     }
 

@@ -781,16 +781,23 @@ fn missing_characters_are_in_the_order_of_the_lines() {
 fn the_lines_of_a_page_with_notes_do_not_overlap() {
     let mut random = Random::new(62);
     let mut count = 0;
-    for _ in 0..300 {
-        let document = random.document_with_notes(EM);
+    for index in 0..500 {
+        let has_tables = index >= 300;
+        let document = if has_tables {
+            random.document_with_tables(EM)
+        } else {
+            random.document_with_notes(EM)
+        };
         for frame in random.frames(EM) {
             let layout = lay_out_notes(&document, frame);
             let separators = separators(&layout);
             count += separators.len();
             for (page, start, end) in separators {
                 let page = layout.page(page).expect("a page");
-                // A page takes a line of notes for which it has no room when it has nothing else.
-                if page.lines().len() == 1 {
+                // A page takes a line of notes for which it has no room when it has nothing else. The row of a
+                // table can have several of them.
+                let is_small = has_tables && page_extent(&layout) < 12.0 * EM;
+                if page.lines().len() == 1 || is_small {
                     continue;
                 }
                 let shape = layout.shapes().find(|shape| {

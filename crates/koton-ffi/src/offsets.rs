@@ -12,6 +12,7 @@ fn text_of(document: &Document, position: TextPosition) -> &str {
     };
     match blocks.get(position.block) {
         Some(Block::Paragraph(paragraph)) => paragraph.as_str(),
+        Some(Block::Table(table)) => table.as_str(),
         _ => "",
     }
 }

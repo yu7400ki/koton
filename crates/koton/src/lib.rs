@@ -79,7 +79,8 @@ mod typeset;
 
 pub use document::{
     Block, Caption, Decoration, Document, Emphasis, Heading, Image, Note, NoteMark, Paragraph,
-    ParagraphFormat, Ruby, RubyPart, Run, ScriptPosition, TextOrientation, Underline,
+    ParagraphFormat, Ruby, RubyPart, Run, ScriptPosition, Table, TableCell, TableRules,
+    TextOrientation, Underline,
 };
 pub use drawing::{
     Glyph, GlyphOrientation, GlyphRun, Item, Painter, PlacedImage, Role, Shape, ShapeKind,

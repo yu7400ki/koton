@@ -401,13 +401,13 @@ class DocumentTest {
             buildDocument {
                 image("a", description = "絵")
                 image("b")
-                image("a", 1f, 1f)
+                image("a", 1f, 1f, spansColumns = true)
             }
         val expected =
             buildDocument {
                 image("a", 3f, 4f, "絵")
                 image("b")
-                image("a", 3f, 4f)
+                image("a", 3f, 4f, spansColumns = true)
             }
 
         val resized = document.withImageSize("a", 3f, 4f)
@@ -431,6 +431,10 @@ class DocumentTest {
                 note {
                     image("a", width, height)
                     caption(Caption.OfPrevious) { image("川", Block.Image("a", width, height)) }
+                }
+                table(headerColumns = 1, scale = 1f, rules = TableRules.Grid) {
+                    headerRow("山", "川")
+                    row { cell { image("川", Block.Image("a", width, height)) } }
                 }
             }
 
@@ -485,6 +489,7 @@ class DocumentTest {
                 buildDocument { image("a", description = "") },
                 buildDocument { image("a", description = "a") },
                 buildDocument { image("aa") },
+                buildDocument { image("a", spansColumns = true) },
                 buildDocument { note("一二") },
                 buildDocument { note {} },
                 buildDocument {
@@ -537,6 +542,7 @@ class DocumentTest {
                 ParagraphFormat(firstIndent = 2f),
                 ParagraphFormat(restIndent = 2f),
                 ParagraphFormat(isCutIn = true),
+                ParagraphFormat(spansColumns = true),
                 ParagraphFormat(linesBefore = 2),
                 ParagraphFormat(linesAfter = 2),
             ) + TextAlignment.entries.map { ParagraphFormat(alignment = it) }
@@ -588,6 +594,193 @@ class DocumentTest {
         }
         assertEquals(ParagraphFormat.Default, ParagraphFormat())
         assertEquals(ParagraphFormat.Default.hashCode(), ParagraphFormat().hashCode())
+    }
+
+    @Test
+    fun theTextOfATableHasTheCellsInOrder() {
+        val document =
+            buildDocument {
+                table(headerColumns = 9, alignments = listOf(TextAlignment.End)) {
+                    row("一", "二\n三")
+                    headerRow("あ")
+                    row("四", "", "五")
+                    headerRow("い", "う")
+                }
+            }
+        val table = document.blocks.single() as Block.Table
+
+        assertEquals("あ\t\t\nい\tう\t\n一\t二\n三\t\n四\t\t五", table.text)
+        assertEquals(listOf(4, 3, 2, 3), listOf(table.rowCount, table.columnCount, table.headerRows, table.headerColumns))
+        assertEquals(listOf(TextAlignment.End, TextAlignment.Start, TextAlignment.Start), table.alignments)
+        val cells = (0 until 4).map { row -> (0 until 3).map { checkNotNull(table.cell(row, it)) } }
+        assertEquals(
+            listOf(listOf("あ", "", ""), listOf("い", "う", ""), listOf("一", "二\n三", ""), listOf("四", "", "五")),
+            cells.map { row -> row.map { it.paragraph.text } },
+        )
+        for (cell in cells.flatten()) {
+            assertEquals(cell.paragraph.text, table.text.substring(cell.start, cell.end))
+            for (offset in cell.start..cell.end) {
+                assertEquals(cell.row to cell.column, table.cellAt(offset)?.run { row to column })
+            }
+        }
+        assertEquals(0 to 0, table.cellAt(-1)?.run { row to column })
+        assertEquals(3 to 2, table.cellAt(Int.MAX_VALUE)?.run { row to column })
+        for ((row, column) in listOf(-1 to 0, 0 to -1, 4 to 0, 0 to 3)) {
+            assertNull(table.cell(row, column))
+        }
+        assertEquals(TextPosition(0, table.text.length), document.end)
+    }
+
+    @Test
+    fun aTableCanHaveNoCells() {
+        for ((rowCount, build) in listOf<Pair<Int, TableBuilder.() -> Unit>>(
+            0 to {},
+            2 to {
+                row()
+                headerRow()
+            },
+        )) {
+            val document = buildDocument { table(headerColumns = 2, build = build) }
+            val table = document.blocks.single() as Block.Table
+
+            assertEquals(listOf(rowCount, 0, 0), listOf(table.rowCount, table.columnCount, table.headerColumns))
+            assertEquals("", table.text)
+            assertNull(table.cellAt(0))
+            assertEquals(TextPosition.Start, document.resolve(TextPosition(0, 3)))
+        }
+    }
+
+    @Test
+    fun aPositionInACellStandsForTheStartOfItsCharacter() {
+        val document =
+            buildDocument {
+                table {
+                    row {
+                        cell("山\r")
+                        cell { image("川川", Block.Image("a")) }
+                    }
+                    row("𠮷", "\r\n")
+                }
+            }
+
+        assertEquals("山\r\t川川\n𠮷\t\r\n", document.text(PositionRange(TextPosition.Start, document.end)))
+        assertEquals(
+            listOf(0, 1, 2, 3, 3, 5, 6, 6, 8, 9, 9, 11, 11),
+            (0..12).map { document.resolve(TextPosition(0, it)).offset },
+        )
+    }
+
+    @Test
+    fun aCopiedCellWithASeparatorIsInQuotes() {
+        val document =
+            buildDocument {
+                paragraph("前\"")
+                table {
+                    row("一\n二", "a\tb")
+                    row("\"三\"", "四")
+                }
+                image("a")
+                paragraph("後")
+            }
+
+        fun copy(
+            start: Int,
+            end: Int,
+        ) = document.textForCopy(PositionRange(TextPosition(1, start), TextPosition(1, end)))
+
+        assertEquals("前\"\n\"一\n二\"\t\"a\tb\"\n\"\"\"三\"\"\"\t四\n後", document.textForCopy(PositionRange(TextPosition.Start, document.end)))
+        // The parts of the cells at both ends.
+        assertEquals("二\ta", copy(2, 5))
+        assertEquals("\"\n二\"\ta", copy(1, 5))
+        assertEquals("\t\"a\tb\"\n\"\"\"三\"\"\"\t四", copy(3, 13))
+        assertEquals("二\t", copy(2, 4))
+        val withReturn = buildDocument { table { row("山\r川", "山") } }
+        assertEquals("\"山\r川\"\t山", withReturn.textForCopy(PositionRange(TextPosition.Start, withReturn.end)))
+        // One cell is as it is.
+        assertEquals("一\n二", copy(0, 3))
+        assertEquals("\"三\"", copy(8, 11))
+        val text = PositionRange(TextPosition.Start, TextPosition(0, 2))
+        assertEquals(document.text(text), document.textForCopy(text))
+    }
+
+    @Test
+    fun everyValueOfATableIsAPartOfItsContent() {
+        fun document(
+            headerColumns: Int = 0,
+            alignments: List<TextAlignment> = emptyList(),
+            scale: Float = 0.8f,
+            rules: TableRules = TableRules.Rows,
+            spansColumns: Boolean = false,
+            build: TableBuilder.() -> Unit = {
+                row("一", "二", "三")
+                row("四", "五", "六")
+            },
+        ) = buildDocument { table(headerColumns, alignments, scale, rules, spansColumns, build) }
+
+        val documents =
+            listOf(
+                document(),
+                document(headerColumns = 1),
+                document(alignments = listOf(TextAlignment.End)),
+                document(scale = 1f),
+                document(rules = TableRules.None),
+                document(rules = TableRules.Grid),
+                document(spansColumns = true),
+                document {
+                    headerRow("一", "二", "三")
+                    row("四", "五", "六")
+                },
+                document {
+                    row("一", "二")
+                    row("三", "四")
+                    row("五", "六")
+                },
+                document {
+                    row("一", "二", "三")
+                    row {
+                        cell("四")
+                        cell("五", ParagraphFormat(indent = 1f))
+                        cell("六")
+                    }
+                },
+                document {},
+                document { row() },
+                document { headerRow() },
+                buildDocument { paragraph("一\t二\t三\n四\t五\t六") },
+            )
+
+        assertEquals(documents.size, documents.toSet().size)
+        assertEquals(documents.size, documents.map { it.contentKey }.toSet().size)
+        val same =
+            document(headerColumns = 0, alignments = List(5) { TextAlignment.Start }) {
+                row("一", "二", "三")
+                row {
+                    cell("四")
+                    cell { text("五") }
+                    cell("六")
+                }
+            }
+        assertEquals(documents.first(), same)
+        assertEquals(documents.first().hashCode(), same.hashCode())
+        assertEquals(documents.first().contentKey, same.contentKey)
+        // Cells that a row does not have are empty ones.
+        assertEquals(
+            document { row("一", "") },
+            document {
+                row("一", "")
+            },
+        )
+        assertEquals(
+            document {
+                row("一", "二")
+                row("三", "")
+            },
+            document {
+                row("一", "二")
+                row("三")
+            },
+        )
+        assertEquals(document(headerColumns = 3), document(headerColumns = 9))
     }
 
     private fun documentWithMark(

@@ -249,7 +249,7 @@ pub(crate) fn page_glyphs(page: Page<'_>) -> PageGlyphs {
             Role::Body => &mut glyphs.body,
             Role::Ruby => &mut glyphs.ruby,
             Role::Emphasis => &mut glyphs.emphasis,
-            Role::Underline | Role::NoteMark | Role::NoteSeparator => {
+            Role::Underline | Role::NoteMark | Role::NoteSeparator | Role::TableRule => {
                 panic!("{run:?} is not expected")
             }
         };

@@ -7,6 +7,8 @@ use harfrust::{
     Buffer, ClusterLevel, Direction, Feature, Font, FontFuncs, ShapeOptions, ShapePlan,
     ShapePlanKey, ShaperFont, shape,
 };
+use icu_properties::CodePointMapData;
+use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 use read_fonts::TableProvider;
 use read_fonts::types::{GlyphId, Tag};
 
@@ -211,11 +213,30 @@ impl Shaping {
 /// other scripts stay on.
 fn without_ligatures(text: &str) -> impl Iterator<Item = Feature> {
     let optional = [b"liga", b"clig", b"calt"].map(|tag| Feature::new(Tag::new(tag), 0, ..));
-    let dashes = text.char_indices().filter_map(|(start, character)| {
-        let range = start..start + character.len_utf8();
-        is_dash_character(character).then(|| Feature::new(Tag::new(b"ccmp"), 0, range))
+    let dashes = text
+        .char_indices()
+        .filter(|&(_, character)| is_dash_character(character));
+    let dashes = dashes.map(|(start, dash)| {
+        let end = start + dash.len_utf8();
+        let range = start..end + length_of_attached(&text[end..]);
+        Feature::new(Tag::new(b"ccmp"), 0, range)
     });
     optional.into_iter().chain(dashes)
+}
+
+/// Returns the length of the characters at the start of `text` that share the cluster of the character before
+/// them when the buffer has a cluster for each grapheme.
+fn length_of_attached(text: &str) -> usize {
+    const JOINER: char = '\u{200D}';
+    let marks = CodePointMapData::<GeneralCategory>::new();
+    let mut follows_joiner = false;
+    let end = text.char_indices().find(|&(_, character)| {
+        let is_attached = GeneralCategoryGroup::Mark.contains(marks.get(character))
+            || matches!(character, JOINER | '\u{1F3FB}'..='\u{1F3FF}' | '\u{FF9E}'..='\u{FF9F}' | '\u{E0020}'..='\u{E007F}');
+        let is_joined = std::mem::replace(&mut follows_joiner, character == JOINER);
+        !is_attached && !is_joined
+    });
+    end.map_or(text.len(), |(offset, _)| offset)
 }
 
 /// Returns the features that keep the glyphs of Japanese text on their full cells.
@@ -372,6 +393,39 @@ fn shape_with_features(
 mod tests {
     use super::super::test_support::*;
     use super::*;
+
+    #[test]
+    fn a_mark_without_a_glyph_after_a_dash_is_missing() {
+        let data = include_bytes!("../../../../fixtures/fonts/minimal/substituted-box.ttf");
+        let font = crate::font::Font::from_data(data, 0).expect("the font loads");
+        for marks in [
+            "\u{301}",
+            "\u{3099}",
+            "\u{1F3FB}",
+            "\u{FF9E}",
+            "\u{200D}\u{1F469}",
+        ] {
+            for has_ligatures in [true, false] {
+                let shaping = Shaping {
+                    has_ligatures,
+                    ..Shaping::japanese(Direction::LeftToRight)
+                };
+                let text = format!("—{marks}—");
+                let glyphs = shape_run(font.face(), &text, 1.0, shaping);
+                let missing: Vec<char> = glyphs
+                    .iter()
+                    .filter_map(|glyph| glyph.missing.map(|(_, character)| character))
+                    .collect();
+                // The font has two boxes for a character that can be a part of a ligature.
+                let mark = marks.chars().next_back().expect("a mark");
+                assert_eq!(
+                    missing,
+                    vec![mark; if has_ligatures { 2 } else { 1 }],
+                    "{text:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn shaping_returns_nonzero_glyph_ids_for_kana_and_kanji() {

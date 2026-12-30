@@ -6,12 +6,15 @@
 //! again. A paragraph can also take the places of a number of lines of the body and stand in the middle
 //! of them.
 
+mod columns;
 mod cut_in;
 mod figure;
 mod notes;
+mod table;
 
 pub(super) use self::cut_in::Area;
 pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces, Together};
+use super::table::TableStack;
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, Metrics, WritingMode};
@@ -171,8 +174,11 @@ pub(super) struct Places {
     /// The measures of the lines of the body.
     metrics: Metrics,
     line_length: f32,
-    /// It is `None` on a continuous surface.
+    /// The number of places on a page, or on the part of it that is not left empty. It is `None` on a
+    /// continuous surface.
     per_page: Option<usize>,
+    /// The number of places on a whole page, which limits the images.
+    per_whole_page: Option<usize>,
     /// The room of a page for the notes at its end, whose places do not start another page. It is
     /// `None` for everything else.
     note_room: Option<NoteRoom>,
@@ -185,8 +191,10 @@ pub(super) struct Places {
     has_content: bool,
     /// Where the lines and the images of the current page start.
     start: ContentStart,
-    /// Where the last image of the current page ends with its captions, across the lines.
-    end_of_image: f32,
+    /// Where the last image or table of the current page ends with its captions, across the lines.
+    end_of_block: f32,
+    /// The last table of the current page, unless an image follows it.
+    table: Option<TableStack>,
     /// The line before the next one, unless the start of a page, an image, or an empty place is
     /// there.
     previous: Option<LineOnPage>,
@@ -203,12 +211,14 @@ impl Places {
             metrics,
             line_length,
             per_page: frame.places_per_page(&metrics),
+            per_whole_page: frame.places_per_page(&metrics),
             note_room: None,
             taken: 0,
             page_count: 0,
             has_content: false,
             start: ContentStart::default(),
-            end_of_image: 0.0,
+            end_of_block: 0.0,
+            table: None,
             previous: None,
             left_before: 0,
             left_after: 0,
@@ -231,6 +241,7 @@ impl Places {
             self.taken = 0;
             self.has_content = false;
             self.previous = None;
+            self.table = None;
             self.left_after = 0;
         }
     }
@@ -287,6 +298,18 @@ impl Places {
         let stack = Stack::new(metrics.line_height, lines.clone().map(|line| line.reach));
         let count = self.count_of_span(span, metrics, &stack, lines)?;
         Some(self.take_stack(count, metrics, &stack))
+    }
+
+    /// Returns whether a page holds `lines`, which have `metrics`, in the places of `span` lines of the body
+    /// or more.
+    pub(super) fn has_room_for_span(
+        &self,
+        span: u32,
+        metrics: Metrics,
+        lines: impl Iterator<Item = LineToPlace> + Clone,
+    ) -> bool {
+        let stack = Stack::new(metrics.line_height, lines.clone().map(|line| line.reach));
+        self.count_of_span(span, metrics, &stack, lines).is_some()
     }
 
     /// Takes `count` places, which a page has, and puts the lines of `stack` in the middle.
@@ -351,7 +374,7 @@ impl Places {
             let margins = self.extent_of_span(count_for(needed(&whole))) - whole.extent;
             count_for(needed(stack).max(stack.extent + margins))
         };
-        match self.per_page {
+        match self.per_whole_page {
             Some(per_page) if count > per_page => {
                 let room = self.extent_of_span(per_page) + self.tolerance();
                 (needed(stack) <= room).then_some(per_page)
@@ -392,6 +415,7 @@ impl Places {
     pub(super) fn extent(&self) -> f32 {
         match &self.previous {
             Some(line) => line.end(&self.metrics),
+            None if self.table.is_some() => self.end_of_block,
             None => self.metrics.extent_of_places(self.taken),
         }
     }
@@ -582,7 +606,7 @@ impl Places {
     /// Returns a line on an empty page that is too small for the line after `spaces` empty places.
     /// There are as many empty places as the page has room for.
     fn line_on_empty_page(&self, metrics: Metrics, reach: LineReach, spaces: usize) -> LineOnPage {
-        let per_page = self.per_page.unwrap_or(usize::MAX);
+        let per_page = self.per_whole_page.unwrap_or(usize::MAX);
         let line_height = self.metrics.line_height;
         let to_center = self.metrics.annotation_band + metrics.character_band / 2.0;
         let greatest = self.metrics.extent_of_places(per_page) - to_center - reach.characters
@@ -623,7 +647,8 @@ impl Places {
 
     /// Returns the number of places on a page that has nothing else, or `None` on a continuous surface.
     fn places_of_page(&self) -> Option<usize> {
-        self.per_page.or(self.note_room.map(|room| room.places))
+        let room = self.note_room.map(|room| room.places);
+        self.per_whole_page.or(room)
     }
 
     /// Returns the lengths of an image of `size` along and across the lines. A line and a page hold
@@ -632,7 +657,7 @@ impl Places {
         let mode = self.frame.writing_mode();
         let line_length = self.line_length;
         let limit = match self.places_of_page() {
-            Some(count) => self.region_end(count, is_last),
+            Some(count) => self.region_end_on(self.per_whole_page, count, is_last),
             None => CONTINUOUS_IMAGE_LIMIT * line_length,
         };
         let is_length = |length: f32| length.is_finite() && length > 0.0;
@@ -672,6 +697,7 @@ impl Places {
         let start = self.region_start();
         self.taken = self.taken.saturating_add(count);
         self.previous = None;
+        self.table = None;
         let room = (self.region_end(self.taken, is_last) - start - across).max(0.0);
         let shift = match space_before {
             Some(space_before) if !self.ends_with_characters(self.taken, is_last) => {
@@ -684,7 +710,7 @@ impl Places {
             distance: start + shift,
             overhang: 0.0,
         });
-        self.end_of_image = start + shift + across;
+        self.end_of_block = start + shift + across;
         start + shift
     }
 
@@ -729,7 +755,7 @@ impl Places {
             |count: usize| (count.saturating_sub(1).max(1)..=count.saturating_add(1)).find(holds);
         match self.per_page {
             Some(per_page) => {
-                let rest = per_page - first;
+                let rest = per_page.saturating_sub(first);
                 least(needed(0.0))
                     .filter(|&count| count < rest)
                     .or_else(|| (rest > 0 && holds(&rest)).then_some(rest))
@@ -768,10 +794,16 @@ impl Places {
     /// It is where the annotations of that place start, or where the characters of the last
     /// place end.
     fn region_end(&self, next: usize, is_last: bool) -> f32 {
-        if !self.ends_with_characters(next, is_last) {
+        self.region_end_on(self.per_page, next, is_last)
+    }
+
+    /// Returns [`Places::region_end`] on a page with `per_page` places.
+    fn region_end_on(&self, per_page: Option<usize>, next: usize, is_last: bool) -> f32 {
+        let ends_with_characters = per_page.map_or(is_last, |per_page| next >= per_page);
+        if !ends_with_characters {
             return next as f32 * self.metrics.line_height;
         }
-        match self.per_page {
+        match per_page {
             Some(per_page) => {
                 let page_extent = self.frame.extent_across(&self.metrics, 0.0);
                 self.metrics.extent_of_places(per_page).min(page_extent)

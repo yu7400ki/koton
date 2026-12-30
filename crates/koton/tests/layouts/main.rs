@@ -1,6 +1,7 @@
 //! Tests of the public interface with the documents and the fonts of `fixtures`.
 
 mod captions;
+mod columns;
 mod cut_in;
 mod fixtures;
 mod font_sets;
@@ -18,9 +19,9 @@ mod random;
 mod recorded;
 mod ruby_parts;
 mod script_positions;
-
 mod sizes;
 mod spans;
 mod support;
+mod tables;
 mod underlines;
 mod warichu;

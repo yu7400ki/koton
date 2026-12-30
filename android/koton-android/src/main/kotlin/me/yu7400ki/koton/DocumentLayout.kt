@@ -22,8 +22,8 @@ class DocumentLayout internal constructor(
     val font: LoadedFont,
     val options: LayoutOptions,
     val frame: LayoutFrame,
-    /** The note that is laid out alone, or null when the document is. */
-    private val noteAlone: Int?,
+    /** The text of the note or the block that is laid out alone, or null when the document is. */
+    private val alone: PositionRange?,
     @get:VisibleForTesting internal val native: FfiLayout,
     imagesOfDocument: List<Block.Image>
 ) {
@@ -69,8 +69,8 @@ class DocumentLayout internal constructor(
     /** The first line of each page, and the number of lines at the end. */
     private val pageStarts: IntArray
 
-    /** The lines in the order of their positions, or null when they have this order on the pages. */
-    private val readingOrder: IntArray?
+    /** The lines that are not repeated in the order of their positions. */
+    private val readingOrder: IntArray
 
     /** The top of what each line draws. */
     private val tops: FloatArray
@@ -78,7 +78,7 @@ class DocumentLayout internal constructor(
     /** The bottom of what each line draws. */
     private val bottoms: FloatArray
 
-    /** The least of [tops] from each line on. A heading and the lines beside it are not in the order of their tops. */
+    /** The least of [tops] from each line on. Lines beside each other are not in the order of their tops. */
     private val topsFrom: FloatArray
 
     /** The greatest of [bottoms] up to each line. */
@@ -92,18 +92,22 @@ class DocumentLayout internal constructor(
         pageHeight = lists.pageHeight
         pageStarts = IntArray(lists.pageStarts.size) { lists.pageStarts[it].toInt() }
         val starts = lists.lines.map { it.start.toPublic() }
-        readingOrder = readingOrderOf(starts)
-        val ranges = arrayOfNulls<PositionRange>(starts.size)
-        for (rank in starts.indices) {
-            val start = starts[lineAt(rank)]
-            val next = if (rank < starts.lastIndex) starts[lineAt(rank + 1)] else null
-            ranges[lineAt(rank)] =
-                PositionRange(start, next?.takeIf { it.note == start.note } ?: document.endOf(start.note))
+        val ends =
+            Array(starts.size) { line ->
+                val start = starts[line]
+                lists.lines[line].repeatedTo?.let { TextPosition(start.block, it.toInt(), start.note) }
+            }
+        readingOrder = starts.indices.filter { ends[it] == null }.sortedBy { starts[it] }.toIntArray()
+        for ((rank, line) in readingOrder.withIndex()) {
+            val next = readingOrder.getOrNull(rank + 1)?.let { starts[it] }
+            ends[line] = next?.takeIf { it.note == starts[line].note } ?: endOf(starts[line].note)
         }
         lines =
             (0 until pageStarts.lastIndex).flatMap { page ->
                 (pageStarts[page] until pageStarts[page + 1]).map {
-                    LayoutLine(page, checkNotNull(ranges[it]), lists.lines[it].rect.toPublic())
+                    val range = PositionRange(starts[it], checkNotNull(ends[it]))
+                    val line = lists.lines[it]
+                    LayoutLine(page, line.repeatedTo != null, range, line.rect.toPublic())
                 }
             }
         images =
@@ -114,7 +118,7 @@ class DocumentLayout internal constructor(
         noteMarks =
             lists.noteMarks.map {
                 val position = it.position.toPublic()
-                val paragraph = document.blockAt(position) as Block.Paragraph
+                val paragraph = checkNotNull(document.paragraphAt(position))
                 PlacedNoteMark(paragraph.noteMarks[it.index.toInt()], position, it.line.toInt(), it.rect.toPublic())
             }
         missingCharacters = lists.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
@@ -142,15 +146,20 @@ class DocumentLayout internal constructor(
         if (page in 0 until pageCount) pageStarts[page] until pageStarts[page + 1] else IntRange.EMPTY
 
     /**
-     * Returns the start of the first line of [page], which can be in a note, or null without such a page. [pageOf]
-     * returns [page] for it, or a later page when [page] starts with a line of nothing but a mark of a note.
+     * Returns the start of the first line of [page] that is not repeated, which can be in a note, or null without such a
+     * page. [pageOf] returns [page] for it, or a later page when [page] starts with a line of nothing but a mark of a
+     * note, or has only repeated lines.
      */
-    fun startOf(page: Int): TextPosition? = linesOf(page).firstOrNull()?.let { lines[it].range.start }
+    fun startOf(page: Int): TextPosition? = if (page in 0 until pageCount) {
+        (pageStarts[page]..lines.lastIndex).firstOrNull { !lines[it].isRepeated }?.let { lines[it].range.start }
+    } else {
+        null
+    }
 
     /**
-     * Returns the smallest range with those of [lines] that are in the body. The range is empty when all of them are in
-     * notes. In a layout of a note alone, the lines are those of the note. Returns null when [lines] has no line of
-     * the layout.
+     * Returns the smallest range with those of [lines] that are in the body and not repeated. The range is empty when all
+     * of them are in notes. In a layout of a note or a block alone, the lines are those of the note or the block.
+     * Returns null when [lines] has no line of the layout.
      */
     fun rangeOf(lines: IntRange): PositionRange? {
         val first = lines.first.coerceAtLeast(0)
@@ -158,27 +167,26 @@ class DocumentLayout internal constructor(
         if (first > last) {
             return null
         }
-        // The lines of the body are the first ones in the reading order, and have the same order on the pages. A note
-        // alone has all lines.
-        val count = countOfFirst(this.lines.size) { this.lines[lineAt(it)].note == noteAlone }
-        val startOf = { rank: Int ->
-            if (rank <
-                count
-            ) {
-                this.lines[lineAt(rank)].range.start
-            } else {
-                document.endOf(noteAlone)
-            }
+        val note = alone?.start?.note
+        val isWanted = { line: Int -> !this.lines[line].isRepeated && this.lines[line].note == note }
+        val ranges = (first..last).filter(isWanted).map { this.lines[it].range }
+        if (ranges.isNotEmpty()) {
+            return PositionRange(ranges.minOf { it.start }, ranges.maxOf { it.end })
         }
-        val start = countOfFirst(count) { lineAt(it) < first }
-        val end = countOfFirst(count) { lineAt(it) <= last }
-        return PositionRange(startOf(start), startOf(end))
+        val next = (last + 1..this.lines.lastIndex).firstOrNull(isWanted)
+        // The first line of a page can have a greater position than others of a table there.
+        val linesFromNext = next?.let { it..linesOf(this.lines[it].page).last }?.filter(isWanted).orEmpty()
+        val start = linesFromNext.minOfOrNull { this.lines[it].range.start } ?: endOf(note)
+        return PositionRange(start, start)
     }
+
+    /** Returns the end of the text of the body or of [note] that is laid out. */
+    private fun endOf(note: Int?): TextPosition = alone?.end ?: document.endOf(note)
 
     /**
      * Returns the smallest range with all lines of a continuous frame of which a part is between [top] and [bottom], or
-     * an empty range for pages. Lines beside a heading can make it hold others. The annotation band and the underlines
-     * are parts of their line. A line that only touches [top] or [bottom] is outside.
+     * an empty range for pages. Lines beside each other can make it hold others. The annotation band, the underlines,
+     * and the rules of a table are parts of their line. A line that only touches [top] or [bottom] is outside.
      */
     fun linesBetween(top: Float, bottom: Float): IntRange {
         if (!frame.isContinuous || !(top < bottom)) {
@@ -204,31 +212,29 @@ class DocumentLayout internal constructor(
     /**
      * Returns the last line of the body or of the note of [position] that starts at [position] or before it, or the first
      * one for a position before all of them. A position in a note that is not in the layout gives the line with the first
-     * mark of the note, or the last line without such a mark. In a layout of a note alone, a position outside the note
-     * gives the first line. Returns null without lines.
+     * mark of the note, or the last line without such a mark. In a layout of a note or a block alone, a position outside
+     * it gives the first line. Returns null without lines.
      */
     fun lineOf(position: TextPosition): Int? {
         if (lines.isEmpty()) {
             return null
         }
         val resolved = document.resolve(position)
-        val rank = countOfFirst(lines.size) { lines[lineAt(it)].range.start <= resolved }
+        if (alone != null && resolved !in alone.start..alone.end) {
+            return readingOrder.first()
+        }
+        val rank = countOfFirst(readingOrder.size) { lines[readingOrder[it]].range.start <= resolved }
         // A position before all lines of its part has none of them at the rank before.
         for (nearest in listOf(rank - 1, rank)) {
-            if (nearest in lines.indices && lines[lineAt(nearest)].note == resolved.note) {
-                return lineAt(nearest)
+            val line = readingOrder.getOrNull(nearest) ?: continue
+            if (lines[line].note == resolved.note) {
+                return line
             }
-        }
-        if (noteAlone != null) {
-            return 0
         }
         val firstMark = noteMarks.firstOrNull { it.mark.note == resolved.note }
         // Without a mark, the body is before all lines, and a note is after them.
-        return firstMark?.line ?: lineAt(if (resolved.note == null) 0 else lines.lastIndex)
+        return firstMark?.line ?: if (resolved.note == null) readingOrder.first() else readingOrder.last()
     }
-
-    /** Returns the line at the index [rank] in the reading order. */
-    private fun lineAt(rank: Int): Int = readingOrder?.get(rank) ?: rank
 
     /**
      * Returns the number of indexes below [size] that match [predicate], which no index after another that does not match
@@ -244,7 +250,13 @@ class DocumentLayout internal constructor(
         return count
     }
 
-    /** Returns the position nearest to ([x], [y]) on [page], or null without such a page. */
+    /**
+     * Returns the position nearest to ([x], [y]) on [page], or null without such a page.
+     *
+     * The position is in the column at the point, and in a table in the cell at the point. When that cell has no text, it
+     * is in the nearest one of its row that has text. Beside a heading with other lines beside it, the position is in
+     * these lines.
+     */
     fun hitTest(page: Int, x: Float, y: Float): TextHit? {
         if (page !in 0 until pageCount) {
             return null
@@ -256,7 +268,7 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns a rectangle without an extent along the line at [position], or null without lines. In a layout of a note
-     * alone, it is at the start of the first line for a position outside the note.
+     * or a block alone, it is at the start of the first line for a position outside it.
      */
     fun caret(position: TextPosition): LineRect? =
         callNative(this) { native.caret(document.resolve(position).toFfi()) }?.toPublic()
@@ -274,16 +286,18 @@ class DocumentLayout internal constructor(
     }
 }
 
-/** Returns the indexes of the lines that start at [starts] in the order of these, or null when they are in this order. */
-private fun readingOrderOf(starts: List<TextPosition>): IntArray? {
-    val isInOrder = (1 until starts.size).all { starts[it - 1] <= starts[it] }
-    return if (isInOrder) null else starts.indices.sortedBy { starts[it] }.toIntArray()
-}
-
-/** A line of characters or an image. */
+/** A line of characters or an image. Each line of a cell of a table is one. */
 class LayoutLine internal constructor(
     val page: Int,
-    /** The text from the start of the line to that of the next one of the body or of the note, or to the end of it. */
+    /**
+     * Whether the line shows again a cell that names a row or a column of a table. [DocumentLayout.lineOf] returns the
+     * line that shows it first.
+     */
+    val isRepeated: Boolean,
+    /**
+     * The text from the start of the line to that of the next one of the body or of the note, or to the end of it. In a
+     * layout of a block alone, the last line ends with the block.
+     */
     val range: PositionRange,
     /**
      * The rectangle of the characters or the image, without annotations. Across the line, it holds the largest character

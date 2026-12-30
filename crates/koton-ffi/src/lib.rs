@@ -118,6 +118,10 @@ impl FfiLayout {
             FfiPart::Note { index } => {
                 Layout::of_note(&document, index as usize, fonts, &options, frame)
             }
+            FfiPart::Block { position } => {
+                let position = from_utf16(&document, position);
+                Layout::of_block(&document, position, fonts, &options, frame)
+            }
         };
         let layout = layout.map_err(|error| FfiError::of_layout(error, &document))?;
         Ok(Arc::new(Self(layout)))
@@ -264,12 +268,15 @@ impl FfiLayout {
     }
 }
 
-/// Returns the number of marks before `placed` in its paragraph of `document`.
+/// Returns the number of marks before `placed` in its paragraph or cell of `document`.
 fn index_of(placed: PlacedNoteMark<'_>, document: &Document) -> usize {
-    let Some(Block::Paragraph(paragraph)) = document.block_at(placed.position) else {
-        unreachable!("a mark is in a paragraph");
+    let position = placed.position;
+    let paragraph = match document.block_at(position) {
+        Some(Block::Paragraph(paragraph)) => Some(paragraph),
+        Some(Block::Table(table)) => table.cell_at(position.offset).map(|cell| cell.paragraph),
+        _ => None,
     };
-    let marks = paragraph.note_marks();
+    let marks = paragraph.expect("a mark is in a paragraph").note_marks();
     let first = marks.partition_point(|mark| mark.offset < placed.mark.offset);
     let mut at_position = marks[first..].iter();
     first
@@ -279,8 +286,13 @@ fn index_of(placed: PlacedNoteMark<'_>, document: &Document) -> usize {
 }
 
 fn ffi_line(line: Line<'_>, cursor: &mut Utf16Cursor<'_>) -> FfiLine {
+    let range = line.range();
+    let start = cursor.position(range.start());
+    let repeated_to = line.is_repeated();
+    let repeated_to = repeated_to.then(|| cursor.position(range.end()).offset);
     FfiLine {
-        start: cursor.position(line.range().start()),
+        start,
+        repeated_to,
         rect: line.rect().into(),
     }
 }

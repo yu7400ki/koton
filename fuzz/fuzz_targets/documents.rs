@@ -2,7 +2,7 @@
 
 #![no_main]
 
-use koton::{Frame, Layout, LayoutError, LayoutOptions, WritingMode};
+use koton::{Frame, Layout, LayoutError, LayoutOptions, TextPosition, WritingMode};
 use koton_fuzz::{document, fonts, read, with_settings};
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 use libfuzzer_sys::fuzz_target;
@@ -21,10 +21,22 @@ fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
         1 => Frame::page(mode, length, lines as f32 * line_height * 1.1),
         _ => Frame::continuous(length),
     };
+    let frame = if u.arbitrary()? {
+        frame.with_columns(
+            u.int_in_range(1..=5)?,
+            f32::from(u.int_in_range(0..=8_u8)?) / 4.0,
+        )
+    } else {
+        frame
+    };
     let is_continuous = frame == Frame::continuous(length);
     let document = document(u)?;
-    let layout = match u.int_in_range(0..=4)? {
+    let layout = match u.int_in_range(0..=5)? {
         0 => Layout::of_note(&document, 0, &fonts, &options, frame),
+        1 => {
+            let position = TextPosition::new(u.int_in_range(0..=5)?, 0);
+            Layout::of_block(&document, position, &fonts, &options, frame)
+        }
         _ => Layout::new(&document, &fonts, &options, frame),
     };
     match layout {

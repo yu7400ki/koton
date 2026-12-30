@@ -22,6 +22,8 @@ import me.yu7400ki.koton.ffi.FfiReplacement
 import me.yu7400ki.koton.ffi.FfiRubyPart
 import me.yu7400ki.koton.ffi.FfiRun
 import me.yu7400ki.koton.ffi.FfiScriptPosition
+import me.yu7400ki.koton.ffi.FfiTable
+import me.yu7400ki.koton.ffi.FfiTableRules
 import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiUnderline
 import me.yu7400ki.koton.ffi.FfiWritingMode
@@ -54,15 +56,36 @@ private fun List<Block>.toFfi(note: Int?, images: MutableList<Block.Image>): Lis
         when (block) {
             is Block.Paragraph -> FfiBlock.Paragraph(block.toFfi(TextPosition(index, 0, note), images))
             is Block.Image -> FfiBlock.Image(block.toFfi(images))
+            is Block.Table -> FfiBlock.Table(block.toFfi(TextPosition(index, 0, note), images))
             else -> FfiBlock.PageBreak
         }
     }
 
 private fun Block.Image.toFfi(images: MutableList<Block.Image>): FfiImage {
     images += this
-    return FfiImage(images.lastIndex.toUInt(), width, height)
+    return FfiImage(images.lastIndex.toUInt(), width, height, spansColumns)
 }
 
+private fun Block.Table.toFfi(start: TextPosition, images: MutableList<Block.Image>): FfiTable {
+    val rows =
+        List(rowCount) { row ->
+            List(columnCount) { column ->
+                val cell = checkNotNull(cell(row, column))
+                cell.paragraph.toFfi(TextPosition(start.block, cell.start, start.note), images)
+            }
+        }
+    return FfiTable(
+        headerRows = rows.take(headerRows),
+        rows = rows.drop(headerRows),
+        headerColumns = headerColumns.toCount("headerColumns", start),
+        alignments = alignments.map { it.toFfi() },
+        scale = scale,
+        rules = rules.toFfi(),
+        spansColumns = spansColumns
+    )
+}
+
+/** Returns the form of the paragraph, whose text starts at [start]. */
 private fun Block.Paragraph.toFfi(start: TextPosition, images: MutableList<Block.Image>): FfiParagraph = FfiParagraph(
     runs = runs.map { it.toFfi(text.substring(it.start, it.end), images) },
     heading =
@@ -73,7 +96,7 @@ private fun Block.Paragraph.toFfi(start: TextPosition, images: MutableList<Block
     format = format.toFfi(start),
     noteMarks =
         noteMarks.map {
-            val note = it.note.toCount("note", TextPosition(start.block, it.offset, start.note))
+            val note = it.note.toCount("note", TextPosition(start.block, start.offset + it.offset, start.note))
             FfiNoteMark(it.offset.toUInt(), it.text.replaceLoneSurrogates(), note)
         }
 )
@@ -89,6 +112,7 @@ private fun ParagraphFormat.toFfi(position: TextPosition): FfiParagraphFormat = 
     restIndent = restIndent,
     alignment = alignment?.toFfi(),
     isCutIn = isCutIn,
+    spansColumns = spansColumns,
     linesBefore = linesBefore.toCount("linesBefore", position),
     linesAfter = linesAfter.toCount("linesAfter", position)
 )
@@ -124,6 +148,13 @@ internal fun ScriptPosition.toFfi(): FfiScriptPosition = when (this) {
 internal fun Caption.toFfi(): FfiCaption = when (this) {
     Caption.OfPrevious -> FfiCaption.OF_PREVIOUS
     Caption.OfNext -> FfiCaption.OF_NEXT
+}
+
+internal fun TableRules.toFfi(): FfiTableRules = when (this) {
+    TableRules.Rows -> FfiTableRules.ROWS
+    TableRules.Header -> FfiTableRules.HEADER
+    TableRules.Grid -> FfiTableRules.GRID
+    TableRules.None -> FfiTableRules.NONE
 }
 
 internal fun Emphasis.toFfi(): FfiEmphasis = when (this) {

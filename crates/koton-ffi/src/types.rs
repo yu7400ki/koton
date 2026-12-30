@@ -6,8 +6,8 @@ use std::sync::Arc;
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Frame, GlyphOrientation, Image, LayoutError,
     LayoutOptions, LineAdjustment, Metrics, Note, NotePlacement, Paragraph, ParagraphFormat, Rect,
-    Role, ScriptPosition, Size, Substitution, TextAlignment, TextOrientation, Underline,
-    WritingMode,
+    Role, ScriptPosition, Size, Substitution, Table, TableRules, TextAlignment, TextOrientation,
+    Underline, WritingMode,
 };
 
 use crate::offsets::{Utf16Cursor, to_byte, to_u32};
@@ -64,11 +64,15 @@ pub enum FfiFrame {
         mode: FfiWritingMode,
         width: f32,
         height: f32,
+        columns: u32,
+        column_gap: f32,
     },
     Grid {
         mode: FfiWritingMode,
         characters: u32,
         lines: u32,
+        columns: u32,
+        column_gap: f32,
     },
     Continuous {
         line_length: f32,
@@ -79,7 +83,13 @@ pub enum FfiFrame {
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
 pub enum FfiPart {
     Whole,
-    Note { index: u32 },
+    Note {
+        index: u32,
+    },
+    /// The block that the position is in.
+    Block {
+        position: FfiPosition,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
@@ -92,6 +102,7 @@ pub struct FfiDocument {
 pub enum FfiBlock {
     Paragraph { paragraph: FfiParagraph },
     Image { image: FfiImage },
+    Table { table: FfiTable },
     PageBreak,
 }
 
@@ -138,6 +149,7 @@ pub struct FfiParagraphFormat {
     pub rest_indent: f32,
     pub alignment: Option<FfiAlignment>,
     pub is_cut_in: bool,
+    pub spans_columns: bool,
     pub lines_before: u32,
     pub lines_after: u32,
 }
@@ -148,6 +160,26 @@ pub struct FfiImage {
     pub id: u32,
     pub width: Option<f32>,
     pub height: Option<f32>,
+    pub spans_columns: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTable {
+    pub header_rows: Vec<Vec<FfiParagraph>>,
+    pub rows: Vec<Vec<FfiParagraph>>,
+    pub header_columns: u32,
+    pub alignments: Vec<FfiAlignment>,
+    pub scale: f32,
+    pub rules: FfiTableRules,
+    pub spans_columns: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiTableRules {
+    Rows,
+    Header,
+    Grid,
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -253,9 +285,12 @@ pub struct FfiLists {
     pub missing: Vec<FfiMissingCharacter>,
 }
 
+/// `repeated_to` is `None` in a line that is not repeated. For others, it is the end of the line in its
+/// block in UTF-16 units.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiLine {
     pub start: FfiPosition,
+    pub repeated_to: Option<u32>,
     pub rect: FfiRect,
 }
 
@@ -276,6 +311,7 @@ pub enum FfiRole {
     Underline,
     NoteMark,
     NoteSeparator,
+    TableRule,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -300,7 +336,7 @@ pub struct FfiPlacedImage {
     pub rect: FfiRect,
 }
 
-/// `index` is the number of marks before it in its paragraph.
+/// `index` is the number of marks before it in its paragraph or cell.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiPlacedNoteMark {
     pub index: u32,
@@ -524,6 +560,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
             rest_indent,
             alignment,
             is_cut_in,
+            spans_columns,
             lines_before,
             lines_after,
         } = format;
@@ -540,6 +577,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
         format.line_span = line_span;
         format.alignment = alignment.map(TextAlignment::from);
         format.is_cut_in = is_cut_in;
+        format.spans_columns = spans_columns;
         format
     }
 }
@@ -578,12 +616,16 @@ impl From<FfiFrame> for Frame {
                 mode,
                 width,
                 height,
-            } => Self::page(mode.into(), width, height),
+                columns,
+                column_gap,
+            } => Self::page(mode.into(), width, height).with_columns(columns, column_gap),
             FfiFrame::Grid {
                 mode,
                 characters,
                 lines,
-            } => Self::grid(mode.into(), characters, lines),
+                columns,
+                column_gap,
+            } => Self::grid(mode.into(), characters, lines).with_columns(columns, column_gap),
             FfiFrame::Continuous { line_length } => Self::continuous(line_length),
         }
     }
@@ -604,17 +646,66 @@ impl From<FfiBlock> for Block {
         match block {
             FfiBlock::Paragraph { paragraph } => Paragraph::from(paragraph).into(),
             FfiBlock::Image { image } => Image::from(image).into(),
+            FfiBlock::Table { table } => Table::from(table).into(),
             FfiBlock::PageBreak => Self::PageBreak,
+        }
+    }
+}
+
+impl From<FfiTable> for Table {
+    fn from(table: FfiTable) -> Self {
+        let FfiTable {
+            header_rows,
+            rows,
+            header_columns,
+            alignments,
+            scale,
+            rules,
+            spans_columns,
+        } = table;
+        let mut table = Self::new()
+            .with_header_columns(header_columns as usize)
+            .with_alignments(alignments.into_iter().map(TextAlignment::from))
+            .with_scale(scale)
+            .with_rules(rules.into());
+        if spans_columns {
+            table = table.with_column_span();
+        }
+        for row in header_rows {
+            table = table.header_row(row);
+        }
+        for row in rows {
+            table = table.row(row);
+        }
+        table
+    }
+}
+
+impl From<FfiTableRules> for TableRules {
+    fn from(rules: FfiTableRules) -> Self {
+        match rules {
+            FfiTableRules::Rows => Self::Rows,
+            FfiTableRules::Header => Self::Header,
+            FfiTableRules::Grid => Self::Grid,
+            FfiTableRules::None => Self::None,
         }
     }
 }
 
 /// The key of the image is its id.
 impl From<FfiImage> for Image {
-    fn from(FfiImage { id, width, height }: FfiImage) -> Self {
+    fn from(image: FfiImage) -> Self {
+        let FfiImage {
+            id,
+            width,
+            height,
+            spans_columns,
+        } = image;
         let size = width.zip(height);
         let size = size.map(|(width, height)| Size { width, height });
-        Self::new(&id.to_string(), size)
+        let mut image = Self::new(&id.to_string(), size);
+        image.spans_columns = spans_columns;
+        image
     }
 }
 
@@ -740,6 +831,7 @@ impl From<Role> for FfiRole {
             Role::Underline => Self::Underline,
             Role::NoteMark => Self::NoteMark,
             Role::NoteSeparator => Self::NoteSeparator,
+            Role::TableRule => Self::TableRule,
             _ => Self::Body,
         }
     }

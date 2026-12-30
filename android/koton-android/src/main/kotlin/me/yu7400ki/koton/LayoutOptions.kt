@@ -104,6 +104,16 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
 
     internal val isContinuous: Boolean get() = native is FfiFrame.Continuous
 
+    /**
+     * Divides each page into [count] columns with [gap] between them, as a multiple of the font size of the options. The
+     * characters of [grid] are then those of a column. A continuous frame stays the same.
+     */
+    fun withColumns(count: Int, gap: Float = 2f): LayoutFrame = when (native) {
+        is FfiFrame.Page -> LayoutFrame(writingMode, native.copy(columns = count.toCount(), columnGap = gap))
+        is FfiFrame.Grid -> LayoutFrame(writingMode, native.copy(columns = count.toCount(), columnGap = gap))
+        is FfiFrame.Continuous -> this
+    }
+
     internal fun toFfi(): FfiFrame = native
 
     companion object {
@@ -112,11 +122,13 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
          * the last half of an em of the length of the lines is the place for it.
          */
         fun page(mode: WritingMode, width: Float, height: Float): LayoutFrame =
-            LayoutFrame(mode, FfiFrame.Page(mode.toFfi(), width, height))
+            LayoutFrame(mode, FfiFrame.Page(mode.toFfi(), width, height, columns = 1u, columnGap = 0f))
 
         /** Pages of exactly [lines] lines of [characters] full-width characters. */
-        fun grid(mode: WritingMode, characters: Int, lines: Int): LayoutFrame =
-            LayoutFrame(mode, FfiFrame.Grid(mode.toFfi(), characters.toCount(), lines.toCount()))
+        fun grid(mode: WritingMode, characters: Int, lines: Int): LayoutFrame = LayoutFrame(
+            mode,
+            FfiFrame.Grid(mode.toFfi(), characters.toCount(), lines.toCount(), columns = 1u, columnGap = 0f)
+        )
 
         /**
          * One surface of horizontal lines of [lineLength] pixels. When punctuation may hang, the last half of an em is the

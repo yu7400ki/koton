@@ -172,6 +172,31 @@ class LoadedFontTest {
         for (count in listOf(0, -1)) {
             val invalid = LayoutFrame.grid(WritingMode.VerticalRl, characters = count, lines = 1)
             assertFails(Reason.InvalidOption) { font.layOut(document, options, invalid) }
+            assertFails(Reason.InvalidOption) { font.layOut(document, options, frame.withColumns(count)) }
+        }
+    }
+
+    @Test
+    fun aContinuousFrameHasNoColumns() {
+        val frame = LayoutFrame.continuous(100f)
+        assertEquals(frame, frame.withColumns(2))
+        assertEquals(frame, frame.withColumns(-1, Float.NaN))
+        val pages = LayoutFrame.grid(WritingMode.VerticalRl, 4, 4)
+        assertEquals(pages.withColumns(2), pages.withColumns(2, 2f))
+        assertEquals(pages.withColumns(2).hashCode(), pages.withColumns(2, 2f).hashCode())
+        val frames = listOf(pages, pages.withColumns(2), pages.withColumns(3), pages.withColumns(2, 1f))
+        assertEquals(frames.size, frames.toSet().size)
+    }
+
+    @Test
+    fun theNarrowestColumnHoldsACharacter() {
+        val document = buildDocument { paragraph("山".repeat(20)) }
+        val pages = LayoutFrame.page(WritingMode.HorizontalTb, 100f, 100f)
+        val layouts = listOf(2, 40).map { loadTestFont().layOut(document, options, pages.withColumns(it, 0f)) }
+
+        assertEquals(listOf(2, 1), layouts.map { layout -> layout.lines.first().range.end.offset })
+        for (layout in layouts) {
+            assertEquals(100f to 100f, layout.pageWidth to layout.pageHeight)
         }
     }
 
@@ -192,6 +217,8 @@ class LoadedFontTest {
         assertNamed("lineHeight") { font.metrics(LayoutOptions(20f, lineHeight = 0f)) }
         assertNamed("noteScale") { font.layOut(document, LayoutOptions(20f, noteScale = 0f), frame) }
         assertNamed("noteIndent") { font.layOut(document, LayoutOptions(20f, noteIndent = -1f), frame) }
+        assertNamed("count") { font.layOut(document, options, frame.withColumns(0)) }
+        assertNamed("gap") { font.layOut(document, options, frame.withColumns(1, -1f)) }
         assertNamed("lineLength") { font.layOut(document, options, LayoutFrame.continuous(0f)) }
         assertNamed("latinScale") {
             LoadedFont.load(FontSet(latin, latin, latinScale = 0f)).layOut(document, options, frame)
@@ -257,6 +284,26 @@ class LoadedFontTest {
                 noteMark("2", -1)
             }
         }
+        for (scale in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            position(1, 0) { table(scale = scale) { row("山") } }
+        }
+        position(1, 0) { table(headerColumns = -1) { row("山") } }
+        for (append in listOf<RowBuilder.() -> Unit>(
+            { cell { decorated(scale = 0f) { text("山") } } },
+            { cell("山", ParagraphFormat(indent = -1f)) },
+            { cell("山", ParagraphFormat(linesBefore = -1)) },
+            { cell { noteMark("1", -1) } },
+        )) {
+            position(1, 6) {
+                table {
+                    row {
+                        cell("𠮷")
+                        append()
+                    }
+                    headerRow("山")
+                }
+            }
+        }
         loadTestFont().layOut(buildDocument { heading(255, "山") }, options, frame)
         assertNull(assertFails(Reason.InvalidOption) { loadTestFont().metrics(LayoutOptions(0f)) }.position)
     }
@@ -308,6 +355,74 @@ class LoadedFontTest {
             assertNull(layout.lineOf(TextPosition(0, 0, 0)))
         }
         assertEquals(1, loadTestFont().layOutNote(document, 0, options, frame).lines.size)
+    }
+
+    @Test
+    fun aBlockAloneHasTheSizeOfItsPart() {
+        val document =
+            buildDocument {
+                paragraph("山川")
+                pageBreak()
+                table(scale = 1f) { row("山") }
+                note { paragraph("川") }
+                note {}
+            }
+        val font = loadTestFont()
+        for ((position, block) in listOf(
+            TextPosition.Start to TextPosition.Start,
+            TextPosition(0, 1) to TextPosition.Start,
+            TextPosition(2, 0) to TextPosition(2, 0),
+            TextPosition(9, 0) to TextPosition(2, 0),
+            TextPosition(-1, 0) to TextPosition(2, 0),
+            TextPosition(0, 0, note = 0) to TextPosition(0, 0, note = 0),
+        )) {
+            val layout = font.layOutBlock(document, position, options, frame)
+            assertEquals("$position", block, layout.lines.single().range.start)
+            assertEquals("$position", options.fontSize, layout.drawing.runs.single().size)
+        }
+        for ((document, position) in listOf(
+            document to TextPosition(1, 0),
+            document to TextPosition(0, 0, note = 1),
+            Document(emptyList()) to TextPosition.Start,
+        )) {
+            val layout = font.layOutBlock(document, position, options, frame)
+            assertTrue(layout.isBlank)
+            assertEquals(0, layout.pageCount)
+            assertNull(layout.lineOf(position))
+            assertNull(layout.rangeOf(0..0))
+        }
+        val exception =
+            assertFails(Reason.InvalidDocument) {
+                val invalid =
+                    buildDocument {
+                        paragraph("山")
+                        paragraph("山", ParagraphFormat(indent = -1f))
+                    }
+                font.layOutBlock(invalid, TextPosition.Start, options, frame)
+            }
+        assertEquals(TextPosition(1, 0), exception.position)
+    }
+
+    @Test
+    fun aHiddenNoteWithoutAMarkIsAtTheLastLine() {
+        val document =
+            buildDocument {
+                note("山")
+                table {
+                    headerRow("山")
+                    repeat(30) { row("川") }
+                }
+            }
+        val options = LayoutOptions(20f, notePlacement = NotePlacement.Hidden)
+        val layout = loadTestFont().layOut(document, options, LayoutFrame.grid(WritingMode.VerticalRl, 10, 10))
+
+        assertTrue(layout.lines.any { it.isRepeated })
+        val position = TextPosition(0, 0, note = 0)
+        assertEquals(layout.lines.lastIndex, layout.lineOf(position))
+        val last = layout.lines.last()
+        val caret = checkNotNull(layout.caret(position))
+        assertEquals(last.page to layout.lines.lastIndex, caret.page to caret.line)
+        assertEquals(last.page, layout.pageOf(position))
     }
 
     @Test

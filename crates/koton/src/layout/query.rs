@@ -2,11 +2,9 @@
 
 use std::ops::Range;
 
-use super::blocks::SidesAlong;
+use super::areas::LinePart;
 use super::{Layout, LayoutInner, MarkOnLine, PlacedCharacter, PlacedLine};
-use crate::document::Block;
 use crate::geometry::{Point, Rect};
-use crate::options::WritingMode;
 use crate::position::{PositionRange, TextPosition};
 
 /// The position and the character that are nearest to a point.
@@ -37,14 +35,6 @@ pub struct LineRect {
     /// The rectangle on the page. Across the line, it has the sides of
     /// [`Line::rect`](crate::Line::rect), or those of one of the two lines of a note within the line.
     pub rect: Rect,
-}
-
-/// The part of a line that a point is on, in the order in which a line with it is chosen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum LinePart {
-    Characters,
-    Annotations,
-    Outside,
 }
 
 /// A part of a line whose characters follow each other: a row of a note in two small lines, or all
@@ -79,8 +69,8 @@ impl Layout {
     /// Returns the last line of the body or of the note of `position` that starts at `position` or
     /// before it, or the first one for a position before all of them. A position in a note that is not
     /// in the layout gives the line with the first mark of the note, or the last line without such a
-    /// mark. In a layout of a note alone, a position outside the note gives the first line. Returns
-    /// `None` without lines.
+    /// mark. In a layout of a note or a block alone, a position outside it gives the first line.
+    /// Returns `None` without lines.
     pub fn line_of(&self, position: TextPosition) -> Option<usize> {
         let position = self.document().resolve(position);
         let LayoutInner {
@@ -88,54 +78,43 @@ impl Layout {
             reading_order,
             ..
         } = &*self.0;
+        if self.is_outside(position) {
+            return reading_order.line(0);
+        }
         let of_note = reading_order.ranks_of(lines, position.note);
         if of_note.is_empty() {
-            let rank = if self.is_before_lines(position.note) {
-                0
-            } else {
-                lines.len().saturating_sub(1)
-            };
-            return self
-                .first_mark_of(position.note)
-                .map(|mark| mark.line)
-                .or_else(|| reading_order.line(rank));
+            let mark = self.first_mark_of(position.note);
+            return mark.map(|mark| mark.line).or_else(|| match position.note {
+                Some(_) => reading_order.last_line(),
+                None => reading_order.line(0),
+            });
         }
         let end = reading_order.count_before(of_note.clone(), |line| lines[line].start <= position);
         reading_order.line(end.saturating_sub(1).max(of_note.start))
     }
 
-    /// Returns whether the body or `note`, which has no line and no mark in the layout, is before all
-    /// lines.
-    fn is_before_lines(&self, note: Option<usize>) -> bool {
-        note.is_none() || self.0.note_alone.is_some()
+    /// Returns whether `position` is not in the note or the block that is laid out alone.
+    fn is_outside(&self, position: TextPosition) -> bool {
+        let is_in = |alone: PositionRange| (alone.start()..=alone.end()).contains(&position);
+        !self.0.alone.is_none_or(is_in)
     }
 
-    /// Returns the first mark of `note`, which has no line in the layout. In a layout of a note alone,
-    /// the marks are not places of other notes.
+    /// Returns the first mark of `note`, which has no line in the layout.
     fn first_mark_of(&self, note: Option<usize>) -> Option<&MarkOnLine> {
-        let marks = self.0.note_marks.iter();
-        let mut marks = marks.filter(|_| self.0.note_alone.is_none());
+        let mut marks = self.0.note_marks.iter();
         marks.find(|mark| Some(mark.mark.note) == note)
     }
 
     /// Returns the position nearest to `point` on `page`, or `None` without such a page.
+    ///
+    /// The position is in the column at the point, and in a table in the cell at the point. When that cell
+    /// has no text, it is in the nearest one of its row that has text. Beside a heading with other lines
+    /// beside it, the position is in these lines.
     pub fn hit_test(&self, page: usize, point: Point) -> Option<Hit> {
         let mode = self.frame().writing_mode();
         let (along, across) = point.along_and_across(mode);
-        let lines = self.page(page)?.lines();
-        let (line, (part, ..)) = lines
-            .map(|line| {
-                let SidesAlong { start, end } = self.0.lines[line].sides;
-                let beside = (start - along).max(along - end).max(0.0);
-                let (part, distance) = self.part_and_distance(line, across);
-                (line, (part, beside, distance))
-            })
-            .min_by(|(_, (part, beside, distance)), (_, other)| {
-                let (other_part, other_beside, other_distance) = other;
-                part.cmp(other_part)
-                    .then(beside.total_cmp(other_beside))
-                    .then(distance.total_cmp(other_distance))
-            })?;
+        let line = self.line_at(self.page(page)?.lines(), along, across)?;
+        let (part, _) = self.part_and_distance(line, across);
 
         let placed = &self.0.lines[line];
         let segments = self.segments(line);
@@ -258,35 +237,8 @@ impl Layout {
         Some(characters[index].offset()..next_offset(index))
     }
 
-    /// Returns the part of `line` at the coordinate `across` the lines, and the distance to the
-    /// center of its characters, or to the line from outside. The annotation band of a line is as wide
-    /// as its largest character.
-    fn part_and_distance(&self, line: usize, across: f32) -> (LinePart, f32) {
-        let mode = self.frame().writing_mode();
-        let (start, end) = self.0.lines[line].rect.across(mode);
-        // An image has no annotations.
-        let block = self.document().block_at(self.0.lines[line].start);
-        let band = match block {
-            Some(Block::Image(_)) => 0.0,
-            Some(Block::Paragraph(_) | Block::PageBreak) | None => end - start,
-        };
-        let (line_start, line_end) = match mode {
-            WritingMode::HorizontalTb => (start - band, end),
-            WritingMode::VerticalRl => (start, end + band),
-        };
-        let center_distance = (across - (start + end) / 2.0).abs();
-        if start <= across && across <= end {
-            (LinePart::Characters, center_distance)
-        } else if line_start <= across && across <= line_end {
-            (LinePart::Annotations, center_distance)
-        } else {
-            let distance = (line_start - across).max(across - line_end);
-            (LinePart::Outside, distance)
-        }
-    }
-
     /// Returns a rectangle without an extent along the line at `position`, or `None` without lines. In a
-    /// layout of a note alone, it is at the start of the first line for a position outside the note.
+    /// layout of a note or a block alone, it is at the start of the first line for a position outside it.
     pub fn caret(&self, position: TextPosition) -> Option<LineRect> {
         let position = self.document().resolve(position);
         let line = self.line_of(position)?;
@@ -295,10 +247,12 @@ impl Layout {
         let (start, end) = placed.rect.along(mode);
         let segments = self.segments(line);
         let (first, last) = (segments.first()?, segments.last()?);
-        let (coordinate, across) = if position.note != placed.start.note {
+        let (coordinate, across) = if self.is_outside(position) {
+            (start, first.across)
+        } else if position.note != placed.start.note {
             match self.first_mark_of(position.note) {
                 Some(mark) => (mark.start, mark.across),
-                None if self.is_before_lines(position.note) => (start, first.across),
+                None if position.note.is_none() => (start, first.across),
                 None => (end, placed.rect.across(mode)),
             }
         } else if position <= placed.start {
@@ -334,8 +288,15 @@ impl Layout {
     ///
     /// [`Document::text`]: crate::Document::text
     pub fn rects(&self, range: PositionRange) -> Vec<LineRect> {
-        let start = self.document().resolve(range.start());
-        let end = self.document().resolve(range.end());
+        let mut start = self.document().resolve(range.start());
+        let mut end = self.document().resolve(range.end());
+        if let Some(alone) = self.0.alone {
+            start = start.max(alone.start());
+            end = end.min(alone.end());
+            if start >= end {
+                return Vec::new();
+            }
+        }
         let (Some(first), Some(last)) = (self.line_of(start), self.line_of(end)) else {
             return Vec::new();
         };
@@ -390,7 +351,12 @@ impl Layout {
 
     /// Returns the position after the last character of the line at `index` in its block.
     fn line_end(&self, index: usize) -> TextPosition {
-        let start = self.0.lines[index].start;
+        let PlacedLine {
+            start, repeated_to, ..
+        } = self.0.lines[index];
+        if let Some(end) = repeated_to {
+            return start.with_offset(end);
+        }
         let order = &self.0.reading_order;
         let next = order.line(order.rank(index) + 1);
         match next.map(|next| self.0.lines[next].start) {

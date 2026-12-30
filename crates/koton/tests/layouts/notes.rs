@@ -1,5 +1,7 @@
 //! The places of the notes and the positions in them.
 
+use std::iter;
+
 use koton::{
     Block, Caption, Document, Frame, Image, Layout, LayoutError, LayoutOptions, Line, Note,
     NotePlacement, Paragraph, ParagraphFormat, PositionRange, Size, TextPosition, WritingMode,
@@ -457,6 +459,129 @@ fn a_position_outside_a_note_alone_is_at_its_start() {
             assert_eq!(rects, [], "{note:?}");
         }
     }
+}
+
+#[test]
+fn a_block_is_laid_out_alone_like_a_document() {
+    let mut random = Random::new(44);
+    for _ in 0..25 {
+        let document = random.document_with_tables(EM);
+        let options = random.options();
+        let bodies = iter::once(None).chain((0..document.notes().len()).map(Some));
+        let positions: Vec<TextPosition> = bodies
+            .flat_map(|note| {
+                let blocks = match note {
+                    Some(note) => document.notes()[note].blocks(),
+                    None => document.blocks(),
+                };
+                (0..blocks.len()).map(move |block| TextPosition {
+                    note,
+                    block,
+                    offset: 0,
+                })
+            })
+            .collect();
+        let end_of = |start: TextPosition| {
+            let after = TextPosition {
+                offset: usize::MAX,
+                ..start
+            };
+            let text = document.text(PositionRange::new(start, after));
+            TextPosition {
+                offset: text.len(),
+                ..start
+            }
+        };
+        for frame in random.frames(EM) {
+            for &start in &positions {
+                let block = document.block_at(start).expect("a block");
+                let mut alone = Document::from_iter([block.clone()]);
+                for _ in document.notes() {
+                    // The marks refer to a note, which has no lines.
+                    alone.push_note("");
+                }
+                let hidden = options.clone().with_note_placement(NotePlacement::Hidden);
+                let expected = Layout::new(&alone, serif(), &hidden, frame).expect("a layout");
+                let position = TextPosition { offset: 3, ..start };
+                let layout = Layout::of_block(&document, position, serif(), &options, frame);
+                let layout = layout.expect("a layout");
+                let of_block = |position: TextPosition| TextPosition {
+                    offset: position.offset,
+                    ..start
+                };
+                let lines = |layout: &Layout| -> Vec<_> {
+                    let lines = layout.lines().map(|line| {
+                        let range = line.range();
+                        let range = (of_block(range.start()), of_block(range.end()));
+                        (line.page(), line.rect(), range, line.is_repeated())
+                    });
+                    lines.collect()
+                };
+                assert_eq!(lines(&layout), lines(&expected));
+                let pages = |layout: &Layout| -> Vec<_> {
+                    let ranges = layout.pages().map(|page| page.range());
+                    ranges
+                        .map(|range| (of_block(range.start()), of_block(range.end())))
+                        .collect()
+                };
+                assert_eq!(pages(&layout), pages(&expected));
+                let is_in =
+                    |line: Line<'_>| (line.note(), line.block()) == (start.note, start.block);
+                assert!(layout.lines().all(is_in));
+
+                let whole = PositionRange::new(start, end_of(start));
+                let rects = layout.rects(whole);
+                assert_eq!(
+                    rects,
+                    expected.rects(PositionRange::new(
+                        TextPosition::new(0, 0),
+                        TextPosition::new(0, whole.end().offset)
+                    ))
+                );
+                let end = end_of(*positions.last().expect("a block"));
+                let all = PositionRange::new(TextPosition::new(0, 0), end);
+                if all.start() <= whole.start() && whole.end() <= all.end() {
+                    assert_eq!(layout.rects(all), rects);
+                }
+                // Another line can start at the same position after the mark of a note.
+                let first = layout.lines().next().map(|line| {
+                    let start = along(line.rect(), frame.writing_mode()).0;
+                    (line.page(), line.index(), start)
+                });
+                for &other in positions.iter().filter(|&&other| other != start) {
+                    if layout.line_count() == 0 {
+                        break;
+                    }
+                    assert_eq!(layout.line_of(other), Some(0));
+                    assert_eq!(layout.page_of(other), Some(0));
+                    let caret = layout.caret(other).map(|caret| {
+                        (
+                            caret.page,
+                            caret.line,
+                            along(caret.rect, frame.writing_mode()).0,
+                        )
+                    });
+                    assert_eq!(caret, first);
+                    let end = end_of(other);
+                    assert_eq!(layout.rects(PositionRange::new(other, end)), []);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_position_without_a_block_gives_a_layout_without_lines() {
+    let mut document = Document::from_iter([Block::PageBreak]);
+    document.push_note("山");
+    let frame = Frame::grid(WritingMode::VerticalRl, 8, 5);
+    let line_count = |document: &Document, position| {
+        let layout = Layout::of_block(document, position, serif(), &options(), frame);
+        layout.expect("a layout").line_count()
+    };
+    assert_eq!(line_count(&document, TextPosition::in_note(0, 4, 0)), 1);
+    assert_eq!(line_count(&document, TextPosition::new(0, 0)), 0);
+    assert_eq!(line_count(&Document::new(), TextPosition::new(0, 0)), 0);
 }
 
 #[test]

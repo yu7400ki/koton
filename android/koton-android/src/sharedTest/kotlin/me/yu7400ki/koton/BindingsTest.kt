@@ -20,6 +20,7 @@ import me.yu7400ki.koton.ffi.FfiPart
 import me.yu7400ki.koton.ffi.FfiRun
 import me.yu7400ki.koton.ffi.FfiScriptPosition
 import me.yu7400ki.koton.ffi.FfiSubstitution
+import me.yu7400ki.koton.ffi.FfiTableRules
 import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiUnderline
 import me.yu7400ki.koton.ffi.FfiWritingMode
@@ -34,9 +35,9 @@ import org.junit.runner.RunWith
 class BindingsTest {
     private val layout by lazy {
         val run = FfiRun("一一一", null, 1f, null, false, emptyList(), null, null, null, emptyList())
-        val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, false, 0u, 0u)
+        val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, false, false, 0u, 0u)
         val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), emptyList(), null, null, format))
-        val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
+        val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u, 1u, 0f)
         val options = LayoutOptions(20f).toFfi()
         val font = FfiFont(data, 0u, emptyList())
         val fonts = FfiFonts(font, null, null, emptyList(), emptyList())
@@ -78,8 +79,63 @@ class BindingsTest {
         assertSameNames(FfiTextOrientation.entries, TextOrientation.entries, TextOrientation::toFfi)
         assertSameNames(FfiEmphasis.entries, Emphasis.entries, Emphasis::toFfi)
         assertSameNames(FfiUnderline.entries, Underline.entries, Underline::toFfi)
+        assertSameNames(FfiTableRules.entries, TableRules.entries, TableRules::toFfi)
         assertSameNames(FfiCaption.entries, Caption.entries, Caption::toFfi)
         assertSameNames(FontSubstitution.entries, FfiSubstitution.entries, FfiSubstitution::toPublic)
+    }
+
+    @Test
+    fun aTableCrossesWithItsValues() {
+        val document =
+            buildDocument {
+                table(
+                    headerColumns = 1,
+                    alignments = listOf(TextAlignment.End),
+                    scale = 0.5f,
+                    rules = TableRules.Grid,
+                    spansColumns = true,
+                ) {
+                    row("三", "四")
+                    headerRow("一", "二")
+                    row("五")
+                }
+            }
+
+        val table = (ConvertedDocument(document).native.blocks.single() as FfiBlock.Table).table
+
+        val textsOf = { rows: List<List<FfiParagraph>> -> rows.map { row -> row.map { cell -> cell.runs.joinToString("") { it.text } } } }
+        assertEquals(listOf(listOf("一", "二")), textsOf(table.headerRows))
+        assertEquals(listOf(listOf("三", "四"), listOf("五", "")), textsOf(table.rows))
+        assertEquals(1u, table.headerColumns)
+        assertEquals(listOf(FfiAlignment.END, FfiAlignment.START), table.alignments)
+        assertEquals(0.5f, table.scale)
+        assertEquals(FfiTableRules.GRID, table.rules)
+        assertTrue(table.spansColumns)
+    }
+
+    @Test
+    fun theColumnsCrossWithTheirValues() {
+        val pages = LayoutFrame.page(WritingMode.VerticalRl, 10f, 20f)
+        val grid = LayoutFrame.grid(WritingMode.HorizontalTb, 3, 4)
+        val mode = FfiWritingMode.VERTICAL_RL
+        assertEquals(FfiFrame.Page(mode, 10f, 20f, 1u, 0f), pages.toFfi())
+        assertEquals(FfiFrame.Page(mode, 10f, 20f, 3u, 0.5f), pages.withColumns(3, 0.5f).toFfi())
+        assertEquals(FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 3u, 4u, 2u, 2f), grid.withColumns(2).toFfi())
+        val image = Block.Image("a", 1f, 2f, spansColumns = true)
+        val document =
+            buildDocument {
+                image("a", 1f, 2f, spansColumns = true)
+                paragraph(ParagraphFormat(spansColumns = true)) { image("山", image) }
+                paragraph("山", ParagraphFormat(isCutIn = true))
+            }
+
+        val blocks = ConvertedDocument(document).native.blocks
+
+        assertTrue((blocks[0] as FfiBlock.Image).image.spansColumns)
+        val (across, cutIn) = blocks.drop(1).map { (it as FfiBlock.Paragraph).paragraph }
+        assertEquals(true to false, across.format.run { spansColumns to isCutIn })
+        assertEquals(false to true, cutIn.format.run { spansColumns to isCutIn })
+        assertTrue(across.runs.single().images.single().image.spansColumns)
     }
 
     /** Asserts that [convert] turns [values] into [converted], which have the same names in another case. */

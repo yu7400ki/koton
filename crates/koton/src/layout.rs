@@ -1,13 +1,16 @@
+mod areas;
 mod blocks;
 mod builder;
 mod composer;
 mod flow;
 mod notes;
 mod page_notes;
+mod pages;
 mod places;
 mod query;
 mod reading_order;
 mod strands;
+mod table;
 
 use std::fmt;
 use std::ops::Range;
@@ -16,7 +19,7 @@ use std::sync::Arc;
 use self::blocks::SidesAlong;
 pub(crate) use self::builder::COUNT_LIMIT;
 use self::builder::{LayoutBuilder, check_count};
-use self::composer::{Composer, NoteStyle};
+use self::composer::{Composer, Composers, NoteStyle};
 use self::flow::place_parts;
 use self::notes::{Part, parts};
 pub use self::query::{Hit, LineRect};
@@ -28,7 +31,7 @@ use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
 use crate::font_set::FontSet;
 use crate::geometry::{Rect, Size};
-use crate::options::{Frame, LayoutOptions, Metrics, NotePlacement};
+use crate::options::{Frame, LayoutOptions, Metrics, NotePlacement, is_positive};
 use crate::position::{PositionRange, TextPosition};
 use crate::typeset::LayoutFonts;
 
@@ -38,17 +41,25 @@ pub struct Layout(Arc<LayoutInner>);
 
 struct LayoutInner {
     document: Document,
-    /// The note that is laid out alone, if it is one.
-    note_alone: Option<usize>,
+    /// The text of the note or the block that is laid out alone, if it is one.
+    alone: Option<PositionRange>,
     options: LayoutOptions,
     frame: Frame,
     metrics: Metrics,
     fonts: Vec<Font>,
     page_size: Size,
     lines: Vec<PlacedLine>,
+    /// The lines of each column and of each block across the columns, or nothing when a page has only one
+    /// column.
+    columns: Vec<ColumnLines>,
+    /// The lines of each area with lines beside each other.
+    areas: Vec<AreaLines>,
     reading_order: ReadingOrder,
     /// The first line of each page, and the number of lines at the end.
     page_starts: Vec<usize>,
+    /// The ranks in the reading order of the lines of the body on each page, or of those of the note or
+    /// the block that is laid out alone.
+    ranks_of_pages: Vec<Range<usize>>,
     strands: Strands,
     characters: Vec<PlacedCharacter>,
     /// The shapes in the order of the lines.
@@ -67,10 +78,30 @@ struct LayoutInner {
 struct PlacedLine {
     page: usize,
     start: TextPosition,
+    /// The offset of the end of the line if the same text stands on a line before.
+    repeated_to: Option<usize>,
     rect: Rect,
     /// The indexes in [`LayoutInner::characters`].
     characters: Range<usize>,
     sides: SidesAlong,
+}
+
+/// The lines of a column that follow each other on a page, or those of the blocks across the columns.
+#[derive(Debug, Clone)]
+struct ColumnLines {
+    lines: Range<usize>,
+    page: usize,
+    /// The index of the column, or `None` for blocks across all of them.
+    column: Option<usize>,
+    sides: SidesAlong,
+}
+
+/// The lines of the cells of a row on a page, or those of a heading and the ones beside it.
+#[derive(Debug, Clone)]
+struct AreaLines {
+    lines: Range<usize>,
+    /// The coordinates of the sides of the area across the lines.
+    across: (f32, f32),
 }
 
 /// An image that is a line, or that is within one.
@@ -86,6 +117,7 @@ struct ImageOnLine {
 #[derive(Debug, Clone)]
 struct MarkOnLine {
     line: usize,
+    position: TextPosition,
     mark: NoteMark,
     /// The coordinates along the line.
     start: f32,
@@ -158,13 +190,13 @@ fn check_paragraph(
             if unknown.is_none_or(|(unknown, _)| offset <= unknown) =>
         {
             Err(LayoutError::InvalidDocument {
-                position: start.with_offset(offset),
+                position: start.with_offset(start.offset + offset),
                 name,
                 value,
             })
         }
         (_, Some((offset, name))) => Err(LayoutError::UnknownFontName {
-            position: start.with_offset(offset),
+            position: start.with_offset(start.offset + offset),
             name: Arc::clone(name),
         }),
         _ => Ok(()),
@@ -182,20 +214,27 @@ fn check_document(
     let mut byte_count = 0usize;
     for note in std::iter::once(None).chain(notes.map(Some)) {
         for (block, content) in document.blocks_of(note).iter().enumerate() {
-            let Block::Paragraph(paragraph) = content else {
-                continue;
-            };
             let start = TextPosition::start_of_block(note, block);
-            check_paragraph(paragraph, start, fonts)?;
-            let rubies = paragraph.runs().iter().filter_map(|run| {
-                let ruby = run.decoration.ruby.as_ref();
-                ruby.map(|ruby| ruby.as_str().len())
-            });
-            let marks = paragraph.note_marks().iter().map(|mark| mark.text.len());
-            byte_count = rubies
-                .chain(marks)
-                .fold(byte_count, usize::saturating_add)
-                .saturating_add(paragraph.as_str().len());
+            if let Block::Table(table) = content
+                && !is_positive(table.scale())
+            {
+                return Err(LayoutError::InvalidDocument {
+                    position: start,
+                    name: "scale",
+                    value: table.scale(),
+                });
+            }
+            for (offset, paragraph) in content.paragraphs() {
+                check_paragraph(paragraph, start.with_offset(offset), fonts)?;
+                let rubies = paragraph.runs().iter().filter_map(|run| {
+                    let ruby = run.decoration.ruby.as_ref();
+                    ruby.map(|ruby| ruby.as_str().len())
+                });
+                let marks = paragraph.note_marks().iter().map(|mark| mark.text.len());
+                byte_count = rubies.chain(marks).fold(byte_count, usize::saturating_add);
+            }
+            let text = content.as_str().unwrap_or_default();
+            byte_count = byte_count.saturating_add(text.len());
         }
     }
     check_count(byte_count, count_limit)
@@ -217,10 +256,10 @@ impl Layout {
     ///
     /// Returns an error when a length of `options` or `frame`, a `scale`, a `line_height_ratio`, or the
     /// scale of a Latin font is not a finite positive number, when the scale of a Latin font makes its
-    /// characters too large for finite positions, when the indent of the notes or of a
-    /// [`ParagraphFormat`] is not finite or less than 0, when a count of `frame` is 0, when `fonts` do
-    /// not have the name of a font in the document, or when the text or the result is
-    /// [too large](LayoutError::TooLarge).
+    /// characters too large for finite positions, when the indent of the notes, an indent of a
+    /// [`ParagraphFormat`], or the gap between two columns is not finite or less than 0, when a count of
+    /// `frame` is 0, when `fonts` do not have the name of a font in the document, or when the text or the
+    /// result is [too large](LayoutError::TooLarge).
     ///
     /// [`ParagraphFormat`]: crate::ParagraphFormat
     pub fn new(
@@ -248,6 +287,29 @@ impl Layout {
         Self::of_parts(
             document,
             if is_there { &parts } else { &[] },
+            NoteStyle::ALONE,
+            &fonts.into(),
+            options,
+            frame,
+            COUNT_LIMIT,
+        )
+    }
+
+    /// Lays the block that `position` is in out alone in `frame`. A position without a block gives a
+    /// layout without lines.
+    ///
+    /// Returns the errors of [`Layout::new`].
+    pub fn of_block(
+        document: &Document,
+        position: TextPosition,
+        fonts: impl Into<FontSet>,
+        options: &LayoutOptions,
+        frame: Frame,
+    ) -> Result<Self, LayoutError> {
+        let TextPosition { note, block, .. } = document.resolve(position);
+        Self::of_parts(
+            document,
+            &[Part::Block { note, block }],
             NoteStyle::ALONE,
             &fonts.into(),
             options,
@@ -302,27 +364,27 @@ impl Layout {
         let layout_fonts = LayoutFonts::new(fonts);
         check_document(document, &layout_fonts, count_limit)?;
 
-        let room = frame.line_room(options);
+        let columns = frame.columns(options);
         let composer = Composer::new(
             fonts.body(),
             &layout_fonts,
             options,
             frame,
             metrics,
-            room,
+            columns.line,
             note_style,
         );
+        let composers = Composers::new(composer, columns);
         let has_page_notes = parts.iter().any(Part::has_page_notes);
         let note_size = has_page_notes.then_some(note_style.scale * metrics.font_size);
-        let mut builder = LayoutBuilder::new(frame, metrics, room, note_size);
-        place_parts(document, parts, &composer, &mut builder, count_limit)?;
-        let note_alone = match parts {
-            // Among the parts of a document are those of the body.
-            [Part::Note(note)] => Some(*note),
+        let mut builder = LayoutBuilder::new(frame, metrics, columns, note_size);
+        place_parts(document, parts, &composers, &mut builder, count_limit)?;
+        let alone = match parts {
+            [part] => part.range_alone(document),
             _ => None,
         };
         let fonts = layout_fonts.into_fonts();
-        let inner = builder.finish(document, note_alone, fonts, options);
+        let inner = builder.finish(document, alone, fonts, options);
         Ok(Self(Arc::new(inner)))
     }
 
@@ -415,8 +477,8 @@ impl Layout {
             .map(|strand| GlyphRun::new(self, strand, 0..self.line_count()))
     }
 
-    /// Returns the underlines, the lines before the notes of the pages, and the shapes that stand in for
-    /// glyphs, in the order of the lines.
+    /// Returns the underlines, the rules of tables, the lines before the notes of the pages, and the shapes
+    /// that stand in for glyphs, in the order of the lines.
     pub fn shapes(&self) -> impl ExactSizeIterator<Item = Shape> + '_ {
         self.0.shapes.iter().copied()
     }
@@ -450,14 +512,11 @@ impl Layout {
     /// lines. A mark without characters has a rectangle without an extent along the line.
     pub fn note_marks(&self) -> impl ExactSizeIterator<Item = PlacedNoteMark<'_>> + '_ {
         let mode = self.frame().writing_mode();
-        self.0.note_marks.iter().map(move |placed| {
-            let line = &self.0.lines[placed.line];
-            PlacedNoteMark {
-                mark: &placed.mark,
-                position: line.start.with_offset(placed.mark.offset),
-                line: placed.line,
-                rect: Rect::from_sides(mode, (placed.start, placed.end), placed.across),
-            }
+        self.0.note_marks.iter().map(move |placed| PlacedNoteMark {
+            mark: &placed.mark,
+            position: placed.position,
+            line: placed.line,
+            rect: Rect::from_sides(mode, (placed.start, placed.end), placed.across),
         })
     }
 
@@ -468,12 +527,10 @@ impl Layout {
         &self.0.missing_characters
     }
 
-    /// Returns the text of the paragraph of the line at `index`.
+    /// Returns the text of the block of the line at `index`.
     pub(crate) fn text_of_line(&self, index: usize) -> &str {
-        match self.document().block_at(self.0.lines[index].start) {
-            Some(Block::Paragraph(paragraph)) => paragraph.as_str(),
-            Some(Block::Image(_) | Block::PageBreak) | None => "",
-        }
+        let block = self.document().block_at(self.0.lines[index].start);
+        block.and_then(Block::as_str).unwrap_or_default()
     }
 
     /// Returns the texts of all annotations, one after another.
@@ -488,6 +545,7 @@ impl Layout {
         let start = line.map(|line| self.0.lines[line].start);
         start
             .filter(|start| start.note == note)
+            .or(self.0.alone.map(|alone| alone.end()))
             .unwrap_or_else(|| self.document().end_of(note))
     }
 
@@ -523,27 +581,24 @@ impl<'a> Page<'a> {
         starts[self.index]..starts[self.index + 1]
     }
 
-    /// Returns the start of the first line, which can be in a note. [`Layout::page_of`] returns this
-    /// page for it, or a later one when the page starts with a line of nothing but a mark of a note.
+    /// Returns the start of the first line that is not repeated, which can be in a note.
+    /// [`Layout::page_of`] returns this page for it, or a later one when the page starts with a line of
+    /// nothing but a mark of a note, or has only repeated lines.
     pub fn start(&self) -> TextPosition {
-        self.layout.0.lines[self.lines().start].start
+        let lines = &self.layout.0.lines[self.lines().start..];
+        let first = lines.iter().find(|line| line.repeated_to.is_none());
+        first.unwrap_or(&lines[0]).start
     }
 
-    /// Returns the smallest range with the lines of the body on the page. The range is empty on a page
-    /// with nothing but notes. In a layout of a note alone, the lines are those of the note.
+    /// Returns the smallest range with the lines of the body on the page that are not repeated. The range is
+    /// empty on a page with nothing but notes. In a layout of a note or a block alone, the lines are those
+    /// of the note or the block.
     pub fn range(&self) -> PositionRange {
         let inner = &self.layout.0;
-        let note = inner.note_alone;
-        let body = inner.reading_order.ranks_of(&inner.lines, note);
-        // The lines of the body have the same order on the pages.
-        let rank_of = |end: usize| {
-            inner
-                .reading_order
-                .count_before(body.clone(), |line| line < end)
-        };
-        let lines = self.lines();
-        let start_of = |end| self.layout.start_of_rank(rank_of(end), note);
-        PositionRange::new(start_of(lines.start), start_of(lines.end))
+        let ranks = &inner.ranks_of_pages[self.index];
+        let note = inner.alone.and_then(|alone| alone.start().note);
+        let start_of = |rank| self.layout.start_of_rank(rank, note);
+        PositionRange::new(start_of(ranks.start), start_of(ranks.end))
     }
 
     /// Returns the glyphs, shapes, and images of the page.
@@ -566,7 +621,7 @@ impl<'a> Page<'a> {
     }
 }
 
-/// A line of characters or an image of a [`Layout`].
+/// A line of characters or an image of a [`Layout`]. Each line of a cell of a table is one.
 #[derive(Debug, Clone, Copy)]
 pub struct Line<'a> {
     layout: &'a Layout,
@@ -598,12 +653,26 @@ impl<'a> Line<'a> {
         self.placed().start.block
     }
 
+    /// Returns whether the line shows again a cell that names a row or a column of a table.
+    /// [`Layout::line_of`] returns the line that shows it first.
+    pub fn is_repeated(&self) -> bool {
+        self.placed().repeated_to.is_some()
+    }
+
     /// Returns the text from the start of the line to that of the next one of the body or of the note,
-    /// or to the end of it.
+    /// or to the end of it. In a layout of a block alone, the last line ends with the block.
     pub fn range(&self) -> PositionRange {
-        let start = self.placed().start;
-        let next = self.layout.0.reading_order.rank(self.index) + 1;
-        PositionRange::new(start, self.layout.start_of_rank(next, start.note))
+        let PlacedLine {
+            start, repeated_to, ..
+        } = *self.placed();
+        let end = match repeated_to {
+            Some(end) => start.with_offset(end),
+            None => {
+                let next = self.layout.0.reading_order.rank(self.index) + 1;
+                self.layout.start_of_rank(next, start.note)
+            }
+        };
+        PositionRange::new(start, end)
     }
 
     /// Returns the rectangle of the characters or the image, without annotations. Across the line, it

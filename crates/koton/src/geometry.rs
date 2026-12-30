@@ -65,6 +65,14 @@ impl Rect {
         }
     }
 
+    /// Returns the rectangle `shift` farther along the lines.
+    pub(crate) fn shifted_along(self, shift: f32, mode: WritingMode) -> Self {
+        self.shifted(match mode {
+            WritingMode::HorizontalTb => (shift, 0.0),
+            WritingMode::VerticalRl => (0.0, shift),
+        })
+    }
+
     /// Returns the start and the end along the lines.
     pub(crate) fn along(self, mode: WritingMode) -> (f32, f32) {
         match mode {

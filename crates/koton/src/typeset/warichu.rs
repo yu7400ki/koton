@@ -490,11 +490,12 @@ impl ClusteredParagraph {
     fn arrange_warichu(&mut self, index: usize, longest: f32) {
         let warichu = &mut self.warichu[index];
         let measure = warichu.measure(longest);
-        let both_rows = warichu.measure(longest * 2.0);
         let count = warichu.content.clusters.len();
         let start = warichu.start;
         warichu.shorter = None;
-        let extent = if warichu.content.farthest_end(start, both_rows) < count {
+        // No first row ends after this cluster.
+        let farthest = warichu.content.farthest_end(start, measure);
+        let extent = if warichu.content.farthest_end(farthest, measure) < count {
             f32::INFINITY
         } else {
             let rank = BreakRank::Rule;

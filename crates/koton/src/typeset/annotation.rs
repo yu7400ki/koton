@@ -16,7 +16,7 @@ use crate::geometry::Rect;
 use crate::options::WritingMode;
 
 /// A glyph and its place from the start of a line.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct LineGlyph {
     /// The index of the font in those of the layout.
     pub(crate) font: usize,
@@ -32,7 +32,7 @@ pub(crate) struct LineGlyph {
 }
 
 /// A figure in place of glyphs, whose rectangle is relative to the origin of a line.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct LineShape {
     pub(crate) kind: ShapeKind,
     pub(crate) role: Role,
