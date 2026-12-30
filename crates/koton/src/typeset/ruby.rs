@@ -8,6 +8,7 @@ use super::cluster::ClusteredParagraph;
 use super::line::{ComposedLine, Measure, TextEnd, TextStart};
 use super::line_break::TextLine;
 use super::orientation::{ShapedGlyph, ShapedText, shape_text};
+use super::spacing::Gap;
 use super::style::TextStyle;
 use crate::drawing::Role;
 use crate::font::Font;
@@ -224,155 +225,235 @@ impl ClusteredParagraph {
         text_end: TextEnd,
         measure: Measure,
     ) {
-        struct Previous {
-            base_end: usize,
-            end: f32,
-            em: f32,
-            is_long: bool,
-        }
-        let start = line.start;
         let bases_end = match text_end {
             TextEnd::HangingMark => line.visible_end - 1,
             TextEnd::Line | TextEnd::Paragraph | TextEnd::Room => line.visible_end,
         };
-        let mut previous: Option<Previous> = None;
-        // The end of the clusters before `next`.
-        let (mut next, mut pen) = (start, 0.0_f32);
-        let first_ruby = self.rubies.partition_point(|ruby| ruby.first < start);
-        for (id, ruby) in self.rubies.iter().enumerate().skip(first_ruby) {
-            let first = ruby.first;
-            if first >= bases_end {
-                break;
-            }
-            let base_end = ruby.end.min(bases_end);
-            for index in next..first {
-                pen += line.gaps[index - start].width + self.clusters[index].extent;
-            }
-            let mut base: f32 = (first..base_end)
-                .map(|index| {
-                    let gap = if index == first {
-                        0.0
-                    } else {
-                        line.gaps[index - start].width
-                    };
-                    gap + self.clusters[index].extent
-                })
-                .sum();
-            let space = ruby.space_over(base);
-            let extent = ruby.extent.min(measure.length) + ruby.spread(space);
-            let mut excess = extent - base;
-            let is_long = excess > 0.0;
-            if is_long {
-                let step = self.base_space(ruby, excess / (base_end - first) as f32);
-                for gap in &mut line.gaps[first + 1 - start..base_end - start] {
-                    gap.width += step;
-                    base += step;
-                    excess -= step;
-                }
-            }
+        let first_ruby = self.rubies.partition_point(|ruby| ruby.first < line.start);
+        let end_ruby = self.rubies.partition_point(|ruby| ruby.first < bases_end);
+        let mut placer = RubyPlacer {
+            paragraph: self,
+            next: line.start,
+            line,
+            text_start,
+            text_end,
+            measure,
+            bases_end,
+            previous: None,
+            pen: 0.0,
+        };
+        for id in first_ruby..end_ruby {
+            placer.place(id);
+        }
+    }
+}
 
-            let original_gap = line.gaps[first - start].natural;
-            let at_end = base_end == bases_end;
-            let room_before = if first == start {
-                0.0
-            } else {
-                self.ruby_room(ruby, original_gap, first - 1, true)
-            };
-            let room_after = if at_end {
-                0.0
-            } else {
-                let gap = line.gaps[base_end - start].width;
-                self.ruby_room(ruby, gap, base_end, false)
-            };
-            let nearest_start = previous.as_ref().map(|previous| {
-                let em = previous.em.max(ruby.em());
-                let distance = match previous {
-                    previous if !is_long && !previous.is_long => 0.0,
-                    previous if previous.base_end == first => em / 2.0,
-                    _ => em,
-                };
-                previous.end + distance
-            });
-            let current_gap = line.gaps[first - start].width;
-            let gap_with = |before: f32| {
-                let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
-                current_gap
-                    .max(original_gap + (before - room_before).max(0.0))
-                    .max(apart)
-            };
+/// The last ruby that a [`RubyPlacer`] placed.
+struct PreviousRuby {
+    base_end: usize,
+    end: f32,
+    em: f32,
+    is_long: bool,
+}
 
-            let half = excess / 2.0;
-            let before = if is_long {
-                let has_room = match text_end {
-                    TextEnd::Room => true,
-                    TextEnd::Paragraph => measure.holds(pen + gap_with(half) + base + half),
-                    TextEnd::Line | TextEnd::HangingMark => false,
-                };
-                let place = if first == start && text_start == TextStart::Line {
-                    BasePlace::LineStart
-                } else if at_end && !has_room {
-                    BasePlace::LineEnd
-                } else if at_end || first == start {
-                    BasePlace::BesideRoom
+impl PreviousRuby {
+    /// Returns the first place for the start of `ruby`.
+    fn nearest_start(&self, ruby: &Ruby, is_long: bool) -> f32 {
+        let em = self.em.max(ruby.em());
+        let distance = if !is_long && !self.is_long {
+            0.0
+        } else if self.base_end == ruby.first {
+            em / 2.0
+        } else {
+            em
+        };
+        self.end + distance
+    }
+}
+
+/// Places the rubies of a line in order.
+struct RubyPlacer<'a> {
+    paragraph: &'a ClusteredParagraph,
+    line: &'a mut ComposedLine,
+    text_start: TextStart,
+    text_end: TextEnd,
+    measure: Measure,
+    /// The end of the clusters whose rubies must stay on the line.
+    bases_end: usize,
+    previous: Option<PreviousRuby>,
+    /// The first cluster after those whose places are known.
+    next: usize,
+    /// The end of the clusters before `next`.
+    pen: f32,
+}
+
+impl RubyPlacer<'_> {
+    fn gap(&mut self, index: usize) -> &mut Gap {
+        &mut self.line.gaps[index - self.line.start]
+    }
+
+    /// Returns the length of the clusters in `range`, without the gap before the first one.
+    fn extent(&self, range: Range<usize>) -> f32 {
+        let first = range.start;
+        range
+            .map(|index| {
+                let gap = if index == first {
+                    0.0
                 } else {
-                    BasePlace::Inside {
-                        before: nearest_start.map_or(room_before, |nearest| {
-                            between_zero_and(room_before, pen + current_gap - nearest)
-                        }),
-                        after: room_after,
-                    }
+                    self.line.gaps[index - self.line.start].width
                 };
-                place.excess_before(excess, measure.tolerance())
-            } else {
-                half
+                gap + self.paragraph.clusters[index].extent
+            })
+            .sum()
+    }
+
+    /// Moves the pen to the end of the cluster before the one at `index`.
+    fn advance_to(&mut self, index: usize) {
+        for index in self.next..index {
+            self.pen += self.gap(index).width + self.paragraph.clusters[index].extent;
+        }
+        self.next = index;
+    }
+
+    /// Returns how far `ruby` may reach over the gap and the cluster before the one at `first`.
+    fn room_before(&self, ruby: &Ruby, first: usize) -> f32 {
+        if first == self.line.start {
+            return 0.0;
+        }
+        let gap = self.line.gaps[first - self.line.start].natural;
+        self.paragraph.ruby_room(ruby, gap, first - 1, true)
+    }
+
+    /// Returns how far `ruby` may reach over the gap and the cluster at `end`.
+    fn room_after(&self, ruby: &Ruby, end: usize) -> f32 {
+        if end == self.bases_end {
+            return 0.0;
+        }
+        let gap = self.line.gaps[end - self.line.start].width;
+        self.paragraph.ruby_room(ruby, gap, end, false)
+    }
+
+    /// Keeps the rubies on both sides of the gaps up to the one before `first` apart when the gaps
+    /// shrink. They are `slack` farther apart than they must be.
+    fn keep_apart(&mut self, first: usize, mut slack: f32) {
+        let Some(previous) = &self.previous else {
+            return;
+        };
+        let start = self.line.start;
+        for gap in &mut self.line.gaps[previous.base_end - start..=first - start] {
+            gap.keep(gap.width - slack);
+            slack -= gap.width - gap.minimum();
+        }
+    }
+
+    /// Places the ruby with the index `id` over the whole of its base.
+    fn place(&mut self, id: usize) {
+        let paragraph = self.paragraph;
+        let ruby = &paragraph.rubies[id];
+        let (start, first) = (self.line.start, ruby.first);
+        let base_end = ruby.end.min(self.bases_end);
+        self.advance_to(first);
+        let mut base = self.extent(first..base_end);
+        let space = ruby.space_over(base);
+        let extent = ruby.extent.min(self.measure.length) + ruby.spread(space);
+        let mut excess = extent - base;
+        let is_long = excess > 0.0;
+        if is_long {
+            let step = paragraph.base_space(ruby, excess / (base_end - first) as f32);
+            for gap in &mut self.line.gaps[first + 1 - start..base_end - start] {
+                gap.width += step;
+                base += step;
+                excess -= step;
+            }
+        }
+
+        let at_end = base_end == self.bases_end;
+        let room_before = self.room_before(ruby, first);
+        let room_after = self.room_after(ruby, base_end);
+        let nearest_start = self
+            .previous
+            .as_ref()
+            .map(|previous| previous.nearest_start(ruby, is_long));
+        let pen = self.pen;
+        let Gap {
+            natural: original_gap,
+            width: current_gap,
+            ..
+        } = *self.gap(first);
+        let gap_with = |before: f32| {
+            let apart = nearest_start.map_or(0.0, |nearest| nearest + before - pen);
+            current_gap
+                .max(original_gap + (before - room_before).max(0.0))
+                .max(apart)
+        };
+
+        let half = excess / 2.0;
+        let before = if is_long {
+            let has_room = match self.text_end {
+                TextEnd::Room => true,
+                TextEnd::Paragraph => self.measure.holds(pen + gap_with(half) + base + half),
+                TextEnd::Line | TextEnd::HangingMark => false,
             };
-            let after = excess - before;
-            line.rubies.push(PlacedRuby {
-                ruby: id,
-                offset: -before,
-                space,
-            });
+            let place = if first == start && self.text_start == TextStart::Line {
+                BasePlace::LineStart
+            } else if at_end && !has_room {
+                BasePlace::LineEnd
+            } else if at_end || first == start {
+                BasePlace::BesideRoom
+            } else {
+                BasePlace::Inside {
+                    before: nearest_start.map_or(room_before, |nearest| {
+                        between_zero_and(room_before, pen + current_gap - nearest)
+                    }),
+                    after: room_after,
+                }
+            };
+            place.excess_before(excess, self.measure.tolerance())
+        } else {
+            half
+        };
+        let after = excess - before;
+        self.line.rubies.push(PlacedRuby {
+            ruby: id,
+            offset: -before,
+            space,
+        });
 
-            if first == start && text_start == TextStart::Room {
-                line.ruby_before = before.max(0.0);
-            }
-            if first > start {
-                let gap = &mut line.gaps[first - start];
-                gap.width = gap_with(before);
-                pen += gap.width;
-                gap.keep(original_gap.min(before) + (before - room_before).max(0.0));
-            }
-            if let (Some(previous), Some(nearest)) = (&previous, nearest_start) {
-                let mut slack = (pen - before - nearest).max(0.0);
-                for gap in &mut line.gaps[previous.base_end - start..=first - start] {
-                    gap.keep(gap.width - slack);
-                    slack -= gap.width - gap.minimum();
-                }
-            }
-            line.ruby_end = pen - before + extent;
-            previous = Some(Previous {
-                base_end,
-                end: line.ruby_end,
-                em: ruby.em(),
-                is_long,
-            });
-            pen += base;
-            next = base_end;
+        if first == start && self.text_start == TextStart::Room {
+            self.line.ruby_before = before.max(0.0);
+        }
+        if first > start {
+            let gap = self.gap(first);
+            gap.width = gap_with(before);
+            gap.keep(original_gap.min(before) + (before - room_before).max(0.0));
+            self.pen += self.gap(first).width;
+        }
+        if let Some(nearest) = nearest_start {
+            self.keep_apart(first, (self.pen - before - nearest).max(0.0));
+        }
+        self.line.ruby_end = self.pen - before + extent;
+        self.previous = Some(PreviousRuby {
+            base_end,
+            end: self.line.ruby_end,
+            em: ruby.em(),
+            is_long,
+        });
+        self.pen += base;
+        self.next = base_end;
 
-            if at_end {
-                if first == start && text_start == TextStart::Line {
-                    line.length = extent.max(base);
-                }
-                if text_end == TextEnd::Room {
-                    line.ruby_after = after.max(0.0);
-                }
-            } else if is_long {
-                let gap = &mut line.gaps[base_end - start];
-                let gap_after = gap.width;
-                let used = after.min(room_after);
-                gap.keep(gap_after.min(used));
-                gap.width += after - used;
+        if at_end {
+            if first == start && self.text_start == TextStart::Line {
+                self.line.length = extent.max(base);
             }
+            if self.text_end == TextEnd::Room {
+                self.line.ruby_after = after.max(0.0);
+            }
+        } else if is_long {
+            let gap = self.gap(base_end);
+            let gap_after = gap.width;
+            let used = after.min(room_after);
+            gap.keep(gap_after.min(used));
+            gap.width += after - used;
         }
     }
 }
