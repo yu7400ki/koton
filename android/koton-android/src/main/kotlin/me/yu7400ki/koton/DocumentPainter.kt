@@ -56,6 +56,7 @@ class DocumentPainter(@ColorInt var ink: Int, @ColorInt var noteMarkInk: Int? = 
     }
 }
 
+/** The parts of lines to draw. Two painters that draw [Body] and [Annotations] can give the rubies another color. */
 enum class TextParts {
     All,
 
