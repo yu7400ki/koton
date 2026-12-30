@@ -84,11 +84,6 @@ impl Places {
 
         self.take_left_after();
         let extent = side_before.extents[before] + across + side_after.extents[after];
-        // The sum can be greater than the page by a rounding error.
-        let extent = match self.per_page {
-            Some(count) => extent.min(self.region_end(count, figure.is_last)),
-            None => extent,
-        };
         let start = self.take_region(extent, figure.is_last) + side_before.extents[before];
         let image_page = self.page();
         let place = |line: &CaptionLine, center: f32| LinePlace {
