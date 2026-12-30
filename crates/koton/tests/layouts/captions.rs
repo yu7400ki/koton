@@ -158,7 +158,8 @@ fn an_image_is_between_the_characters_beside_it_and_leaves_room_for_annotations(
             (0, 9.5, 10.5),
         ],
     );
-    // The caption of the second image starts its places. The figure of 5 em is in 3 of them.
+    // Before the caption of another image, it is the same as before a line. The figure of 5 em is in 3
+    // places.
     check(
         10,
         |mode| {
@@ -170,7 +171,7 @@ fn an_image_is_between_the_characters_beside_it_and_leaves_room_for_annotations(
             ]
         },
         &[
-            (0, 0.7, 2.7),
+            (0, 1.2, 3.2),
             (0, 4.45, 5.45),
             (0, 6.45, 8.45),
             (0, 9.5, 10.5),

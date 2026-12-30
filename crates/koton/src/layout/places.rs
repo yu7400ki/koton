@@ -572,7 +572,7 @@ impl Places {
     /// The spaces before and after it are equal as far as the places have room. The first
     /// `space_before` of the extent is a part of the space before it, and the annotation band of the
     /// place that follows on the page is a part of the space after it. `space_before` is `None` before
-    /// another figure, which can start in the annotation band. The extent is then in the middle of its
+    /// another image, which can start in the annotation band. The extent is then in the middle of its
     /// places.
     fn take_region(&mut self, across: f32, space_before: Option<f32>, is_last: bool) -> f32 {
         let count = self.places_for(across, is_last).unwrap_or_else(|| {
