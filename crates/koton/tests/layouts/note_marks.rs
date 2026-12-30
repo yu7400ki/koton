@@ -401,3 +401,25 @@ fn a_mark_without_characters_changes_nothing() {
         }
     }
 }
+
+#[test]
+fn a_mark_is_on_the_line_of_the_character_before_it() {
+    let mut random = Random::new(42);
+    for _ in 0..300 {
+        let paragraph = random.japanese_paragraph();
+        let paragraph = with_decorations(&paragraph, |copy, text, decoration| {
+            copy.decorated(text, decoration)
+                .note_mark(if random.one_in(2) { "（1）" } else { "2" }, 0)
+        });
+        for mode in MODES {
+            // The line is longer than any part that it cannot divide.
+            let layout = lines_of(&paragraph, mode, 40 + random.below(20) as u32);
+            assert_eq!(layout.note_marks().len(), paragraph.note_marks().len());
+            for mark in layout.note_marks() {
+                let line = layout.line(mark.line).expect("a line");
+                let range = line.range();
+                assert!(range.start() < mark.position && mark.position <= range.end());
+            }
+        }
+    }
+}

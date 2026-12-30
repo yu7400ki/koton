@@ -9,6 +9,7 @@ mod frames;
 mod headings;
 mod invariants;
 mod note_marks;
+mod notes;
 mod places;
 mod random;
 mod recorded;

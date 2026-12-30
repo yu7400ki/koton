@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::{Layout, PlacedCharacter, PlacedLine};
+use super::{Layout, LayoutInner, MarkOnLine, PlacedCharacter, PlacedLine};
 use crate::geometry::{Point, Rect};
 use crate::options::WritingMode;
 use crate::position::{PositionRange, TextPosition};
@@ -46,19 +46,41 @@ enum LinePart {
 }
 
 impl Layout {
-    /// Returns the last page that starts at `position` or before it, or the first page for a position
-    /// before all pages. Returns `None` without pages.
+    /// Returns the page of the line that [`Layout::line_of`] returns.
     pub fn page_of(&self, position: TextPosition) -> Option<usize> {
         self.line_of(position).map(|line| self.0.lines[line].page)
     }
 
-    /// Returns the last line that starts at `position` or before it, or the first line for a position
-    /// before all lines. Returns `None` without lines.
+    /// Returns the last line of the body or of the note of `position` that starts at `position` or
+    /// before it, or the first one for a position before all of them. A position in a note that is not
+    /// in the layout gives the line with the first mark of the note. Returns `None` without lines.
     pub fn line_of(&self, position: TextPosition) -> Option<usize> {
         let position = self.document().resolve(position);
-        let lines = &self.0.lines;
-        let end = lines.partition_point(|line| line.start <= position);
-        (!lines.is_empty()).then(|| end.saturating_sub(1))
+        let LayoutInner {
+            lines,
+            reading_order,
+            ..
+        } = &*self.0;
+        let of_note = reading_order.ranks_of(lines, position.note);
+        if of_note.is_empty() {
+            let first_mark = self.first_mark_of(position.note);
+            // Without a mark, the body is before all lines, and a note is after them.
+            let rank = match position.note {
+                Some(_) => lines.len().saturating_sub(1),
+                None => 0,
+            };
+            return first_mark
+                .map(|mark| mark.line)
+                .or_else(|| reading_order.line(rank));
+        }
+        let end = reading_order.count_before(of_note.clone(), |line| lines[line].start <= position);
+        reading_order.line(end.saturating_sub(1).max(of_note.start))
+    }
+
+    /// Returns the first mark of `note` in the layout.
+    fn first_mark_of(&self, note: Option<usize>) -> Option<&MarkOnLine> {
+        let marks = &self.0.note_marks;
+        marks.iter().find(|mark| Some(mark.mark.note) == note)
     }
 
     /// Returns the position nearest to `point` on `page`, or `None` without such a page.
@@ -173,7 +195,11 @@ impl Layout {
         let placed = &self.0.lines[line];
         let mode = self.frame().writing_mode();
         let (start, end) = placed.rect.along(mode);
-        let coordinate = if position <= placed.start {
+        let coordinate = if position.note != placed.start.note {
+            // The line has the mark of the note.
+            let mark = self.first_mark_of(position.note);
+            mark.map_or(end, |mark| mark.start)
+        } else if position <= placed.start {
             start
         } else if position >= self.line_end(line) {
             end
@@ -205,8 +231,9 @@ impl Layout {
         let (Some(first), Some(last)) = (self.line_of(start), self.line_of(end)) else {
             return Vec::new();
         };
-        (first..=last)
-            .filter_map(|line| self.rect_in_line(line, start, end))
+        let order = &self.0.reading_order;
+        (order.rank(first)..=order.rank(last))
+            .filter_map(|rank| self.rect_in_line(order.line(rank)?, start, end))
             .collect()
     }
 
@@ -246,8 +273,10 @@ impl Layout {
     /// Returns the position after the last character of the line at `index` in its block.
     fn line_end(&self, index: usize) -> TextPosition {
         let start = self.0.lines[index].start;
-        match self.0.lines.get(index + 1) {
-            Some(next) if next.start.shares_block(start) => next.start,
+        let order = &self.0.reading_order;
+        let next = order.line(order.rank(index) + 1);
+        match next.map(|next| self.0.lines[next].start) {
+            Some(next) if next.shares_block(start) => next,
             _ => start.with_offset(self.text_of_line(index).len()),
         }
     }

@@ -8,42 +8,49 @@ use super::builder::{FigureToPlace, ParagraphToPlace};
 use crate::document::{Block, Caption, Image, Paragraph};
 use crate::font::Font;
 use crate::options::{Frame, LayoutOptions, LineRoom, Metrics};
+use crate::position::TextPosition;
 use crate::typeset::{
     FontSizes, LayoutFonts, LineFormat, Measure, TextStyle, compose_paragraph, line_segmenter,
 };
 
 /// An image with the captions around it.
 pub(super) struct Figure<'a> {
-    /// The indexes of the captions and the image.
+    /// The places of the captions and the image in the blocks.
     pub(super) range: Range<usize>,
-    /// The index of the image.
+    /// The place of the image in the blocks.
     index: usize,
     image: &'a Image,
 }
 
+/// A block with its index in the body or in a note.
+pub(super) type IndexedBlock<'a> = (usize, &'a Block);
+
 /// Returns the images of `blocks` with their captions.
-pub(super) fn figures(blocks: &[Block]) -> impl Iterator<Item = Figure<'_>> {
-    blocks.iter().enumerate().filter_map(|(index, block)| {
-        let Block::Image(image) = block else {
-            return None;
-        };
-        let before = blocks[..index].iter().rev();
-        let count_before = before
-            .take_while(|block| is_caption(block, Caption::OfNext))
-            .count();
-        let after = blocks[index + 1..].iter();
-        let count_after = after
-            .take_while(|block| is_caption(block, Caption::OfPrevious))
-            .count();
-        Some(Figure {
-            range: index - count_before..index + 1 + count_after,
-            index,
-            image,
+pub(super) fn figures<'a>(blocks: &[IndexedBlock<'a>]) -> impl Iterator<Item = Figure<'a>> {
+    blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &(_, block))| {
+            let Block::Image(image) = block else {
+                return None;
+            };
+            let before = blocks[..index].iter().rev();
+            let count_before = before
+                .take_while(|block| is_caption(block, Caption::OfNext))
+                .count();
+            let after = blocks[index + 1..].iter();
+            let count_after = after
+                .take_while(|block| is_caption(block, Caption::OfPrevious))
+                .count();
+            Some(Figure {
+                range: index - count_before..index + 1 + count_after,
+                index,
+                image,
+            })
         })
-    })
 }
 
-fn is_caption(block: &Block, caption: Caption) -> bool {
+fn is_caption((_, block): &IndexedBlock<'_>, caption: Caption) -> bool {
     matches!(block, Block::Paragraph(paragraph) if paragraph.caption() == Some(caption))
 }
 
@@ -58,6 +65,24 @@ pub(super) struct Composer<'a> {
     measure: Measure,
     sizes: FontSizes,
     segmenter: LineSegmenterBorrowed<'static>,
+    note_style: NoteStyle,
+}
+
+/// How the text of notes differs from that of the body.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct NoteStyle {
+    /// The font size as a multiple of that of the body.
+    pub(super) scale: f32,
+    /// The space before every line as a multiple of the font size of the body.
+    pub(super) indent: f32,
+}
+
+impl NoteStyle {
+    /// The style of a note that is laid out alone.
+    pub(super) const ALONE: Self = Self {
+        scale: 1.0,
+        indent: 0.0,
+    };
 }
 
 impl<'a> Composer<'a> {
@@ -68,6 +93,7 @@ impl<'a> Composer<'a> {
         frame: Frame,
         metrics: Metrics,
         room: LineRoom,
+        note_style: NoteStyle,
     ) -> Self {
         let measure = frame.measure(room, &metrics);
         Self {
@@ -80,13 +106,15 @@ impl<'a> Composer<'a> {
             measure,
             sizes: FontSizes::new(metrics.font_size, frame.largest_size(measure, &metrics)),
             segmenter: line_segmenter(),
+            note_style,
         }
     }
-    /// Composes `paragraph`, which is the block at `block`. A paragraph that `is_caption` takes the
+
+    /// Composes `paragraph`, which starts at `start`. A paragraph that `is_caption` takes the
     /// places of its figure instead of a number of lines.
     pub(super) fn paragraph<'d>(
         &self,
-        block: usize,
+        start: TextPosition,
         paragraph: &'d Paragraph,
         is_caption: bool,
     ) -> ParagraphToPlace<'d> {
@@ -94,8 +122,13 @@ impl<'a> Composer<'a> {
         if is_caption {
             format.line_span = None;
         }
+        let mut scale = format.scale;
+        if start.note.is_some() {
+            scale *= self.note_style.scale;
+            format.indent += self.note_style.indent;
+        }
         let alignment = self.options.line_alignment(format.alignment, self.room);
-        let font_size = self.sizes.scaled(self.sizes.body, format.scale);
+        let font_size = self.sizes.scaled(self.sizes.body, scale);
         let style = TextStyle {
             font: self.body_font,
             fonts: self.fonts.unnamed().with_name(format.font.as_deref()),
@@ -106,30 +139,37 @@ impl<'a> Composer<'a> {
         };
         let line_format = LineFormat::new(&format, self.measure, font_size, alignment);
         ParagraphToPlace {
-            block,
+            start,
             note_marks: paragraph.note_marks(),
             composed: compose_paragraph(style, paragraph, line_format, self.segmenter),
             metrics: self
                 .metrics
                 .of_paragraph(self.body_font, &format, font_size),
             format,
-            is_heading: paragraph.heading().is_some() && paragraph.run_in_heading_end().is_none(),
+            is_heading: paragraph.is_heading(),
         }
     }
 
-    /// Composes the captions of `figure`, which is among `blocks`. `is_last` states whether neither a
-    /// line nor an image follows.
+    /// Composes the captions of `figure`, which is among `blocks` of the body or of `note`. `is_last`
+    /// states whether neither a line nor an image follows.
     pub(super) fn figure<'d>(
         &self,
-        blocks: &'d [Block],
+        note: Option<usize>,
+        blocks: &[IndexedBlock<'d>],
         figure: Figure<'d>,
         is_last: bool,
     ) -> FigureToPlace<'d> {
-        let captions = |indexes: Range<usize>| {
-            let captions = indexes.filter_map(|index| match &blocks[index] {
-                Block::Paragraph(paragraph) => Some(self.paragraph(index, paragraph, true)),
-                Block::Image(_) | Block::PageBreak => None,
-            });
+        let captions = |places: Range<usize>| {
+            let captions = blocks[places]
+                .iter()
+                .filter_map(|&(index, block)| match block {
+                    Block::Paragraph(paragraph) => Some(self.paragraph(
+                        TextPosition::start_of_block(note, index),
+                        paragraph,
+                        true,
+                    )),
+                    Block::Image(_) | Block::PageBreak => None,
+                });
             captions.collect()
         };
         let Figure {
@@ -138,11 +178,11 @@ impl<'a> Composer<'a> {
             image,
         } = figure;
         FigureToPlace {
-            block: index,
+            position: TextPosition::start_of_block(note, blocks[index].0),
             image,
             captions_before: captions(range.start..index),
             captions_after: captions(index + 1..range.end),
-            is_before_image: matches!(blocks.get(range.end), Some(Block::Image(_))),
+            is_before_image: matches!(blocks.get(range.end), Some((_, Block::Image(_)))),
             is_last,
         }
     }

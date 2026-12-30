@@ -343,6 +343,16 @@ impl Paragraph {
         (end < self.text.len()).then_some(end)
     }
 
+    /// Returns whether the whole paragraph is a heading.
+    pub(crate) fn is_heading(&self) -> bool {
+        self.heading().is_some() && self.run_in_heading_end().is_none()
+    }
+
+    /// Returns whether the paragraph has nothing but spaces.
+    pub(crate) fn is_blank(&self) -> bool {
+        self.text.chars().all(char::is_whitespace)
+    }
+
     /// Returns the font, the font size, and where the lines stand.
     pub fn format(&self) -> &ParagraphFormat {
         &self.format

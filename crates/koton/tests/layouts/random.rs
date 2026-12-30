@@ -2,8 +2,10 @@
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Frame, Image, LayoutOptions, LineAdjustment,
-    Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, Underline, WritingMode,
+    Note, Paragraph, ParagraphFormat, Size, TextAlignment, TextOrientation, Underline, WritingMode,
 };
+
+use crate::support::with_decorations;
 
 /// A sequence of numbers that depends only on its seed.
 pub struct Random(u64);
@@ -410,6 +412,45 @@ impl Random {
             }
         });
         blocks.collect()
+    }
+
+    /// Returns a document like [`Random::document`] with notes and marks in the body and the notes. Some
+    /// marks have no note, and some notes have no mark.
+    pub fn document_with_notes(&mut self, font_size: f32) -> Document {
+        let count = self.below(5);
+        let mut document = Document::from_iter(self.marked_blocks(font_size, count));
+        for _ in 0..count {
+            let blocks = self.marked_blocks(font_size, count);
+            document.push_note(Note::from_iter(blocks.into_iter().take(3)));
+        }
+        document
+    }
+
+    /// Returns the blocks of a document with marks between their runs for `note_count` notes.
+    fn marked_blocks(&mut self, font_size: f32, note_count: usize) -> Vec<Block> {
+        let document = self.document(font_size);
+        let blocks = document.blocks().iter().map(|block| match block {
+            Block::Paragraph(paragraph) => {
+                let mut marked = with_decorations(paragraph, |copy, text, decoration| {
+                    self.with_mark(copy, note_count).decorated(text, decoration)
+                });
+                if paragraph.heading().is_none() {
+                    marked = self.with_mark(marked, note_count);
+                }
+                marked.into()
+            }
+            other => other.clone(),
+        });
+        blocks.collect()
+    }
+
+    /// Returns `paragraph` with a mark in some cases.
+    fn with_mark(&mut self, paragraph: Paragraph, note_count: usize) -> Paragraph {
+        if !self.one_in(4) {
+            return paragraph;
+        }
+        let text = *self.pick(&["1", "12", "", "（3）", "*", "注a", "\n4", "ー—"]);
+        paragraph.note_mark(text, self.below(note_count + 1))
     }
 
     pub fn options(&mut self) -> LayoutOptions {

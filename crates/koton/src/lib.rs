@@ -90,7 +90,9 @@ pub use geometry::{Point, Rect, Size};
 pub use layout::{
     Hit, Layout, LayoutError, Line, LineRect, MissingCharacter, Page, PlacedNoteMark,
 };
-pub use options::{Frame, LayoutOptions, LineAdjustment, Metrics, TextAlignment, WritingMode};
+pub use options::{
+    Frame, LayoutOptions, LineAdjustment, Metrics, NotePlacement, TextAlignment, WritingMode,
+};
 pub use position::{PositionRange, TextPosition};
 
 #[cfg(test)]

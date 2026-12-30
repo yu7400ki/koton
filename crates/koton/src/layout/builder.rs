@@ -1,6 +1,7 @@
 //! The assembly of a layout from its blocks.
 
 use super::places::{CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places};
+use super::reading_order::ReadingOrder;
 use super::strands::StrandsBuilder;
 use super::{
     LayoutError, LayoutInner, LineImage, MarkOnLine, MissingCharacter, PlacedCharacter, PlacedLine,
@@ -28,8 +29,7 @@ pub(super) fn check_count(count: usize, limit: usize) -> Result<(), LayoutError>
 
 /// A composed paragraph.
 pub(super) struct ParagraphToPlace<'a> {
-    /// The index in the document.
-    pub(super) block: usize,
+    pub(super) start: TextPosition,
     pub(super) note_marks: &'a [NoteMark],
     pub(super) composed: ComposedParagraph,
     pub(super) format: ParagraphFormat,
@@ -39,8 +39,8 @@ pub(super) struct ParagraphToPlace<'a> {
 
 /// An image with its captions.
 pub(super) struct FigureToPlace<'a> {
-    /// The index of the image in the document.
-    pub(super) block: usize,
+    /// The position of the image.
+    pub(super) position: TextPosition,
     pub(super) image: &'a Image,
     pub(super) captions_before: Vec<ParagraphToPlace<'a>>,
     pub(super) captions_after: Vec<ParagraphToPlace<'a>>,
@@ -54,6 +54,8 @@ pub(super) struct FigureToPlace<'a> {
 pub(super) enum BlockToPlace<'a> {
     Paragraph(ParagraphToPlace<'a>),
     Figure(FigureToPlace<'a>),
+    /// The number of places for lines of the body to leave empty, as far as the page has them.
+    EmptyLines(usize),
 }
 
 impl BlockToPlace<'_> {
@@ -68,6 +70,7 @@ impl BlockToPlace<'_> {
                 !paragraph.is_heading && paragraph.composed.lines.iter().any(|line| line.has_text)
             }
             Self::Figure(_) => true,
+            Self::EmptyLines(_) => false,
         }
     }
 
@@ -99,6 +102,28 @@ impl BlockToPlace<'_> {
                     first_with_text.map_or(places.image_page, page),
                 )
             }
+            Self::EmptyLines(count) => {
+                places.leave_empty(*count);
+                (places.page(), places.page())
+            }
+        }
+    }
+}
+
+impl<'a> BlockToPlace<'a> {
+    /// Returns the last paragraph if the block ends with one.
+    fn last_paragraph(&mut self) -> Option<&mut ParagraphToPlace<'a>> {
+        match self {
+            Self::Paragraph(paragraph) => Some(paragraph),
+            Self::Figure(figure) => figure.captions_after.last_mut(),
+            Self::EmptyLines(_) => None,
+        }
+    }
+
+    /// Removes the empty lines after the block.
+    pub(super) fn remove_space_after(&mut self) {
+        if let Some(paragraph) = self.last_paragraph() {
+            paragraph.format.lines_after = 0;
         }
     }
 }
@@ -272,13 +297,19 @@ impl<'a> LayoutBuilder<'a> {
                 self.add_paragraph(paragraph, places);
             }
             BlockToPlace::Figure(figure) => self.place_figure(figure),
+            BlockToPlace::EmptyLines(count) => self.places.leave_empty(count),
         }
     }
 
     fn place_figure(&mut self, figure: FigureToPlace<'a>) {
         let places = figure.take_places(&mut self.places);
         self.add_captions(figure.captions_before, places.before);
-        self.add_image(figure.block, figure.image, places.image_page, places.image);
+        self.add_image(
+            figure.position,
+            figure.image,
+            places.image_page,
+            places.image,
+        );
         self.add_captions(figure.captions_after, places.after);
     }
 
@@ -298,7 +329,7 @@ impl<'a> LayoutBuilder<'a> {
         places: impl IntoIterator<Item = LinePlace>,
     ) {
         let ParagraphToPlace {
-            block,
+            start,
             note_marks,
             composed: paragraph,
             metrics,
@@ -308,7 +339,7 @@ impl<'a> LayoutBuilder<'a> {
         self.missing_characters
             .extend(missing.map(|(offset, character)| MissingCharacter {
                 character,
-                position: TextPosition::new(block, offset),
+                position: start.with_offset(offset),
             }));
         for (line, LinePlace { page, distance }) in paragraph.lines.into_iter().zip(places) {
             self.enter_page(page);
@@ -339,7 +370,7 @@ impl<'a> LayoutBuilder<'a> {
             self.note_marks.extend(marks);
             self.lines.push(PlacedLine {
                 page,
-                start: TextPosition::new(block, line.start_byte),
+                start: start.with_offset(line.start_byte),
                 rect: Rect::from_sides(
                     self.frame.writing_mode(),
                     (line.start, line.start + line.extent),
@@ -351,8 +382,8 @@ impl<'a> LayoutBuilder<'a> {
         self.annotation_text.push_str(&paragraph.annotation_text);
     }
 
-    /// Adds the image of `block`, which is at `rect` on `page`.
-    fn add_image(&mut self, block: usize, image: &Image, page: usize, rect: Rect) {
+    /// Adds the image at `position`, which is at `rect` on `page`.
+    fn add_image(&mut self, position: TextPosition, image: &Image, page: usize, rect: Rect) {
         self.enter_page(page);
         self.images.push(LineImage {
             line: self.lines.len(),
@@ -361,7 +392,7 @@ impl<'a> LayoutBuilder<'a> {
         self.strands.push_line((0.0, 0.0), &[], 0);
         self.lines.push(PlacedLine {
             page,
-            start: TextPosition::new(block, 0),
+            start: position,
             rect,
             characters: self.characters.len()..self.characters.len(),
         });
@@ -387,6 +418,7 @@ impl<'a> LayoutBuilder<'a> {
             metrics: self.metrics,
             fonts,
             page_size: self.frame.page_size(self.room, &self.metrics, content),
+            reading_order: ReadingOrder::new(&self.lines),
             lines: self.lines,
             page_starts: self.page_starts,
             strands: self.strands.finish(),

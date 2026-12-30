@@ -33,6 +33,15 @@ impl TextPosition {
         }
     }
 
+    /// Makes the position of the block at `block` of the body or of `note`.
+    pub(crate) fn start_of_block(note: Option<usize>, block: usize) -> Self {
+        Self {
+            note,
+            block,
+            offset: 0,
+        }
+    }
+
     /// Returns the position at `offset` in the same block.
     pub(crate) fn with_offset(self, offset: usize) -> Self {
         Self { offset, ..self }

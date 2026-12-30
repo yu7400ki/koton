@@ -1,0 +1,182 @@
+//! The order of the body and the notes in a layout.
+
+use std::ops::Range;
+
+use super::composer::figures;
+use crate::document::{Block, Document, NoteMark};
+use crate::options::NotePlacement;
+
+/// The number of empty lines between the body and the notes after it.
+const LINES_BEFORE_NOTES: u32 = 1;
+
+/// A part of a layout, in the order in which the parts are placed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Part {
+    /// The blocks of the body with these indexes.
+    Body(Range<usize>),
+    /// The blocks of the body with these indexes, the last of which leaves the space after it to a part
+    /// that follows.
+    BodyBeforeNotes(Range<usize>),
+    /// All blocks of the note with this index.
+    Note(usize),
+    /// Empty lines of the body.
+    EmptyLines(u32),
+    /// The end of the body. What follows does not change the places before it.
+    EndOfBody,
+}
+
+impl Part {
+    /// Returns the note that the blocks of the part are in.
+    pub(super) fn note(&self) -> Option<usize> {
+        match self {
+            Self::Note(note) => Some(*note),
+            Self::Body(_) | Self::BodyBeforeNotes(_) | Self::EmptyLines(_) | Self::EndOfBody => {
+                None
+            }
+        }
+    }
+}
+
+/// Returns the parts of a layout of `document` with its notes at `placement`.
+pub(super) fn parts(document: &Document, placement: NotePlacement) -> Vec<Part> {
+    let blocks = document.blocks();
+    if document.notes().is_empty() || placement == NotePlacement::Hidden {
+        return vec![Part::Body(0..blocks.len()), Part::EndOfBody];
+    }
+    let mut parts = Vec::new();
+    let mut order = NoteOrder::new(document);
+    let mut start = 0;
+    if placement == NotePlacement::AfterParagraph {
+        let places = places_after_paragraphs(blocks);
+        for marks in places.chunk_by(|(place, _), (next, _)| place == next) {
+            let notes = order.take(marks.iter().map(|&(_, mark)| mark));
+            if notes.is_empty() {
+                continue;
+            }
+            let last = marks[0].0;
+            parts.push(Part::BodyBeforeNotes(start..last + 1));
+            parts.extend(notes.into_iter().map(Part::Note));
+            if let Block::Paragraph(paragraph) = &blocks[last] {
+                parts.push(Part::EmptyLines(paragraph.format().lines_after));
+            }
+            start = last + 1;
+        }
+    }
+    parts.push(Part::Body(start..blocks.len()));
+    parts.push(Part::EndOfBody);
+    let mut notes = order.take(blocks.iter().flat_map(marks_of));
+    notes.extend(order.take_rest());
+    if !notes.is_empty() {
+        parts.push(Part::EmptyLines(LINES_BEFORE_NOTES));
+        parts.extend(notes.into_iter().map(Part::Note));
+    }
+    parts
+}
+
+fn marks_of(block: &Block) -> &[NoteMark] {
+    match block {
+        Block::Paragraph(paragraph) => paragraph.note_marks(),
+        Block::Image(_) | Block::PageBreak => &[],
+    }
+}
+
+/// Returns the marks in `blocks`, each with the index of the block that its note follows, in the order
+/// of these blocks and then in that of the marks.
+///
+/// The notes of a caption follow the figure. Those of a heading follow the first text after it, or the
+/// heading when no text is before the end of its page.
+fn places_after_paragraphs(blocks: &[Block]) -> Vec<(usize, &NoteMark)> {
+    let mut last_blocks: Vec<usize> = (0..blocks.len()).collect();
+    let indexed: Vec<_> = blocks.iter().enumerate().collect();
+    for figure in figures(&indexed) {
+        let last = figure.range.end - 1;
+        last_blocks[figure.range].fill(last);
+    }
+    let mut places = Vec::new();
+    let mut next_text = None;
+    for (index, block) in blocks.iter().enumerate().rev() {
+        let place = match block {
+            Block::Paragraph(paragraph) if paragraph.is_heading() => next_text.unwrap_or(index),
+            Block::Paragraph(paragraph) => {
+                if !paragraph.is_blank() {
+                    next_text = Some(last_blocks[index]);
+                }
+                last_blocks[index]
+            }
+            Block::Image(_) => index,
+            Block::PageBreak => {
+                next_text = None;
+                index
+            }
+        };
+        places.extend(marks_of(block).iter().rev().map(|mark| (place, mark)));
+    }
+    places.reverse();
+    places.sort_by_key(|&(place, _)| place);
+    places
+}
+
+/// The notes in the order in which a reader comes to their marks.
+struct NoteOrder<'a> {
+    document: &'a Document,
+    is_taken: Vec<bool>,
+}
+
+impl<'a> NoteOrder<'a> {
+    fn new(document: &'a Document) -> Self {
+        Self {
+            document,
+            is_taken: vec![false; document.notes().len()],
+        }
+    }
+
+    /// Takes the notes of `marks` that are not taken yet. The notes that a note refers to follow it.
+    fn take(&mut self, marks: impl IntoIterator<Item = &'a NoteMark>) -> Vec<usize> {
+        let mut notes = Vec::new();
+        let mut next = self.claim(marks);
+        while let Some(note) = next.pop() {
+            notes.push(note);
+            let blocks = self.document.blocks_of(Some(note));
+            next.extend(self.claim(blocks.iter().flat_map(marks_of)));
+        }
+        notes
+    }
+
+    /// Takes the notes that are left: those without a mark, and then those with marks only among
+    /// themselves.
+    fn take_rest(&mut self) -> Vec<usize> {
+        let mut has_mark = vec![false; self.is_taken.len()];
+        let blocks = self.document.notes().iter().flat_map(|note| note.blocks());
+        for mark in blocks.flat_map(marks_of) {
+            if let Some(has_mark) = has_mark.get_mut(mark.note) {
+                *has_mark = true;
+            }
+        }
+        let mut notes = Vec::new();
+        for takes_marked in [false, true] {
+            for (note, &has_mark) in has_mark.iter().enumerate() {
+                if !self.is_taken[note] && (takes_marked || !has_mark) {
+                    self.is_taken[note] = true;
+                    notes.push(note);
+                    let blocks = self.document.blocks_of(Some(note));
+                    notes.extend(self.take(blocks.iter().flat_map(marks_of)));
+                }
+            }
+        }
+        notes
+    }
+
+    /// Returns the notes of `marks` that are not taken yet, the first one last.
+    fn claim(&mut self, marks: impl IntoIterator<Item = &'a NoteMark>) -> Vec<usize> {
+        let mut notes = Vec::new();
+        for mark in marks {
+            if let Some(is_taken) = self.is_taken.get_mut(mark.note)
+                && !std::mem::replace(is_taken, true)
+            {
+                notes.push(mark.note);
+            }
+        }
+        notes.reverse();
+        notes
+    }
+}
