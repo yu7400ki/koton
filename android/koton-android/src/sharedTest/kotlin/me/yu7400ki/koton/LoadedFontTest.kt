@@ -28,6 +28,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
@@ -39,6 +40,7 @@ class LoadedFontTest {
     private val options = LayoutOptions(fontSize = 20f)
     private val frame = LayoutFrame.grid(WritingMode.HorizontalTb, characters = 10, lines = 5)
     private val document = buildDocument { paragraph("AA") }
+    private val released = ReferenceQueue<Any>()
 
     @Test
     fun loadsTheFontOfACollection() {
@@ -299,7 +301,7 @@ class LoadedFontTest {
     @Test
     fun aFontIsReleasedAfterItsLastLayout() {
         val opened = mutableListOf<WeakReference<Font>>()
-        val source = OpenedFontSource { testFont().also { opened += WeakReference(it) } }
+        val source = OpenedFontSource { testFont().also { opened += WeakReference(it, released) } }
 
         // The references of a function that has returned do not keep the font.
         fun layOutTwice() {
@@ -321,22 +323,22 @@ class LoadedFontTest {
         val file = testFontFile("latin.ttf")
         val sources = mutableListOf(FontSource.file(file))
 
-        fun loadFirst() = WeakReference(LoadedFont.load(sources.single()).faces.single().androidFont)
+        fun loadFirst() = WeakReference(LoadedFont.load(sources.single()).faces.single().androidFont, released)
         assertTrue(isReleased(loadFirst()))
         val font = LoadedFont.load(FontSource.file(file))
 
-        fun removeFirst() = WeakReference(sources.removeAt(0))
+        fun removeFirst() = WeakReference(sources.removeAt(0), released)
         assertTrue(isReleased(removeFirst()))
 
         assertSame(font.faces.single(), LoadedFont.load(FontSource.file(file)).faces.single())
     }
 
+    /** Reads the queue instead of [reference], which would return the object and keep it in the frame of this function. */
     private fun isReleased(reference: WeakReference<*>): Boolean {
         repeat(100) {
-            if (reference.get() == null) return true
             System.gc()
             System.runFinalization()
-            Thread.sleep(20)
+            if (released.remove(20) === reference) return true
         }
         return false
     }
