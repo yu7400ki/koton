@@ -177,7 +177,7 @@ impl<'a, 'd> BlockRun<'a, 'd> {
                 if let Some(figure) = figure {
                     end = figure.range.end;
                     let is_last = last_content.is_some_and(|last| figure.range.contains(&last));
-                    composed.extend(self.compose_figure(composers, &figure, is_last));
+                    composed.extend(self.compose_figure(composers, &figure, empty_page, is_last));
                 } else if let Some(cut_in) = composer.cut_in(
                     self.note,
                     &text[..next_span.unwrap_or(text.len())],
@@ -210,11 +210,13 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         })
     }
 
-    /// Composes `figure`. `is_last` states whether neither a line nor an image follows it.
+    /// Composes `figure` for pages like `empty_page`. `is_last` states whether neither a line nor an image
+    /// follows it.
     fn compose_figure(
         &self,
         composers: &Composers<'_>,
         figure: &Figure,
+        empty_page: &Places,
         is_last: bool,
     ) -> Vec<BlockToPlace<'d>> {
         let (index, block) = self.blocks[figure.index];
@@ -236,7 +238,7 @@ impl<'a, 'd> BlockRun<'a, 'd> {
                     is_last,
                 })];
             }
-            Block::Table(table) => composer.table(position, table),
+            Block::Table(table) => composer.table(position, table, empty_page.room_for_table()),
             Block::Paragraph(_) | Block::PageBreak => Vec::new(),
         };
         if tables.is_empty() {

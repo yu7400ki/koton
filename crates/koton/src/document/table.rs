@@ -93,7 +93,7 @@ impl Table {
     }
 
     /// Appends a row to those that name the columns, which stand before the others and again at the
-    /// start of each page of the table.
+    /// start of each page of the table, unless they take more than a half of it.
     pub fn header_row<C: Into<Paragraph>>(mut self, cells: impl IntoIterator<Item = C>) -> Self {
         let place = self.header_rows;
         self.header_rows += 1;
@@ -152,7 +152,8 @@ impl Table {
     }
 
     /// Makes the first `count` columns name the rows. When the columns do not fit beside each other,
-    /// those that name the rows stand again before the ones that follow below.
+    /// those that name the rows stand again before the ones that follow below, unless a row of them takes
+    /// more than a half of a page.
     pub fn with_header_columns(mut self, count: usize) -> Self {
         self.header_columns = count;
         self
