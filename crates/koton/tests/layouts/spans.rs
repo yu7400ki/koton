@@ -186,6 +186,19 @@ fn a_page_without_enough_lines_has_a_wrapped_paragraph_with_less_space() {
     assert_places([wrapped()], 3, &[(0, 0.2, 1.8), (0, 2.6, 4.2)]);
     // The two lines need 4 em, and two lines of the body have 2.7.
     assert_places([wrapped()], 2, &[(0, 0.6, 2.2), (1, 0.6, 2.2)]);
+    // The two lines need 2.704 em, which is as much as the page has except for a rounding error.
+    let format = ParagraphFormat::new()
+        .with_line_span(1)
+        .with_line_height_ratio(1.704);
+    let lines = Paragraph::from("山\n山").with_format(format);
+    assert_places(
+        [
+            body().with_format(ParagraphFormat::new().with_lines_after(1)),
+            lines,
+        ],
+        2,
+        &[(0, 0.0, 1.0), (1, -0.002, 0.998), (1, 1.702, 2.702)],
+    );
 }
 
 #[test]

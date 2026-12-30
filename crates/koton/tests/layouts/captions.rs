@@ -1,7 +1,8 @@
 //! Images with their captions. Lengths are in ems, and one line of the body starts 1.7 after another.
 
 use koton::{
-    Block, Caption, Document, Frame, Image, Layout, Paragraph, ParagraphFormat, Size, WritingMode,
+    Block, Caption, Decoration, Document, Emphasis, Frame, Image, Layout, Paragraph,
+    ParagraphFormat, Size, WritingMode,
 };
 
 use crate::fixtures::serif;
@@ -257,6 +258,147 @@ fn the_lines_that_are_farther_from_an_image_leave_its_page() {
 }
 
 #[test]
+fn the_lines_on_both_sides_leave_the_page_in_their_order() {
+    // At half its size, the image takes 3.5 em of 7.1. A line before it needs 3 em more, and one
+    // after it needs 2 em more. The first line on both sides does not fit.
+    check(
+        4,
+        |mode| vec![before("川\n川"), image(mode, 4.0, 7.0), after("川")],
+        &[(0, 1.0, 2.0), (1, 1.3, 2.3), (1, 3.3, 6.8), (2, 1.0, 2.0)],
+    );
+    // The page of 5.4 em holds an image of 2.5 em with a line after it, but not with one before it.
+    check(
+        3,
+        |mode| vec![before("川"), image(mode, 4.0, 5.0), after("川")],
+        &[(0, 1.0, 2.0), (1, 0.45, 2.95), (1, 3.95, 4.95)],
+    );
+}
+
+#[test]
+fn the_lines_of_a_caption_on_another_page_are_not_beside_the_image() {
+    // Two lines are 2.5 em apart, so that the second one does not belong to the figure. The page has
+    // a place for it.
+    let wide = |side| {
+        let format = ParagraphFormat::new().with_line_height_ratio(2.5);
+        caption("川\n川", side).with_format(format)
+    };
+    check(
+        4,
+        |mode| vec![image(mode, 4.0, 5.6), wide(Caption::OfPrevious).into()],
+        &[(0, 0.15, 2.95), (0, 3.95, 4.95), (1, 1.0, 2.0)],
+    );
+    check(
+        4,
+        |mode| vec![wide(Caption::OfNext).into(), image(mode, 4.0, 4.0)],
+        &[(0, 1.0, 2.0), (1, 1.05, 2.05), (1, 3.05, 5.05)],
+    );
+    // The spaces of a caption that is not beside the image.
+    let format = ParagraphFormat::new()
+        .with_lines_before(1)
+        .with_lines_after(1);
+    let spaced = caption("川", Caption::OfPrevious).with_format(format);
+    check(
+        4,
+        |mode| {
+            vec![
+                image(mode, 4.0, 7.0),
+                after("川"),
+                spaced.clone().into(),
+                body().into(),
+            ]
+        },
+        &[(0, 0.8, 4.3), (0, 5.3, 6.3), (1, 2.7, 3.7), (1, 6.1, 7.1)],
+    );
+}
+
+#[test]
+fn an_image_without_room_for_a_line_beside_it_is_between_paragraphs() {
+    // A line and its spaces leave 0.7 em of the page to the image, which is less than half of it.
+    check(
+        2,
+        |mode| vec![before("川"), image(mode, 4.0, 1.6)],
+        &[(0, 1.0, 2.0), (0, 2.05, 3.65)],
+    );
+    // Lines of 5 em leave 2 em of 7 to an image of 4.8 em. The line after it is at the second place.
+    for mode in MODES {
+        let blocks = Document::from_iter([image(mode, 4.0, 4.8), after("川")]);
+        let options = options().with_line_height(5.0 * EM);
+        let layout = Layout::new(&blocks, &serif(), &options, Frame::grid(mode, 7, 2));
+        let places = places(&layout.expect("a layout"));
+        let [(0, start, _), (0, start_of_line, _)] = places[..] else {
+            panic!("{mode:?}: {places:?}");
+        };
+        assert!(
+            is_near(start, 0.1) && is_near(start_of_line, 6.0),
+            "{places:?}"
+        );
+    }
+}
+
+#[test]
+fn captions_that_miss_the_room_by_a_rounding_error_are_beside_the_image() {
+    // Two lines leave 1.7 em to an image of 3.41 em.
+    check(
+        3,
+        |mode| vec![image(mode, 4.0, 3.41), after("川\n川")],
+        &[(0, 0.0, 1.7), (0, 2.7, 3.7), (0, 4.4, 5.4)],
+    );
+    // The lines alone are longer than the page by 0.004 em, even without the image.
+    let format = ParagraphFormat::new().with_line_height_ratio(1.704);
+    let lines = caption("川\n川", Caption::OfPrevious).with_format(format);
+    check(
+        2,
+        |mode| vec![image(mode, 4.0, 0.01), lines.clone().into()],
+        &[(0, 0.8475, 0.8525), (0, 1.8525, 2.8525), (1, 1.0, 2.0)],
+    );
+}
+
+#[test]
+fn larger_characters_of_a_caption_do_not_overlap_the_image() {
+    // The ruby and the mark of a character of 2 em are 2 em wide.
+    let annotated = scale(2.0).with_ruby("か").with_emphasis(Emphasis::Standard);
+    let of = |decoration: &Decoration, side| {
+        let paragraph = Paragraph::new().decorated("川", decoration.clone());
+        Block::from(paragraph.with_caption(side))
+    };
+    check(
+        10,
+        |mode| {
+            vec![
+                image(mode, 4.0, 2.0),
+                of(&annotated, Caption::OfPrevious),
+                body().into(),
+            ]
+        },
+        &[(0, 0.4, 2.4), (0, 4.4, 6.4), (0, 7.8, 8.8)],
+    );
+    check(
+        10,
+        |mode| {
+            vec![
+                of(&scale(2.0), Caption::OfNext),
+                image(mode, 4.0, 2.0),
+                body().into(),
+            ]
+        },
+        &[(0, 1.4, 3.4), (0, 4.4, 6.4), (0, 7.8, 8.8)],
+    );
+}
+
+#[test]
+fn a_surface_ends_with_the_last_place_of_a_figure() {
+    // The figure of 4 em is in the middle of 3 places, which end with characters at 5.4.
+    let picture = image(WritingMode::HorizontalTb, 4.0, 2.0);
+    let layout = lay_out([picture, after("川")], Frame::continuous(7.0 * EM));
+    assert!(is_near(page_extent(&layout) / EM, 5.4));
+    let places = places(&layout);
+    assert!(
+        is_near(places[0].1, 0.7) && is_near(places[1].1, 3.7),
+        "{places:?}"
+    );
+}
+
+#[test]
 fn an_image_that_fills_the_page_has_its_captions_on_other_pages() {
     // The page of 3.7 em does not hold a line beside an image of 1.85 em.
     let blocks = |mode| {
@@ -332,6 +474,14 @@ fn a_caption_takes_no_number_of_places_by_itself() {
             ]
         },
         &[(0, 0.55, 2.55), (0, 3.55, 4.55), (0, 6.1, 7.1)],
+    );
+    // Its lines are 1.7 em apart, and not 1.5 like those in a number of places.
+    let format = ParagraphFormat::new().with_line_span(5);
+    let two_lines = caption("川\n川", Caption::OfPrevious).with_format(format);
+    check(
+        10,
+        |mode| vec![image(mode, 4.0, 2.0), two_lines.clone().into()],
+        &[(0, 0.55, 2.55), (0, 3.55, 4.55), (0, 5.25, 6.25)],
     );
     // Without the image, it is like others.
     check(
