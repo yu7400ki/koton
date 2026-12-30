@@ -6,8 +6,12 @@ use crate::layout::blocks::{ParagraphToPlace, SidesAlong};
 use crate::layout::table::{ColumnNeeds, RowToPlace, TableFrame, TableToPlace, divide_columns};
 use crate::position::TextPosition;
 use crate::typeset::{
-    Alignment, LineCharacter, LineFormat, Measure, compose_paragraph, ems_for, measure_paragraph,
+    Alignment, LineCharacter, LineFormat, Measure, compose_paragraph, measure_paragraph,
 };
+
+/// The length by which lines can be longer than their column, in ems of the smaller characters. It is less than
+/// what they can be longer than their measure.
+const ACCURACY: f32 = 0.002;
 
 /// The font size of a table.
 #[derive(Debug, Clone, Copy)]
@@ -118,18 +122,30 @@ impl Composer<'_> {
         for cell in table.cells() {
             let format = Self::format_of_cell(table, &cell);
             let style = self.style_of(&format, size.scale);
-            let alignment = self.alignment_of_cell(&format);
-            let text = measure_paragraph(style, cell.paragraph, alignment, self.segmenter);
+            let text = measure_paragraph(style, cell.paragraph, self.segmenter);
             let around = (format.indent + format.end_indent) * size.em;
-            let first = around + format.first_indent * style.font_size;
-            let others = around + format.rest_indent * style.font_size;
-            let whole = text.others.map_or(0.0, |length| others + length);
-            let whole = whole.max(first + text.first);
-            let undivided = first.max(others) + text.undivided;
-            let ems = |length: f32| ems_for(length, size.em).max(0.0) as u32;
+            let is_justified = matches!(self.alignment_of_cell(&format), Alignment::Justify(_));
+            let em = style.font_size;
+            let accuracy = ACCURACY * em.min(size.em);
+            let ems_of = |length: f32, em: f32| ((length - accuracy) / em).ceil().max(0.0);
+            // Returns the number of characters of the table that hold a line.
+            let width = |own_indent: f32, length: f32| {
+                let mut length = own_indent * em + length;
+                if is_justified {
+                    // The lines that end together have a whole number of characters.
+                    length = ems_of(length, em) * em;
+                }
+                ems_of(around + length, size.em) as u32
+            };
+            let whole = text
+                .others
+                .map_or(0, |length| width(format.rest_indent, length));
+            let whole = whole.max(width(format.first_indent, text.first));
+            let indent = format.first_indent.max(format.rest_indent);
+            let undivided = width(indent, text.undivided);
             let (of_whole, of_undivided) = &mut lengths[cell.column];
-            *of_whole = ems(whole).max(*of_whole);
-            *of_undivided = ems(undivided).max(*of_undivided);
+            *of_whole = whole.max(*of_whole);
+            *of_undivided = undivided.max(*of_undivided);
         }
         let needs = lengths.into_iter();
         needs

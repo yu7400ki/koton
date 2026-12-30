@@ -741,7 +741,6 @@ fn cluster_with_ranks(
 pub(super) fn measure_text(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
-    alignment: Alignment,
     segmenter: LineSegmenterBorrowed<'static>,
     brackets: &[usize],
 ) -> (f32, f32) {
@@ -752,11 +751,8 @@ pub(super) fn measure_text(
         font_size: style.font_size,
     };
     let clusters = &clustered.clusters;
-    let length_of = |bytes: Range<usize>| {
-        let Range { start, end } = bytes;
-        let line = clustered.unadjusted_line(start, end, measure, alignment);
-        line.length()
-    };
+    // A line that is as long as its text has no room for a ruby beyond its base.
+    let length_of = |range: Range<usize>| clustered.natural_length(range.start, range.end, measure);
     let mut undivided = 0.0_f32;
     let mut start = 0;
     for end in 1..=clusters.len() {

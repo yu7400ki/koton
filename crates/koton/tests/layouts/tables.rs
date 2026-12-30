@@ -500,6 +500,58 @@ fn a_part_of_a_row_ends_with_its_lines() {
 }
 
 #[test]
+fn a_cell_with_a_ruby_at_its_end_has_one_line() {
+    let word = |text: &str, base: &str, ruby: &str| Paragraph::from(text).ruby(base, ruby);
+    let table = Table::new()
+        .header_row(["語", "意味"])
+        .row([word("山の", "湖", "みずうみ"), "川".into()])
+        .row([word("春の", "暁", "あかつき"), "川".into()]);
+    for mode in MODES {
+        let layout = lay_out([table.clone()], grid(mode, 20));
+        let counts = layout.lines().filter(|line| line.block() == 0).count();
+        assert_eq!(counts, 6, "{mode:?}");
+    }
+}
+
+#[test]
+fn a_table_with_room_for_its_cells_does_not_divide_their_lines() {
+    let mut random = Random::new(76);
+    let mut count = 0;
+    for _ in 0..600 {
+        let options = random.options();
+        let document = random.document_with_warichu(options.font_size());
+        let paragraphs = document.blocks().iter().filter_map(|block| match block {
+            Block::Paragraph(paragraph) => Some(paragraph.clone()),
+            _ => None,
+        });
+        let alignments = [
+            TextAlignment::Start,
+            TextAlignment::Justify,
+            TextAlignment::Center,
+            TextAlignment::End,
+        ];
+        for paragraph in paragraphs {
+            let mut format = ParagraphFormat::new().with_alignment(*random.pick(&alignments));
+            if random.one_in(2) {
+                format = format.with_scale(0.5 + 1.5 * random.fraction());
+            }
+            let table = Table::new().row([paragraph.with_format(format)]);
+            let table = table.with_scale(*random.pick(&[0.8, 1.0, 1.37]));
+            let document = Document::from_iter([Block::from(table)]);
+            for mode in MODES {
+                let frame = Frame::grid(mode, 4000, 40);
+                let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
+                let text = table_of(&layout, 0).as_str();
+                let line_ends = text.replace("\r\n", "\n").matches(['\r', '\n']).count();
+                assert_eq!(layout.line_count(), 1 + line_ends, "{document:?}");
+                count += 1;
+            }
+        }
+    }
+    assert!(count > 1000, "{count}");
+}
+
+#[test]
 fn columns_are_smaller_in_a_line_without_room() {
     // The second column has what the least lengths leave, and a quarter em is around the characters.
     let table = Table::new().row(row_of(["山".repeat(6), "川".repeat(60)]));

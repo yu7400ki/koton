@@ -6,7 +6,7 @@ use std::ops::Range;
 use icu_segmenter::LineSegmenterBorrowed;
 
 use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph, measure_text};
-use super::line_format::{Alignment, LineFormat};
+use super::line_format::LineFormat;
 use super::stand_in::StandIns;
 use super::style::TextStyle;
 use super::warichu::warichu_brackets;
@@ -153,7 +153,6 @@ pub(crate) struct TextLengths {
 pub(crate) fn measure_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
-    alignment: Alignment,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> TextLengths {
     let mut lengths = TextLengths {
@@ -166,8 +165,7 @@ pub(crate) fn measure_paragraph(
     let sections = sections(&stand_ins.paragraph);
     for (index, section) in sections.iter().enumerate() {
         let brackets = section.brackets(&brackets);
-        let (whole, undivided) =
-            measure_text(style, &section.paragraph, alignment, segmenter, &brackets);
+        let (whole, undivided) = measure_text(style, &section.paragraph, segmenter, &brackets);
         if index == 0 {
             lengths.first = whole;
         } else {
