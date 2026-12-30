@@ -21,7 +21,9 @@ TIMEOUT = 60
 
 
 def adb(*arguments: str) -> str:
-    result = subprocess.run(["adb", *arguments], capture_output=True, check=True, encoding="utf-8")
+    result = subprocess.run(["adb", *arguments], capture_output=True, encoding="utf-8")
+    if result.returncode != 0:
+        sys.exit(f"adb {' '.join(arguments)} failed: {result.stdout}{result.stderr}")
     return result.stdout.strip()
 
 
