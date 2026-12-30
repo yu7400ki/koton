@@ -310,7 +310,8 @@ class ParagraphBuilder internal constructor() {
 
     /**
      * Appends [text], which [image] is drawn in the place of. The image is one character with the height of a character
-     * in horizontal lines, and with its width in vertical ones.
+     * in horizontal lines, and with its width in vertical ones. An image of an unknown size is a square of one
+     * character.
      */
     fun image(text: String, image: Block.Image) = append(text, decoration.copy(images = mapOf(text to image)))
 
@@ -532,6 +533,10 @@ abstract class Block internal constructor() {
 
     /**
      * An image between two paragraphs, or in the place of characters.
+     *
+     * The size is unknown when [width] or [height] is null, not finite, 0, or negative. Between two paragraphs, such an
+     * image takes a whole page, or a square as wide as the lines of a continuous frame. In the place of characters, it
+     * is a square of one character.
      *
      * @param key the name by which the app finds the image again.
      * @param width the width in pixels, or null while it is unknown. In the place of characters, only the ratio to

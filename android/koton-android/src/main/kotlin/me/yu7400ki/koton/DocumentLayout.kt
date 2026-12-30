@@ -305,7 +305,10 @@ class TextHit internal constructor(
     val line: Int,
     /** Whether the point is on a character of the line or on its annotations. */
     val isInside: Boolean,
-    /** The index of the note that the mark at the point refers to, or null away from a mark. */
+    /**
+     * The index of the note that the mark at the point refers to, or null away from a mark. It is the one of the mark
+     * even when the document has no such note.
+     */
     val noteOfMark: Int?
 )
 
