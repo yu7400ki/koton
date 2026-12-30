@@ -1,6 +1,9 @@
 package me.yu7400ki.koton
 
 import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.fonts.Font
@@ -14,6 +17,8 @@ import me.yu7400ki.koton.ffi.FfiPosition
 import me.yu7400ki.koton.ffi.InternalException
 import me.yu7400ki.koton.ffi.NoHandle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -23,7 +28,10 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 @RunWith(AndroidJUnit4::class)
 class LoadedFontTest {
@@ -273,6 +281,127 @@ class LoadedFontTest {
     }
 
     @Test
+    fun setsShareTheFontsOfEqualSources() {
+        val file = testFontFile("variable.ttf")
+
+        fun source(weight: Float) = FontSource.file(file, variations = axes(weight))
+        val latin = FontSource.of(testFont("latin.ttf"))
+
+        val one = LoadedFont.load(source(400f))
+        repeat(3) { System.gc() }
+        val two = LoadedFont.load(FontSet(source(400f), latin, named = mapOf("bold" to source(700f))))
+
+        assertSame(one.faces.single(), two.faces[0])
+        assertNotSame(two.faces[0], two.faces[2])
+        assertEquals(700f, two.faces[2].androidFont.axes?.single()?.styleValue)
+    }
+
+    @Test
+    fun aFontIsReleasedAfterItsLastLayout() {
+        val opened = mutableListOf<WeakReference<Font>>()
+        val source = OpenedFontSource { testFont().also { opened += WeakReference(it) } }
+
+        // The references of a function that has returned do not keep the font.
+        fun layOutTwice() {
+            val layout = LoadedFont.load(source).layOut(document, options, frame)
+            repeat(3) { System.gc() }
+            assertNotNull(layout.hitTest(0, 0f, 0f))
+            assertSame(layout.font.faces.single(), LoadedFont.load(source).faces.single())
+        }
+
+        for (count in 1..2) {
+            layOutTwice()
+            assertEquals(count, opened.size)
+            assertTrue(isReleased(opened.last()))
+        }
+    }
+
+    @Test
+    fun setsShareAFontAfterAnEarlierSourceOfItIsGone() {
+        val file = testFontFile("latin.ttf")
+        val sources = mutableListOf(FontSource.file(file))
+
+        fun loadFirst() = WeakReference(LoadedFont.load(sources.single()).faces.single().androidFont)
+        assertTrue(isReleased(loadFirst()))
+        val font = LoadedFont.load(FontSource.file(file))
+
+        fun removeFirst() = WeakReference(sources.removeAt(0))
+        assertTrue(isReleased(removeFirst()))
+
+        assertSame(font.faces.single(), LoadedFont.load(FontSource.file(file)).faces.single())
+    }
+
+    private fun isReleased(reference: WeakReference<*>): Boolean {
+        repeat(100) {
+            if (reference.get() == null) return true
+            System.gc()
+            System.runFinalization()
+            Thread.sleep(20)
+        }
+        return false
+    }
+
+    @Test
+    fun threadsShareTheFontOfASource() {
+        val source = FontSource.file(testFontFile("no-dash.ttf"))
+        val start = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(8)
+        val fonts =
+            List(8) {
+                executor.submit<LoadedFont> {
+                    start.await()
+                    LoadedFont.load(source)
+                }
+            }
+        start.countDown()
+
+        assertEquals(1, fonts.map { it.get().faces.single() }.distinct().size)
+        executor.shutdown()
+    }
+
+    /** The library reads the fonts in memory that Android frees with the last reference to them. */
+    @Test
+    fun threadsUseFontsThatNothingElseRefersTo() {
+        val text =
+            buildDocument {
+                repeat(40) {
+                    paragraph {
+                        ruby("山川", "あか")
+                        text("A「山」、川".repeat(20))
+                    }
+                }
+            }
+
+        fun use(source: FontSource): List<Any> {
+            val layout = LoadedFont.load(source).layOut(text, options, frame)
+            val bitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+            DocumentPainter(Color.BLACK).draw(Canvas(bitmap), layout, layout.linesOf(0))
+            val pixels = IntArray(200 * 200).also { bitmap.getPixels(it, 0, 200, 0, 0, 200, 200) }
+            val rects = layout.rects(PositionRange(TextPosition.Start, text.end)).map { it.rect }
+            return listOf(layout.lines.map { it.range }, rects, layout.hitTest(1, 50f, 50f)!!.position, pixels.toList())
+        }
+
+        val expected = use(FontSource.of(testFont()))
+        val executor = Executors.newFixedThreadPool(4)
+        val uses =
+            List(4) { thread ->
+                val file = testFontFile("complete.ttf")
+                executor.submit<Boolean> {
+                    (0 until 12).all {
+                        use(if (thread % 2 == 0) FontSource.file(file) else FontSource.of(testFont())) == expected
+                    }
+                }
+            }
+        while (!uses.all { it.isDone }) {
+            System.gc()
+            System.runFinalization()
+        }
+
+        assertTrue(uses.all { it.get() })
+        executor.shutdown()
+    }
+
+    @Test
     fun aSetNeedsAllOfItsFonts() {
         val body = FontSource.of(testFont())
 
@@ -324,15 +453,15 @@ class LoadedFontTest {
 
     @Test
     fun aTextBeyondTheLimitIsTooLarge() {
-        assertFails(Reason.TooLarge) { callNative { throw FfiException.TooLarge() } }
+        assertFails(Reason.TooLarge) { callNative(this) { throw FfiException.TooLarge() } }
     }
 
     @Test
     fun aPanicIsAnInternalFailure() {
-        val native = loadTestFont().layOut(document, options, frame).native
+        val layout = loadTestFont().layOut(document, options, frame)
         val empty = ByteBuffer.allocateDirect(0)
 
-        assertFails(Reason.Internal) { callNative { native.copyGlyphs(99u, empty, empty, empty) } }
+        assertFails(Reason.Internal) { callNative(layout) { layout.native.copyGlyphs(99u, empty, empty, empty) } }
     }
 
     @Test

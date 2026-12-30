@@ -8,8 +8,8 @@ mod types;
 use std::sync::Arc;
 
 use koton::{
-    Document, Font, FontData, FontSet, GlyphOrientation, Layout, Line, Metrics, Point,
-    PositionRange, ShapeKind, TextPosition, Variation,
+    Document, Font, FontSet, GlyphOrientation, Layout, Line, Metrics, Point, PositionRange,
+    ShapeKind, TextPosition, Variation,
 };
 
 use self::offsets::{Utf16Cursor, from_utf16, to_u32};
@@ -22,14 +22,19 @@ pub struct FfiFont(Font);
 
 #[uniffi::export]
 impl FfiFont {
-    /// Copies `data`. Ignores the variations of axes that the font does not have.
+    /// Reads `data` in place. The caller keeps it where it is and unchanged until the last call to
+    /// the font, to a set with the font, or to a layout with it has returned. Ignores the
+    /// variations of axes that the font does not have.
     #[uniffi::constructor]
     pub fn new(
         data: &[u8],
         index: u32,
         variations: Vec<FfiVariation>,
     ) -> Result<Arc<Self>, FfiError> {
-        let font = Font::from_data(FontData::from(data.to_vec()), index)?;
+        // SAFETY: The caller keeps the bytes for as long as anything reads them. Releasing a font, a
+        // set, or a layout does not read them.
+        let data: &'static [u8] = unsafe { std::slice::from_raw_parts(data.as_ptr(), data.len()) };
+        let font = Font::from_data(data, index)?;
         let axes = font.axes();
         let variations: Vec<Variation> = variations
             .into_iter()

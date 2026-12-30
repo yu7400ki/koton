@@ -648,6 +648,18 @@ fn a_font_ignores_the_variations_of_other_axes() {
 }
 
 #[test]
+fn a_font_reads_the_data_in_place() {
+    let first = font(VARIABLE);
+    let variations = vec![FfiVariation {
+        tag: "wght".to_owned(),
+        value: 650.0,
+    }];
+    let second = FfiFont::new(VARIABLE, 0, variations).expect("a font");
+    assert_eq!(first.0.data().as_ptr(), VARIABLE.as_ptr());
+    assert_eq!(second.0.data().as_ptr(), VARIABLE.as_ptr());
+}
+
+#[test]
 fn the_errors_of_the_font_have_their_kinds() {
     let error = FfiFont::new(b"not a font", 0, Vec::new()).expect_err("not a font");
     assert!(matches!(error, FfiError::FontUnreadable { .. }));

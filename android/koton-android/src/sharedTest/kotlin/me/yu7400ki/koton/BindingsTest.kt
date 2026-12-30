@@ -35,7 +35,7 @@ class BindingsTest {
         val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), null, null, format))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u)
         val options = FfiOptions(20f, 34f, FfiAlignment.JUSTIFY, FfiLineAdjustment.LEAST_CHANGE, true)
-        val font = FfiFont(testFontData("complete.ttf").toDirectBuffer(), 0u, emptyList())
+        val font = FfiFont(data, 0u, emptyList())
         FfiLayout(listOf(block), FfiFonts(font, null, null, emptyList(), emptyList()), options, frame)
     }
 
@@ -89,4 +89,9 @@ class BindingsTest {
     private fun Enum<*>.plainName() = name.replace("_", "").lowercase()
 
     private fun direct(size: Int): ByteBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+
+    private companion object {
+        /** The font reads it in place. */
+        val data = testFontData("complete.ttf").toDirectBuffer()
+    }
 }

@@ -1,5 +1,6 @@
 package me.yu7400ki.koton
 
+import java.lang.ref.Reference
 import me.yu7400ki.koton.ffi.FfiException
 import me.yu7400ki.koton.ffi.InternalException
 
@@ -46,13 +47,22 @@ class KotonException(
     }
 }
 
-/** Runs [block], which calls the native library, and turns its exceptions into those of the public API. */
-internal inline fun <T> callNative(source: FontSource? = null, block: () -> T): T = try {
+/**
+ * Runs [block], which calls the native library, and turns its exceptions into those of the public API.
+ *
+ * The native library reads the data of the fonts in the memory of the Android fonts. [holder] refers to all of those
+ * that the call uses, and they stay there until it returns.
+ *
+ * @param source the font that is loaded, if any.
+ */
+internal inline fun <T> callNative(holder: Any, source: FontSource? = null, block: () -> T): T = try {
     block()
 } catch (e: FfiException) {
     throw e.toPublic(source)
 } catch (e: InternalException) {
     throw KotonException(KotonException.Reason.Internal, e.message, e)
+} finally {
+    Reference.reachabilityFence(holder)
 }
 
 /** @param source the font that is loaded, if any. */

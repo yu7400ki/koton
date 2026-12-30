@@ -1,6 +1,7 @@
 package me.yu7400ki.koton
 
 import android.graphics.RectF
+import androidx.annotation.VisibleForTesting
 import me.yu7400ki.koton.ffi.FfiLayout
 
 /** The measures of the lines in pixels. */
@@ -21,7 +22,7 @@ class DocumentLayout internal constructor(
     val font: LoadedFont,
     val options: LayoutOptions,
     val frame: LayoutFrame,
-    internal val native: FfiLayout
+    @get:VisibleForTesting internal val native: FfiLayout
 ) {
     val metrics: LayoutMetrics
 
@@ -63,6 +64,7 @@ class DocumentLayout internal constructor(
     private val bottomsUntil: FloatArray
 
     init {
+        // [LoadedFont.layOut] keeps the fonts during the calls of this constructor.
         val lists = native.lists()
         metrics = lists.metrics.toPublic()
         pageWidth = lists.pageWidth
@@ -167,14 +169,14 @@ class DocumentLayout internal constructor(
         if (page !in 0 until pageCount) {
             return null
         }
-        val hit = callNative { native.hitTest(page.toUInt(), x, y) } ?: return null
+        val hit = callNative(this) { native.hitTest(page.toUInt(), x, y) } ?: return null
         val character = PositionRange(hit.characterStart.toPublic(), hit.characterEnd.toPublic())
         return TextHit(hit.position.toPublic(), character, hit.line.toInt(), hit.isInside)
     }
 
     /** Returns a rectangle without an extent along the line at [position], or null without lines. */
     fun caret(position: TextPosition): LineRect? =
-        callNative { native.caret(document.resolve(position).toFfi()) }?.toPublic()
+        callNative(this) { native.caret(document.resolve(position).toFfi()) }?.toPublic()
 
     /**
      * Returns the rectangles of the characters of [range], in the order of the text. Characters that follow each
@@ -185,7 +187,7 @@ class DocumentLayout internal constructor(
     fun rects(range: PositionRange): List<LineRect> {
         val start = document.resolve(range.start).toFfi()
         val end = document.resolve(range.end).toFfi()
-        return callNative { native.rects(start, end) }.map { it.toPublic() }
+        return callNative(this) { native.rects(start, end) }.map { it.toPublic() }
     }
 }
 
