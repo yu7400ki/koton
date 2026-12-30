@@ -536,6 +536,7 @@ class DocumentTest {
                 ParagraphFormat(endIndent = 2f),
                 ParagraphFormat(firstIndent = 2f),
                 ParagraphFormat(restIndent = 2f),
+                ParagraphFormat(isCutIn = true),
                 ParagraphFormat(linesBefore = 2),
                 ParagraphFormat(linesAfter = 2),
             ) + TextAlignment.entries.map { ParagraphFormat(alignment = it) }

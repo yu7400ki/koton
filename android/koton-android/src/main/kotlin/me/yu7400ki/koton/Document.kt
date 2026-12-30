@@ -448,6 +448,8 @@ class ParagraphBuilder internal constructor() {
  * @param restIndent the space before the start of every line but the first, after that of [indent], as a multiple of
  * the font size of the paragraph.
  * @param alignment where the lines end. With null, it is where the options of the layout say.
+ * @param isCutIn whether the paragraph stands at the start of the lines of the paragraphs that follow, which are
+ * shorter beside it. Without a paragraph or enough length beside it, it stands on lines of its own.
  * @param linesBefore the number of lines of the body that are left empty before the paragraph.
  * @param linesAfter the number of lines of the body that are left empty after the paragraph. None of them starts a page.
  */
@@ -461,6 +463,7 @@ class ParagraphFormat(
     val firstIndent: Float = 0f,
     val restIndent: Float = 0f,
     val alignment: TextAlignment? = null,
+    val isCutIn: Boolean = false,
     val linesBefore: Int = 0,
     val linesAfter: Int = 0
 ) {
@@ -476,6 +479,7 @@ class ParagraphFormat(
                 firstIndent,
                 restIndent,
                 alignment,
+                isCutIn,
                 linesBefore,
                 linesAfter
             )

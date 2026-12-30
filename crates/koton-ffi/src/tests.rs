@@ -150,6 +150,7 @@ const FORMAT: FfiParagraphFormat = FfiParagraphFormat {
     first_indent: 0.0,
     rest_indent: 0.0,
     alignment: None,
+    is_cut_in: false,
     lines_before: 0,
     lines_after: 0,
 };
@@ -210,6 +211,7 @@ fn documents() -> (FfiDocument, Document) {
                 first_indent: 0.375,
                 rest_indent: 0.5,
                 alignment: Some(FfiAlignment::Center),
+                is_cut_in: true,
                 lines_before: 1,
                 lines_after: 2,
             },
@@ -330,7 +332,8 @@ fn documents() -> (FfiDocument, Document) {
         .with_rest_indent(0.5)
         .with_alignment(TextAlignment::Center)
         .with_lines_before(1)
-        .with_lines_after(2);
+        .with_lines_after(2)
+        .with_cut_in();
     let size = |width, height| Some(Size { width, height });
     let image = |key| Image::new(key, size(30.0, 15.0));
     let images = Decoration::new()

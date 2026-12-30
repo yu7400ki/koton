@@ -137,6 +137,7 @@ pub struct FfiParagraphFormat {
     pub first_indent: f32,
     pub rest_indent: f32,
     pub alignment: Option<FfiAlignment>,
+    pub is_cut_in: bool,
     pub lines_before: u32,
     pub lines_after: u32,
 }
@@ -522,6 +523,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
             first_indent,
             rest_indent,
             alignment,
+            is_cut_in,
             lines_before,
             lines_after,
         } = format;
@@ -537,6 +539,7 @@ impl From<FfiParagraphFormat> for ParagraphFormat {
         format.line_height_ratio = line_height_ratio;
         format.line_span = line_span;
         format.alignment = alignment.map(TextAlignment::from);
+        format.is_cut_in = is_cut_in;
         format
     }
 }

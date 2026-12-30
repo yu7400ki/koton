@@ -72,10 +72,16 @@ class DocumentLayout internal constructor(
     /** The lines in the order of their positions, or null when they have this order on the pages. */
     private val readingOrder: IntArray?
 
-    /** The least top of what each line and those after it draw. */
+    /** The top of what each line draws. */
+    private val tops: FloatArray
+
+    /** The bottom of what each line draws. */
+    private val bottoms: FloatArray
+
+    /** The least of [tops] from each line on. A heading and the lines beside it are not in the order of their tops. */
     private val topsFrom: FloatArray
 
-    /** The greatest bottom of what each line and those before it draw. */
+    /** The greatest of [bottoms] up to each line. */
     private val bottomsUntil: FloatArray
 
     init {
@@ -115,18 +121,18 @@ class DocumentLayout internal constructor(
         isBlank = lists.isBlank
         drawing = Drawing.of(native, lists, font.faces)
 
-        val tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
-        val bottoms = FloatArray(lines.size) { lines[it].rect.bottom }
+        tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
+        bottoms = FloatArray(lines.size) { lines[it].rect.bottom }
         for (shape in drawing.shapes) {
             tops[shape.line] = minOf(tops[shape.line], shape.rect.top)
             bottoms[shape.line] = maxOf(bottoms[shape.line], shape.rect.bottom)
         }
+        topsFrom = tops.copyOf()
+        bottomsUntil = bottoms.copyOf()
         for (line in 1 until lines.size) {
-            bottoms[line] = maxOf(bottoms[line], bottoms[line - 1])
-            tops[lines.size - 1 - line] = minOf(tops[lines.size - 1 - line], tops[lines.size - line])
+            bottomsUntil[line] = maxOf(bottoms[line], bottomsUntil[line - 1])
+            topsFrom[lines.size - 1 - line] = minOf(tops[lines.size - 1 - line], topsFrom[lines.size - line])
         }
-        topsFrom = tops
-        bottomsUntil = bottoms
     }
 
     /** The number of pages, which is 1 for a continuous frame with a line and 0 without lines. */
@@ -170,17 +176,20 @@ class DocumentLayout internal constructor(
     }
 
     /**
-     * Returns the lines of a continuous frame of which a part is between [top] and [bottom], or an empty range for
-     * pages. The annotation band and the underlines are parts of their line. A line that only touches [top] or
-     * [bottom] is outside.
+     * Returns the smallest range with all lines of a continuous frame of which a part is between [top] and [bottom], or
+     * an empty range for pages. Lines beside a heading can make it hold others. The annotation band and the underlines
+     * are parts of their line. A line that only touches [top] or [bottom] is outside.
      */
     fun linesBetween(top: Float, bottom: Float): IntRange {
         if (!frame.isContinuous || !(top < bottom)) {
             return IntRange.EMPTY
         }
-        val first = countOfFirst(lines.size) { bottomsUntil[it] <= top }
-        val end = countOfFirst(lines.size) { topsFrom[it] < bottom }
-        return if (first < end) first until end else IntRange.EMPTY
+        val candidates =
+            countOfFirst(lines.size) { bottomsUntil[it] <= top } until
+                countOfFirst(lines.size) { topsFrom[it] < bottom }
+        val isBetween = { line: Int -> tops[line] < bottom && bottoms[line] > top }
+        val first = candidates.firstOrNull(isBetween) ?: return IntRange.EMPTY
+        return first..candidates.last(isBetween)
     }
 
     /** Returns the size of the annotation band of [line], which is that of its largest character. */

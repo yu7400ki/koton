@@ -353,8 +353,8 @@ public final class me/yu7400ki/koton/ParagraphBuilder {
 public final class me/yu7400ki/koton/ParagraphFormat {
 	public static final field Companion Lme/yu7400ki/koton/ParagraphFormat$Companion;
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;II)V
-	public synthetic fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;ZII)V
+	public synthetic fun <init> (Ljava/lang/String;FLjava/lang/Float;Ljava/lang/Integer;FFFFLme/yu7400ki/koton/TextAlignment;ZIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlignment ()Lme/yu7400ki/koton/TextAlignment;
 	public final fun getEndIndent ()F
@@ -368,6 +368,7 @@ public final class me/yu7400ki/koton/ParagraphFormat {
 	public final fun getRestIndent ()F
 	public final fun getScale ()F
 	public fun hashCode ()I
+	public final fun isCutIn ()Z
 }
 
 public final class me/yu7400ki/koton/ParagraphFormat$Companion {

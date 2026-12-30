@@ -88,6 +88,7 @@ private fun ParagraphFormat.toFfi(position: TextPosition): FfiParagraphFormat = 
     firstIndent = firstIndent,
     restIndent = restIndent,
     alignment = alignment?.toFfi(),
+    isCutIn = isCutIn,
     linesBefore = linesBefore.toCount("linesBefore", position),
     linesAfter = linesAfter.toCount("linesAfter", position)
 )
