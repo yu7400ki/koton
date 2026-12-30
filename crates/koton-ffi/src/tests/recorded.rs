@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use koton::{Font, Layout, PositionRange, TextPosition};
+use koton::{Font, Layout, PositionRange};
 
 use super::*;
 
@@ -68,7 +68,7 @@ fn asked_positions(document: &Document) -> Vec<(FfiPosition, TextPosition)> {
                 block: block as u32,
                 offset: units as u32,
             };
-            positions.push((asked, TextPosition { block, offset }));
+            positions.push((asked, TextPosition::new(block, offset)));
         }
     }
     let block = document.blocks().len();
@@ -76,7 +76,7 @@ fn asked_positions(document: &Document) -> Vec<(FfiPosition, TextPosition)> {
         block: block as u32,
         offset: 1,
     };
-    positions.push((asked, TextPosition { block, offset: 1 }));
+    positions.push((asked, TextPosition::new(block, 1)));
     positions
 }
 

@@ -129,13 +129,13 @@ impl StrandsBuilder {
         self.last
     }
 
-    /// Adds a line with `glyphs`, which are relative to `origin`. The text of its rubies starts
-    /// at `ruby_start` of that of all rubies.
+    /// Adds a line with `glyphs`, which are relative to `origin`. The text of its annotations
+    /// starts at `annotation_start` of that of all annotations.
     pub(super) fn push_line(
         &mut self,
         origin: (f32, f32),
         glyphs: &[LineGlyph],
-        ruby_start: usize,
+        annotation_start: usize,
     ) {
         let line = self.line_starts.len() as u32;
         self.line_starts.push(self.of_lines.len() as u32);
@@ -146,7 +146,7 @@ impl StrandsBuilder {
                 GlyphPlacement::Sideways { x, y } => (GlyphOrientation::Sideways, x, y),
             };
             let text_start = match glyph.role {
-                Role::Ruby => ruby_start,
+                Role::Ruby | Role::NoteMark => annotation_start,
                 Role::Body | Role::Emphasis | Role::Underline => 0,
             };
             let index = self.strand(glyph, orientation);

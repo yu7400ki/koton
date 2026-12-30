@@ -4,6 +4,7 @@ use crate::document::Image;
 use crate::font::Font;
 use crate::geometry::{Point, Rect};
 use crate::layout::{Layout, Strand};
+use crate::position::TextPosition;
 
 /// Receives what a page consists of.
 pub trait Painter {
@@ -36,7 +37,7 @@ pub(crate) struct PlacedGlyph {
     pub(crate) x: f32,
     pub(crate) y: f32,
     /// The bytes that the glyph stands for: of the block for the body, and of the text of all
-    /// rubies for ruby.
+    /// annotations for ruby and the marks of notes.
     pub(crate) text_start: u32,
     pub(crate) text_end: u32,
 }
@@ -165,7 +166,7 @@ impl<'a> Glyph<'a> {
                 let line = self.strand.line_of_glyph(self.index);
                 self.layout.text_of_line(line)
             }
-            Role::Ruby => self.layout.ruby_text(),
+            Role::Ruby | Role::NoteMark => self.layout.annotation_text(),
             Role::Emphasis | Role::Underline => return None,
         };
         text.get(range).filter(|text| !text.is_empty())
@@ -184,6 +185,8 @@ pub enum Role {
     Emphasis,
     /// A line along the characters of a paragraph.
     Underline,
+    /// A character of the mark of a note.
+    NoteMark,
 }
 
 /// The direction of a glyph on the page.
@@ -225,9 +228,10 @@ pub enum ShapeKind {
 pub struct PlacedImage<'a> {
     /// The image of the document.
     pub image: &'a Image,
-    /// The index of the block that is the image.
-    pub block: usize,
-    /// The index of the line that is the image.
+    /// The start of the characters in the place of which the image is, or of the block that is the
+    /// image.
+    pub position: TextPosition,
+    /// The index of the line that has the image.
     pub line: usize,
     /// The rectangle to draw the image into.
     pub rect: Rect,

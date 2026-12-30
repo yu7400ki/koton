@@ -248,7 +248,7 @@ pub(crate) fn page_glyphs(page: Page<'_>) -> PageGlyphs {
             Role::Body => &mut glyphs.body,
             Role::Ruby => &mut glyphs.ruby,
             Role::Emphasis => &mut glyphs.emphasis,
-            Role::Underline => panic!("{run:?} is not a line"),
+            Role::Underline | Role::NoteMark => panic!("{run:?} is not expected"),
         };
         role.font_size = run.size();
         match run.orientation() {

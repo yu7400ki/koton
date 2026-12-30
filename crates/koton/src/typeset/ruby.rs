@@ -29,7 +29,7 @@ pub(super) struct Ruby {
     pub(super) base_size: f32,
     pub(super) extent: f32,
     pub(super) glyphs: Vec<ShapedGlyph>,
-    /// The start of the text in [`ClusteredParagraph::ruby_text`].
+    /// The start of the text in [`ClusteredParagraph::annotation_text`].
     text_start: usize,
     /// The indexes of the glyphs before which spaces spread the ruby.
     openings: Vec<usize>,

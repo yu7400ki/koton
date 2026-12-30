@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use koton::{
     Document, Font, FontSet, GlyphOrientation, Layout, Line, Metrics, Point, PositionRange,
-    ShapeKind, TextPosition, Variation,
+    ShapeKind, Variation,
 };
 
 use self::offsets::{Utf16Cursor, from_utf16, to_u32};
@@ -157,7 +157,7 @@ impl FfiLayout {
                 .images()
                 .map(|image| FfiPlacedImage {
                     id: types::id_of(image.image),
-                    position: cursor.position(TextPosition::new(image.block, 0)),
+                    position: cursor.position(image.position),
                     line: to_u32(image.line),
                     rect: image.rect.into(),
                 })

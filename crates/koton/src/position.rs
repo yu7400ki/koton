@@ -1,19 +1,55 @@
-use crate::document::{Block, Document};
+use crate::document::{Block, Document, Paragraph};
 
 /// A place between two characters. A position outside a document stands for the
 /// nearest position in it, and one inside a character for the start of the character.
+///
+/// The positions of the body are less than those of the notes, wherever the notes are placed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TextPosition {
-    /// The index of the block in the document.
+    /// The index of the note that the block is in, or `None` in the body.
+    pub note: Option<usize>,
+    /// The index of the block in the body or in the note.
     pub block: usize,
     /// The number of UTF-8 bytes before the position in the block. It is 0 in an image and a page break.
     pub offset: usize,
 }
 
 impl TextPosition {
-    /// Makes the position after `offset` UTF-8 bytes of the block at `block`.
+    /// Makes the position after `offset` UTF-8 bytes of the block of the body at `block`.
     pub fn new(block: usize, offset: usize) -> Self {
-        Self { block, offset }
+        Self {
+            note: None,
+            block,
+            offset,
+        }
+    }
+
+    /// Makes the position after `offset` UTF-8 bytes of the block at `block` of the note at `note`.
+    pub fn in_note(note: usize, block: usize, offset: usize) -> Self {
+        Self {
+            note: Some(note),
+            block,
+            offset,
+        }
+    }
+
+    /// Makes the position of the block at `block` of the body or of `note`.
+    pub(crate) fn start_of_block(note: Option<usize>, block: usize) -> Self {
+        Self {
+            note,
+            block,
+            offset: 0,
+        }
+    }
+
+    /// Returns the position at `offset` in the same block.
+    pub(crate) fn with_offset(self, offset: usize) -> Self {
+        Self { offset, ..self }
+    }
+
+    /// Returns whether both positions are in one block.
+    pub(crate) fn shares_block(self, other: Self) -> bool {
+        self.with_offset(0) == other.with_offset(0)
     }
 }
 
@@ -25,11 +61,13 @@ pub struct PositionRange {
 }
 
 impl PositionRange {
-    /// Makes the range between two positions.
+    /// Makes the range between two positions. When only one of them is in the body, or they are in two
+    /// notes, the range is empty and at the lesser position.
     pub fn new(a: TextPosition, b: TextPosition) -> Self {
+        let (start, end) = (a.min(b), a.max(b));
         Self {
-            start: a.min(b),
-            end: a.max(b),
+            start,
+            end: if start.note == end.note { end } else { start },
         }
     }
 
@@ -52,25 +90,41 @@ impl PositionRange {
 impl Document {
     /// Returns the position in the document that `position` stands for.
     pub(crate) fn resolve(&self, position: TextPosition) -> TextPosition {
-        let Some(block) = self.blocks().get(position.block) else {
+        let note = position.note.filter(|&note| note < self.notes().len());
+        if note != position.note {
             return self.end();
+        }
+        let Some(block) = self.blocks_of(note).get(position.block) else {
+            return self.end_of(note);
         };
         let offset = match block {
-            Block::Paragraph(paragraph) => resolve_offset(paragraph.as_str(), position.offset),
+            Block::Paragraph(paragraph) => resolve_offset(paragraph, position.offset),
             Block::Image(_) | Block::PageBreak => 0,
         };
-        TextPosition {
-            block: position.block,
-            offset,
-        }
+        position.with_offset(offset)
     }
 }
 
-/// Returns the start of the character of `text` that `offset` is in. A `\r\n` is one character.
-fn resolve_offset(text: &str, offset: usize) -> usize {
+/// Returns the start of the character of `paragraph` that `offset` is in. A `\r\n` is one character, and
+/// so is the text of an image.
+fn resolve_offset(paragraph: &Paragraph, offset: usize) -> usize {
+    let text = paragraph.as_str();
     let mut offset = offset.min(text.len());
     while !text.is_char_boundary(offset) {
         offset -= 1;
+    }
+    let images = paragraph.images();
+    let next = images.partition_point(|image| image.bytes.end <= offset);
+    if let Some(image) = images.get(next)
+        && image.bytes.start <= offset
+    {
+        return image.bytes.start;
+    }
+    if images[..next]
+        .last()
+        .is_some_and(|image| image.bytes.end == offset)
+    {
+        return offset;
     }
     let (before, after) = text.split_at(offset);
     if before.ends_with('\r') && after.starts_with('\n') {
@@ -82,10 +136,10 @@ fn resolve_offset(text: &str, offset: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::{Image, Paragraph};
+    use crate::document::{Image, Note, Paragraph};
 
     fn at(block: usize, offset: usize) -> TextPosition {
-        TextPosition { block, offset }
+        TextPosition::new(block, offset)
     }
 
     #[test]
@@ -122,6 +176,62 @@ mod tests {
         ] {
             assert_eq!(document.resolve(position), expected, "{position:?}");
         }
+    }
+
+    #[test]
+    fn a_position_in_an_image_stands_for_its_start() {
+        let image = || Image::new("image", None);
+        let paragraph = Paragraph::from("a")
+            .image("bcd", image())
+            .image("\r", image())
+            .text("\n");
+        let document = Document::from_iter([Block::from(paragraph)]);
+        for (offset, expected) in [(0, 0), (1, 1), (2, 1), (3, 1), (4, 4), (5, 5), (6, 6)] {
+            assert_eq!(document.resolve(at(0, offset)), at(0, expected), "{offset}");
+        }
+    }
+
+    #[test]
+    fn a_position_in_a_note_stands_for_the_nearest_one_in_it() {
+        let mut document = Document::from_iter([Block::from(Paragraph::from("山"))]);
+        document.push_note("漢字");
+        document.push_note(Note::default());
+        for (position, expected) in [
+            (
+                TextPosition::in_note(0, 0, 4),
+                TextPosition::in_note(0, 0, 3),
+            ),
+            (
+                TextPosition::in_note(0, 0, 9),
+                TextPosition::in_note(0, 0, 6),
+            ),
+            (
+                TextPosition::in_note(0, 1, 0),
+                TextPosition::in_note(0, 0, 6),
+            ),
+            (
+                TextPosition::in_note(1, 2, 3),
+                TextPosition::in_note(1, 0, 0),
+            ),
+            // Without the note.
+            (TextPosition::in_note(2, 0, 0), at(0, 3)),
+            (TextPosition::in_note(usize::MAX, 0, 0), at(0, 3)),
+        ] {
+            assert_eq!(document.resolve(position), expected, "{position:?}");
+        }
+    }
+
+    #[test]
+    fn a_range_is_in_the_body_or_in_one_note() {
+        let (body, note) = (at(3, 1), TextPosition::in_note(0, 1, 2));
+        assert!(body < note);
+        let range = PositionRange::new(note, body);
+        assert_eq!((range.start(), range.end()), (body, body));
+        let range = PositionRange::new(TextPosition::in_note(1, 0, 0), note);
+        assert_eq!((range.start(), range.end()), (note, note));
+        let end = TextPosition::in_note(0, 2, 0);
+        let range = PositionRange::new(end, note);
+        assert_eq!((range.start(), range.end()), (note, end));
     }
 
     #[test]

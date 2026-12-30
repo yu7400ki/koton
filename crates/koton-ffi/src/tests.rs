@@ -4,7 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use koton::{
     Block, Caption, Decoration, Emphasis, Frame, Image, LayoutOptions, Paragraph, ParagraphFormat,
-    Role, Size, TextAlignment, TextOrientation, Underline, WritingMode,
+    Role, Size, TextAlignment, TextOrientation, TextPosition, Underline, WritingMode,
 };
 
 use super::*;
@@ -313,7 +313,7 @@ fn positions(document: &Document) -> Vec<TextPosition> {
         };
         (0..=text.len())
             .filter(|&offset| text.is_char_boundary(offset))
-            .map(move |offset| TextPosition { block, offset })
+            .map(move |offset| TextPosition::new(block, offset))
     });
     positions.collect()
 }
@@ -441,7 +441,7 @@ fn the_lists_have_the_values_of_the_layout() {
                 .images()
                 .map(|image| {
                     let id = image.image.key.parse::<u32>().expect("an id");
-                    let position = in_utf16(document, TextPosition::new(image.block, 0));
+                    let position = in_utf16(document, image.position);
                     (id, position, image.line as u32, image.rect.into())
                 })
                 .collect();

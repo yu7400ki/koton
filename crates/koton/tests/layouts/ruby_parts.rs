@@ -151,6 +151,35 @@ fn a_word_ends_with_its_paragraph_or_its_line() {
 }
 
 #[test]
+fn a_word_at_the_end_of_an_aligned_paragraph_fits_its_line() {
+    let readings = ["か", "かな", "かなよ", "かなよみが"];
+    for alignment in [TextAlignment::Center, TextAlignment::End] {
+        let format = ParagraphFormat::new().with_alignment(alignment);
+        for index in 0..4 * 4 * 4 * 4 {
+            let reading = |place: u32| readings[index / 4_usize.pow(place) % 4];
+            let word = Decoration::new().with_ruby_parts([
+                ("川川", reading(0)),
+                ("川", reading(1)),
+                ("川", reading(2)),
+                ("川", reading(3)),
+            ]);
+            let paragraph = Paragraph::from("山山山山山").decorated("川川川川川", word);
+            let layout = lay_out(
+                [paragraph.with_format(format.clone())],
+                Frame::grid(WritingMode::HorizontalTb, 6, 9),
+            );
+            for line in layout.lines() {
+                let rect = line.rect();
+                assert!(
+                    rect.left > -0.01 && rect.right < 6.01 * EM,
+                    "{rect:?} of {index} with {alignment:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_line_ends_between_two_parts() {
     for (text, parts, following) in [
         ("山川山", SHORT_AND_LONG, "山"),
@@ -218,6 +247,16 @@ fn a_word_keeps_its_readings_apart_from_other_rubies() {
         10,
         &[&[0.0, 1.0, 2.0, 3.25, 4.5]],
         &[&[0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0]],
+    );
+    // So they are when the character is the first part of the word.
+    assert_starts(
+        &Paragraph::new()
+            .decorated("山", scale(2.0).with_ruby("かき"))
+            .ruby_parts([("山", ""), ("川", "かきかき")])
+            .text("川"),
+        10,
+        &[&[0.0, 2.5, 3.75, 5.0]],
+        &[&[0.0, 1.0, 3.0, 3.5, 4.0, 4.5]],
     );
 }
 

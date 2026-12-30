@@ -6,13 +6,13 @@ use harfrust::Direction;
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use super::character_class::{
-    CharacterClass, classify, classify_upright, is_dash_character, is_unit_of_number,
+    CharacterClass, Dash, classify, classify_upright, dashes, is_dash_character, is_unit_of_number,
 };
 use super::fonts::{DrawingFont, TextUnit, has_glyphs, is_sideways_cluster};
 use super::script::ShapingScript;
 use super::shape::{RunGlyph, Shaping, shape_group, shape_run};
 use super::style::TextStyle;
-use super::word::{Orientation, oriented_parts};
+use super::word::{Orientation, character_in_word, oriented_parts};
 use crate::font::Font;
 use crate::options::WritingMode;
 
@@ -331,7 +331,7 @@ fn text_parts(style: TextStyle<'_>, text: &str, boundaries: &[usize]) -> Vec<Tex
         let parts = starts.map(|&start| (start, Orientation::Upright));
         return classified_parts(style, text, parts);
     }
-    let characters: Vec<char> = clusters.clone().filter_map(|c| c.chars().next()).collect();
+    let characters: Vec<char> = clusters.clone().map(character_in_word).collect();
     let is_sideways: Vec<bool> = clusters
         .map(|cluster| is_sideways_cluster(cluster, || style.fonts))
         .collect();
@@ -350,30 +350,38 @@ fn classified_parts(
 ) -> Vec<TextPart> {
     let first_of = |start: usize| text[start..].chars().next().unwrap_or_default();
     let body = style.fonts.body();
-    let parts = parts.map(|(start, orientation)| {
-        let class = part_class(text, start, orientation, style.mode);
+    let parts: Vec<(usize, Orientation)> = parts.collect();
+    let firsts: Vec<char> = parts.iter().map(|&(start, _)| first_of(start)).collect();
+    let parts = parts.into_iter().zip(firsts.iter().zip(dashes(&firsts)));
+    let parts = parts.map(|((start, orientation), (&first, dash))| {
+        let class = match dash {
+            Some(Dash::Western) => CharacterClass::WesternMark,
+            _ => part_class(text, start, orientation, style.mode),
+        };
         TextPart {
             start,
             orientation,
             class,
-            script: ShapingScript::of(first_of(start), class),
+            script: ShapingScript::of(first, class),
             font: body,
         }
     });
     let mut parts: Vec<TextPart> = parts.collect();
     let ends = parts.iter().skip(1).map(|part| part.start);
-    let units = parts
-        .iter()
-        .zip(ends.chain([text.len()]))
-        .map(|(part, end)| {
-            let before = text[..part.start].chars().next_back();
-            TextUnit {
-                start: part.start,
-                end,
-                class: part.class,
-                is_unit_of_number: is_unit_of_number(before, first_of(part.start)),
-            }
-        });
+    let units =
+        parts
+            .iter()
+            .zip(ends.chain([text.len()]))
+            .zip(&firsts)
+            .map(|((part, end), &first)| {
+                let before = text[..part.start].chars().next_back();
+                TextUnit {
+                    start: part.start,
+                    end,
+                    class: part.class,
+                    is_unit_of_number: is_unit_of_number(before, first),
+                }
+            });
     if let Some(fonts) = style.fonts.of_units(text, units) {
         for (part, font) in parts.iter_mut().zip(fonts) {
             part.font = font;

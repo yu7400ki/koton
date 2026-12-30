@@ -712,7 +712,7 @@ fn ranges_end_where_the_next_line_starts() {
     let font = test_font();
     let document = paragraph_document(&["あいう", "", "え"]);
     let layout = layout_continuous(&font, &document, TEST_FONT_SIZE * 2.0);
-    let position = |block, offset| TextPosition { block, offset };
+    let position = TextPosition::new;
     let ranges: Vec<_> = layout.lines().map(|line| line.range()).collect();
     assert_eq!(
         ranges,

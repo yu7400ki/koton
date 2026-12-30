@@ -1,28 +1,33 @@
 mod builder;
+mod composer;
+mod flow;
+mod notes;
 mod places;
 mod query;
+mod reading_order;
 mod strands;
 
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use self::builder::{
-    BlockToPlace, COUNT_LIMIT, FigureToPlace, LayoutBuilder, ParagraphToPlace, check_count,
-};
+pub(crate) use self::builder::COUNT_LIMIT;
+use self::builder::{LayoutBuilder, check_count};
+use self::composer::{Composer, NoteStyle};
+use self::flow::place_parts;
+use self::notes::{Part, parts};
 pub use self::query::{Hit, LineRect};
+use self::reading_order::ReadingOrder;
 pub(crate) use self::strands::Strand;
 use self::strands::Strands;
-use crate::document::{Block, Caption, Document, Image, Paragraph};
+use crate::document::{Block, Document, Image, NoteMark, Paragraph};
 use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
 use crate::font_set::FontSet;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, LayoutOptions, Metrics};
 use crate::position::{PositionRange, TextPosition};
-use crate::typeset::{
-    FontSizes, LayoutFonts, LineFormat, TextStyle, compose_paragraph, line_segmenter,
-};
+use crate::typeset::LayoutFonts;
 
 /// A document that is laid out. It does not change, and it can be shared between threads.
 #[derive(Clone)]
@@ -36,15 +41,18 @@ struct LayoutInner {
     fonts: Vec<Font>,
     page_size: Size,
     lines: Vec<PlacedLine>,
+    reading_order: ReadingOrder,
     /// The first line of each page, and the number of lines at the end.
     page_starts: Vec<usize>,
     strands: Strands,
     characters: Vec<PlacedCharacter>,
     /// The shapes in the order of the lines.
     shapes: Vec<Shape>,
-    images: Vec<LineImage>,
-    /// The texts of all rubies, one after another.
-    ruby_text: String,
+    images: Vec<ImageOnLine>,
+    /// The marks of notes in the order of the lines.
+    note_marks: Vec<MarkOnLine>,
+    /// The texts of all annotations, one after another.
+    annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
 }
 
@@ -57,15 +65,41 @@ struct PlacedLine {
     characters: Range<usize>,
 }
 
-/// An image that is a line.
+/// An image that is a line, or that is within one.
 #[derive(Debug, Clone)]
-struct LineImage {
+struct ImageOnLine {
     line: usize,
+    position: TextPosition,
     image: Image,
+    rect: Rect,
+}
+
+/// A mark of a note, or the part of it that is on a line.
+#[derive(Debug, Clone)]
+struct MarkOnLine {
+    line: usize,
+    mark: NoteMark,
+    /// The coordinates along the line.
+    start: f32,
+    end: f32,
+}
+
+/// The mark of a note and its place on the page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct PlacedNoteMark<'a> {
+    /// The mark of the document.
+    pub mark: &'a NoteMark,
+    /// The place of the mark in the text.
+    pub position: TextPosition,
+    /// The index of the line that has the mark.
+    pub line: usize,
+    /// The rectangle of the mark on the page. Across the line, it has the sides of [`Line::rect`].
+    pub rect: Rect,
 }
 
 /// The start of the box of a character. The box ends where the next one of the line starts, or
-/// at the end of the line.
+/// at the end of the line. The box of a mark has the offset of the character after it.
 #[derive(Debug, Clone, Copy)]
 struct PlacedCharacter {
     /// The byte in the block.
@@ -74,43 +108,22 @@ struct PlacedCharacter {
     start: f32,
 }
 
-/// A character of the body or of a ruby. One of a ruby is at the start of its base.
+/// A character of a paragraph, of a ruby, or of the mark of a note. One of a ruby is at the start of
+/// its base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MissingCharacter {
     /// The character that the font has no glyph for.
     pub character: char,
-    /// The start of the character, or of the base of its ruby.
+    /// The start of the character, or of the base of its ruby, or the place of the mark.
     pub position: TextPosition,
 }
 
-fn is_caption(block: &Block, caption: Caption) -> bool {
-    matches!(block, Block::Paragraph(paragraph) if paragraph.caption() == Some(caption))
-}
-
-/// Returns the images of `blocks` with their indexes, each after the range of itself and its captions.
-fn figures(blocks: &[Block]) -> impl Iterator<Item = (Range<usize>, usize, &Image)> {
-    blocks.iter().enumerate().filter_map(|(index, block)| {
-        let Block::Image(image) = block else {
-            return None;
-        };
-        let before = blocks[..index].iter().rev();
-        let count_before = before
-            .take_while(|block| is_caption(block, Caption::OfNext))
-            .count();
-        let after = blocks[index + 1..].iter();
-        let count_after = after
-            .take_while(|block| is_caption(block, Caption::OfPrevious))
-            .count();
-        Some((index - count_before..index + 1 + count_after, index, image))
-    })
-}
-
-/// Returns the first error in the values of `paragraph`, which is the block at `index`, and in its
-/// names of `fonts`.
+/// Returns the first error in the values of `paragraph`, which starts at `start`, and in its names of
+/// `fonts`.
 fn check_paragraph(
     paragraph: &Paragraph,
-    index: usize,
+    start: TextPosition,
     fonts: &LayoutFonts,
 ) -> Result<(), LayoutError> {
     let invalid_value = paragraph.invalid_value();
@@ -121,17 +134,47 @@ fn check_paragraph(
             if unknown.is_none_or(|(unknown, _)| offset <= unknown) =>
         {
             Err(LayoutError::InvalidDocument {
-                position: TextPosition::new(index, offset),
+                position: start.with_offset(offset),
                 name,
                 value,
             })
         }
         (_, Some((offset, name))) => Err(LayoutError::UnknownFontName {
-            position: TextPosition::new(index, offset),
+            position: start.with_offset(offset),
             name: Arc::clone(name),
         }),
         _ => Ok(()),
     }
+}
+
+/// Returns the first error in the values of `document`, and in its names of `fonts`. The text cannot
+/// have more than `count_limit` bytes.
+fn check_document(
+    document: &Document,
+    fonts: &LayoutFonts,
+    count_limit: usize,
+) -> Result<(), LayoutError> {
+    let notes = 0..document.notes().len();
+    let mut byte_count = 0usize;
+    for note in std::iter::once(None).chain(notes.map(Some)) {
+        for (block, content) in document.blocks_of(note).iter().enumerate() {
+            let Block::Paragraph(paragraph) = content else {
+                continue;
+            };
+            let start = TextPosition::start_of_block(note, block);
+            check_paragraph(paragraph, start, fonts)?;
+            let rubies = paragraph.runs().iter().filter_map(|run| {
+                let ruby = run.decoration.ruby.as_ref();
+                ruby.map(|ruby| ruby.as_str().len())
+            });
+            let marks = paragraph.note_marks().iter().map(|mark| mark.text.len());
+            byte_count = rubies
+                .chain(marks)
+                .fold(byte_count, usize::saturating_add)
+                .saturating_add(paragraph.as_str().len());
+        }
+    }
+    check_count(byte_count, count_limit)
 }
 
 impl fmt::Debug for Layout {
@@ -149,9 +192,11 @@ impl Layout {
     /// Lays `document` out in `frame`.
     ///
     /// Returns an error when a length of `options` or `frame`, a `scale`, a `line_height_ratio`, or the
-    /// scale of a Latin font is not a finite positive number, when an indent of a [`ParagraphFormat`] is
-    /// not finite or less than 0, when a count of `frame` is 0, when `fonts` do not have the name of a
-    /// font in the document, or when the text or the result is [too large](LayoutError::TooLarge).
+    /// scale of a Latin font is not a finite positive number, when the scale of a Latin font makes its
+    /// characters too large for finite positions, when the indent of the notes or of a
+    /// [`ParagraphFormat`] is not finite or less than 0, when a count of `frame` is 0, when `fonts` do
+    /// not have the name of a font in the document, or when the text or the result is
+    /// [too large](LayoutError::TooLarge).
     ///
     /// [`ParagraphFormat`]: crate::ParagraphFormat
     pub fn new(
@@ -163,6 +208,30 @@ impl Layout {
         Self::with_count_limit(document, &fonts.into(), options, frame, COUNT_LIMIT)
     }
 
+    /// Lays the note at `note` out alone in `frame`, with the font size of `options` as the size of its
+    /// text. A document without the note gives a layout without lines.
+    ///
+    /// Returns the errors of [`Layout::new`].
+    pub fn of_note(
+        document: &Document,
+        note: usize,
+        fonts: impl Into<FontSet>,
+        options: &LayoutOptions,
+        frame: Frame,
+    ) -> Result<Self, LayoutError> {
+        let parts = [Part::Note(note)];
+        let is_there = note < document.notes().len();
+        Self::of_parts(
+            document,
+            if is_there { &parts } else { &[] },
+            NoteStyle::ALONE,
+            &fonts.into(),
+            options,
+            frame,
+            COUNT_LIMIT,
+        )
+    }
+
     /// Lays `document` out unless it has more than `count_limit` bytes, lines, or glyphs.
     fn with_count_limit(
         document: &Document,
@@ -171,99 +240,51 @@ impl Layout {
         frame: Frame,
         count_limit: usize,
     ) -> Result<Self, LayoutError> {
+        let note_style = NoteStyle {
+            scale: options.note_scale(),
+            indent: options.note_indent(),
+        };
+        let parts = parts(document, options.note_placement());
+        Self::of_parts(
+            document,
+            &parts,
+            note_style,
+            fonts,
+            options,
+            frame,
+            count_limit,
+        )
+    }
+
+    /// Lays `parts` of `document` out.
+    fn of_parts(
+        document: &Document,
+        parts: &[Part],
+        note_style: NoteStyle,
+        fonts: &FontSet,
+        options: &LayoutOptions,
+        frame: Frame,
+        count_limit: usize,
+    ) -> Result<Self, LayoutError> {
         let metrics = Metrics::of_body(fonts.body(), options)?;
+        options.validate_notes()?;
         frame.validate()?;
-        fonts.validate()?;
+        fonts.validate(metrics.font_size)?;
         let layout_fonts = LayoutFonts::new(fonts);
-        let mut byte_count = 0usize;
-        for (index, block) in document.blocks().iter().enumerate() {
-            if let Block::Paragraph(paragraph) = block {
-                check_paragraph(paragraph, index, &layout_fonts)?;
-                byte_count = byte_count.saturating_add(paragraph.as_str().len());
-                for run in paragraph.runs() {
-                    let ruby = run.decoration.ruby.as_ref();
-                    let ruby_length = ruby.map_or(0, |ruby| ruby.as_str().len());
-                    byte_count = byte_count.saturating_add(ruby_length);
-                }
-            }
-        }
-        check_count(byte_count, count_limit)?;
+        check_document(document, &layout_fonts, count_limit)?;
 
         let room = frame.line_room(options);
-        let measure = frame.measure(room, &metrics);
-        let sizes = FontSizes::new(metrics.font_size, frame.largest_size(measure, &metrics));
-        let segmenter = line_segmenter();
-        let blocks = document.blocks();
-        let last_content = blocks
-            .iter()
-            .rposition(|block| !matches!(block, Block::PageBreak));
-        let compose = |index: usize, paragraph: &Paragraph, has_figure: bool| {
-            let mut format = paragraph.format().clone();
-            if has_figure {
-                format.line_span = None;
-            }
-            let alignment = options.line_alignment(format.alignment, room);
-            let font_size = sizes.scaled(sizes.body, format.scale);
-            let style = TextStyle {
-                font: fonts.body(),
-                fonts: layout_fonts.unnamed().with_name(format.font.as_deref()),
-                sizes,
-                font_size,
-                mode: frame.writing_mode(),
-                has_ligatures: true,
-            };
-            let line_format = LineFormat::new(&format, measure, font_size, alignment);
-            ParagraphToPlace {
-                block: index,
-                composed: compose_paragraph(style, paragraph, line_format, segmenter),
-                metrics: metrics.of_paragraph(fonts.body(), &format, font_size),
-                format,
-                is_heading: paragraph.heading().is_some()
-                    && paragraph.run_in_heading_end().is_none(),
-            }
-        };
-        let compose_captions = |indexes: Range<usize>| {
-            let captions = indexes.filter_map(|index| match &blocks[index] {
-                Block::Paragraph(paragraph) => Some(compose(index, paragraph, true)),
-                Block::Image(_) | Block::PageBreak => None,
-            });
-            captions.collect()
-        };
+        let composer = Composer::new(
+            fonts.body(),
+            &layout_fonts,
+            options,
+            frame,
+            metrics,
+            room,
+            note_style,
+        );
         let mut builder = LayoutBuilder::new(frame, metrics, room);
-        let mut next = 0;
-        let mut figures = figures(blocks).peekable();
-        while let Some(block) = blocks.get(next) {
-            if let Some((range, index, image)) = figures.next_if(|(range, ..)| range.start == next)
-            {
-                next = range.end;
-                builder.push(BlockToPlace::Figure(FigureToPlace {
-                    block: index,
-                    image,
-                    captions_before: compose_captions(range.start..index),
-                    captions_after: compose_captions(index + 1..range.end),
-                    is_before_image: matches!(blocks.get(range.end), Some(Block::Image(_))),
-                    is_last: last_content.is_some_and(|last| range.contains(&last)),
-                }));
-                check_count(builder.count(), count_limit)?;
-                continue;
-            }
-            match block {
-                Block::Paragraph(paragraph) => {
-                    builder.push(BlockToPlace::Paragraph(compose(next, paragraph, false)));
-                }
-                // An image is a figure.
-                Block::Image(_) => {}
-                Block::PageBreak => {
-                    builder.end_text();
-                    check_count(builder.count(), count_limit)?;
-                    builder.end_page();
-                }
-            }
-            next += 1;
-            check_count(builder.count(), count_limit)?;
-        }
-        builder.end_text();
-        check_count(builder.count(), count_limit)?;
+        place_parts(document, parts, &composer, &mut builder, count_limit)?;
         let fonts = layout_fonts.into_fonts();
         Ok(Self(Arc::new(builder.finish(document, fonts, options))))
     }
@@ -289,7 +310,8 @@ impl Layout {
     }
 
     /// Returns the fonts that [`GlyphRun::font_index`] refers to: the body, the Latin font, and the
-    /// fallbacks of the [`FontSet`], and those of each name in the order of the names.
+    /// fallbacks of the [`FontSet`], and those of each name in the order in which the names were added
+    /// last.
     pub fn fonts(&self) -> &[Font] {
         &self.0.fonts
     }
@@ -378,18 +400,30 @@ impl Layout {
     ) -> impl ExactSizeIterator<Item = PlacedImage<'_>> + '_ {
         let index_of = |line| self.0.images.partition_point(|image| image.line < line);
         let images = &self.0.images[index_of(lines.start)..index_of(lines.end)];
-        images.iter().map(|LineImage { line, image }| {
-            let PlacedLine { start, rect, .. } = &self.0.lines[*line];
-            PlacedImage {
-                image,
-                block: start.block,
-                line: *line,
-                rect: *rect,
+        images.iter().map(|placed| PlacedImage {
+            image: &placed.image,
+            position: placed.position,
+            line: placed.line,
+            rect: placed.rect,
+        })
+    }
+
+    /// Returns the marks of notes in the order of the lines, and each part of a mark that is on several
+    /// lines. A mark without characters has a rectangle without an extent along the line.
+    pub fn note_marks(&self) -> impl ExactSizeIterator<Item = PlacedNoteMark<'_>> + '_ {
+        let mode = self.frame().writing_mode();
+        self.0.note_marks.iter().map(move |placed| {
+            let line = &self.0.lines[placed.line];
+            PlacedNoteMark {
+                mark: &placed.mark,
+                position: line.start.with_offset(placed.mark.offset),
+                line: placed.line,
+                rect: Rect::from_sides(mode, (placed.start, placed.end), line.rect.across(mode)),
             }
         })
     }
 
-    /// Returns the visible characters without a glyph in the font, in the order of the text.
+    /// Returns the visible characters without a glyph in any of their fonts, in the order of the lines.
     /// Control characters, format characters, line and paragraph separators, and the characters with
     /// the Unicode property `Default_Ignorable_Code_Point` count as invisible.
     pub fn missing_characters(&self) -> &[MissingCharacter] {
@@ -398,28 +432,25 @@ impl Layout {
 
     /// Returns the text of the paragraph of the line at `index`.
     pub(crate) fn text_of_line(&self, index: usize) -> &str {
-        match &self.document().blocks()[self.0.lines[index].start.block] {
-            Block::Paragraph(paragraph) => paragraph.as_str(),
-            Block::Image(_) | Block::PageBreak => "",
+        match self.document().block_at(self.0.lines[index].start) {
+            Some(Block::Paragraph(paragraph)) => paragraph.as_str(),
+            Some(Block::Image(_) | Block::PageBreak) | None => "",
         }
     }
 
-    /// Returns the texts of all rubies, one after another.
-    pub(crate) fn ruby_text(&self) -> &str {
-        &self.0.ruby_text
+    /// Returns the texts of all annotations, one after another.
+    pub(crate) fn annotation_text(&self) -> &str {
+        &self.0.annotation_text
     }
 
-    /// Returns the position where the line at `index` starts, or the end of the document
-    /// after the last line.
-    fn line_start(&self, index: usize) -> TextPosition {
-        self.0
-            .lines
-            .get(index)
-            .map_or_else(|| self.document().end(), |line| line.start)
-    }
-
-    fn range_of_lines(&self, lines: Range<usize>) -> PositionRange {
-        PositionRange::new(self.line_start(lines.start), self.line_start(lines.end))
+    /// Returns the start of the line at `rank` in the order of the text, or the end of the body or of
+    /// `note` when the line is not a part of it.
+    fn start_of_rank(&self, rank: usize, note: Option<usize>) -> TextPosition {
+        let line = self.0.reading_order.line(rank);
+        let start = line.map(|line| self.0.lines[line].start);
+        start
+            .filter(|start| start.note == note)
+            .unwrap_or_else(|| self.document().end_of(note))
     }
 
     /// Returns the glyphs, shapes, and images of `lines`.
@@ -454,10 +485,26 @@ impl<'a> Page<'a> {
         starts[self.index]..starts[self.index + 1]
     }
 
-    /// Returns the text from the start of the page to that of the next one, or to the end of the
-    /// document.
+    /// Returns the start of the first line, which can be in a note. [`Layout::page_of`] returns this
+    /// page for it, or a later one when the page starts with a line of nothing but a mark of a note.
+    pub fn start(&self) -> TextPosition {
+        self.layout.0.lines[self.lines().start].start
+    }
+
+    /// Returns the smallest range with the lines of the body on the page. The range is empty on a page
+    /// with nothing but notes.
     pub fn range(&self) -> PositionRange {
-        self.layout.range_of_lines(self.lines())
+        let inner = &self.layout.0;
+        let body = inner.reading_order.ranks_of(&inner.lines, None);
+        // The lines of the body have the same order on the pages.
+        let rank_of = |end: usize| {
+            inner
+                .reading_order
+                .count_before(body.clone(), |line| line < end)
+        };
+        let lines = self.lines();
+        let start_of = |end| self.layout.start_of_rank(rank_of(end), None);
+        PositionRange::new(start_of(lines.start), start_of(lines.end))
     }
 
     /// Returns the glyphs, shapes, and images of the page.
@@ -502,15 +549,22 @@ impl<'a> Line<'a> {
         self.placed().page
     }
 
-    /// Returns the index of the block that the line is a part of.
+    /// Returns the index of the note that the line is a part of, or `None` for the body.
+    pub fn note(&self) -> Option<usize> {
+        self.placed().start.note
+    }
+
+    /// Returns the index of the block that the line is a part of, in the body or in the note.
     pub fn block(&self) -> usize {
         self.placed().start.block
     }
 
-    /// Returns the text from the start of the line to that of the next one, or to the end of the
-    /// document.
+    /// Returns the text from the start of the line to that of the next one of the body or of the note,
+    /// or to the end of it.
     pub fn range(&self) -> PositionRange {
-        self.layout.range_of_lines(self.index..self.index + 1)
+        let start = self.placed().start;
+        let next = self.layout.0.reading_order.rank(self.index) + 1;
+        PositionRange::new(start, self.layout.start_of_rank(next, start.note))
     }
 
     /// Returns the rectangle of the characters or the image, without annotations. Across the line, it
@@ -530,7 +584,8 @@ impl<'a> Line<'a> {
 #[non_exhaustive]
 pub enum LayoutError {
     /// A length, a scale, or a count of the options, the frame, or the fonts is not finite, is negative,
-    /// or is 0 where it has to be positive.
+    /// or is 0 where it has to be positive, or the scale of a Latin font makes its characters too large
+    /// for finite positions.
     InvalidOption {
         /// The name of the argument, such as `font_size`.
         name: &'static str,
@@ -564,26 +619,37 @@ impl fmt::Display for LayoutError {
         match self {
             Self::InvalidOption { name, value } => write!(f, "`{name}` cannot be {value}"),
             Self::InvalidDocument {
-                position: TextPosition { block, offset },
+                position,
                 name,
                 value,
-            } => write!(
-                f,
-                "`{name}` cannot be {value} at byte {offset} of block {block}"
-            ),
-            Self::UnknownFontName {
-                position: TextPosition { block, offset },
-                name,
-            } => write!(
-                f,
-                "the font {name:?} at byte {offset} of block {block} is unknown"
-            ),
+            } => write!(f, "`{name}` cannot be {value} at {}", Place(*position)),
+            Self::UnknownFontName { position, name } => {
+                write!(f, "the font {name:?} at {} is unknown", Place(*position))
+            }
             Self::TooLarge => f.write_str("the document is too large"),
         }
     }
 }
 
 impl std::error::Error for LayoutError {}
+
+/// A position in the message of an error.
+struct Place(TextPosition);
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let TextPosition {
+            note,
+            block,
+            offset,
+        } = self.0;
+        write!(f, "byte {offset} of block {block}")?;
+        match note {
+            Some(note) => write!(f, " of note {note}"),
+            None => Ok(()),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests;

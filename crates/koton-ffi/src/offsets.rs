@@ -25,14 +25,11 @@ pub(crate) fn from_utf16(document: &Document, position: FfiPosition) -> TextPosi
     let mut units = position.offset as usize;
     for (offset, character) in text.char_indices() {
         let Some(rest) = units.checked_sub(character.len_utf16()) else {
-            return TextPosition { block, offset };
+            return TextPosition::new(block, offset);
         };
         units = rest;
     }
-    TextPosition {
-        block,
-        offset: text.len(),
-    }
+    TextPosition::new(block, text.len())
 }
 
 /// Converts positions to UTF-16 units. A conversion takes time for the text between the position and
@@ -55,10 +52,7 @@ impl<'a> Utf16Cursor<'a> {
     /// Returns the UTF-16 units before the character boundary `position` in its block.
     fn offset(&mut self, position: TextPosition) -> u32 {
         if position.block != self.position.block {
-            self.position = TextPosition {
-                block: position.block,
-                offset: 0,
-            };
+            self.position = TextPosition::new(position.block, 0);
             self.units = 0;
         }
         let text = text_of(self.document, position.block);
@@ -87,7 +81,7 @@ mod tests {
     use super::*;
 
     fn at(block: usize, offset: usize) -> TextPosition {
-        TextPosition { block, offset }
+        TextPosition::new(block, offset)
     }
 
     fn units(block: u32, offset: u32) -> FfiPosition {
