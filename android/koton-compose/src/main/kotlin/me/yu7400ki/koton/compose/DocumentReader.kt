@@ -50,7 +50,8 @@ import me.yu7400ki.koton.pager.TapZones
  * or English.
  * @param onCenterTap called for a tap in the middle of a page, or anywhere on scrolled text. Null, the default, leaves
  * these taps alone.
- * @param onTextLongPress called for a long press on a character. Null, the default, leaves long presses alone.
+ * @param onTextLongPress called for a long press on a character. Null, the default, leaves long presses alone. With a
+ * [selection], long presses select text instead.
  * @param drawBehindText draws below the characters of a page or of the lines on the screen. The default draws nothing.
  * @param image shows an image in its area. The default is [ReaderDefaults.Image].
  * @param imageHasControls whether [image] has parts that take taps. Screen readers find the parts of other images only
@@ -92,7 +93,9 @@ public fun DocumentReader(
     pageOverlay: @Composable BoxScope.(page: Int) -> Unit = {},
     end: (@Composable EndScope.() -> Unit)? = null
 ) {
-    val look = TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls)
+    val control = selection?.let { rememberSelectionControl(state, it) }
+    val look =
+        TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls, control)
     if (selection != null) {
         LaunchedEffect(selection) { selection.forgetRequests() }
         SideEffect { selection.moveTo(document) }
@@ -106,7 +109,9 @@ public fun DocumentReader(
         contentInsets = contentInsets,
         modifier = modifier
     ) { insets ->
-        Box(Modifier.fillMaxSize().background(colors.background).detectsLongPresses(state, onTextLongPress)) {
+        val presses =
+            if (control != null) Modifier.selectsText(control) else Modifier.detectsLongPresses(state, onTextLongPress)
+        Box(Modifier.fillMaxSize().background(colors.background).then(presses)) {
             val text = state.textOf(document)
             val error = state.failure
             when {

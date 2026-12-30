@@ -52,11 +52,17 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
     /** Returns the page that [position] is on. */
     fun pageOf(position: TextPosition): Int = if (pageCount == 1) 0 else layout?.pageOf(position) ?: 0
 
+    override var clearArea: Rect by mutableStateOf(areaOf(screen))
+        private set
+
     override val layoutOrigin: Offset? get() = origin.takeUnless { layout == null || layout.isBlank }
 
     override fun placeOn(screen: TextScreen) {
         origin = originOn(screen)
+        clearArea = areaOf(screen)
     }
+
+    private fun areaOf(screen: TextScreen) = screen.area.run { Rect(0f, 0f, width.toFloat(), height.toFloat()) }
 
     private fun originOn(screen: TextScreen): Offset {
         // The annotations of the first horizontal line are above the characters, and inside of the page.
@@ -67,6 +73,10 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
     /** Returns the text on [page], or null when there is nothing to draw. */
     fun textOn(page: Int): VisibleText? =
         layout?.takeUnless { it.isBlank }?.run { VisibleText.of(this, linesOf(page), origin) }
+
+    /** Returns whether there is a page of the text after the one that is shown, or before it when not [forward]. */
+    fun hasPage(forward: Boolean): Boolean =
+        !pager.isAtEnd && pager.currentPage + (if (forward) 1 else -1) in 0 until pageCount
 
     /** Returns the start of [page], or null when there is nothing to draw. */
     private fun startOf(page: Int): TextPosition? = layout?.takeUnless { it.isBlank }?.startOf(page)

@@ -194,10 +194,10 @@ private fun moveOf(event: KeyEvent, text: ScrolledText, arrowDistance: Double, i
 }
 
 /**
- * Calls [onTap] for each tap of one finger that no part inside handled. A tap that ends a scroll is none.
+ * Calls [onTap] with the place of each tap of one finger that no part inside handled. A tap that ends a scroll is none.
  */
 @Composable
-internal fun Modifier.tapsText(onTap: () -> Boolean): Modifier {
+internal fun Modifier.tapsText(onTap: (Offset) -> Boolean): Modifier {
     val currentOnTap by rememberUpdatedState(onTap)
     return pointerInput(Unit) {
         awaitEachGesture {
@@ -209,7 +209,7 @@ internal fun Modifier.tapsText(onTap: () -> Boolean): Modifier {
                 awaitPointerEvent(PointerEventPass.Final)
                 if (up.isConsumed) return@awaitEachGesture
             }
-            if (currentOnTap()) up.consume()
+            if (currentOnTap(up.position)) up.consume()
         }
     }
 }

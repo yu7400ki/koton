@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -35,12 +36,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 
 /**
- * Reports the zone of each tap of one finger that no part inside handled. [onTap] returns whether it handled the tap.
+ * Reports the place of each tap of one finger that no part inside handled, and its zone, which is null when no zone
+ * takes it. [onTap] returns whether it handled the tap.
  * The zones divide the width between [insets], and a tap in an inset belongs to the zone beside it. While the user
  * explores the screen by touch, every tap belongs to the middle.
  */
 @Composable
-internal fun Modifier.tapsZones(zones: TapZones, insets: WindowInsets, onTap: (Zone) -> Boolean): Modifier {
+internal fun Modifier.tapsZones(zones: TapZones, insets: WindowInsets, onTap: (Offset, Zone?) -> Boolean): Modifier {
     val currentOnTap by rememberUpdatedState(onTap)
     val direction = LocalLayoutDirection.current
     val context = LocalContext.current
@@ -62,7 +64,7 @@ internal fun Modifier.tapsZones(zones: TapZones, insets: WindowInsets, onTap: (Z
                 } else {
                     zones.zoneAt(up.position.x - left, width.toFloat())
                 }
-            if (zone != null && currentOnTap(zone)) up.consume()
+            if (currentOnTap(up.position, zone)) up.consume()
         }
     }
 }

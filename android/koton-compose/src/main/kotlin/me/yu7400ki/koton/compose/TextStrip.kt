@@ -279,6 +279,12 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     /** The distance from the top of the screen to the lowest place at which text is not covered. */
     private val clearBottom = maxOf(view.height - view.bottomCover, view.topCover + 1)
 
+    /** The part of the screen in which nothing covers the text. */
+    val clearLines: ClosedFloatingPointRange<Float> = view.topCover.toFloat()..clearBottom.toFloat()
+
+    /** The top with which the last line ends above what covers the bottom of the screen. */
+    val lastLineTop: Double = (lines.bottomOf(lines.count - 1) - clearBottom).coerceIn(tops)
+
     /** Returns the first line whose characters end below [place], or the number of lines. */
     private fun lineEndingBelow(place: Double): Int = lines.first { lines.bottomOf(it) > place }
 

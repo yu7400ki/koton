@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,7 +74,9 @@ internal class TextLook(
     /** How to name what has no words, or null to leave it without a name. */
     val names: ContentNames? = null,
     val image: @Composable (Block.Image) -> Unit,
-    val imageHasControls: (Block.Image) -> Boolean = { false }
+    val imageHasControls: (Block.Image) -> Boolean = { false },
+    /** What the user selects, or null when the text cannot be selected. */
+    val selection: SelectionControl? = null
 )
 
 /**
@@ -103,6 +107,7 @@ internal fun ReaderPages(
         tapInsets = insets,
         labels = labels,
         onCenterTap = onCenterTap,
+        takesTap = look.selection?.let { it::takesTap },
         layer = { if (state.substituted == null) PagesParts(state, pages, look, hasEnd = end != null, overlay) },
         end = end?.let { content ->
             {
@@ -161,6 +166,11 @@ private fun PagerLayerScope.PagesParts(
         savedOverlays.SaveableStateProvider(page) {
             Box(Modifier.fillMaxSize().movesWithPage(page)) { overlay(page) }
         }
+    }
+    val selection = look.selection ?: return
+    for (page in visiblePages) {
+        if (selection.handles.none { it.page == page }) continue
+        key(page) { Box(Modifier.fillMaxSize().movesWithPage(page)) { SelectionHandles(selection, page) } }
     }
 }
 
@@ -268,12 +278,20 @@ internal fun LaidOutPage(text: VisibleText, look: TextLook) {
 @Composable
 private fun PageDrawing(text: VisibleText, look: TextLook) {
     val painter = remember(look.colors) { DocumentPainter(look.colors.text.toArgb()) }
+    val highlight = LocalTextSelectionColors.current.backgroundColor
     Spacer(
         Modifier.fillMaxSize().graphicsLayer().drawBehind {
             look.drawBehindText(this, text)
+            look.selection?.let { drawSelection(it, text, highlight) }
             drawText(text) { painter.draw(it, text.layout, text.lines) }
         }
     )
+}
+
+/** Draws the selected characters of [text] with [color] behind them. */
+internal fun DrawScope.drawSelection(control: SelectionControl, text: VisibleText, color: Color) {
+    val range = control.selection.range ?: return
+    for (rect in text.rects(range)) drawRect(color, rect.topLeft, rect.size)
 }
 
 /** Calls [draw] with the canvas moved to the origin of [text]. */

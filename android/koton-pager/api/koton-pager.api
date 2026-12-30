@@ -20,7 +20,7 @@ public final class me/yu7400ki/koton/pager/PageDirection : java/lang/Enum {
 }
 
 public final class me/yu7400ki/koton/pager/PagerLayerKt {
-	public static final fun LayeredReaderPager (Lme/yu7400ki/koton/pager/ReaderPagerState;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/pager/PageDirection;Lme/yu7400ki/koton/pager/TapZones;Landroidx/compose/foundation/layout/WindowInsets;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;I)V
+	public static final fun LayeredReaderPager (Lme/yu7400ki/koton/pager/ReaderPagerState;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/pager/PageDirection;Lme/yu7400ki/koton/pager/TapZones;Landroidx/compose/foundation/layout/WindowInsets;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;II)V
 }
 
 public final class me/yu7400ki/koton/pager/PagerLayerScope : androidx/compose/foundation/layout/BoxScope {

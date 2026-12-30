@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -94,6 +95,7 @@ public fun ReaderPager(
         tapInsets,
         labels,
         onCenterTap,
+        takesTap = null,
         beyondViewportPageCount,
         layer = {},
         overlay,
@@ -113,6 +115,7 @@ internal fun PagerWithLayer(
     tapInsets: WindowInsets,
     labels: ReaderPagerLabels,
     onCenterTap: (() -> Unit)?,
+    takesTap: ((Offset) -> Boolean)?,
     beyondViewportPageCount: Int,
     layer: @Composable PagerLayerScope.() -> Unit,
     overlay: @Composable BoxScope.(page: Int) -> Unit,
@@ -158,8 +161,10 @@ internal fun PagerWithLayer(
                     .turnsPagesBySwipes(state, pagerState, direction, enabled = userTurnsEnabled)
                     .then(
                         if (userTurnsEnabled) {
-                            Modifier.tapsZones(tapZones, tapInsets) { zone ->
-                                focusRequester.requestFocus()
+                            Modifier.tapsZones(tapZones, tapInsets) { point, zone ->
+                                val isTaken = takesTap?.invoke(point) == true
+                                if (isTaken || zone != null) focusRequester.requestFocus()
+                                if (isTaken || zone == null) return@tapsZones isTaken
                                 val forward = tapZones.turnsForward(zone, direction)
                                 val centerTap = onCenterTap.takeIf { zone == Zone.Center }
                                 if (forward != null) state.turn(forward) else centerTap?.invoke()

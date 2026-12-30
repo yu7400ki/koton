@@ -36,7 +36,7 @@ internal fun Modifier.detectsLongPresses(state: DocumentReaderState, onLongPress
 }
 
 /** Waits for as long as a long press takes, and returns whether [down] stayed in its place as the only finger. */
-private suspend fun AwaitPointerEventScope.isHeld(down: PointerInputChange): Boolean =
+internal suspend fun AwaitPointerEventScope.isHeld(down: PointerInputChange): Boolean =
     withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
         while (true) {
             val change = awaitPointerEvent().changes.singleOrNull() ?: break

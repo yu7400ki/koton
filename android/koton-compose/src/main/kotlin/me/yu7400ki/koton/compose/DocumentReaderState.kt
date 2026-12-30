@@ -240,6 +240,18 @@ public class DocumentReaderState(
     public val layoutOrigin: Offset?
         get() = shown?.text?.layoutOrigin
 
+    /** The text on the reader, or null before it is shown. */
+    internal val shownText: MovableText?
+        get() = shown?.text
+
+    /** The page of [layout] on the reader, or null when no line is shown. */
+    internal val shownPage: Int?
+        get() = shown?.text?.visibleText()?.run { layout.lines[lines.first].page }
+
+    /** The part of the reader that nothing covers at rest, or null before the text is shown. */
+    internal val clearArea: Rect?
+        get() = shown?.text?.clearArea
+
     /** What plain text stands in for, or null when it does not. */
     internal val substituted: LayoutRequest?
         get() = shown?.takeIf { it.layout == null }?.request
@@ -255,6 +267,11 @@ public class DocumentReaderState(
         } finally {
             follow()
         }
+    }
+
+    /** Turns to the next page or to the one before, as the user does. */
+    internal suspend fun turn(forward: Boolean) {
+        move(forward)
     }
 
     private fun moveTo(place: Place) {

@@ -8,6 +8,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 
 /** Marks what the other libraries of koton use of this one. It is no part of the public API, and changes at any time. */
@@ -50,6 +51,8 @@ public class PagerLayerScope internal constructor(
 /**
  * A [ReaderPager] with a [layer] over the pages and below the overlay, which takes no part in the turns.
  *
+ * [takesTap] receives the place of each tap before the zones, and returns whether it handled the tap.
+ *
  * The parts of a page that are in the layer instead keep their place in the composition when another page takes the
  * place of theirs.
  */
@@ -63,6 +66,7 @@ public fun LayeredReaderPager(
     tapInsets: WindowInsets,
     labels: ReaderPagerLabels,
     onCenterTap: (() -> Unit)?,
+    takesTap: ((Offset) -> Boolean)?,
     layer: @Composable PagerLayerScope.() -> Unit,
     end: (@Composable ReaderPageScope.() -> Unit)?,
     page: @Composable ReaderPageScope.(page: Int) -> Unit
@@ -76,6 +80,7 @@ public fun LayeredReaderPager(
         tapInsets = tapInsets,
         labels = labels,
         onCenterTap = onCenterTap,
+        takesTap = takesTap,
         beyondViewportPageCount = 0,
         layer = layer,
         overlay = {},

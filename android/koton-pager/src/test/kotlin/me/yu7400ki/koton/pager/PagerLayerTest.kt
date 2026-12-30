@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -34,6 +35,8 @@ import org.junit.Test
 class PagerLayerTest : ReaderPagerTest() {
     private val shown = mutableListOf<List<Int>>()
     private var starts = 0
+    private val taps = mutableListOf<Offset>()
+    private var takesTaps = false
 
     @Composable
     private fun Layered(state: ReaderPagerState, direction: PageDirection) {
@@ -45,6 +48,10 @@ class PagerLayerTest : ReaderPagerTest() {
             tapInsets = ReaderPagerDefaults.tapInsets,
             labels = ReaderPagerLabels.Default,
             onCenterTap = null,
+            takesTap = {
+                taps += it
+                takesTaps
+            },
             layer = {
                 remember { ++starts }
                 if (shown.lastOrNull() != visiblePages) shown += visiblePages
@@ -109,6 +116,22 @@ class PagerLayerTest : ReaderPagerTest() {
         composeRule.waitForIdle()
         assertEquals(listOf(1), shown.last())
         assertEquals(1, starts)
+    }
+
+    @Test
+    fun aTapThatIsTakenTurnsNoPage() {
+        val state = newState()
+        composeRule.setContent { Layered(state, PageDirection.RightToLeft) }
+        takesTaps = true
+        tapLeft()
+        composeRule.waitForIdle()
+        assertEquals(0, state.currentPage)
+        assertEquals(1, taps.size)
+        takesTaps = false
+        tapLeft()
+        composeRule.waitForIdle()
+        assertEquals(1, state.currentPage)
+        assertEquals(taps[0], taps[1])
     }
 
     @Test

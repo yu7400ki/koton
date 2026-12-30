@@ -1,6 +1,7 @@
 package me.yu7400ki.koton.compose
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Density
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.pager.MoveCause
@@ -45,6 +46,9 @@ internal sealed interface MovableText {
 
     /** The place of the origin of the layout on the reader, or null when there is nothing to draw. */
     val layoutOrigin: Offset?
+
+    /** The part of the reader that nothing covers at rest. */
+    val clearArea: Rect
 
     /** Shows the text on [screen]. */
     fun placeOn(screen: TextScreen)

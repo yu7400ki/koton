@@ -52,6 +52,12 @@ public class ReaderSelection {
         show(range)
     }
 
+    /** Selects the characters of [range], which is in the document on the reader. */
+    internal fun selectByUser(range: PositionRange) {
+        requested = null
+        show(range)
+    }
+
     /** Ends the selection. */
     public fun clear() {
         requested = null

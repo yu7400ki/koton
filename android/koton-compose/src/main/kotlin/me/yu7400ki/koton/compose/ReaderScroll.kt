@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -100,8 +101,9 @@ internal fun ReaderScroll(
             .focusRequester(focusRequester)
             .focusTarget()
             .scrollsText(text)
-            .tapsText {
+            .tapsText { point ->
                 focusRequester.requestFocus()
+                if (look.selection?.takesTap(point) == true) return@tapsText true
                 onCenterTap?.invoke()
                 onCenterTap != null
             }.semantics { isTraversalGroup = true }
@@ -110,6 +112,8 @@ internal fun ReaderScroll(
         if (!endScope.hasButtons) centerButton(Modifier.fillMaxSize().padding(insets.asPaddingValues()))
         StripDrawing(text, look)
         StripParts(state, text, look, end = end?.let { content -> { Box(endScope.area) { endScope.content() } } })
+        // Scrolled text is on one page.
+        look.selection?.let { SelectionHandles(it, page = 0) }
     }
 }
 
@@ -134,10 +138,12 @@ private fun CenterButton(labels: ReaderPagerLabels, onPress: () -> Unit, modifie
 @Composable
 private fun StripDrawing(text: ScrolledText, look: TextLook) {
     val painter = remember(look.colors) { DocumentPainter(look.colors.text.toArgb()) }
+    val highlight = LocalTextSelectionColors.current.backgroundColor
     Spacer(
         Modifier.fillMaxSize().graphicsLayer().drawBehind {
             val visible = text.visibleText() ?: return@drawBehind
             look.drawBehindText(this, visible)
+            look.selection?.let { drawSelection(it, visible, highlight) }
             drawText(visible) { painter.draw(it, visible.layout, visible.lines) }
         }
     )

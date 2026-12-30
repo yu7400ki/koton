@@ -17,6 +17,7 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -430,6 +431,27 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     }
 
     override val layoutOrigin: Offset? get() = if (layout.isBlank) null else originAt(drawnTop)
+
+    override val clearArea: Rect
+        get() = strip.clearLines.run { Rect(0f, start, screen.area.width.toFloat(), endInclusive) }
+
+    /**
+     * Scrolls with [speed] in pixels per second until it is cancelled, and calls [onScrolled] after each step. It ends
+     * at the first and the last line, before the content after the text.
+     */
+    suspend fun scrollWhile(speed: () -> Float, onScrolled: () -> Unit) {
+        scrollable.scroll(MutatePriority.UserInput) {
+            var before = withFrameNanos { it }
+            do {
+                val now = withFrameNanos { it }
+                val target = top + speed() * (now - before) / 1e9
+                before = now
+                val end = target.coerceIn(minOf(top, strip.firstLineTop), maxOf(top, strip.lastLineTop))
+                moveTo(end)
+                onScrolled()
+            } while (end == target)
+        }
+    }
 
     override fun visibleText(): VisibleText? = VisibleText.of(layout, linesOnScreen(), originAt(drawnTop))
 
