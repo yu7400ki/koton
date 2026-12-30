@@ -110,6 +110,20 @@ const ALIGNMENTS: [TextAlignment; 4] = [
     TextAlignment::End,
 ];
 
+const EMPHASIS: &[Emphasis] = &[
+    Emphasis::Standard,
+    Emphasis::Sesame,
+    Emphasis::WhiteSesame,
+    Emphasis::Bullet,
+    Emphasis::WhiteBullet,
+    Emphasis::BlackCircle,
+    Emphasis::WhiteCircle,
+    Emphasis::Bullseye,
+    Emphasis::Fisheye,
+    Emphasis::BlackTriangle,
+    Emphasis::WhiteTriangle,
+];
+
 /// Returns a valid indent. Most of them are shorter than a line.
 fn indent(u: &mut Unstructured<'_>) -> Result<f32> {
     if u.ratio(1, 8)? {
@@ -173,7 +187,7 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             decoration = decoration.with_ruby(&text(u)?);
         }
         if u.arbitrary()? {
-            decoration = decoration.with_emphasis(Emphasis::Standard);
+            decoration = decoration.with_emphasis(*u.choose(EMPHASIS)?);
         }
         if u.arbitrary()? {
             decoration.scale = scale(u)?;

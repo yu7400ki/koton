@@ -291,7 +291,7 @@ fn check_ruby_ends(
                 let (line, start) = cluster_start(ruby.end);
                 let neighbor = &clustered.clusters[ruby.end];
                 let covered = starts[starts.len() - 1] + RUBY_EM - start;
-                let limit = if neighbor.emphasis || clustered.is_ruby_base(ruby.end) {
+                let limit = if neighbor.emphasis.is_some() || clustered.is_ruby_base(ruby.end) {
                     0.0
                 } else {
                     neighbor.class.ruby_overhang(false) * EM
@@ -305,7 +305,8 @@ fn check_ruby_ends(
                 let (line, start) = cluster_start(ruby.first - 1);
                 let neighbor = &clustered.clusters[ruby.first - 1];
                 let covered = start + neighbor.extent - starts[0];
-                let limit = if neighbor.emphasis || clustered.is_ruby_base(ruby.first - 1) {
+                let limit = if neighbor.emphasis.is_some() || clustered.is_ruby_base(ruby.first - 1)
+                {
                     0.0
                 } else {
                     neighbor.class.ruby_overhang(true) * EM

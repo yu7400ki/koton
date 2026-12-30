@@ -560,10 +560,19 @@ impl ComposedLine {
                         text: glyph.text.clone(),
                     }),
             );
-            if cluster.emphasis {
+            if let Some(emphasis) = cluster.emphasis {
+                let mark = style.font.emphasis_mark(emphasis, style.mode);
                 let cluster_text = &text[cluster.start..cluster.end];
                 let has_ruby = paragraph.is_ruby_base(index);
-                place_emphasis(style, cluster, cluster_text, has_ruby, position, &mut line);
+                place_emphasis(
+                    style,
+                    mark,
+                    cluster,
+                    cluster_text,
+                    has_ruby,
+                    position,
+                    &mut line,
+                );
             }
             if let Some(placed) =
                 rubies.next_if(|placed| paragraph.rubies[placed.ruby].first == index)
@@ -591,7 +600,7 @@ impl ComposedLine {
             if is_visible {
                 let has_ruby = paragraph.is_ruby_base(index);
                 line.reach
-                    .add(style, line_style, cluster.emphasis, has_ruby);
+                    .add(style, line_style, cluster.emphasis.is_some(), has_ruby);
             }
             for (character, &start_byte) in starts.iter().enumerate() {
                 let start = if is_visible {

@@ -17,7 +17,7 @@ use super::script::ShapingScript;
 use super::spacing::{Gap, Spacing, gap_between};
 use super::style::TextStyle;
 use super::word::{Orientation, oriented_parts};
-use crate::document::{Paragraph, TextOrientation};
+use crate::document::{Emphasis, Paragraph, TextOrientation};
 use crate::font::Font;
 use crate::options::WritingMode;
 
@@ -39,7 +39,7 @@ pub(super) struct Cluster {
     pub(super) is_unit_of_number: bool,
     pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
-    pub(super) emphasis: bool,
+    pub(super) emphasis: Option<Emphasis>,
     pub(super) ruby: Option<usize>,
 }
 
@@ -315,7 +315,7 @@ impl ClusterBuilder<'_> {
             is_unit_of_number: is_unit_of_number(piece.before, piece.first),
             glyphs: first_glyph..self.glyphs.len(),
             kind,
-            emphasis: false,
+            emphasis: None,
             ruby: None,
         });
     }
@@ -484,9 +484,10 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         }
         let end_cluster = builder.clusters.len();
         let run_clusters = &mut builder.clusters[first_cluster..];
-        if run.decoration.emphasis.is_some() {
+        if let Some(emphasis) = run.decoration.emphasis {
             for cluster in run_clusters.iter_mut() {
-                cluster.emphasis = takes_emphasis(cluster.kind, &text[cluster.start..cluster.end]);
+                let text = &text[cluster.start..cluster.end];
+                cluster.emphasis = takes_emphasis(cluster.kind, text).then_some(emphasis);
             }
         }
         if let Some(ruby) = run.decoration.ruby.as_ref().map(|ruby| ruby.as_str())

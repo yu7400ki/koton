@@ -189,7 +189,7 @@ impl ClusteredParagraph {
         let is_in_band =
             cluster.font_size > ruby.base_size && cluster.class != CharacterClass::IdeographicSpace;
         // The band next to the body has the ruby or the mark of the cluster.
-        let overhang = if is_in_band || cluster.emphasis || self.is_ruby_base(index) {
+        let overhang = if is_in_band || cluster.emphasis.is_some() || self.is_ruby_base(index) {
             0.0
         } else {
             cluster.class.ruby_overhang(before) * cluster.font_size

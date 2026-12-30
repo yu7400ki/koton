@@ -37,9 +37,6 @@ pub(crate) struct LineShape {
     pub(crate) rect: Rect,
 }
 
-/// The diameter in ems of an emphasis mark in a font without a glyph for one.
-const DOT_DIAMETER: f32 = 0.22;
-
 fn is_punctuation(character: char) -> bool {
     let category = CodePointMapData::<GeneralCategory>::new().get(character);
     matches!(
@@ -126,11 +123,12 @@ pub(super) fn takes_emphasis(kind: ClusterKind, text: &str) -> bool {
     parts.any(|bounds| is_emphasis_target(&text[bounds[0]..bounds[1]]))
 }
 
-/// Adds an emphasis mark to `line` at the center of each character of `cluster`, which
+/// Adds `mark` to `line` at the center of each character of `cluster`, which
 /// starts at `position` and has the characters of `text`. The marks of characters with ruby are
 /// beyond the ruby.
 pub(super) fn place_emphasis(
     style: TextStyle<'_>,
+    mark: EmphasisMark,
     cluster: &Cluster,
     text: &str,
     has_ruby: bool,
@@ -146,7 +144,7 @@ pub(super) fn place_emphasis(
             continue;
         }
         let (dx, dy) = style.mode.advance(position + step * (index as f32 + 0.5));
-        match style.font.emphasis_mark(style.mode) {
+        match mark {
             EmphasisMark::Glyph {
                 glyph_id,
                 center: (center_x, center_y),
@@ -165,9 +163,9 @@ pub(super) fn place_emphasis(
                     text: 0..0,
                 });
             }
-            EmphasisMark::Dot => {
+            EmphasisMark::Dot { diameter } => {
                 let (x, y) = (band_x + dx, band_y + dy);
-                let radius = DOT_DIAMETER * font_size / 2.0;
+                let radius = diameter * font_size / 2.0;
                 line.shapes.push(LineShape {
                     kind: ShapeKind::Ellipse,
                     role: Role::Emphasis,

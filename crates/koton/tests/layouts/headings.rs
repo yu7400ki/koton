@@ -336,7 +336,7 @@ fn a_surface_has_headings_where_paragraphs_are() {
 fn a_heading_that_stands_alone_does_not_fit_with_the_text() {
     let mut random = Random::new(52);
     let (mut together, mut apart) = (0, 0);
-    for index in 0..1500 {
+    for index in 0..2500 {
         let options = random.options();
         let document = random.document(options.font_size());
         let blocks = document.blocks();

@@ -4,4 +4,4 @@
 
 ### Added
 
-- The crate `koton`, which lays Japanese text out in vertical and horizontal pages and in one continuous horizontal page. It indents and aligns paragraphs, keeps headings with their text, sets characters of different sizes, ruby, and emphasis marks, places images with their captions, and finds the places of characters.
+- The crate `koton`, which lays Japanese text out in vertical and horizontal pages and in one continuous horizontal page. It indents and aligns paragraphs, keeps headings with their text, sets characters of different sizes, ruby, and emphasis marks of several kinds, places images with their captions, and finds the places of characters.

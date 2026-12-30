@@ -148,6 +148,19 @@ const OTHERS: &[&str] = &[
     "\u{E000}",
 ];
 const RUBY: &[&str] = &["か", "き", "く", "け", "こ", "しょ", "っ", "ー", "ん", "を"];
+const EMPHASIS: &[Emphasis] = &[
+    Emphasis::Standard,
+    Emphasis::Sesame,
+    Emphasis::WhiteSesame,
+    Emphasis::Bullet,
+    Emphasis::WhiteBullet,
+    Emphasis::BlackCircle,
+    Emphasis::WhiteCircle,
+    Emphasis::Bullseye,
+    Emphasis::Fisheye,
+    Emphasis::BlackTriangle,
+    Emphasis::WhiteTriangle,
+];
 
 impl Random {
     pub fn new(seed: u64) -> Self {
@@ -250,7 +263,7 @@ impl Random {
                 decoration = decoration.with_ruby(&ruby);
             }
             if self.one_in(6) {
-                decoration = decoration.with_emphasis(Emphasis::Standard);
+                decoration = decoration.with_emphasis(*self.pick(EMPHASIS));
             }
             decoration.orientation = match self.below(16) {
                 0 => Some(TextOrientation::Upright),
@@ -292,7 +305,7 @@ impl Random {
                 decoration = decoration.with_ruby(&ruby);
             }
             if self.one_in(8) {
-                decoration = decoration.with_emphasis(Emphasis::Standard);
+                decoration = decoration.with_emphasis(*self.pick(EMPHASIS));
             }
             paragraph = paragraph.decorated(&text, decoration);
         }

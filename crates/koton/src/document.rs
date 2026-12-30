@@ -548,6 +548,26 @@ impl Ruby {
 pub enum Emphasis {
     /// The usual mark of the writing mode: `﹅` in vertical lines, and `•` in horizontal ones.
     Standard,
+    /// `﹅`, U+FE45.
+    Sesame,
+    /// `﹆`, U+FE46.
+    WhiteSesame,
+    /// `•`, U+2022.
+    Bullet,
+    /// `◦`, U+25E6.
+    WhiteBullet,
+    /// `●`, U+25CF.
+    BlackCircle,
+    /// `○`, U+25CB.
+    WhiteCircle,
+    /// `◎`, U+25CE.
+    Bullseye,
+    /// `◉`, U+25C9.
+    Fisheye,
+    /// `▲`, U+25B2.
+    BlackTriangle,
+    /// `△`, U+25B3.
+    WhiteTriangle,
 }
 
 /// How letters, digits, and signs of half the width stand in a vertical line.

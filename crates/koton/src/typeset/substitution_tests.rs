@@ -417,24 +417,45 @@ fn each_advance_that_matters_is_measured() {
     assert_eq!(with_advance(&complete, '?', 500).substitutions(), []);
 }
 
+/// Returns the offsets in `data` of the start, the end, and the difference to the glyph of the
+/// segment of `character`, which is next to no other character of the font.
+fn segment_of(data: &[u8], character: char) -> [usize; 3] {
+    // The segments of a cmap subtable of the format 4: the ends, two bytes, the starts, and the
+    // differences between the characters and the glyphs.
+    let subtable = table(data, b"cmap") + 20;
+    assert_eq!(read_u16(data, subtable), 4);
+    let length = read_u16(data, subtable + 6);
+    let ends = subtable + 14;
+    let segment = (0..length)
+        .step_by(2)
+        .find(|segment| read_u16(data, ends + segment) == character as usize)
+        .expect("the character has a segment");
+    let starts = ends + 2 + length;
+    [starts + segment, ends + segment, starts + length + segment]
+}
+
 /// Returns `font` with `glyph` as the number of the glyph of `character`, which is next to no
 /// other character of the font.
 fn with_glyph(font: &Font, character: char, glyph: u16) -> Font {
     let mut data = font.data().to_vec();
-    // The segments of a cmap subtable of the format 4: the ends, two bytes, the starts, and the
-    // differences between the characters and the glyphs.
-    let subtable = table(&data, b"cmap") + 20;
-    assert_eq!(read_u16(&data, subtable), 4);
-    let length = read_u16(&data, subtable + 6);
-    let ends = subtable + 14;
+    let [_, _, delta] = segment_of(&data, character);
     let character = u16::try_from(u32::from(character)).expect("one unit");
-    let segment = (0..length)
-        .step_by(2)
-        .find(|segment| read_u16(&data, ends + segment) == usize::from(character))
-        .expect("the character has a segment");
-    let delta = ends + 2 + 2 * length + segment;
     let difference = glyph.wrapping_sub(character);
     data[delta..delta + 2].copy_from_slice(&difference.to_be_bytes());
+    Font::from_data(data, 0).expect("the font loads")
+}
+
+/// Returns `font` with the glyph of `from` for `to` instead. No other character of the font is
+/// between them or next to them.
+fn with_character(font: &Font, from: char, to: char) -> Font {
+    let mut data = font.data().to_vec();
+    let segment = segment_of(&data, from);
+    let glyph = font.face().charmap().map_unicode(from);
+    let glyph = glyph.expect("the character has a glyph").to_u32() as u16;
+    let to = u16::try_from(u32::from(to)).expect("one unit");
+    for (offset, value) in segment.into_iter().zip([to, to, glyph.wrapping_sub(to)]) {
+        data[offset..offset + 2].copy_from_slice(&value.to_be_bytes());
+    }
     Font::from_data(data, 0).expect("the font loads")
 }
 
@@ -478,6 +499,94 @@ fn vertical_origins_follow_the_top_side_bearings_of_a_variable_font() {
         assert!((start / EM - top).abs() < 0.002, "{weight} {start}");
         assert!((end / EM - bottom).abs() < 0.002, "{weight} {end}");
     }
+}
+
+/// The kinds of emphasis marks with a character of their own, the character, and the length in ems
+/// of the longer side of its ink.
+const MARKS: [(Emphasis, char, f32); 10] = [
+    (Emphasis::Sesame, '﹅', 0.25),
+    (Emphasis::WhiteSesame, '﹆', 0.25),
+    (Emphasis::Bullet, '•', 0.22),
+    (Emphasis::WhiteBullet, '◦', 0.22),
+    (Emphasis::BlackCircle, '●', 0.3),
+    (Emphasis::WhiteCircle, '○', 0.3),
+    (Emphasis::Bullseye, '◎', 0.3),
+    (Emphasis::Fisheye, '◉', 0.3),
+    (Emphasis::BlackTriangle, '▲', 0.3),
+    (Emphasis::WhiteTriangle, '△', 0.3),
+];
+
+/// Checks that each kind of mark stands beside a character in both writing modes, with the glyph
+/// of the character that `drawn_as` returns for its own, or as an ellipse.
+fn assert_marks(font: &Font, drawn_as: impl Fn(char) -> Option<char>) {
+    let glyph_of = |character| font.face().ink_of(character).map(|(glyph, _)| glyph);
+    for (kind, character, extent) in MARKS {
+        for mode in [HorizontalTb, VerticalRl] {
+            let decoration = Decoration::new().with_emphasis(kind);
+            let paragraph = Paragraph::new().decorated("か", decoration);
+            let layout = lay_out(font, paragraph, mode, 5);
+            let drawn = drawn_items(font, &layout);
+            let [mark] = drawn
+                .iter()
+                .filter(|item| item.role == Role::Emphasis)
+                .collect::<Vec<_>>()[..]
+            else {
+                panic!("{kind:?} is not one mark: {drawn:?}");
+            };
+            let glyphs =
+                layout
+                    .pages()
+                    .flat_map(|page| page.items())
+                    .filter_map(|item| match item {
+                        Item::Glyphs(run) if run.role() == Role::Emphasis => run.glyphs().next(),
+                        _ => None,
+                    });
+            let glyphs: Vec<_> = glyphs.map(|glyph| Some(glyph.id())).collect();
+            match drawn_as(character) {
+                Some(character) => assert_eq!(glyphs, [glyph_of(character)], "{kind:?}"),
+                None => assert_eq!(mark.what, What::Shape(ShapeKind::Ellipse), "{kind:?}"),
+            }
+            let ((start, end), (first, last)) = (mark.ink.along(mode), mark.ink.across(mode));
+            let length = (end - start).max(last - first);
+            assert!((length - extent * EM).abs() < 0.05, "{kind:?}: {length}");
+            // The middle of the character and that of the annotation band.
+            let band = match mode {
+                HorizontalTb => TOP - EM / 4.0,
+                VerticalRl => WIDTH - TOP + EM / 4.0,
+            };
+            assert!(
+                (start + end - EM).abs() < 0.05,
+                "{kind:?}: {start} to {end}"
+            );
+            assert!(
+                (first + last - 2.0 * band).abs() < 0.05,
+                "{kind:?}: {first} to {last}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_kind_of_mark_is_the_same_in_both_writing_modes() {
+    for font in test_fonts() {
+        assert_marks(&font, Some);
+    }
+}
+
+#[test]
+fn a_hollow_mark_without_a_glyph_is_a_circle() {
+    let has_glyph = |character| matches!(character, '﹅' | '•');
+    let complete = minimal!("complete");
+    assert_marks(&complete, |character| {
+        has_glyph(character).then_some(character)
+    });
+    let with_circle = with_character(&complete, '─', '○');
+    assert_marks(&with_circle, |character| match character {
+        '﹆' | '◦' | '○' | '◎' | '△' => Some('○'),
+        _ => has_glyph(character).then_some(character),
+    });
+    // Only the usual marks of the two writing modes are expected of a font.
+    assert!(!with_circle.substitutions().contains(&EmphasisMark));
 }
 
 #[test]
