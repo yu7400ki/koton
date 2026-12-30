@@ -488,6 +488,15 @@ impl FittedLine {
     }
 }
 
+/// Adds the character at `start_byte` to `characters`. Returns the start of its box, which is `position`
+/// or that of the character before it: glyphs with negative advances may bring the position back.
+fn add_character(characters: &mut Vec<LineCharacter>, start_byte: usize, position: f32) -> f32 {
+    let last = characters.last();
+    let start = last.map_or(position, |last| last.start.max(position));
+    characters.push(LineCharacter { start_byte, start });
+    start
+}
+
 /// Neighboring clusters of a line that have one underline together.
 struct UnderlinedPart<'a> {
     clusters: Range<usize>,
@@ -544,14 +553,6 @@ impl ComposedLine {
         let mut position = 0.0_f32;
         let mut extent = 0.0_f32;
         let mut characters: Vec<LineCharacter> = Vec::with_capacity(self.end - self.start);
-        let mut add_character = |start_byte, position: f32| {
-            // Glyphs with negative advances may bring the position back.
-            let start = characters
-                .last()
-                .map_or(position, |last| last.start.max(position));
-            characters.push(LineCharacter { start_byte, start });
-            start
-        };
         let mut rubies = self.rubies.iter().peekable();
         // The clusters of the dash that the cluster is a part of.
         let mut dash_run = 0..0;
@@ -680,7 +681,7 @@ impl ComposedLine {
                 match line.note_marks.last_mut() {
                     Some(last) if last.mark == mark => last.end = end,
                     _ => {
-                        let start = add_character(cluster.start, position);
+                        let start = add_character(&mut characters, cluster.start, position);
                         line.note_marks.push(LineNoteMark { mark, start, end });
                     }
                 }
@@ -703,7 +704,7 @@ impl ComposedLine {
                 } else {
                     extent
                 };
-                extent = extent.max(add_character(start_byte, start));
+                extent = extent.max(add_character(&mut characters, start_byte, start));
             }
             if part.is_some_and(|part| part.clusters.start == index) {
                 underline_start = position;

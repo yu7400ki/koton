@@ -407,6 +407,27 @@ impl Paragraph {
         &self.runs
     }
 
+    /// Returns the bytes of the characters whose decorations `is_wanted` returns true for. Runs beside
+    /// each other are one part, unless a heading ends between them.
+    pub(crate) fn parts_with(&self, is_wanted: impl Fn(&Decoration) -> bool) -> Vec<Range<usize>> {
+        let heading_end = self.run_in_heading_end();
+        let mut parts: Vec<Range<usize>> = Vec::new();
+        for run in &self.runs {
+            if run.bytes.is_empty() || !is_wanted(&run.decoration) {
+                continue;
+            }
+            match parts.last_mut() {
+                Some(last)
+                    if last.end == run.bytes.start && Some(run.bytes.start) != heading_end =>
+                {
+                    last.end = run.bytes.end;
+                }
+                _ => parts.push(run.bytes.clone()),
+            }
+        }
+        parts
+    }
+
     /// Returns the marks of notes in the order of the text.
     pub fn note_marks(&self) -> &[NoteMark] {
         &self.note_marks

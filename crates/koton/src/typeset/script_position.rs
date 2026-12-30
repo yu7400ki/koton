@@ -66,18 +66,7 @@ pub(super) fn group_at(groups: &[ScriptGroup], start: usize) -> Option<&ScriptGr
 pub(super) fn script_groups(paragraph: &Paragraph) -> Vec<ScriptGroup> {
     let text = paragraph.as_str();
     let heading_end = paragraph.run_in_heading_end();
-    let mut parts: Vec<Range<usize>> = Vec::new();
-    for run in paragraph.runs() {
-        if run.decoration.script_position.is_none() || run.bytes.is_empty() {
-            continue;
-        }
-        match parts.last_mut() {
-            Some(last) if last.end == run.bytes.start && Some(run.bytes.start) != heading_end => {
-                last.end = run.bytes.end;
-            }
-            _ => parts.push(run.bytes.clone()),
-        }
-    }
+    let parts = paragraph.parts_with(|decoration| decoration.script_position.is_some());
     let groups = parts.into_iter().map(|bytes| {
         // A heading and the text after it do not belong together.
         let before = text[..bytes.start]

@@ -422,6 +422,11 @@ enum BreakRank {
     Never,
 }
 
+impl BreakRank {
+    /// The ranks of the breaks that a line can end at.
+    const ALLOWED: [Self; 3] = [Self::Rule, Self::Permissible, Self::Forbidden];
+}
+
 /// Returns the rank of the break before each cluster and of the one after the last.
 fn break_ranks(
     paragraph: &Paragraph,
@@ -599,6 +604,22 @@ fn add_invisible_marks(lines: &mut [TextLine], paragraph: &Paragraph) {
     }
 }
 
+/// Shapes `paragraph`, whose shortest line has the length `least_length`.
+fn cluster_for_lines(
+    style: TextStyle<'_>,
+    paragraph: &Paragraph,
+    least_length: f32,
+) -> ClusteredParagraph {
+    let mut clustered = cluster_paragraph(style, paragraph);
+    if clustered.longest_ligature > least_length {
+        clustered = cluster_paragraph(style.without_ligatures(), paragraph);
+    }
+    if !clustered.images.is_empty() {
+        clustered.shrink_images(least_length);
+    }
+    clustered
+}
+
 /// Composes `paragraph`, which has no line end in its text, into lines at the places of `format`.
 pub(super) fn break_paragraph(
     style: TextStyle<'_>,
@@ -619,13 +640,7 @@ pub(super) fn break_paragraph(
             missing_characters: Vec::new(),
         };
     }
-    let mut clustered = cluster_paragraph(style, paragraph);
-    if clustered.longest_ligature > format.least_length() {
-        clustered = cluster_paragraph(style.without_ligatures(), paragraph);
-    }
-    if !clustered.images.is_empty() {
-        clustered.shrink_images(format.least_length());
-    }
+    let clustered = cluster_for_lines(style, paragraph, format.least_length());
     let ranks = break_ranks(paragraph, &clustered, segmenter);
 
     let justification = format.alignment.justification();
@@ -635,30 +650,26 @@ pub(super) fn break_paragraph(
         let area = format.area(lines.len());
         let measure = area.measure;
         let farthest = clustered.farthest_end(start, measure);
-        let line = [
-            BreakRank::Rule,
-            BreakRank::Permissible,
-            BreakRank::Forbidden,
-        ]
-        .into_iter()
-        .find_map(|rank| {
-            let lines = candidates(
-                &clustered,
-                &ranks,
-                rank,
-                start,
-                farthest,
-                measure,
-                format.alignment,
-            );
-            choose_line(lines, justification)
-        })
-        .unwrap_or_else(|| {
-            let end = (start + 1..ranks.len())
-                .find(|&end| ranks[end] != BreakRank::Never)
-                .unwrap_or(clustered.clusters.len());
-            clustered.unadjusted_line(start, end, measure, format.alignment)
-        });
+        let line = BreakRank::ALLOWED
+            .into_iter()
+            .find_map(|rank| {
+                let lines = candidates(
+                    &clustered,
+                    &ranks,
+                    rank,
+                    start,
+                    farthest,
+                    measure,
+                    format.alignment,
+                );
+                choose_line(lines, justification)
+            })
+            .unwrap_or_else(|| {
+                let end = (start + 1..ranks.len())
+                    .find(|&end| ranks[end] != BreakRank::Never)
+                    .unwrap_or(clustered.clusters.len());
+                clustered.unadjusted_line(start, end, measure, format.alignment)
+            });
         let line = clustered.with_aligned_ruby(line, format.alignment, measure);
         start = line.end();
         let is_continued = !lines.is_empty();
