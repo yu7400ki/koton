@@ -164,6 +164,40 @@ class DocumentPainterTest {
         }
     }
 
+    @Test
+    fun thePageHasTheLineBeforeItsNotes() {
+        val document =
+            buildDocument {
+                note("川")
+                paragraph {
+                    text("山")
+                    noteMark("川", 0)
+                }
+            }
+        for (mode in WritingMode.entries) {
+            val options = LayoutOptions(fontSize = 40f, notePlacement = NotePlacement.PageEnd)
+            val layout = font.layOut(document, options, frame(mode))
+            val line = layout.drawing.shapes.single()
+            val drawings =
+                TextParts.entries.associateWith { parts ->
+                    newBitmap(layout).also {
+                        DocumentPainter(Color.BLACK, noteMarkInk = Color.RED).draw(Canvas(it), layout, layout.linesOf(0), parts)
+                    }
+                }
+            val pixels =
+                drawings.mapValues { (_, bitmap) ->
+                    bitmap.getPixel(line.rect.centerX().toInt(), line.rect.centerY().toInt())
+                }
+
+            assertEquals(0, layout.lines[line.line].note)
+            for (parts in listOf(TextParts.All, TextParts.Body)) {
+                assertTrue("$mode $parts", Color.alpha(pixels.getValue(parts)) > 100)
+                assertEquals("$mode $parts", 0, Color.red(pixels.getValue(parts)))
+            }
+            assertNull(ink(drawings.getValue(TextParts.Annotations)))
+        }
+    }
+
     /** Each character is drawn alone in the font that has to draw it, at the place that the set gives it. */
     @Test
     fun eachCharacterIsDrawnInItsFont() {

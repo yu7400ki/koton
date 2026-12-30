@@ -28,6 +28,9 @@ class PlacesTest {
     /** The same of a document with notes in two small lines within a line. */
     private val withWarichu by lazy { layoutsOf(table.getJSONObject("withWarichu")) }
 
+    /** The same of a document with notes at the ends of its pages. */
+    private val withPageNotes by lazy { layoutsOf(table.getJSONObject("withPageNotes")) }
+
     private val table get() = JSONObject(testTable("places.json"))
 
     /** The same of a document with several fonts, for which a set has a font in each place. */
@@ -81,7 +84,7 @@ class PlacesTest {
 
     @Test
     fun linesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted + withWarichu) {
+        for ((layout, places) in recorded + noted + withWarichu + withPageNotes) {
             val lines = layout.lines.map { listOf<Number>(it.page) + it.range.numbers() + it.rect.numbers() }
             assertSameNumbers(places.rows("lines"), lines)
             for (line in layout.lines) {
@@ -92,7 +95,7 @@ class PlacesTest {
 
     @Test
     fun theTextFromEachPositionIsThatOfRust() {
-        for (table in listOf(table, table.getJSONObject("withNotes"), table.getJSONObject("withWarichu"))) {
+        for (table in listOf(table, table.getJSONObject("withNotes"), table.getJSONObject("withWarichu"), table.getJSONObject("withPageNotes"))) {
             val document = documentOf(table)
             for (row in table.getJSONArray("texts").arrays()) {
                 val position = position(List(3) { row.getInt(it) })
@@ -104,7 +107,7 @@ class PlacesTest {
 
     @Test
     fun pagesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted + withWarichu) {
+        for ((layout, places) in recorded + noted + withWarichu + withPageNotes) {
             val pages =
                 (0 until layout.pageCount).map {
                     val range = checkNotNull(layout.rangeOf(layout.linesOf(it)))
@@ -116,12 +119,12 @@ class PlacesTest {
 
     @Test
     fun imagesAndMarksAreThoseOfRust() {
-        for ((layout, places) in recorded + noted + withWarichu) {
+        for ((layout, places) in recorded + noted + withWarichu + withPageNotes) {
             val images =
                 layout.images.map { listOf(it.image.key.toInt()) + it.position.numbers() + it.line + it.rect.numbers() }
             assertSameNumbers(places.rows("images"), images)
         }
-        for ((layout, places) in noted + withWarichu) {
+        for ((layout, places) in noted + withWarichu + withPageNotes) {
             val marks =
                 layout.noteMarks.map {
                     val paragraph = layout.document.blockAt(it.position) as Block.Paragraph
@@ -146,7 +149,7 @@ class PlacesTest {
 
     @Test
     fun caretsAreThoseOfRust() {
-        for ((layout, places) in recorded + noted + withWarichu) {
+        for ((layout, places) in recorded + noted + withWarichu + withPageNotes) {
             val rows = places.rows("carets")
             val actual =
                 rows.map { row ->
@@ -160,7 +163,7 @@ class PlacesTest {
 
     @Test
     fun hitsAreThoseOfRust() {
-        for ((layout, places) in recorded + noted + withWarichu) {
+        for ((layout, places) in recorded + noted + withWarichu + withPageNotes) {
             val rows = places.rows("hits")
             val actual =
                 rows.map { (page, x, y) ->
@@ -175,7 +178,7 @@ class PlacesTest {
 
     @Test
     fun rectanglesAreThoseOfRust() {
-        for ((layout, places) in recorded + noted + withWarichu) {
+        for ((layout, places) in recorded + noted + withWarichu + withPageNotes) {
             val rows = places.rows("rects")
             val ranges = rows.map { position(it) to position(it.drop(3)) }
             for (areTurned in listOf(false, true)) {
@@ -248,13 +251,15 @@ class PlacesTest {
     fun formattedParagraphsAndSeveralFontsAreThoseOfRust() {
         for ((layout, places) in formatted + inFonts) {
             val lines = layout.lines.map { listOf<Number>(it.page) + it.range.start.numbers() + it.rect.numbers() }
-            val shapes = layout.drawing.shapes.map { listOf<Number>(it.line) + it.rect.numbers() }
 
             assertSameNumbers(places.rows("lines"), lines)
-            assertSameNumbers(places.rows("shapes"), shapes)
-            assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
-        for ((layout, places) in noted + withWarichu) {
+        for ((layout, places) in formatted + inFonts + withWarichu + withPageNotes) {
+            val shapes = layout.drawing.shapes.map { listOf<Number>(it.line) + it.rect.numbers() }
+
+            assertSameNumbers(places.rows("shapes"), shapes)
+        }
+        for ((layout, places) in formatted + inFonts + noted + withWarichu + withPageNotes) {
             assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
     }
@@ -301,10 +306,10 @@ class PlacesTest {
 
     @Test
     fun aRangeOfLinesHasThoseOfTheBody() {
-        for ((layout, places) in noted) {
+        for ((layout, places) in noted + withPageNotes) {
             val lines = layout.lines
             // A layout of a note alone has the lines of the note in place of those of the body.
-            val part = places.getInt("note").takeIf { it >= 0 }
+            val part = places.optInt("note", -1).takeIf { it >= 0 }
             val partEnd = layout.document.resolve(TextPosition(Int.MAX_VALUE, 0, part))
             for (first in lines.indices) {
                 for (last in first..lines.lastIndex) {
@@ -316,6 +321,39 @@ class PlacesTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun theNotesOfAPageAreAfterItsBody() {
+        for ((layout, _) in withPageNotes.filter { !it.first.frame.isContinuous }) {
+            val pages = (0 until layout.pageCount).map { layout.linesOf(it) }
+            val pagesOfFirst = pages.filter { page -> page.any { layout.lines[it].note == 0 } }
+
+            assertTrue("${pagesOfFirst.size}", pagesOfFirst.size >= 3)
+            for (page in pages) {
+                val notes = page.filter { layout.lines[it].note != null }
+                val separators = layout.drawing.shapes.filter { it.line == notes.firstOrNull() }
+
+                assertEquals(notes, page.toList().takeLast(notes.size))
+                assertEquals(if (notes.isEmpty()) 0 else 1, separators.size)
+            }
+        }
+    }
+
+    @Test
+    fun theNotesOfAContinuousFrameHaveNoPageToBeAtTheEndOf() {
+        val table = table.getJSONObject("withPageNotes")
+        val document = documentOf(table)
+        val frame = LayoutFrame.continuous(130f)
+        val (atPageEnd, atEnd) =
+            listOf(NotePlacement.PageEnd, NotePlacement.End).map {
+                font.layOut(document, LayoutOptions(20f, 34f, notePlacement = it, noteIndent = 1f), frame)
+            }
+
+        assertEquals(atEnd.lines.map { it.range to it.rect }, atPageEnd.lines.map { it.range to it.rect })
+        assertEquals(atEnd.origins(), atPageEnd.origins())
+        assertEquals(atEnd.drawing.shapes.map { it.rect }, atPageEnd.drawing.shapes.map { it.rect })
+        assertEquals(atEnd.pageHeight, atPageEnd.pageHeight)
     }
 
     @Test
@@ -341,7 +379,7 @@ class PlacesTest {
 
     @Test
     fun linesBetweenHaveAPartThere() {
-        for (layout in (recorded + formatted + inFonts + noted + withWarichu).map { it.first }.filter { it.frame.isContinuous }) {
+        for (layout in (recorded + formatted + inFonts + noted + withWarichu + withPageNotes).map { it.first }.filter { it.frame.isContinuous }) {
             // The recorded image takes the place of a line without annotations.
             val tops =
                 layout.lines.map {

@@ -404,6 +404,7 @@ fn layouts(data: &[u8]) -> Vec<(Arc<FfiLayout>, Layout)> {
     let placements = [
         FfiNotePlacement::End,
         FfiNotePlacement::AfterParagraph,
+        FfiNotePlacement::PageEnd,
         FfiNotePlacement::Hidden,
     ];
     let whole = placements.map(|placement| (FfiPart::Whole, placement));
@@ -1117,6 +1118,7 @@ fn the_values_have_the_names_of_those_of_koton() {
     for placement in [
         FfiNotePlacement::End,
         FfiNotePlacement::AfterParagraph,
+        FfiNotePlacement::PageEnd,
         FfiNotePlacement::Hidden,
     ] {
         assert_same_name(NotePlacement::from(placement), placement);
@@ -1152,6 +1154,7 @@ fn the_values_have_the_names_of_those_of_koton() {
         Role::Emphasis,
         Role::Underline,
         Role::NoteMark,
+        Role::NoteSeparator,
     ] {
         assert_same_name(role, FfiRole::from(role));
     }

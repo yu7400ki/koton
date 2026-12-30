@@ -60,7 +60,7 @@ class DocumentPainter(@ColorInt var ink: Int, @ColorInt var noteMarkInk: Int? = 
 enum class TextParts {
     All,
 
-    /** The characters, the marks of notes, and the underlines. */
+    /** The characters, the marks of notes, the underlines, and the lines before notes. */
     Body,
 
     /** The rubies and the emphasis marks. */

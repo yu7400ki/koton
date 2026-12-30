@@ -48,6 +48,7 @@ pub enum FfiLineAdjustment {
 pub enum FfiNotePlacement {
     End,
     AfterParagraph,
+    PageEnd,
     Hidden,
 }
 
@@ -273,6 +274,7 @@ pub enum FfiRole {
     Emphasis,
     Underline,
     NoteMark,
+    NoteSeparator,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -447,6 +449,7 @@ impl From<FfiNotePlacement> for NotePlacement {
         match placement {
             FfiNotePlacement::End => Self::End,
             FfiNotePlacement::AfterParagraph => Self::AfterParagraph,
+            FfiNotePlacement::PageEnd => Self::PageEnd,
             FfiNotePlacement::Hidden => Self::Hidden,
         }
     }
@@ -733,6 +736,7 @@ impl From<Role> for FfiRole {
             Role::Emphasis => Self::Emphasis,
             Role::Underline => Self::Underline,
             Role::NoteMark => Self::NoteMark,
+            Role::NoteSeparator => Self::NoteSeparator,
             _ => Self::Body,
         }
     }

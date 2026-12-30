@@ -325,6 +325,7 @@ public final class me/yu7400ki/koton/NotePlacement : java/lang/Enum {
 	public static final field AfterParagraph Lme/yu7400ki/koton/NotePlacement;
 	public static final field End Lme/yu7400ki/koton/NotePlacement;
 	public static final field Hidden Lme/yu7400ki/koton/NotePlacement;
+	public static final field PageEnd Lme/yu7400ki/koton/NotePlacement;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/NotePlacement;
 	public static fun values ()[Lme/yu7400ki/koton/NotePlacement;

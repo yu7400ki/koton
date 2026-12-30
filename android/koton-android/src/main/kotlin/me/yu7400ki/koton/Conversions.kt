@@ -178,6 +178,7 @@ internal fun LayoutOptions.toFfi(): FfiOptions = FfiOptions(
 internal fun NotePlacement.toFfi(): FfiNotePlacement = when (this) {
     NotePlacement.End -> FfiNotePlacement.END
     NotePlacement.AfterParagraph -> FfiNotePlacement.AFTER_PARAGRAPH
+    NotePlacement.PageEnd -> FfiNotePlacement.PAGE_END
     NotePlacement.Hidden -> FfiNotePlacement.HIDDEN
 }
 

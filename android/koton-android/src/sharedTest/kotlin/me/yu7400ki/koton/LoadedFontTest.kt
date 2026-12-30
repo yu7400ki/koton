@@ -340,6 +340,12 @@ class LoadedFontTest {
     }
 
     @Test
+    fun onlyTheNotesAtTheEndsOfThePagesHaveNoIndent() {
+        assertEquals(listOf(2f, 2f, 0f, 2f), NotePlacement.entries.map { LayoutOptions(20f, notePlacement = it).noteIndent })
+        assertEquals(1f, LayoutOptions(20f, notePlacement = NotePlacement.PageEnd, noteIndent = 1f).noteIndent)
+    }
+
+    @Test
     fun aNameThatTheFontsDoNotHaveIsUnknownAtItsPlace() {
         val document =
             buildDocument {
