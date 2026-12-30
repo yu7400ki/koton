@@ -1,5 +1,8 @@
 package me.yu7400ki.koton.compose
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.assertIsDisplayed
@@ -286,4 +289,29 @@ class ReaderStopTest : ReaderTest() {
         fontSize = 20f,
         lineHeight = 34f
     )
+
+    @Test
+    fun aReaderThatLeftTheScreenGivesItsLastPlace() {
+        for (mode in ReaderMode.entries) {
+            style = ReaderStyle(mode = mode)
+            val state = newState()
+            shown = state
+            if (mode == ReaderMode.entries.first()) composeRule.setContent { shown?.let { Reader(it) } }
+            composeRule.waitForIdle()
+            stops.clear()
+            withPausedClock {
+                composeRule.runOnUiThread { scope.launch { state.moveForward() } }
+                composeRule.mainClock.advanceTimeBy(100)
+                assertTrue(state.isMoving)
+                shown = null
+                composeRule.mainClock.advanceTimeByFrame()
+            }
+            composeRule.runOnUiThread { state.settleNow() }
+            assertEquals("$mode", MoveCause.User, state.settled?.cause)
+            assertEquals("$mode", state.position, state.settled?.position)
+            assertTrue("$mode", state.position > TextPosition.Start)
+        }
+    }
+
+    private var shown: DocumentReaderState? by mutableStateOf(null)
 }

@@ -189,7 +189,11 @@ public class DocumentReaderState(
      */
     public suspend fun moveBackward(): Boolean = move(forward = false)
 
-    /** Ends a moving turn, or a motion of [moveForward] or [moveBackward], at its target. */
+    /**
+     * Ends a moving turn, or a motion of [moveForward] or [moveBackward], at its target.
+     *
+     * After the reader has left the screen, it brings [settled] to the place that the reader showed last.
+     */
     public fun settleNow() {
         shown?.text?.settleNow()
         follow()
