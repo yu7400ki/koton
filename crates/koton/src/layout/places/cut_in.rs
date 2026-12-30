@@ -79,14 +79,17 @@ impl Places {
         reaches.zip(places).take_while(is_beside).count()
     }
 
-    /// Lets the next line stand after `area`.
+    /// Lets the next line stand after `area`. The empty places after the last line are within `area` as
+    /// far as they can be.
     pub(in crate::layout) fn end_area(&mut self, area: &Area) {
-        let spaces = self.left_after as f32 * self.metrics.line_height;
         let last = self.previous.as_ref();
-        let end = last.map_or(0.0, |line| line.end(&self.metrics) + spaces);
+        let end = last.map_or(0.0, |line| line.end(&self.metrics));
         if self.page() == area.page && end < self.end_of_area(area) {
+            let spaces = std::mem::take(&mut self.left_after);
+            if spaces > 0 {
+                self.left_after = self.place_after_space(spaces).saturating_sub(area.end);
+            }
             self.taken = area.end;
-            self.left_after = 0;
             self.previous = Some(LineOnPage {
                 metrics: self.metrics,
                 reach: self.plain_reach(),

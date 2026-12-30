@@ -771,6 +771,20 @@ fn empty_lines_are_before_a_heading_and_after_the_lines_beside_it() {
 }
 
 #[test]
+fn a_continuous_surface_holds_a_heading_that_is_longer_than_the_lines_beside_it() {
+    let frame = Frame::continuous(LENGTH as f32 * EM);
+    let height = |lines_after: u32| {
+        let format = ParagraphFormat::new().with_lines_after(lines_after);
+        let beside = text(3).with_format(format);
+        lay_out([heading(3), beside], frame).page_size().height
+    };
+    let two_lines = lay_out([text(1), text(1)], frame).page_size().height;
+    for lines_after in 0..4 {
+        assert!(is_near(height(lines_after), two_lines), "{lines_after}");
+    }
+}
+
+#[test]
 fn a_page_after_the_lines_beside_a_heading_has_whole_lines() {
     for mode in MODES {
         let layout = lay_out([heading(5), text(40)], Frame::grid(mode, LENGTH, 2));
