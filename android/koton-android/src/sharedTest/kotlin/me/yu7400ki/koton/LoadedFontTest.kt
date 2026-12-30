@@ -17,6 +17,7 @@ import me.yu7400ki.koton.ffi.FfiPosition
 import me.yu7400ki.koton.ffi.InternalException
 import me.yu7400ki.koton.ffi.NoHandle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -272,6 +273,22 @@ class LoadedFontTest {
             assertNull(layout.lineOf(TextPosition(0, 0, 0)))
         }
         assertEquals(1, loadTestFont().layOutNote(document, 0, options, frame).lines.size)
+    }
+
+    @Test
+    fun aHiddenNoteIsAtItsFirstMark() {
+        val document =
+            buildDocument {
+                note("山")
+                paragraph("山")
+                repeat(2) { paragraph { noteMark("1", 0) } }
+            }
+        val layout = loadTestFont().layOut(document, LayoutOptions(20f, notePlacement = NotePlacement.Hidden), frame)
+        val position = TextPosition(0, 0, note = 0)
+
+        assertEquals(layout.noteMarks.first().line, layout.lineOf(position))
+        assertNotEquals(layout.noteMarks.first().line, layout.noteMarks.last().line)
+        assertEquals(layout.caret(position)?.line, layout.lineOf(position))
     }
 
     @Test
