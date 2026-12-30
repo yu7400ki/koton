@@ -234,8 +234,16 @@ private fun PageDrawing(text: VisibleText, look: TextLook) {
             look.drawBehindText(this, text)
             // Only vertical lines have characters that start above the edge and end below it.
             val isVertical = text.layout.frame.writingMode == WritingMode.VerticalRl
-            val top = if (isVertical) look.obscuredEdges().top.toPx() - text.origin.y else Float.NEGATIVE_INFINITY
-            drawText(text) { painter.draw(it, text.layout, text.lines, fadeBefore = top, fadeAlpha = 1 - settling) }
+            val cover = look.obscuredEdges().top.toPx()
+            drawText(text) {
+                if (isVertical && cover > 0f && settling > 0f) {
+                    val edge = cover - text.origin.y
+                    painter.draw(it, text.layout, text.lines, fadeBefore = edge, fadeAlpha = 1 - settling)
+                } else {
+                    // The painter measures the characters only for a place before which they fade.
+                    painter.draw(it, text.layout, text.lines)
+                }
+            }
         }
     )
 }
