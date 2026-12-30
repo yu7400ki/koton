@@ -11,7 +11,8 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use self::builder::{COUNT_LIMIT, LayoutBuilder, check_count};
+pub(crate) use self::builder::COUNT_LIMIT;
+use self::builder::{LayoutBuilder, check_count};
 use self::composer::{Composer, NoteStyle};
 use self::flow::place_parts;
 use self::notes::{Part, parts};
@@ -189,7 +190,8 @@ impl Layout {
     /// Lays `document` out in `frame`.
     ///
     /// Returns an error when a length of `options` or `frame`, a `scale`, a `line_height_ratio`, or the
-    /// scale of a Latin font is not a finite positive number, when the indent of the notes or of a
+    /// scale of a Latin font is not a finite positive number, when the scale of a Latin font makes its
+    /// characters too large for finite positions, when the indent of the notes or of a
     /// [`ParagraphFormat`] is not finite or less than 0, when a count of `frame` is 0, when `fonts` do
     /// not have the name of a font in the document, or when the text or the result is
     /// [too large](LayoutError::TooLarge).
@@ -265,7 +267,7 @@ impl Layout {
         let metrics = Metrics::of_body(fonts.body(), options)?;
         options.validate_notes()?;
         frame.validate()?;
-        fonts.validate()?;
+        fonts.validate(metrics.font_size)?;
         let layout_fonts = LayoutFonts::new(fonts);
         check_document(document, &layout_fonts, count_limit)?;
 
@@ -582,7 +584,8 @@ impl<'a> Line<'a> {
 #[non_exhaustive]
 pub enum LayoutError {
     /// A length, a scale, or a count of the options, the frame, or the fonts is not finite, is negative,
-    /// or is 0 where it has to be positive.
+    /// or is 0 where it has to be positive, or the scale of a Latin font makes its characters too large
+    /// for finite positions.
     InvalidOption {
         /// The name of the argument, such as `font_size`.
         name: &'static str,

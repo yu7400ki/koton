@@ -17,7 +17,7 @@ use crate::typeset::{ComposedParagraph, LineReach};
 /// The greatest number of bytes, lines, or glyphs of a layout.
 ///
 /// It lets the offsets in the texts fit in `u32`.
-pub(super) const COUNT_LIMIT: usize = i32::MAX as usize;
+pub(crate) const COUNT_LIMIT: usize = i32::MAX as usize;
 
 pub(super) fn check_count(count: usize, limit: usize) -> Result<(), LayoutError> {
     if count <= limit {

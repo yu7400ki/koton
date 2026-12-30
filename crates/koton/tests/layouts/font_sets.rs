@@ -690,6 +690,41 @@ fn the_scale_of_a_latin_font_is_a_positive_number() {
     ));
 }
 
+#[test]
+fn a_latin_font_has_finite_positions_or_is_too_large() {
+    let scales = [1e-38, 1.0, 1e6, 1e12, 1e20, 1e24, 1e30, f32::MAX];
+    let text = "A 12 AAé、A—A".repeat(30);
+    for font_size in [0.1, EM, 1e6] {
+        let results = scales.map(|scale| {
+            let fonts = fonts().with_latin_scale(scale);
+            let document = Document::from_iter([Paragraph::from(text.as_str()).into()]);
+            let options = LayoutOptions::new(font_size);
+            MODES.map(|mode| {
+                let frame = Frame::grid(mode, 10, 5);
+                let layout = match Layout::new(&document, &fonts, &options, frame) {
+                    Ok(layout) => layout,
+                    Err(error) => {
+                        let name = "latin_scale";
+                        let value = scale;
+                        assert_eq!(error, LayoutError::InvalidOption { name, value });
+                        return false;
+                    }
+                };
+                for run in layout.glyph_runs() {
+                    for glyph in run.glyphs() {
+                        let origin = glyph.origin();
+                        let numbers = [origin.x, origin.y, run.size()];
+                        assert!(numbers.iter().all(|number| number.is_finite()), "{glyph:?}");
+                    }
+                }
+                true
+            })
+        });
+        assert_eq!(results[..3], [[true; 2]; 3], "{font_size}");
+        assert_eq!(results[7], [false; 2], "{font_size}");
+    }
+}
+
 /// Returns whether `character` needs its own glyph. Another dash or a line can stand in for a dash.
 fn needs_glyph(character: char) -> bool {
     let is_dash = matches!(character, '―' | '—' | '─');
