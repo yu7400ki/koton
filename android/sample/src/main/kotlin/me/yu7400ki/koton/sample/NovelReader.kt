@@ -112,8 +112,8 @@ private fun NovelReader(
     val query = rememberTextFieldState()
     val hits = remember(document, query.text) { document.search(query.text.toString()) }
     val density = LocalDensity.current
-    var topHeight by remember { mutableIntStateOf(0) }
-    var bottomHeight by remember { mutableIntStateOf(0) }
+    var topHeight by rememberSaveable { mutableIntStateOf(0) }
+    var bottomHeight by rememberSaveable { mutableIntStateOf(0) }
     val footHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 28.dp
 
     fun open(bookmark: Bookmark) {

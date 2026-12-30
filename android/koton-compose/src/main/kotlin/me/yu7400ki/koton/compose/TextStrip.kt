@@ -9,6 +9,12 @@ internal sealed interface StripAnchor {
     /** The space above the first line begins at the top of the screen. */
     data object Beginning : StripAnchor
 
+    /**
+     * The space above the first line begins below the top of the screen. The first line starts [distance] pixels below a
+     * place that is [readingEdge] pixels from the top of the screen.
+     */
+    data class AboveBeginning(val distance: Double, val readingEdge: Int) : StripAnchor
+
     /** The line of [position] starts [readingEdge] pixels from the top of the screen. */
     data class LineStart(val position: TextPosition, val readingEdge: Int) : StripAnchor
 
@@ -31,8 +37,9 @@ internal sealed interface StripAnchor {
  *
  * [topCover] and [bottomCover] are the heights that hide text at the top and the bottom. The line that is read starts
  * at the end of [topCover], which is called the reading edge. The last line counts as shown when it is [endCover] above
- * the bottom. [beginning] is the space above the first line. Text without a section can be scrolled until it is
- * [restCover] above the bottom. With [endFillsScreen], the section is as high as the screen.
+ * the bottom. [beginning] is the space above the first line. The text can be scrolled down until the first line starts
+ * below [fullTopCover], which is what hides text at the top while a bar is shown there. Text without a section can be
+ * scrolled up until it is [restCover] above the bottom. With [endFillsScreen], the section is as high as the screen.
  */
 internal data class StripView(
     val height: Int,
@@ -40,6 +47,7 @@ internal data class StripView(
     val bottomCover: Int = 0,
     val endCover: Int = 0,
     val beginning: Int = 0,
+    val fullTopCover: Int = topCover,
     val restCover: Int = 0,
     val endFillsScreen: Boolean = false
 )
@@ -105,7 +113,11 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     /** The place of the section, which follows the last line. */
     val sectionStart: Int = lines.end
 
+    /** The top at the beginning of the text. The user can scroll to tops before it, at which nothing more is read. */
     private val beginningTop = -view.beginning.toDouble()
+
+    /** The top at which the first line starts at the reading edge, or that at the beginning when it is below the edge. */
+    val firstLineTop: Double get() = topOfLine(0)
 
     /** The top from which the last line is shown whole. */
     private val endTop = (sectionStart - view.height + view.endCover).toDouble()
@@ -121,7 +133,7 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     val tops: ClosedFloatingPointRange<Double> = run {
         val lowest = if (view.endFillsScreen) view.height else view.height / 2 + 1
         val below = endHeight?.let { maxOf(it, lowest) } ?: view.restCover
-        beginningTop..maxOf(beginningTop, (sectionStart + below - view.height).toDouble())
+        topOfLine(0, view.fullTopCover)..maxOf(beginningTop, (sectionStart + below - view.height).toDouble())
     }
 
     /** Whether the text fits the screen as a whole. */
@@ -133,12 +145,17 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     }
 
     /** Returns the top at which [line] is at [readingEdge]. */
-    private fun topOfLine(line: Int, readingEdge: Int = view.topCover): Double =
-        if (line == 0) beginningTop else maxOf(lines.placeOf(line) - readingEdge, beginningTop)
+    private fun topOfLine(line: Int, readingEdge: Int = view.topCover): Double {
+        val top = lines.placeOf(line) - readingEdge
+        return if (line == 0) minOf(top, beginningTop) else top
+    }
 
     /** Returns the top at which [anchor] holds, or the nearest one that the user can scroll to. */
     fun topOf(anchor: StripAnchor): Double = when (anchor) {
         StripAnchor.Beginning -> beginningTop
+
+        is StripAnchor.AboveBeginning ->
+            minOf(lines.placeOf(0) - anchor.readingEdge - anchor.distance, beginningTop)
 
         is StripAnchor.LineStart -> topOfLine(lines.lineOf(anchor.position), anchor.readingEdge)
 
@@ -165,7 +182,9 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     fun anchorAt(top: Double): StripAnchor {
         val line = readingLineAt(top)
         return when {
-            top <= beginningTop -> StripAnchor.Beginning
+            top == beginningTop -> StripAnchor.Beginning
+
+            top < beginningTop -> StripAnchor.AboveBeginning(lines.placeOf(0) - top - view.topCover, view.topCover)
 
             isAtEnd(top) || line == null -> StripAnchor.Section(sectionStart - top - view.height / 2.0)
 
@@ -195,7 +214,7 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     }
 
     /** Returns whether the last line is shown whole or is above the screen. */
-    fun showsTextEnd(top: Double): Boolean = top >= endTop - INEXACT
+    fun showsTextEnd(top: Double): Boolean = maxOf(top, beginningTop) >= endTop - INEXACT
 
     /**
      * Returns the start of the line at the reading edge. In the section, it is that of the place where the last line is
@@ -216,6 +235,7 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
     /** Returns the stop of a slider nearest to [top]. */
     fun stopAt(top: Double): Int {
         if (showsTextEnd(top)) return stopCount - 1
+        if (top <= beginningTop) return 0
         val line = minOf(readingLineAt(top) ?: 0, stopCount - 1)
         val next = minOf(line + 1, stopCount - 1)
         return if (abs(topOfLine(next) - top) < abs(topOfLine(line) - top)) next else line
@@ -295,7 +315,7 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
      * goes on to another line than the one that starts at [top], unless it [continues] one that already did.
      */
     fun flingEnd(top: Double, target: Double, continues: Boolean = false): Double {
-        if (target >= endTop || target <= beginningTop) return target
+        if (target >= endTop || target <= firstLineTop) return target
         val next = lines.first { topOfLine(it) > target }
         val before = maxOf(next - 1, 0)
         val after = minOf(next, lines.count - 1)

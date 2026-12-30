@@ -53,7 +53,8 @@ public class PageFrame(public val characters: Int, public val lines: Int, public
 /**
  * Scrolled text with lines of [characters] full-width characters, which stand in the middle. A comma or a full stop
  * can stand beyond the end of a line, by at most half of an em. [top] is the distance in pixels from the reader to the
- * characters of the first line at the beginning of the text.
+ * characters of the first line at the beginning of the text. The first line stands lower when a bar that is shown covers
+ * this place.
  */
 public class ScrollFrame(public val characters: Int, public val top: Float)
 

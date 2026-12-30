@@ -428,4 +428,31 @@ class TextStripTest {
             }
         }
     }
+
+    @Test
+    fun theFirstLineCanStartBelowTheWholeCover() {
+        val hidden = view.copy(topCover = 0, fullTopCover = 150)
+        val strip = strip(view = hidden)
+        // The band of the first line is 20 pixels high.
+        assertEquals(-170.0, strip.tops.start, EXACT)
+        assertEquals(-100.0, strip.firstLineTop, EXACT)
+        assertEquals(-170.0, strip(view = hidden.copy(topCover = 150)).firstLineTop, EXACT)
+        assertEquals(strip(view = view).tops.endInclusive, strip.tops.endInclusive, EXACT)
+        assertEquals(-100.0, strip(view = view.copy(fullTopCover = 80)).tops.start, EXACT)
+        for (top in listOf(-170.0, -130.0, -100.0)) {
+            assertEquals(TextPosition.Start, strip.positionAt(top))
+            assertEquals(0, strip.percentAt(top))
+            assertEquals(0, strip.stopAt(top))
+            assertEquals(top, strip.topOf(strip.anchorAt(top)), EXACT)
+            assertEquals(0.0, strip.pageDistance(top, forward = false), EXACT)
+            assertEquals(-140.0, strip.flingEnd(top, -140.0), EXACT)
+        }
+        val shown = strip(view = view.copy(topCover = 150, fullTopCover = 150))
+        assertEquals(-170.0, shown.flingEnd(0.0, -165.0), EXACT)
+        assertEquals(-70.0, shown.pageDistance(-100.0, forward = false), EXACT)
+        assertEquals(0, shown.stopAt(-100.0))
+        // A larger place at the beginning takes the text with it.
+        val taller = TextStrip(lines(100), 600, hidden.copy(beginning = 200))
+        assertEquals(-200.0, taller.topOf(strip.anchorAt(-130.0)), EXACT)
+    }
 }

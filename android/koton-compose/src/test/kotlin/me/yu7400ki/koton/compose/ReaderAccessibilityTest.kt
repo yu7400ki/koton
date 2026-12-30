@@ -636,4 +636,33 @@ class ReaderAccessibilityTest : ReaderTest() {
             assertEquals(clear.map { "第${it.block}段落" }, screenReader.read().order.filter { it.startsWith("第") })
         }
     }
+
+    @Test
+    fun aScreenReaderScrollsBackToTheFirstLineBelowABar() {
+        document = Document.fromPlainText(List(120) { "第${it}段落" }.joinToString("\n"))
+        style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
+        edges = ObscuredEdges(EdgeBar(90.dp, isShown = false))
+        val state = showReady()
+        val range = {
+            composeRule.onNode(scrolledDown).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        }
+        val first = { screenReader.read().order.first { it.startsWith("第") } }
+        assertEquals("第0段落", first())
+        assertEquals(0f, range().value(), 0f)
+        assertFalse(scrollDown(forward = false))
+        val length = range().maxValue()
+
+        change { edges = ObscuredEdges(EdgeBar(90.dp)) }
+        val lines = checkNotNull(state.layout).lines
+        val origin = checkNotNull(state.layoutOrigin).y
+        assertEquals("第${lines.first { it.rect.top + origin >= 90 }.block}段落", first())
+        val hidden = range().value()
+        assertTrue(hidden > 0)
+        assertEquals(length + hidden, range().maxValue(), 0.5f)
+        assertTrue(scrollDown(forward = false))
+        assertEquals("第0段落", first())
+        assertEquals(0f, range().value(), 0f)
+        assertFalse(scrollDown(forward = false))
+        assertEquals(TextPosition.Start, state.position)
+    }
 }

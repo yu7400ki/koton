@@ -41,7 +41,8 @@ public class EdgeBar(
  * bar at the top until then, or until the user scrolls. A restored line starts at the edge of the first frame that shows
  * it, wherever it was before.
  *
- * @param top the bar above the text. A line that is moved to starts at its lower edge. The default is no bar.
+ * @param top the bar above the text. A line that is moved to starts at its lower edge. At the beginning of the text, the
+ * user can scroll until the first line is clear of the whole bar, also while the bar is hidden. The default is no bar.
  * @param bottom the bar below the text. The default is no bar.
  * @param foot the height of the space for a line of the app at the foot. The last line has to end above it to count as
  * read. It stays the same when the app hides that line at the end of the text. The default is 0.

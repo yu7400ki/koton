@@ -952,4 +952,213 @@ class ReaderScrollTest : ReaderTest() {
             state.assertRead(last + 1, top)
         }
     }
+
+    private fun DocumentReaderState.firstLine() = rects(checkNotNull(layout).run { rangeOf(0..0)!! }).single().top
+
+    @Test
+    fun theBeginningIsOpenedBelowABarThatIsShown() {
+        edges = bar(isShown = true, height = 0)
+        val state = showReady()
+        assertEquals(frames.last().top, state.firstLine(), 0.5f)
+        // The app knows the height of its bar only after the first frame. The place of the policy is below a low bar.
+        change { edges = bar(isShown = true, height = 20) }
+        assertEquals(frames.last().top, state.firstLine(), 0.5f)
+        change { edges = bar(isShown = true) }
+        state.assertRead(0, 90f)
+        assertEquals(0, state.progress?.percent)
+        assertEquals(0, state.progress?.stop)
+        change { edges = bar(isShown = false) }
+        state.assertRead(0, 90f)
+        change { state.requestScrollTo(line(40)) }
+        change { state.requestScrollTo(TextPosition.Start) }
+        assertEquals(frames.last().top, state.firstLine(), 0.5f)
+        change { state.requestScrollTo(line(40)) }
+        change {
+            edges = bar(isShown = true)
+            state.requestScrollTo(TextPosition.Start)
+        }
+        state.assertRead(0, 90f)
+        assertTrue(stops.all { it.cause != MoveCause.User })
+    }
+
+    @Test
+    fun aRestoredBeginningIsBelowABarThatIsShown() {
+        val tester = StateRestorationTester(composeRule)
+        lateinit var state: DocumentReaderState
+        edges = bar(isShown = false)
+        tester.setContent {
+            state = rememberDocumentReaderState("text")
+            Reader(state)
+        }
+        composeRule.waitForIdle()
+        assertEquals(frames.last().top, state.firstLine(), 0.5f)
+        edges = bar(isShown = true)
+        composeRule.waitForIdle()
+        tester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        state.assertRead(0, 90f)
+    }
+
+    @Test
+    fun aPolicyCanPutTheFirstLineBehindTheInsetsWithoutABar() {
+        framePolicy =
+            object : ReaderFramePolicy by ReaderFramePolicy.Default {
+                override fun Density.scrollFrame(space: ReaderSpace) = ScrollFrame(10, top = 10f)
+            }
+        contentInsets = WindowInsets(top = 40)
+        val state = showReady()
+        assertEquals(10f, state.firstLine(), 0.5f)
+        drag(-100f)
+        state.assertRead(0, 40f)
+        change { state.requestScrollTo(TextPosition.Start) }
+        assertEquals(10f, state.firstLine(), 0.5f)
+        change { edges = bar(isShown = true, height = 60) }
+        change { state.requestScrollTo(TextPosition.Start) }
+        state.assertRead(0, 60f)
+    }
+
+    @Test
+    fun theUserScrollsTheFirstLineBelowABarInAnyState() {
+        edges = bar(isShown = false)
+        val state = showReady()
+        val beginning = state.origin
+        for (isShown in listOf(true, false)) {
+            change { edges = bar(isShown) }
+            assertEquals(beginning, state.origin)
+            drag(-500f)
+            state.assertRead(0, 90f)
+            assertStop(TextPosition.Start, MoveCause.User)
+            assertEquals(0, state.progress?.percent)
+            assertEquals(0, state.progress?.stop)
+            assertFalse(state.isAtEnd)
+            val below = state.origin
+            change { edges = bar(!isShown) }
+            assertEquals(below, state.origin)
+            change { style = style.copy(fontSize = 30.sp) }
+            state.assertRead(0, 90f)
+            change { style = style.copy(fontSize = 20.sp) }
+            assertEquals(below, state.origin)
+            change { state.requestScrollTo(line(40)) }
+            change {
+                edges = bar(isShown = false)
+                state.requestScrollTo(TextPosition.Start)
+            }
+            assertEquals(beginning, state.origin)
+        }
+        // No bar leaves nothing to scroll to.
+        change { edges = ObscuredEdges.None }
+        stops.clear()
+        drag(-500f)
+        assertEquals(beginning, state.origin)
+        assertEquals(0, stops.size)
+    }
+
+    @Test
+    fun keysReachTheFirstLineBelowABar() {
+        edges = bar(isShown = false)
+        val state = showReady()
+        val beginning = state.origin
+        press(Key.PageUp)
+        assertEquals(beginning, state.origin)
+        change { edges = bar(isShown = true) }
+        press(Key.PageUp)
+        state.assertRead(0, 90f)
+    }
+
+    @Test
+    fun aShortTextBelowABarIsRead() {
+        document = lines(3)
+        hasEnd = false
+        edges = bar(isShown = true)
+        val state = showReady()
+        state.assertRead(0, 90f)
+        assertEquals(100, state.progress?.percent)
+        assertEquals(1, state.progress?.stopCount)
+        assertTrue(checkNotNull(state.settled).isTextEndShown)
+        drag(300f)
+        assertEquals(frames.last().top, state.firstLine(), 0.5f)
+        drag(-300f)
+        state.assertRead(0, 90f)
+        assertEquals(100, state.progress?.percent)
+        assertFalse(state.isAtEnd)
+    }
+
+    @Test
+    fun aJumpOnAnotherScreenIsBelowItsInsets() {
+        edges = bar(isShown = false)
+        contentInsets = WindowInsets(top = 20)
+        val state = showReady(newState(line(40)))
+        change { edges = bar(isShown = true) }
+        state.assertRead(40, 20f)
+        change {
+            size = DpSize(400.dp, 600.dp)
+            contentInsets = WindowInsets(top = 50)
+        }
+        state.assertRead(40, 50f)
+    }
+
+    @Test
+    fun theEndStaysWhenItGrowsWithTheRoomForABar() {
+        val seen = mutableListOf<Float>()
+        var height by mutableStateOf(780.dp)
+        endContent = {
+            seen += coveredTop.value
+            Box(Modifier.fillMaxWidth().height(height + coveredTop).testTag("end"))
+        }
+        val state = showReady()
+        for ((content, place) in listOf(780 to 20f, 100 to 399f, 900 to 0f)) {
+            height = content.dp
+            change {
+                edges = bar(isShown = false, height = 0)
+                state.requestScrollToEnd()
+            }
+            assertEquals(place, state.endTop, 1f)
+            change { edges = bar(isShown = true, height = 0) }
+            change { edges = bar(isShown = true) }
+            assertEquals(place, state.endTop, 1f)
+            assertEquals(maxOf(90 - place, 0f), seen.last(), 1f)
+            change { style = style.copy(fontSize = 30.sp) }
+            assertEquals(place, state.endTop, 1f)
+            change { style = style.copy(fontSize = 20.sp) }
+            for (height in listOf(600, 1_000, 800)) {
+                change { size = DpSize(400.dp, height.dp) }
+                assertTrue("$content $height", state.endTop + seen.last() >= 89)
+                if (content < 900) assertEquals(maxOf(90 - state.endTop, 0f), seen.last(), 1f)
+            }
+        }
+    }
+
+    @Test
+    fun theEndGetsRoomForABarWhoseHeightIsKnownLater() {
+        val seen = mutableListOf<Float>()
+        endContent = {
+            seen += coveredTop.value
+            Box(Modifier.fillMaxWidth().height(780.dp).testTag("end"))
+        }
+        edges = bar(isShown = false, height = 0)
+        val state = showReady()
+        change { state.requestScrollToEnd() }
+        assertEquals(20f, state.endTop, 1f)
+        change { edges = bar(isShown = true, height = 0) }
+        change { edges = bar(isShown = true) }
+        assertEquals(20f, state.endTop, 1f)
+        assertEquals(70f, seen.last(), 1f)
+        seen.clear()
+        drag(-100f)
+        assertEquals(120f, state.endTop, 1f)
+        drag(60f)
+        assertEquals(emptyList<Float>(), seen.filter { abs(it - 70f) > 1f })
+        change { edges = bar(isShown = false) }
+        assertEquals(0f, seen.last(), 0f)
+        change { edges = bar(isShown = true) }
+        assertEquals(70f, seen.last(), 1f)
+        // Once the end was away, a scroll brings it, or a jump opens it below the bar.
+        drag(-900f)
+        assertFalse(state.isEndVisible)
+        drag(700f)
+        assertEquals(0f, seen.last(), 0f)
+        change { state.requestScrollToEnd() }
+        assertEquals(90f, state.endTop, 1f)
+        assertEquals(0f, seen.last(), 0f)
+    }
 }
