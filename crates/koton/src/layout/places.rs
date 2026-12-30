@@ -8,7 +8,7 @@
 
 mod figure;
 
-pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces};
+pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces, Together};
 use crate::document::ParagraphFormat;
 use crate::geometry::{Rect, Size};
 use crate::options::{Frame, Metrics, WritingMode};

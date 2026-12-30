@@ -1,3 +1,4 @@
+mod blocks;
 mod builder;
 mod composer;
 mod flow;

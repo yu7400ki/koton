@@ -1,7 +1,8 @@
 //! The blocks of the body and the notes one after another.
 
 use super::LayoutError;
-use super::builder::{BlockToPlace, LayoutBuilder, check_count};
+use super::blocks::BlockToPlace;
+use super::builder::{LayoutBuilder, check_count};
 use super::composer::{Composer, IndexedBlock, figures};
 use super::notes::Part;
 use crate::document::{Block, Document};
