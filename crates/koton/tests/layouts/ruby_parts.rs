@@ -180,6 +180,36 @@ fn a_word_at_the_end_of_an_aligned_paragraph_fits_its_line() {
 }
 
 #[test]
+fn the_readings_at_the_end_of_an_end_aligned_paragraph_are_on_the_line() {
+    let word = Decoration::new().with_ruby_parts([
+        ("川川", "かなよみが"),
+        ("川", "か"),
+        ("川", "かなよみが"),
+    ]);
+    let format = ParagraphFormat::new().with_alignment(TextAlignment::End);
+    let paragraph = Paragraph::new().decorated("川川川川", word);
+    let layout = lay_out(
+        [paragraph.with_format(format)],
+        Frame::grid(WritingMode::HorizontalTb, 6, 9),
+    );
+    let rubies = layout.glyph_runs().filter(|run| run.role() == Role::Ruby);
+    let starts = rubies.flat_map(|run| {
+        let glyphs = run.glyphs();
+        let starts = glyphs.map(|glyph| glyph.origin().x / EM);
+        starts.collect::<Vec<_>>()
+    });
+    let starts: Vec<f32> = starts.collect();
+    // The readings fill the line, except the space beside the short one.
+    let expected = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5];
+    assert_eq!(starts.len(), expected.len());
+    let are_near = starts
+        .iter()
+        .zip(expected)
+        .all(|(&start, expected)| is_near(start, expected));
+    assert!(are_near, "{starts:?}");
+}
+
+#[test]
 fn a_line_ends_between_two_parts() {
     for (text, parts, following) in [
         ("山川山", SHORT_AND_LONG, "山"),
