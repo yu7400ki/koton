@@ -60,6 +60,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -493,5 +494,20 @@ class DocumentReaderTest : ReaderTest() {
         composeRule.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
         composeRule.waitForIdle()
         assertEquals(state.startOf(1), state.position)
+    }
+
+    /** The one empty list shows that a range on other pages is not looked for on the lines of this one. */
+    @Test
+    fun aRangeOnAnotherPageHasNoRectangles() {
+        val state = showReady()
+        change { state.requestScrollTo(TextPosition(12, 50)) }
+        val visible = checkNotNull(state.textOf(document)?.visibleText())
+        val (start, end) = visible.range.run { start to end }
+        for (range in listOf(PositionRange(TextPosition.Start, start), PositionRange(end, document.end))) {
+            assertSame(emptyList<Rect>(), visible.rects(range))
+        }
+        val whole = visible.rects(PositionRange(TextPosition.Start, document.end))
+        assertEquals(visible.rects(visible.range), whole)
+        assertEquals(1, visible.rects(PositionRange(start, TextPosition(start.block, start.offset + 1))).size)
     }
 }

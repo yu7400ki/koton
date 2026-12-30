@@ -59,7 +59,9 @@ fun ChapterScreen(
                     fontSize = fontSize,
                 ),
             drawBehindText = { text ->
-                for (rect in hits.flatMap(text::rects)) drawRect(Color.Yellow, rect.topLeft, rect.size)
+                for (hit in hits) {
+                    for (rect in text.rects(hit)) drawRect(Color.Yellow, rect.topLeft, rect.size)
+                }
             },
             end = { BasicText("次の話", Modifier.clickable(onClick = onNextChapter)) },
         )

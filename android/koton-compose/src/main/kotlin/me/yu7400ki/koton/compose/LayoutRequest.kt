@@ -43,9 +43,16 @@ internal class ReaderInput(
 ) {
     val request: LayoutRequest = requestWith(style.fontSize)
 
+    /** Returns whether [other] shows the same text in the same places as this one, whatever its policy is. */
+    fun showsTheSameAs(other: ReaderInput): Boolean = request == other.request &&
+        area == other.area &&
+        density == other.density &&
+        isSubstituted == other.isSubstituted
+
     /** Returns the request for the same input with another font size. */
     fun requestWith(fontSize: TextUnit): LayoutRequest {
-        val size = with(density) { fontSize.toPx() }
+        // The layout fails for a size in another unit as for one of 0.
+        val size = if (fontSize.isSp) with(density) { fontSize.toPx() } else 0f
         val options =
             LayoutOptions(
                 fontSize = size,
@@ -116,7 +123,7 @@ private const val ROUNDING = 0.01f
  * [left] and [top] are the distances from the reader to the characters of the leftmost and the uppermost place, and
  * [size] is that of a page, or of the space that scrolled text has at its beginning.
  */
-internal class LayoutRequest(
+internal data class LayoutRequest(
     val conditions: Conditions,
     val fontSize: TextUnit,
     val left: Float,

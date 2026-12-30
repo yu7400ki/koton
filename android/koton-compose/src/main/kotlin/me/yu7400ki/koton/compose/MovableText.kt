@@ -57,8 +57,11 @@ internal sealed interface MovableText {
     /** Shows [place] without a motion. */
     fun show(place: Place)
 
-    /** Shows [stop] of [progress] without a motion, and returns its place. The stop of [place] keeps the position. */
-    fun showStop(stop: Int, place: Place): Place
+    /** Returns the place of [stop] of [progress] when [place] is shown. The stop that is shown keeps the position. */
+    fun placeOfStop(stop: Int, place: Place): Place
+
+    /** Shows [stop], which has the place [place], without a motion. The stop that is shown stays as it is. */
+    fun showStop(stop: Int, place: Place)
 
     /** Moves by a page or a screen, and waits for the end of the motion. Returns false when there is none. */
     suspend fun move(forward: Boolean): Boolean

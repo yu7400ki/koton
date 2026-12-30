@@ -66,9 +66,9 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
     fun textOn(page: Int): VisibleText? =
         layout?.takeUnless { it.isBlank }?.run { VisibleText.of(this, linesOf(page), origin) }
 
-    /** Returns the start of [page], or null when the page stands for the whole text. */
+    /** Returns the start of [page], or null when there is nothing to draw. */
     private fun startOf(page: Int): TextPosition? =
-        if (pageCount == 1) null else layout?.run { rangeOf(linesOf(page))?.start }
+        layout?.takeUnless { it.isBlank }?.run { rangeOf(linesOf(page))?.start }
 
     /** Returns [position] when it is on [page], and otherwise the start of the page. */
     private fun positionOn(page: Int, position: TextPosition): TextPosition =
@@ -108,8 +108,9 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
         if (place.isAtEnd) pager.requestScrollToEnd() else pager.requestScrollToPage(pageOf(place.position))
     }
 
-    override fun showStop(stop: Int, place: Place): Place =
-        Place(positionOn(progress.nearest(stop), place.position)).also(::show)
+    override fun placeOfStop(stop: Int, place: Place): Place = Place(positionOn(progress.nearest(stop), place.position))
+
+    override fun showStop(stop: Int, place: Place) = show(place)
 
     override suspend fun move(forward: Boolean): Boolean = if (forward) pager.turnForward() else pager.turnBackward()
 

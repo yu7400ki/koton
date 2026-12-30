@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.buildDocument
 import me.yu7400ki.koton.pager.MoveCause
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -733,5 +734,31 @@ class ReaderScrollTest : ReaderTest() {
         assertFalse(state.isAtEnd)
         assertEquals(100, state.progress?.percent)
         assertTrue(state.position > line(100))
+    }
+
+    @Test
+    fun aFirstImageThatIsHigherThanTheReaderIsReadByScreens() {
+        size = DpSize(800.dp, 360.dp)
+        document = buildDocument {
+            image("map", 1_000f, 3_000f)
+            repeat(30) { paragraph("あいう") }
+        }
+        val state = showReady()
+        for (move in listOf<() -> Unit>({ press(Key.PageDown) }, { press(Key.Spacebar) }, {
+            scope.launch { state.moveForward() }
+            composeRule.waitForIdle()
+        })) {
+            val before = state.origin.y
+            move()
+            assertTrue(state.origin.y in before - 360f..before - 200f)
+        }
+        var origin = 0f
+        while (state.position == TextPosition.Start) {
+            origin = state.origin.y
+            press(Key.PageDown)
+        }
+        // The lines before the new screen were below the end of the image.
+        val lines = checkNotNull(state.layout).lines
+        assertTrue(origin + lines[state.position.block - 1].rect.bottom <= 360f)
     }
 }

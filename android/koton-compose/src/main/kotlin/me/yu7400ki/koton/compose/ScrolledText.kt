@@ -204,7 +204,11 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
 
     fun update(hasEnd: Boolean) {
         this.hasEnd = hasEnd
-        if (place.isAtEnd && !hasEnd) place = lastStop().also { anchor = anchorOf(it) }
+        if (!place.isAtEnd || hasEnd) return
+        stopMotion()
+        place = lastStop()
+        anchor = anchorOf(place)
+        settle(MoveCause.Relayout)
     }
 
     private fun lastStop() = Place(positionOfStop(strip.stopCount - 1))
@@ -243,14 +247,14 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         settle(MoveCause.Jump)
     }
 
-    override fun showStop(stop: Int, place: Place): Place {
-        if (place.isAtEnd || progress.nearest(stop) != progress.stop) {
-            show(Place(positionOfStop(stop)))
-        } else {
-            stopMotion()
-            settle(MoveCause.Jump)
-        }
-        return this.place
+    private fun isShown(stop: Int) = !place.isAtEnd && progress.nearest(stop) == progress.stop
+
+    override fun placeOfStop(stop: Int, place: Place): Place = if (isShown(stop)) place else Place(positionOfStop(stop))
+
+    override fun showStop(stop: Int, place: Place) {
+        if (!isShown(stop)) return show(place)
+        stopMotion()
+        settle(MoveCause.Jump)
     }
 
     override suspend fun move(forward: Boolean): Boolean = moveBy { strip.pageDistance(it, forward) }

@@ -9,8 +9,10 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import me.yu7400ki.koton.Document
@@ -60,7 +62,15 @@ public class DocumentReaderState(
 
     /** The place that was known last. The user can have moved the text since. */
     private var lastPlace by mutableStateOf(Place(initialPosition, isInitiallyAtEnd))
+
+    /** The position that was last asked for, as it was before the shown document corrected it, for a short time. */
+    private var requested: TextPosition? by mutableStateOf(null)
+
+    /** What the app and the screen ask for. One that shows the same as the one before it is no change. */
     private var input: ReaderInput? by mutableStateOf(null)
+
+    /** The [input] with the latest policy. */
+    private var latestInput: ReaderInput? = null
     private var shown: Shown? by mutableStateOf(null)
 
     private val place: Place
@@ -130,12 +140,14 @@ public class DocumentReaderState(
             ?.takeIf { it.conditions != shown?.request?.conditions }
 
     /**
-     * Shows [position] without a motion. Before the text is laid out, the request waits for the layout.
+     * Shows [position] without a motion. Before the text is laid out, the request waits for the layout. Together with
+     * another document for the reader, it is a position in that document.
      *
      * It ends a turn or a scroll, and [settled] becomes a [MoveCause.Jump].
      */
     public fun requestScrollTo(position: TextPosition) {
         moveTo(Place(position))
+        requested = position
     }
 
     /**
@@ -145,7 +157,10 @@ public class DocumentReaderState(
     public fun requestScrollToStop(stop: Int) {
         val text = shown?.text ?: return
         follow()
-        lastPlace = text.showStop(stop, lastPlace)
+        requested = null
+        // The pages report a move while they make it.
+        lastPlace = text.placeOfStop(stop, lastPlace)
+        text.showStop(stop, lastPlace)
         follow()
     }
 
@@ -229,6 +244,7 @@ public class DocumentReaderState(
 
     private fun moveTo(place: Place) {
         follow()
+        requested = null
         lastPlace = shown?.request?.run { place.within(conditions.document) } ?: place
         shown?.text?.show(lastPlace)
         follow()
@@ -238,6 +254,7 @@ public class DocumentReaderState(
     private fun follow() {
         val text = shown?.text ?: return
         val place = text.placeAfter(lastPlace)
+        if (place != lastPlace) requested = null
         lastPlace = place
         text.takeStop(place, settled)?.let { settled = it }
     }
@@ -247,6 +264,17 @@ public class DocumentReaderState(
         snapshotFlow { shown?.text?.run { listOf(this, lastRest, placeAfter(lastPlace)) } }.collect { follow() }
     }
 
+    /**
+     * Forgets the [requested] position after the frame that shows what the app has set together with the request, until
+     * it is cancelled. Another document comes to the reader only in that frame.
+     */
+    internal suspend fun forgetRequests() {
+        snapshotFlow { requested }.filterNotNull().collectLatest {
+            repeat(2) { withFrameNanos {} }
+            requested = null
+        }
+    }
+
     /** Returns the text to show for [document], or null when it is not ready or belongs to another one. */
     internal fun textOf(document: Document): MovableText? =
         shown?.takeIf { it.request.conditions.document.hasSameContentAs(document) }?.text
@@ -254,13 +282,14 @@ public class DocumentReaderState(
     /** Follows a change of what the app and the screen ask for. */
     internal fun update(input: ReaderInput) {
         val before = this.input
-        if (before === input) return
+        latestInput = input
+        if (before?.showsTheSameAs(input) == true) return
         this.input = input
         val conditions = input.request.conditions
         val hasSameContent = before?.document?.hasSameContentAs(input.document) ?: true
         if (!hasSameContent) {
             settleNow()
-            lastPlace = lastPlace.within(input.document)
+            lastPlace = (requested?.let(::Place) ?: lastPlace).within(input.document)
         }
         when (changeOf(before?.request?.conditions, conditions, hasSameContent, hasFailed = failure != null)) {
             Change.StartOver -> {
@@ -273,7 +302,7 @@ public class DocumentReaderState(
                 shown = shown?.let {
                     val request = if (it.request.conditions == conditions) input.request else it.request
                     it.text.placeOn(request.on(input))
-                    Shown(request, it.layout, it.text)
+                    if (request == it.request) it else Shown(request, it.layout, it.text)
                 }
             }
         }
@@ -303,7 +332,7 @@ public class DocumentReaderState(
 
     /** Shows the [result] of the layout for [finished], unless it is of no more use. */
     private fun finish(finished: LayoutRequest, result: Result<DocumentLayout>) {
-        val input = input ?: return
+        val input = latestInput ?: return
         val latestInFinishedSize = input.requestWith(finished.fontSize)
         val outcome =
             outcomeOf(

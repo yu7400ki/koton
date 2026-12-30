@@ -21,19 +21,28 @@ public class VisibleText internal constructor(
     /** The place of the origin of the page. */
     internal val origin: Offset
 ) {
-    /** Returns the rectangles of the characters of [range] on [lines], in the order of the text. */
-    public fun rects(range: PositionRange): List<Rect> = textOfLines().flatMap { shown ->
-        val start = maxOf(range.start, shown.start)
-        val end = minOf(range.end, shown.end)
-        if (start < end) layout.rects(PositionRange(start, end)) else emptyList()
-    }.map { it.rect.toRect().translate(origin) }
+    /**
+     * Returns the rectangles of the characters of [range] on [lines], in the order of the text. For a range outside of
+     * [VisibleText.range], it returns an empty list at once.
+     */
+    public fun rects(range: PositionRange): List<Rect> {
+        // Apps ask for every mark in a text, of which most are on other lines.
+        if (range.end <= this.range.start || range.start >= this.range.end) return emptyList()
+        return textOfLines.flatMap { shown ->
+            val start = maxOf(range.start, shown.start)
+            val end = minOf(range.end, shown.end)
+            if (start < end) layout.rects(PositionRange(start, end)) else emptyList()
+        }.map { it.rect.toRect().translate(origin) }
+    }
 
-    /** Returns the text of [lines], in a range for each group of lines whose texts follow each other. */
-    private fun textOfLines(): List<PositionRange> = buildList {
-        for (line in lines) {
-            val text = layout.lines[line].range
-            val before = lastOrNull()
-            if (before?.end == text.start) this[lastIndex] = PositionRange(before.start, text.end) else add(text)
+    /** The text of [lines], in a range for each group of lines whose texts follow each other. */
+    private val textOfLines: List<PositionRange> by lazy(LazyThreadSafetyMode.NONE) {
+        buildList {
+            for (line in lines) {
+                val text = layout.lines[line].range
+                val before = lastOrNull()
+                if (before?.end == text.start) this[lastIndex] = PositionRange(before.start, text.end) else add(text)
+            }
         }
     }
 

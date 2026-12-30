@@ -38,7 +38,8 @@ import me.yu7400ki.koton.pager.TapZones
  * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].
  * @param framePolicy decides how many characters and lines a page holds, and where they stand. The default is
  * [ReaderFramePolicy.Default].
- * @param contentInsets the edges that the text at rest stays clear of. The default is [ReaderDefaults.contentInsets].
+ * @param contentInsets the edges that the text at rest stays clear of, apart from those that a parent or [modifier] has
+ * consumed. The default is [ReaderDefaults.contentInsets].
  * @param obscuredEdges the parts of the edges that controls of the app cover. It is read while drawing. By default,
  * nothing covers the edges.
  * @param tapZones the parts of the width of a page that take taps. The default is [TapZones.Default].
@@ -95,7 +96,7 @@ public fun DocumentReader(
         framePolicy = framePolicy,
         contentInsets = contentInsets,
         modifier = modifier
-    ) {
+    ) { insets ->
         Box(Modifier.fillMaxSize().background(colors.background).detectsLongPresses(state, onTextLongPress)) {
             val text = state.textOf(document)
             val error = state.failure
@@ -112,7 +113,7 @@ public fun DocumentReader(
                                     state,
                                     text,
                                     look,
-                                    contentInsets,
+                                    insets,
                                     tapZones,
                                     labels,
                                     onCenterTap,
@@ -121,7 +122,7 @@ public fun DocumentReader(
                                 )
 
                             is ScrolledText ->
-                                ReaderScroll(state, text, look, contentInsets, labels, onCenterTap, end)
+                                ReaderScroll(state, text, look, insets, labels, onCenterTap, end)
                         }
                     }
             }

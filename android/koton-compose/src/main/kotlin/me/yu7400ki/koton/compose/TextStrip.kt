@@ -263,7 +263,8 @@ internal class TextStrip(private val lines: StripLines, private val endHeight: I
         val next =
             if (shown.isEmpty()) {
                 // Only a part of a high line is shown. The first line that starts after it can be cut at the bottom.
-                lines.first { lines.placeOf(it) > top + view.readingEdge + ROUNDING }
+                val edge = top + view.readingEdge + ROUNDING
+                lines.first { lines.placeOf(it) > edge && topOfLine(it) > top }
             } else {
                 shown.last + 1
             }

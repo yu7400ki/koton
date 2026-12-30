@@ -1,10 +1,15 @@
 package me.yu7400ki.koton.compose
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -14,7 +19,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Document
@@ -755,5 +762,174 @@ class DocumentReaderStateTest : ReaderTest() {
         assertEquals(listOf(MoveCause.User, MoveCause.Relayout), stops.map { it.cause })
         assertStop(target, MoveCause.Relayout)
         assertPageOfPositionIsShown(state)
+    }
+
+    @Test
+    fun aReaderBesideItsStateComesToRestWithANewPolicyAtEveryCall() {
+        for (substituted in listOf(false, true)) {
+            for (mode in ReaderMode.entries) {
+                assertComesToRest(mode, typesetter.takeUnless { substituted })
+            }
+        }
+    }
+
+    private var shownMode by mutableStateOf<Pair<ReaderMode, Typesetter?>?>(null)
+    private var calls = 0
+
+    private fun assertComesToRest(mode: ReaderMode, typesetter: Typesetter?) {
+        val isFirst = shownMode == null
+        shownMode = mode to typesetter
+        if (isFirst) {
+            composeRule.mainClock.autoAdvance = false
+            composeRule.setContent {
+                val (shown, with) = checkNotNull(shownMode)
+                key(shown, with) {
+                    val state = rememberDocumentReaderState("text")
+                    CompositionLocalProvider(LocalTypesetter provides with) {
+                        calls += 1
+                        state.run { listOf(progress, position, status, layout) }
+                        DocumentReader(
+                            document,
+                            font,
+                            Modifier.requiredSize(size),
+                            state,
+                            ReaderStyle(mode = shown),
+                            framePolicy = object : ReaderFramePolicy by ReaderFramePolicy.Default {}
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(2_000)
+        val before = calls
+        assertTrue(before > 0)
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals("$mode", before, calls)
+    }
+
+    @Test
+    fun aRequestTogetherWithAnotherDocumentIsOneForThatDocument() {
+        val place = TextPosition(50, 3)
+        for (mode in ReaderMode.entries) {
+            style = ReaderStyle(mode = mode)
+            document = document()
+            val state = if (mode == ReaderMode.entries.first()) showReady() else shownState
+            shownState = state
+            composeRule.waitForIdle()
+            change {
+                document = document("い", paragraphs = 80)
+                state.requestScrollTo(place)
+            }
+            assertPlace(state, place)
+            change {
+                state.requestScrollTo(TextPosition(70, 1))
+                document = document("う", paragraphs = 90)
+            }
+            assertPlace(state, TextPosition(70, 1))
+        }
+    }
+
+    private lateinit var shownState: DocumentReaderState
+
+    @Test
+    fun aRequestForTheShownDocumentStaysThereInTheNextOne() {
+        val state = showReady()
+        change { state.requestScrollTo(TextPosition(50, 3)) }
+        assertPlace(state, document.end)
+        val end = document.end
+        change { document = document("い", paragraphs = 80) }
+        assertPlace(state, end)
+    }
+
+    @Test
+    fun insetsThatAParentHasConsumedAreNoneOfTheReader() {
+        contentInsets = WindowInsets(0, 60, 0, 0)
+        var consumed by mutableStateOf(WindowInsets(0, 60, 0, 0))
+        val state = newState(middle)
+        composeRule.setContent { Box(Modifier.consumeWindowInsets(consumed)) { Reader(state) } }
+        composeRule.waitForIdle()
+        assertEquals(1, typesetter.requests.size)
+        val top = state.origin.y
+        change { consumed = WindowInsets(0, 40, 0, 0) }
+        assertEquals(top + 20, state.origin.y, 0f)
+    }
+
+    @Test
+    fun theEndOfOnePageWithoutAContentIsItsStart() {
+        document = document(paragraphs = 1)
+        hasEnd = false
+        val state = showReady(newState(TextPosition(0, 50)))
+        assertPlace(state, TextPosition(0, 50))
+        change { state.requestScrollToEnd() }
+        assertPlace(state, TextPosition.Start)
+        assertStop(TextPosition.Start, MoveCause.Jump)
+    }
+
+    @Test
+    fun aContentThatGoesAwayIsReportedAsAStop() {
+        val state = showReady()
+        for (mode in ReaderMode.entries) {
+            change {
+                style = ReaderStyle(mode = mode)
+                hasEnd = true
+            }
+            change { state.requestScrollToEnd() }
+            assertTrue(checkNotNull(state.settled).isAtEnd)
+            stops.clear()
+            change { hasEnd = false }
+            assertPlace(state, state.position)
+            assertStop(state.position, MoveCause.Relayout)
+            assertEquals("$mode", 1, stops.size)
+        }
+    }
+
+    @Test
+    fun theStopOfThePositionKeepsItFromTheEnd() {
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages, ReaderMode.HorizontalScroll)) {
+            style = ReaderStyle(mode = mode)
+            val state = if (mode == ReaderMode.VerticalPages) showReady().also { shownState = it } else shownState
+            composeRule.waitForIdle()
+            val place = TextPosition(29, 90)
+            change { state.requestScrollTo(place) }
+            change { state.requestScrollToEnd() }
+            assertPlace(state, place, isAtEnd = true)
+            change { state.requestScrollToStop(checkNotNull(state.progress).stop) }
+            assertEquals("$mode", state.position, state.settled?.position)
+            if (mode != ReaderMode.HorizontalScroll) assertPlace(state, place)
+        }
+    }
+
+    @Test
+    fun aFontSizeInAnotherUnitFailsAsOneOfZero() {
+        val state = showReady()
+        for (size in listOf(0.sp, 1.em, TextUnit.Unspecified)) {
+            change { style = ReaderStyle(fontSize = size) }
+            assertEquals("$size", ReaderStatus.Failed, state.status)
+            assertEquals(KotonException.Reason.InvalidOptions, state.failure?.reason)
+            change { style = ReaderStyle() }
+            assertEquals(ReaderStatus.Ready, state.status)
+        }
+        isSubstituted = true
+        for (size in listOf(0.sp, 1.em, TextUnit.Unspecified)) {
+            change { style = ReaderStyle(fontSize = size) }
+            assertEquals("$size", ReaderStatus.Substituted, state.status)
+        }
+    }
+
+    @Test
+    fun aStateOfAnotherKeyIsNotRestored() {
+        val tester = StateRestorationTester(composeRule)
+        var key = "first"
+        lateinit var state: DocumentReaderState
+        tester.setContent {
+            state = rememberDocumentReaderState(key, initialPosition = TextPosition(1, 0))
+            Reader(state)
+        }
+        change { state.requestScrollTo(middle) }
+        key = "second"
+        tester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        assertEquals("second", state.key)
+        assertPlace(state, TextPosition(1, 0))
     }
 }

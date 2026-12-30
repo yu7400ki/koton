@@ -417,4 +417,27 @@ class TextStripTest {
         assertFalse(Place(TextPosition(2, 0)).isAfter(stopAt(note, isAtEnd = true), lines::get))
         assertTrue(Place(TextPosition(2, 0)).isAfter(stopAt(note)) { null }.not())
     }
+
+    @Test
+    fun aFirstLineThatIsHigherThanTheScreenIsReadByScreens() {
+        for (view in listOf(view, view.copy(beginning = 0), view.copy(beginning = view.readingEdge))) {
+            val strip = TextStrip(lines(100, heights = mapOf(0 to 1300.0)), 600, view)
+            val beginning = -view.beginning.toDouble()
+            val clear = 600.0 - 60 - 40
+            var top = beginning
+            var screens = 0
+            while (strip.positionAt(top) == TextPosition.Start) {
+                val next = strip.pageAfter(top)
+                assertTrue("$next after $top", next > top && next <= top + clear + EXACT)
+                top = next
+                screens += 1
+            }
+            assertTrue("$screens", screens in 3..4)
+            while (top > beginning) {
+                val next = strip.pageBefore(top)
+                assertTrue("$next before $top", next < top && next >= top - clear - EXACT)
+                top = next
+            }
+        }
+    }
 }

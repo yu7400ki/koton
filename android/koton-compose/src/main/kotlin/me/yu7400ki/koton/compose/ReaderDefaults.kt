@@ -56,7 +56,12 @@ import me.yu7400ki.koton.KotonException
 
 /** The default values of a reader. */
 public object ReaderDefaults {
-    /** The system bars, with the size that they have while they are shown, and the display cutout. */
+    /**
+     * The system bars, with the size that they have while they are shown, and the display cutout.
+     *
+     * They are those of the window. For a reader below a bar of the app at the top of the window, use
+     * `ReaderDefaults.contentInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)`.
+     */
     public val contentInsets: WindowInsets
         @Composable get() {
             val view = LocalView.current

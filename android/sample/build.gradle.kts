@@ -98,8 +98,13 @@ abstract class CheckExamples : DefaultTask() {
     fun check() {
         val files = sources.map { it.readText().trim() }
         val text = document.get().asFile.readText()
-        val examples = Regex("```kotlin\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(text).map { it.groupValues[1] }
-        val unknown = examples.filter { it.trim() !in files }.toList()
+        val examples =
+            Regex("```kotlin\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
+                .findAll(text)
+                .map { it.groupValues[1] }
+                .toList()
+        if (examples.isEmpty()) throw GradleException("The document has no example in Kotlin.")
+        val unknown = examples.filter { it.trim() !in files }
         if (unknown.isNotEmpty()) throw GradleException("No file of the sample has this example:\n${unknown.first()}")
     }
 }
