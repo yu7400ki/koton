@@ -336,9 +336,10 @@ internal class SelectionControl(
         state.requestFocus()
     }
 
-    /** Lets a mouse that went down at [point] select the characters from there on. */
+    /** Lets a mouse that went down at [point] select the characters from there on, in place of those selected before. */
     fun dragFrom(point: Offset) {
         val position = state.hitTest(point)?.position ?: return
+        selection.clear()
         dragByMouse(PositionRange(position, position), point, movesStart = false)
     }
 
@@ -496,7 +497,9 @@ internal class SelectionControl(
 
     private fun select(drag: Drag, position: TextPosition) {
         val range = drag.layout.extend(drag.kept, position, drag.movesStart) ?: return
-        if (range == selection.range) return
+        // A mouse that has passed no character selects nothing.
+        val isEmpty = range.end <= minOf(drag.kept.start, position) || range.start >= maxOf(drag.kept.end, position)
+        if (range == selection.range || (selection.range == null && isEmpty)) return
         selection.selectByUser(range)
         drag.selected = selection.range
         drag.movesStart = range.start < drag.kept.start

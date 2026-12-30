@@ -295,6 +295,74 @@ class SelectionStepsTest : ReaderTest() {
     }
 
     @Test
+    fun aMouseDragOverNoCharacterSelectsNothing() {
+        document = Document.fromPlainText("港の灯台を見た。\n次の段落。")
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            change { selection.select(range(0, 3)) }
+            val line = state.centerOf(2)
+            val (from, to) =
+                if (mode == ReaderMode.VerticalPages) {
+                    line.copy(y = 500f) to line.copy(y = 700f)
+                } else {
+                    line.copy(x = 250f) to line.copy(x = 350f)
+                }
+            mouse {
+                moveTo(from)
+                press()
+                moveTo(to)
+                release()
+            }
+            assertNull("$mode", selection.range)
+            mouse {
+                moveTo(from)
+                press()
+                moveTo(to)
+                moveTo(line)
+                release()
+            }
+            assertEquals("$mode", 8, selection.range?.end?.offset)
+        }
+        assertEquals(0, centerTaps)
+    }
+
+    @Test
+    fun aMouseOnTheEndOfTheTextSelectsNothing() {
+        hasEnd = true
+        style = style.copy(mode = ReaderMode.HorizontalScroll)
+        document = document(paragraphs = 1)
+        val state = showReady()
+        val text = state.centerOf(50)
+        mouse {
+            moveTo(Offset(200f, 780f))
+            press()
+            moveTo(text)
+        }
+        assertNull(selection.range)
+        mouse { release() }
+    }
+
+    @Test
+    fun aClickThatTheSystemCancelsIsNone() {
+        showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            for (point in listOf(Offset(200f, 400f), Offset(200f, 790f))) {
+                mouse {
+                    moveTo(point)
+                    press()
+                    cancel()
+                }
+                composeRule.mainClock.advanceTimeBy(1_000)
+                composeRule.waitForIdle()
+                assertEquals("$mode $point", 0, centerTaps)
+            }
+        }
+        assertEquals(0, centerTaps)
+    }
+
+    @Test
     fun clicksSelectAWordAndAParagraph() {
         document = Document.fromPlainText("港の灯台を見た。\n次の段落。")
         val state = showReady()

@@ -89,7 +89,7 @@ private suspend fun AwaitPointerEventScope.followClicks(
 
 /**
  * Takes the gesture of the mouse that is down until it is up. When it [drags] and leaves [start], it calls [onLeave] and
- * moves the end of the selection. Returns whether it left it.
+ * moves the end of the selection. Returns false for a click.
  */
 private suspend fun AwaitPointerEventScope.followMouse(
     start: Offset,
@@ -98,8 +98,11 @@ private suspend fun AwaitPointerEventScope.followMouse(
     onLeave: () -> Unit = {}
 ): Boolean {
     var hasLeft = false
+    var isReleased = false
     do {
         val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+        // A gesture that the system or a part around the reader takes can end without a release.
+        isReleased = currentEvent.type == PointerEventType.Release && changes.none { it.isConsumed }
         val mouse = changes.first()
         if (drags && mouse.pressed) {
             if (!hasLeft && (mouse.position - start).getDistance() > viewConfiguration.touchSlop) {
@@ -111,5 +114,5 @@ private suspend fun AwaitPointerEventScope.followMouse(
         changes.forEach { it.consume() }
     } while (changes.any { it.pressed })
     control.endDrag()
-    return hasLeft
+    return hasLeft || !isReleased
 }
