@@ -317,6 +317,17 @@ mod tests {
     }
 
     #[test]
+    fn a_reading_that_is_longer_by_a_rounding_error_gets_no_space() {
+        let spaces = |first: f32| {
+            let parts = parts(&[(2.0, first), (2.0, 4.0)]);
+            place_word(&parts, NONE, NONE, 1.0, TOLERANCE).spaces
+        };
+        let (exact, longer) = (spaces(2.0), spaces(2.0 + TOLERANCE / 2.0));
+        assert!(exact[0] == 0.0 && exact[2] > 0.0, "{exact:?}");
+        assert!(is_near(&exact, &longer), "{exact:?} are not {longer:?}");
+    }
+
+    #[test]
     fn two_kanji_have_the_places_of_their_readings() {
         // The readings, the edges, the spaces, and the places of the rubies.
         type Case<'a> = ([f32; 2], [WordEdge; 2], [f32; 3], [(f32, f32); 2]);
