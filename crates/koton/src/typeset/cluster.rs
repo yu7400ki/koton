@@ -96,6 +96,8 @@ pub(super) struct ClusteredParagraph {
     pub(super) longest_ligature: f32,
     /// The start of each part of the text that has a box of its own.
     pub(super) character_starts: Vec<usize>,
+    /// The bounds of the grapheme clusters of the text.
+    pub(super) grapheme_boundaries: Vec<usize>,
     pub(super) rubies: Vec<Ruby>,
     /// The words whose parts have rubies of their own, without the spaces that they start with.
     pub(super) words: Vec<Range<usize>>,
@@ -389,8 +391,13 @@ fn ruby_parts(paragraph: &Paragraph) -> Vec<RunPart<'_>> {
     run_parts
 }
 
-/// Splits the text of `paragraph`, which has the superscripts and subscripts `groups` and the runs `runs`,
-/// into the pieces that are set in one way each.
+/// Returns the bounds of the grapheme clusters of `text`.
+fn grapheme_boundaries(text: &str) -> Vec<usize> {
+    GraphemeClusterSegmenter::new().segment_str(text).collect()
+}
+
+/// Splits the text of `paragraph`, which has the superscripts and subscripts `groups`, the runs `runs`, and
+/// grapheme clusters with the bounds `graphemes`, into the pieces that are set in one way each.
 ///
 /// No piece crosses the end of a run. A heading and the text after it on the same line do not form words
 /// together.
@@ -399,11 +406,12 @@ fn split_pieces(
     paragraph: &Paragraph,
     groups: &[ScriptGroup],
     runs: &[RunPart<'_>],
+    graphemes: &[usize],
     mode: WritingMode,
 ) -> Vec<Piece> {
     let text = paragraph.as_str();
     let run_ends: Vec<usize> = runs.iter().map(|run| run.bytes.end).collect();
-    let mut boundaries: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
+    let mut boundaries = graphemes.to_vec();
     boundaries.extend(&run_ends);
     let images = paragraph.images().iter();
     boundaries.extend(images.flat_map(|image| [image.bytes.start, image.bytes.end]));
@@ -637,6 +645,7 @@ impl<'a> ClusterBuilder<'a> {
             &paragraph,
             &[],
             &run_parts(&paragraph),
+            &grapheme_boundaries(&text),
             style.mode,
         );
         for piece in &mut pieces {
@@ -933,7 +942,15 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
     let text = paragraph.as_str();
     let runs = run_parts(paragraph);
     let groups = script_groups(paragraph);
-    let mut pieces = split_pieces(style.fonts, paragraph, &groups, &runs, style.mode);
+    let grapheme_boundaries = grapheme_boundaries(text);
+    let mut pieces = split_pieces(
+        style.fonts,
+        paragraph,
+        &groups,
+        &runs,
+        &grapheme_boundaries,
+        style.mode,
+    );
     let mut builder = ClusterBuilder::new(style, text, pieces.len());
     let character_starts = pieces.iter().map(|piece| piece.start).collect();
     let mut rubies: Vec<Ruby> = Vec::new();
@@ -1117,6 +1134,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         glyphs: builder.glyphs,
         longest_ligature: builder.longest_ligature,
         character_starts,
+        grapheme_boundaries,
         rubies,
         words,
         annotation_text: builder.annotation_text,

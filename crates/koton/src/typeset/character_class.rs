@@ -129,13 +129,14 @@ fn is_sign_of_letters(character: char) -> bool {
 ///
 /// A prime after a digit is the symbol of a unit.
 pub(super) fn is_western(before: Option<char>, character: char) -> bool {
-    character.is_ascii_graphic()
-        || is_western_sign(character)
-        || (is_sign_of_letters(character) && !is_unit_of_number(before, character))
-        || (!character.is_ascii()
+    let is_letter = || {
+        !character.is_ascii()
             && CodePointSetData::new::<Alphabetic>().contains(character)
             && !is_japanese_width(character)
-            && is_rotated(character))
+    };
+    let is_sign = || is_sign_of_letters(character) && !is_unit_of_number(before, character);
+    character.is_ascii_graphic()
+        || is_rotated(character) && (is_western_sign(character) || is_sign() || is_letter())
 }
 
 /// Returns whether `character` lies on its side in a vertical line by its Unicode property.

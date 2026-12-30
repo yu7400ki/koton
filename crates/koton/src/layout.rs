@@ -581,13 +581,18 @@ impl<'a> Page<'a> {
         starts[self.index]..starts[self.index + 1]
     }
 
-    /// Returns the start of the first line that is not repeated, which can be in a note.
-    /// [`Layout::page_of`] returns this page for it, or a later one when the page starts with a line of
-    /// nothing but a mark of a note, or has only repeated lines.
+    /// Returns the start of the first line that is not repeated, which can be in a note. For a page that has
+    /// only repeated lines, the line is the next one after the page, or the last one before it when nothing
+    /// else follows.
+    ///
+    /// [`Layout::page_of`] returns this page for the start, except for such a page and for one that starts
+    /// with a line of nothing but a mark of a note.
     pub fn start(&self) -> TextPosition {
-        let lines = &self.layout.0.lines[self.lines().start..];
-        let first = lines.iter().find(|line| line.repeated_to.is_none());
-        first.unwrap_or(&lines[0]).start
+        let (before, lines) = self.layout.0.lines.split_at(self.lines().start);
+        let is_new = |line: &&PlacedLine| line.repeated_to.is_none();
+        let line = lines.iter().find(is_new);
+        let line = line.or_else(|| before.iter().rfind(is_new));
+        line.unwrap_or(&lines[0]).start
     }
 
     /// Returns the smallest range with the lines of the body on the page that are not repeated. The range is

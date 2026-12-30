@@ -750,6 +750,37 @@ fn rows_that_name_the_columns_are_once_when_they_are_too_high() {
 }
 
 #[test]
+fn columns_that_name_the_rows_are_once_when_they_are_too_high() {
+    let table = |count: usize| {
+        let name = vec!["川"; count].join("\n");
+        // The columns do not fit beside each other.
+        let others = std::iter::repeat_n("山川森林".to_owned(), 12);
+        let row: Vec<String> = std::iter::once(name).chain(others).collect();
+        let names = vec!["名"; row.len()];
+        let table = Table::new().with_header_columns(1);
+        table.row(names).row(row.iter().map(|text| &**text))
+    };
+    // A row can take a half of a page, which has room for 11.875 ems of the table.
+    let room = 11.875;
+    let extent = |count: usize| 2.0 * RULE + 1.0 + count as f32 + 0.25 * (count - 1) as f32;
+    let count = (1..)
+        .take_while(|&count| extent(count) <= room / 2.0)
+        .count();
+    for mode in MODES {
+        for (count, is_repeated) in [(count, true), (count + 1, false)] {
+            let layout = lay_out([table(count)], grid(mode, 6));
+            assert!(is_near(page_extent(&layout) / TABLE_EM - START, room));
+            let cells = cells(&layout, 0);
+            assert_eq!(cells.iter().any(|cell| cell.is_repeated), is_repeated);
+            assert!(cells.iter().any(|cell| cell.column == 12));
+        }
+    }
+    // A continuous surface has room for any row.
+    let layout = lay_out([table(count + 1)], Frame::continuous(LENGTH as f32 * EM));
+    assert!(cells(&layout, 0).iter().any(|cell| cell.is_repeated));
+}
+
+#[test]
 fn a_row_that_is_higher_than_a_page_is_divided() {
     let line_ends = |count: usize, text: &str| vec![text; count].join("\n");
     let table = Table::new()
@@ -1135,26 +1166,46 @@ fn a_point_finds_the_cell_in_the_parts_of_a_row() {
 }
 
 #[test]
-fn a_page_with_only_repeated_lines_starts_with_the_next_line() {
-    // The columns do not fit beside each other, and the repeated one is longer than two pages.
-    let long = "川\n".repeat(30) + "川";
-    for mode in MODES {
-        let others = std::iter::repeat_n(Paragraph::from("山川森林"), 12);
-        let cells = std::iter::once(Paragraph::from(&*long)).chain(others);
-        let table = Table::new().with_header_columns(1).row(cells);
-        let document = Document::from_iter([Block::from(table), Paragraph::from("名").into()]);
-        let layout = Layout::new(&document, serif(), &options(), grid(mode, 8)).expect("a layout");
-        let is_repeated = |page: &koton::Page<'_>| {
-            let mut lines = page.lines();
-            lines.all(|line| layout.line(line).expect("a line").is_repeated())
+fn a_page_with_only_repeated_lines_starts_with_a_line_beside_it() {
+    let table = |names: &[usize], row: &[usize]| {
+        let cells = |counts: &[usize]| {
+            let cells = counts.iter().map(|&count| vec!["山"; count].join("\n"));
+            cells.collect::<Vec<_>>()
         };
-        assert!(layout.pages().any(|page| is_repeated(&page)), "{mode:?}");
-        for page in layout.pages() {
-            let start = layout.page_of(page.start()).expect("a page");
-            assert!(start >= page.index(), "{mode:?} {}", page.index());
-            assert_eq!(start > page.index(), is_repeated(&page));
+        let table = Table::new().with_header_columns(1).with_scale(1.0);
+        table
+            .header_row(cells(names).iter().map(|cell| &**cell))
+            .row(cells(row).iter().map(|cell| &**cell))
+    };
+    // The last column is beside the first one again. The row that names it takes more than a half of the page,
+    // so that a line of the first column is alone on the next one.
+    let last = table(&[3, 1, 4], &[3, 3, 2]);
+    for mode in MODES {
+        for is_followed in [false, true] {
+            let mut document = Document::from_iter([Block::from(last.clone())]);
+            if is_followed {
+                document.push(Block::PageBreak);
+                document.push(Paragraph::from("川"));
+            }
+            let layout = Layout::new(&document, serif(), &options(), Frame::grid(mode, 4, 6));
+            let layout = layout.expect("a layout");
+            let is_repeated = |line: usize| layout.line(line).expect("a line").is_repeated();
+            let pages = layout.pages().filter(|page| page.lines().all(is_repeated));
+            let pages: Vec<_> = pages.collect();
+            assert_eq!(pages.len(), 1);
+            let page = pages[0];
+            assert_eq!(page.index() + 1 == layout.page_count(), !is_followed);
+            let mut lines = layout.lines().filter(|line| !line.is_repeated());
+            let line = if is_followed {
+                lines.find(|line| line.page() > page.index())
+            } else {
+                lines.last()
+            };
+            let line = line.expect("a line");
+            assert_eq!(page.start(), line.range().start());
+            assert_eq!(layout.page_of(page.start()), Some(line.page()));
+            assert!(layout.pages().map(|page| page.start()).is_sorted());
         }
-        assert!(layout.pages().map(|page| page.start()).is_sorted());
     }
 }
 
@@ -1240,23 +1291,21 @@ fn repeated_cells_have_the_positions_of_the_first_ones() {
 
 #[test]
 fn a_repeated_line_has_its_own_range() {
-    let long = "一二三四".repeat(30);
+    let long = "一二三四".repeat(8);
     let table = Table::new()
         .row([&*long, "山", "川", "山", "川", "山", "川"])
         .with_header_columns(1);
     for mode in MODES {
-        // The columns are in two tables, and the row is higher than a page.
-        let layout = lay_out([table.clone()], Frame::grid(mode, 9, 6));
+        // The columns are in two tables.
+        let layout = lay_out([table.clone()], Frame::grid(mode, 9, 30));
         let ranges = |is_repeated: bool| {
             let lines = layout
                 .lines()
                 .filter(|line| line.is_repeated() == is_repeated);
             let lines = lines.filter(|line| line.range().start().offset < long.len());
-            let lines: Vec<_> = lines.collect();
-            let pages: Vec<_> = lines.iter().map(|line| line.page()).collect();
-            assert!(pages[0] < pages[pages.len() - 1]);
-            lines.iter().map(|line| line.range()).collect::<Vec<_>>()
+            lines.map(|line| line.range()).collect::<Vec<_>>()
         };
+        assert!(ranges(true).len() > 2);
         for ranges in [ranges(false), ranges(true)] {
             assert_eq!(ranges[0].start(), at(0));
             for pair in ranges.windows(2) {

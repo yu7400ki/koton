@@ -3,7 +3,9 @@
 use super::Composer;
 use crate::document::{ParagraphFormat, Table, TableCell};
 use crate::layout::blocks::{ParagraphToPlace, SidesAlong};
-use crate::layout::table::{ColumnNeeds, RowToPlace, TableFrame, TableToPlace, divide_columns};
+use crate::layout::table::{
+    ColumnNeeds, RowToPlace, TableFrame, TableToPlace, divide_columns, greatest_repeated,
+};
 use crate::position::TextPosition;
 use crate::typeset::{
     Alignment, LineCharacter, LineFormat, Measure, compose_paragraph, measure_paragraph,
@@ -29,12 +31,34 @@ struct CellRoom {
 }
 
 impl Composer<'_> {
-    /// Composes the table at `position`. The columns that do not fit beside each other are in tables of
-    /// their own. A table without cells gives none.
+    /// Composes the table at `position` for pages with the extent `room` for a table, or for a continuous
+    /// surface without it. The columns that do not fit beside each other are in tables of their own. A
+    /// table without cells gives none.
+    ///
+    /// The columns that name the rows are in each of these tables unless they are too high for the pages.
     pub(in crate::layout) fn table<'d>(
         &self,
         position: TextPosition,
         table: &'d Table,
+        room: Option<f32>,
+    ) -> Vec<TableToPlace<'d>> {
+        let tables = self.tables(position, table, table.header_columns());
+        let can_repeat = |table: &TableToPlace<'_>| {
+            room.is_none_or(|room| table.extent_of_repeated_cells() <= greatest_repeated(room))
+        };
+        if tables.iter().all(can_repeat) {
+            tables
+        } else {
+            self.tables(position, table, 0)
+        }
+    }
+
+    /// Composes the table at `position`. The first `header_columns` columns are in each of the tables.
+    fn tables<'d>(
+        &self,
+        position: TextPosition,
+        table: &'d Table,
+        header_columns: usize,
     ) -> Vec<TableToPlace<'d>> {
         let scale = table.scale() * self.scale_at(position);
         let em = self.sizes.scaled(self.sizes.body, scale);
@@ -47,7 +71,7 @@ impl Composer<'_> {
         let needs = self.needs_of_columns(table, size);
         let mut next_column = 0;
         let mut tables = Vec::new();
-        for columns in divide_columns(&needs, table.header_columns(), room / em) {
+        for columns in divide_columns(&needs, header_columns, room / em) {
             // The columns before it stand in another table as well.
             let first_column = next_column;
             next_column = columns.indexes.last().map_or(0, |last| last + 1);

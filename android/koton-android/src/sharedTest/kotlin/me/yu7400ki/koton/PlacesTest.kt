@@ -419,23 +419,35 @@ class PlacesTest {
     }
 
     @Test
-    fun aPageOfRepeatedLinesStartsAtTheNextLine() {
-        val document =
+    fun aPageOfRepeatedLinesStartsAtALineBesideIt() {
+        fun document(isFollowed: Boolean) =
             buildDocument {
-                table(headerColumns = 1) { row(*arrayOf(List(31) { "川" }.joinToString("\n")) + List(12) { "山川山川" }) }
-                paragraph("山")
+                fun cells(vararg counts: Int) = counts.map { count -> List(count) { "山" }.joinToString("\n") }.toTypedArray()
+                // The last column is beside the first one again. The row that names it takes more than a half of the
+                // page, so that a line of the first column is alone on the next one.
+                table(headerColumns = 1, scale = 1f) {
+                    headerRow(*cells(3, 1, 4))
+                    row(*cells(3, 3, 2))
+                }
+                if (isFollowed) {
+                    pageBreak()
+                    paragraph("川")
+                }
             }
         for (mode in WritingMode.entries) {
-            val layout = font.layOut(document, options, LayoutFrame.grid(mode, 8, 8))
-            val pages = (0 until layout.pageCount).groupBy { page -> layout.linesOf(page).all { layout.lines[it].isRepeated } }
+            for (isFollowed in listOf(false, true)) {
+                val layout = font.layOut(document(isFollowed), options, LayoutFrame.grid(mode, 4, 6))
+                val pages = (0 until layout.pageCount).partition { page -> layout.linesOf(page).all { layout.lines[it].isRepeated } }
+                val page = pages.first.single()
+                val lines = layout.lines.filter { !it.isRepeated }
+                val line = if (isFollowed) lines.first { it.page > page } else lines.last()
 
-            for (page in pages.getValue(true)) {
-                val next = (page until layout.pageCount).first { it in pages.getValue(false) }
-                assertEquals(layout.startOf(next), layout.startOf(page))
-                assertEquals(next, layout.pageOf(checkNotNull(layout.startOf(page))))
-            }
-            for (page in pages.getValue(false)) {
-                assertEquals(page, layout.pageOf(checkNotNull(layout.startOf(page))))
+                assertEquals(!isFollowed, page == layout.pageCount - 1)
+                assertEquals(line.range.start, layout.startOf(page))
+                assertEquals(line.page, layout.pageOf(line.range.start))
+                for (other in pages.second) {
+                    assertEquals(other, layout.pageOf(checkNotNull(layout.startOf(other))))
+                }
             }
         }
     }
@@ -581,8 +593,10 @@ class PlacesTest {
 
     @Test
     fun repeatedLinesShowTheirCellsAgain() {
-        for ((layout, _) in withTables.filter { it.first.lines.any(LayoutLine::isRepeated) }) {
+        var countOfPages = 0
+        for ((layout, _) in (withTables + withColumns).filter { it.first.lines.any(LayoutLine::isRepeated) }) {
             val lines = layout.lines
+            var hasNames = false
             for ((index, line) in lines.withIndex().filter { it.value.isRepeated }) {
                 val first = checkNotNull(layout.lineOf(line.range.start))
                 val table = layout.document.blockAt(line.range.start) as Block.Table
@@ -590,16 +604,21 @@ class PlacesTest {
 
                 assertTrue(first < index && !lines[first].isRepeated)
                 assertTrue(cell.row < table.headerRows || cell.column < table.headerColumns)
+                hasNames = hasNames || cell.row >= table.headerRows
                 assertTrue(line.range.end.offset <= cell.end + 1)
                 assertTrue(layout.rects(line.range).none { lines[it.line].isRepeated })
                 val hit = checkNotNull(layout.hitTest(line.page, line.rect.centerX(), line.rect.centerY()))
                 assertEquals(index, hit.line)
             }
-            // The column that names the rows has other lines beside the columns of the second part.
-            val ends = lines.groupBy({ it.isRepeated }, { it.range.end })
-            assertTrue(ends.getValue(true).any { it !in ends.getValue(false) })
+            if (layout.frame.isContinuous) {
+                // The column that names the rows has other lines beside the columns of the second part.
+                val ends = lines.groupBy({ it.isRepeated }, { it.range.end })
+                assertTrue(ends.getValue(true).any { it !in ends.getValue(false) })
+            }
             assertTrue((0 until layout.pageCount).all { page -> layout.startOf(page) in lines.filter { !it.isRepeated }.map { it.range.start } })
+            if (hasNames && !layout.frame.isContinuous) countOfPages++
         }
+        assertTrue("$countOfPages", countOfPages > 0)
     }
 
     @Test

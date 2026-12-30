@@ -269,10 +269,11 @@ fn document_for_columns() -> Document {
         Decoration::new().with_image("川", image(3, 20.0, 30.0)),
     );
     let table = Table::new()
-        .header_row([Paragraph::from("か"), name])
-        .row(["山川山", "川"])
-        .row(["川", "山\n川\n山"])
-        .row(["山", "𠮷"])
+        .header_row([Paragraph::from("か"), name, Paragraph::from("川")])
+        .row(["山", "川", "山"])
+        .row(["川", "山\n川\n山", "𠮷"])
+        .row(["𠮷", "山", "川"])
+        .with_header_columns(1)
         .with_scale(1.0);
     let wide = Table::new()
         .row(["山川山川", "か𠮷", "川山川"])
