@@ -114,8 +114,8 @@ public final class me/yu7400ki/koton/DocumentLayout {
 public final class me/yu7400ki/koton/DocumentPainter {
 	public fun <init> (ILjava/lang/Integer;)V
 	public synthetic fun <init> (ILjava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun draw (Landroid/graphics/Canvas;Lme/yu7400ki/koton/DocumentLayout;Lkotlin/ranges/IntRange;Lme/yu7400ki/koton/TextParts;FFF)V
-	public static synthetic fun draw$default (Lme/yu7400ki/koton/DocumentPainter;Landroid/graphics/Canvas;Lme/yu7400ki/koton/DocumentLayout;Lkotlin/ranges/IntRange;Lme/yu7400ki/koton/TextParts;FFFILjava/lang/Object;)V
+	public final fun draw (Landroid/graphics/Canvas;Lme/yu7400ki/koton/DocumentLayout;Lkotlin/ranges/IntRange;Lme/yu7400ki/koton/TextParts;)V
+	public static synthetic fun draw$default (Lme/yu7400ki/koton/DocumentPainter;Landroid/graphics/Canvas;Lme/yu7400ki/koton/DocumentLayout;Lkotlin/ranges/IntRange;Lme/yu7400ki/koton/TextParts;ILjava/lang/Object;)V
 	public final fun getInk ()I
 	public final fun getNoteMarkInk ()Ljava/lang/Integer;
 	public final fun setInk (I)V

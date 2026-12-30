@@ -315,7 +315,7 @@ class PlacesTest {
                     val scale = it.rect.height() / layout.metrics.characterBand
                     it.rect.top - if (isImage) 0f else layout.metrics.annotationBand * scale
                 }
-            val underlines = layout.drawing.shapes.filter { it.isUnderline }.associate { it.line to it.rect.bottom }
+            val underlines = layout.drawing.shapes.filter { !it.isAnnotation }.associate { it.line to it.rect.bottom }
             val bottoms = layout.lines.mapIndexed { line, it -> underlines[line] ?: it.rect.bottom }
             val places = (tops + bottoms).flatMap { listOf(it - 0.25f, it, it + 0.25f) }.sorted()
 

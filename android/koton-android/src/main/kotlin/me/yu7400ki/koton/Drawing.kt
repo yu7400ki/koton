@@ -33,7 +33,6 @@ internal class Drawing(val runs: Array<GlyphRun>, val shapes: Array<Shape>) {
                         Shape(
                             isEllipse = shape.isEllipse,
                             isAnnotation = shape.role.isAnnotation,
-                            isUnderline = shape.role == FfiRole.UNDERLINE,
                             line = shape.line.toInt(),
                             rect = shape.rect.toPublic()
                         )
@@ -101,10 +100,4 @@ internal class Glyphs(val ids: IntArray, val positions: FloatArray, val lineStar
 }
 
 /** A filled rectangle or ellipse, which is an underline or in place of a glyph. */
-internal class Shape(
-    val isEllipse: Boolean,
-    val isAnnotation: Boolean,
-    val isUnderline: Boolean,
-    val line: Int,
-    val rect: RectF
-)
+internal class Shape(val isEllipse: Boolean, val isAnnotation: Boolean, val line: Int, val rect: RectF)

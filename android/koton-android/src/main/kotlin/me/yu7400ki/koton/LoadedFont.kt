@@ -123,8 +123,6 @@ class FontFace private constructor(private val key: Any, val androidFont: Font, 
     val substitutions: Set<FontSubstitution> =
         callNative(androidFont) { native.substitutions() }.mapTo(mutableSetOf()) { it.toPublic() }
 
-    internal val ink = GlyphInk(androidFont)
-
     internal companion object {
         fun of(source: FontSource, found: FoundFont): FontFace {
             val font = source.orNotFound { found.open() }

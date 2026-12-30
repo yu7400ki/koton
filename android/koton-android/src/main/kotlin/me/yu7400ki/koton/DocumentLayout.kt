@@ -112,7 +112,6 @@ class DocumentLayout internal constructor(
         missingCharacters = lists.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
         isBlank = lists.isBlank
         drawing = Drawing.of(native, lists, font.faces)
-        drawing.runs.forEach { it.face.ink.reserve(it.glyphs.ids) }
 
         val tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
         val bottoms = FloatArray(lines.size) { lines[it].rect.bottom }
