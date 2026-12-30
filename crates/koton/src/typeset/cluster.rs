@@ -42,7 +42,7 @@ pub(super) struct Cluster {
     /// Whether the cluster is the symbol of a unit and follows its number.
     pub(super) is_unit_of_number: bool,
     /// Whether the cluster and the text before it are a character and its superscript or subscript, or
-    /// parts of these. No space is between them.
+    /// parts of these. No space is between them. A mark of a note between them is joined as well.
     pub(super) is_joined: bool,
     pub(super) glyphs: Range<usize>,
     pub(super) kind: ClusterKind,
@@ -993,11 +993,23 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         builder.push_note_mark(index, mark, first_style);
     }
     let mut clusters = builder.clusters;
+    let is_mark = |cluster: &Cluster| cluster.note_mark().is_some();
     for group in groups.iter().filter(|group| group.base == Base::Next) {
         let base = clusters.partition_point(|cluster| cluster.start < group.bytes.end);
-        // A mark between them already has no space after it.
-        if let Some(base) = clusters.get_mut(base) {
+        if let Some(base) = clusters[base..]
+            .iter_mut()
+            .find(|cluster| !is_mark(cluster))
+        {
             base.is_joined = true;
+        }
+    }
+    if !groups.is_empty() {
+        let mut is_before_joined = false;
+        for cluster in clusters.iter_mut().rev() {
+            if is_mark(cluster) {
+                cluster.is_joined = is_before_joined;
+            }
+            is_before_joined = cluster.is_joined;
         }
     }
     let heading_end = paragraph.run_in_heading_end();

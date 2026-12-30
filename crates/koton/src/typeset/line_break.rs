@@ -472,7 +472,7 @@ fn break_ranks(
             }
             if is_mark {
                 let before = text[..offset].chars().next_back();
-                return if before.is_some_and(is_line_end_prohibited) {
+                return if cluster.is_joined || before.is_some_and(is_line_end_prohibited) {
                     BreakRank::Forbidden
                 } else {
                     BreakRank::Permissible

@@ -490,6 +490,44 @@ fn a_ruby_puts_no_spaces_between_scripts() {
 }
 
 #[test]
+fn a_mark_between_a_base_and_its_script_stays_with_them() {
+    // Only the breaks in a word and in the base of a ruby are left.
+    let ruby = Decoration::new().with_ruby("かかか");
+    let after_base = Paragraph::from("abcdeCH").note_mark("1", 0).subscript("3");
+    let before_base = Paragraph::new()
+        .decorated("川川（", ruby)
+        .superscript("14")
+        .note_mark("1", 0);
+    let in_script = Paragraph::from("abcdefx")
+        .superscript("1")
+        .note_mark("1", 0);
+    for mode in MODES {
+        for (paragraph, expected) in [
+            (after_base.clone().text("山"), "abcdeC".len()),
+            (before_base.clone().text("C山"), "川川".len()),
+            (
+                in_script.clone().superscript("4").text("山"),
+                "abcdef".len(),
+            ),
+        ] {
+            let whole = lines_of(paragraph.clone(), mode, 20);
+            let (_, end) = along(whole.lines().next().expect("a line").rect(), mode);
+            for step in 0..7 {
+                // The line has no room for all of the base, the scripts, and the mark.
+                let length = end - EM * (1.3 + step as f32 * 0.05);
+                let frame = match mode {
+                    HorizontalTb => Frame::page(mode, length, 9.0 * EM),
+                    VerticalRl => Frame::page(mode, 9.0 * EM, length),
+                };
+                let layout = lay_out([paragraph.clone()], frame);
+                let start = layout.line(1).expect("a line").range().start();
+                assert_eq!(start, at(expected), "{step}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_script_ends_a_line_like_a_letter() {
     for mode in MODES {
         let paragraph = Paragraph::from("山川").superscript("（").text("森林木");
