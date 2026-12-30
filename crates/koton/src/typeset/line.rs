@@ -892,6 +892,30 @@ mod tests {
         assert_eq!(changes(10.375), None);
     }
 
+    /// JLREQ 3.1.11.
+    #[test]
+    fn a_dash_between_western_characters_stays_beside_them() {
+        for font in test_fonts() {
+            for mode in [HorizontalTb, VerticalRl] {
+                for dash in ["—", "―", "─"] {
+                    let text = format!("山Ab{dash}cd山");
+                    // The starts from the first letter, on the last line and on a filled one.
+                    let starts = |text: &str, ems| {
+                        let line = compose(&font, text, ems, mode).swap_remove(0);
+                        let starts = line.starts();
+                        let word: Vec<f32> =
+                            starts[1..6].iter().map(|start| start - starts[1]).collect();
+                        (line.text, word)
+                    };
+                    let (_, natural) = starts(&text, 20.0);
+                    let (line, filled) = starts(&format!("{text}「山」"), 6.0);
+                    assert_eq!(line, text);
+                    assert_close(&filled, &natural, &format!("{text} {mode:?}"));
+                }
+            }
+        }
+    }
+
     /// JLREQ 3.1.5.
     #[test]
     fn opening_brackets_are_flush_with_the_line_head() {

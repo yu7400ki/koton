@@ -172,6 +172,7 @@ struct Piece {
     setting: Setting,
     /// The class that determines the space around the piece.
     class: CharacterClass,
+    /// Whether the piece is a dash that belongs to the Western character beside it.
     is_western_dash: bool,
     script: ShapingScript,
     font: DrawingFont,
@@ -185,10 +186,12 @@ impl Piece {
             first,
             before,
             after,
+            is_western_dash,
             ..
         } = self;
         self.class = match self.setting {
             Setting::Dash => CharacterClass::Inseparable,
+            _ if is_western_dash => CharacterClass::WesternMark,
             Setting::Group | Setting::Upright => classify_upright(first, before, after),
             Setting::Horizontal | Setting::Sideways => classify(first, before, after, mode),
         };
@@ -201,7 +204,6 @@ impl Piece {
             end: self.end,
             class: self.class,
             is_unit_of_number: is_unit_of_number(self.before, self.first),
-            is_western_dash: self.is_western_dash,
         }
     }
 }

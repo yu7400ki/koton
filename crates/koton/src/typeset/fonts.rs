@@ -190,8 +190,6 @@ pub(super) struct TextUnit {
     pub(super) class: CharacterClass,
     /// Whether the character is the symbol of a unit and follows its number.
     pub(super) is_unit_of_number: bool,
-    /// Whether the character is a dash that belongs to the Western character beside it.
-    pub(super) is_western_dash: bool,
 }
 
 impl TextUnit {
@@ -300,16 +298,6 @@ impl<'a> TextFonts<'a> {
         if self.fonts.len() == 1 {
             return None;
         }
-        // The class of such a dash for the spaces beside it is another one.
-        let has_latin = self.set.latin.or(self.unnamed.latin).is_some();
-        let units = units.map(|unit| TextUnit {
-            class: if unit.is_western_dash && has_latin {
-                CharacterClass::WesternMark
-            } else {
-                unit.class
-            },
-            ..unit
-        });
         let units: Vec<TextUnit> = units.collect();
         let mut fonts = Vec::with_capacity(units.len());
         for word in units.chunk_by(|unit, next| unit.is_in_word() && next.is_in_word()) {
