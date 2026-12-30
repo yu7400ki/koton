@@ -44,6 +44,12 @@ class LoadedFont private constructor(val androidFont: Font, private val native: 
                 } catch (e: Resources.NotFoundException) {
                     throw notFound(source, e)
                 }
+            if (font.ttcIndex < 0) {
+                throw KotonException(
+                    KotonException.Reason.FontUnreadable,
+                    "The data has no font at index ${font.ttcIndex}."
+                )
+            }
             // Another user of the font can have moved the position of its buffer.
             val data = font.buffer.duplicate().apply { clear() }
             val variations = font.axes.orEmpty().map { FfiVariation(it.tag, it.styleValue) }

@@ -17,6 +17,7 @@ class DocumentPainter(@ColorInt var ink: Int) {
      *
      * The opacity of the ink is multiplied by [alpha]. The characters whose ink starts
      * before [fadeBefore] along their line are drawn with [fadeAlpha] times that opacity.
+     * [alpha] and [fadeAlpha] are from 0 to 1. A lower one or NaN counts as 0, and a higher one as 1.
      */
     fun draw(
         canvas: Canvas,
@@ -34,8 +35,8 @@ class DocumentPainter(@ColorInt var ink: Int) {
         }
         require(layout.lines[first].page == layout.lines[last].page) { "The lines $lines are on several pages." }
 
-        val color = ink.withOpacity(alpha)
-        val fadedColor = ink.withOpacity(alpha * fadeAlpha)
+        val color = ink.withOpacity(alpha.toOpacity())
+        val fadedColor = ink.withOpacity(alpha.toOpacity() * fadeAlpha.toOpacity())
         val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
         for (run in layout.drawing.runs) {
             if (parts.include(run.isAnnotation)) {
@@ -112,7 +113,9 @@ private fun TextParts.include(isAnnotation: Boolean): Boolean = when (this) {
     TextParts.Annotations -> isAnnotation
 }
 
+private fun Float.toOpacity(): Float = if (isNaN()) 0f else coerceIn(0f, 1f)
+
 private fun Int.withOpacity(opacity: Float): Int {
-    val alpha = (Color.alpha(this) * opacity.coerceIn(0f, 1f)).roundToInt()
+    val alpha = (Color.alpha(this) * opacity).roundToInt()
     return (alpha shl 24) or (this and 0xFFFFFF)
 }

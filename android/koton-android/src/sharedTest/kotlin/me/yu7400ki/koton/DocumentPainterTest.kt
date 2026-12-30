@@ -11,6 +11,7 @@ import kotlin.math.abs
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -63,6 +64,34 @@ class DocumentPainterTest {
     }
 
     @Test
+    fun charactersStandBetweenPixels() {
+        val document = buildDocument { paragraph("！！！！！！") }
+        val layout = font.layOut(document, LayoutOptions(fontSize = 10.55f), frame(WritingMode.HorizontalTb))
+        val run = layout.drawing.runs.single()
+        val bitmap = draw(layout, 0..0)
+
+        for (index in run.glyphs.ids.indices) {
+            // The ink is in the middle of the width.
+            val center = run.glyphs.positions[index * 2] + run.size / 2
+            val columns = (center - 3).toInt()..(center + 3).toInt()
+            val inks = columns.map { x -> (0 until bitmap.height).sumOf { Color.alpha(bitmap.getPixel(x, it)) } }
+            val drawn = columns.zip(inks).sumOf { (x, ink) -> (x + 0.5) * ink } / inks.sum()
+
+            assertEquals("$index", center.toDouble(), drawn, 0.25)
+        }
+    }
+
+    @Test
+    fun theInstructionsOfAFontDoNotChangeItsOutlines() {
+        val drawings =
+            listOf("complete.ttf", "hinted.ttf").map {
+                draw(loadTestFont(it).layOut(document, options, frame(WritingMode.HorizontalTb)), 1..1)
+            }
+
+        assertTrue(drawings[0].sameAs(drawings[1]))
+    }
+
+    @Test
     fun theTwoPartsAreTheWhole() {
         for (mode in WritingMode.entries) {
             val layout = layOut(mode)
@@ -100,6 +129,22 @@ class DocumentPainterTest {
         val pixel = bitmap.getPixel(rect.centerX().toInt(), rect.top.toInt() + 20)
         assertEquals(0x40.toFloat(), Color.alpha(pixel).toFloat(), 1f)
         assertTrue(Color.red(pixel) > 250 && Color.blue(pixel) == 0)
+    }
+
+    @Test
+    fun opacitiesOutsideTheRangeCountAsItsEnds() {
+        val layout = layOut(WritingMode.VerticalRl)
+        val values = listOf(Float.NaN, Float.NEGATIVE_INFINITY, -1f, 0f, 0.5f, 1f, 2f, Float.POSITIVE_INFINITY)
+        val clamped = listOf(0f, 0f, 0f, 0f, 0.5f, 1f, 1f, 1f)
+
+        for ((alpha, clampedAlpha) in values.zip(clamped)) {
+            for ((fadeAlpha, clampedFadeAlpha) in values.zip(clamped)) {
+                val expected = draw(layout, 0..0, alpha = clampedAlpha, fadeBefore = 60f, fadeAlpha = clampedFadeAlpha)
+                val actual = draw(layout, 0..0, alpha = alpha, fadeBefore = 60f, fadeAlpha = fadeAlpha)
+
+                assertTrue("$alpha $fadeAlpha", expected.sameAs(actual))
+            }
+        }
     }
 
     @Test
@@ -224,6 +269,19 @@ class DocumentPainterTest {
     }
 
     @Test
+    fun aCharacterWithAnIdBeyondTheCanvasIsNotDrawnAsAnother() {
+        val document =
+            buildDocument {
+                paragraph("川")
+                paragraph("山")
+            }
+        val layout = loadTestFont("wide-ids.ttf").layOut(document, options, frame(WritingMode.HorizontalTb))
+
+        assertNull(ink(draw(layout, 0..0)))
+        assertNotNull(ink(draw(layout, 1..1)))
+    }
+
+    @Test
     fun drawsWithoutTheNativeLayout() {
         val layout = layOut(WritingMode.VerticalRl)
         val expected = draw(layout, layout.linesOf(0))
@@ -246,12 +304,13 @@ class DocumentPainterTest {
         layout: DocumentLayout,
         lines: IntRange,
         parts: TextParts = TextParts.All,
+        alpha: Float = 1f,
         fadeBefore: Float = Float.NEGATIVE_INFINITY,
         fadeAlpha: Float = 0f,
     ): Bitmap =
         newBitmap(layout).also {
             val painter = DocumentPainter(Color.BLACK)
-            painter.draw(Canvas(it), layout, lines, parts, fadeBefore = fadeBefore, fadeAlpha = fadeAlpha)
+            painter.draw(Canvas(it), layout, lines, parts, alpha, fadeBefore, fadeAlpha)
         }
 
     /** Returns the smallest rectangle with all pixels that are not transparent, or null without one. */
