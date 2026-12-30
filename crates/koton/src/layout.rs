@@ -451,7 +451,8 @@ pub enum LayoutError {
         /// The value that was given.
         value: f32,
     },
-    /// The text or the result has more than `i32::MAX` bytes, lines, or glyphs.
+    /// The text or the result has more than `i32::MAX` bytes, lines, or glyphs. The places of lines that
+    /// are left empty count as well.
     TooLarge,
 }
 
