@@ -212,6 +212,9 @@ impl Layout {
                     image,
                     captions_before: compose_captions(range.start..index),
                     captions_after: compose_captions(index + 1..range.end),
+                    is_before_figure: figures
+                        .peek()
+                        .is_some_and(|(following, ..)| following.start == range.end),
                     is_last: last_content.is_some_and(|last| range.contains(&last)),
                 }));
                 check_count(builder.count(), count_limit)?;

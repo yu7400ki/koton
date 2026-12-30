@@ -40,6 +40,8 @@ pub(super) struct FigureToPlace<'a> {
     pub(super) image: &'a Image,
     pub(super) captions_before: Vec<ParagraphToPlace>,
     pub(super) captions_after: Vec<ParagraphToPlace>,
+    /// Whether another image with its captions follows directly.
+    pub(super) is_before_figure: bool,
     /// Whether neither a line nor an image follows.
     pub(super) is_last: bool,
 }
@@ -107,6 +109,7 @@ impl FigureToPlace<'_> {
             size: self.image.size,
             before: lines_of(&self.captions_before),
             after: lines_of(&self.captions_after),
+            is_before_figure: self.is_before_figure,
             is_last: self.is_last,
         })
     }

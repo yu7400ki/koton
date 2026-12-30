@@ -139,7 +139,8 @@ fn an_image_is_between_the_characters_beside_it_and_leaves_room_for_annotations(
         |mode| vec![body().into(), image(mode, 4.0, 1.0), body().into()],
         &[(0, 1.0, 2.0), (0, 2.35, 3.35), (1, 1.0, 2.0)],
     );
-    // The place of the second image starts at 5.1, and the characters after it start at 9.5.
+    // The place of the second image starts at 5.1, and the characters after it start at 9.5. The first
+    // image is in the middle of its own places.
     check(
         10,
         |mode| {
@@ -152,8 +153,26 @@ fn an_image_is_between_the_characters_beside_it_and_leaves_room_for_annotations(
         },
         &[
             (0, 1.0, 2.0),
-            (0, 3.05, 5.05),
+            (0, 2.55, 4.55),
             (0, 6.3, 8.3),
+            (0, 9.5, 10.5),
+        ],
+    );
+    // The caption of the second image starts its places. The figure of 5 em is in 3 of them.
+    check(
+        10,
+        |mode| {
+            vec![
+                image(mode, 4.0, 2.0),
+                before("川"),
+                image(mode, 4.0, 2.0),
+                body().into(),
+            ]
+        },
+        &[
+            (0, 0.7, 2.7),
+            (0, 4.45, 5.45),
+            (0, 6.45, 8.45),
             (0, 9.5, 10.5),
         ],
     );
@@ -375,11 +394,12 @@ fn an_image_without_room_for_a_line_beside_it_is_between_paragraphs() {
     );
     // Lines of 5 em leave 2 em of 7 to an image of 4.8 em. The line after it is at the second place.
     for mode in MODES {
-        let blocks = Document::from_iter([image(mode, 4.0, 4.8), after("川")]);
+        let image = || image(mode, 4.0, 4.8);
+        let blocks = Document::from_iter([image(), after("川"), image()]);
         let options = options().with_line_height(5.0 * EM);
         let layout = Layout::new(&blocks, &serif(), &options, Frame::grid(mode, 7, 2));
         let places = places(&layout.expect("a layout"));
-        let [(0, start, _), (0, start_of_line, _)] = places[..] else {
+        let [(0, start, _), (0, start_of_line, _), (1, ..)] = places[..] else {
             panic!("{mode:?}: {places:?}");
         };
         assert!(

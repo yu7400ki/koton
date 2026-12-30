@@ -571,8 +571,10 @@ impl Places {
     ///
     /// The spaces before and after it are equal as far as the places have room. The first
     /// `space_before` of the extent is a part of the space before it, and the annotation band of the
-    /// place that follows on the page is a part of the space after it.
-    fn take_region(&mut self, across: f32, space_before: f32, is_last: bool) -> f32 {
+    /// place that follows on the page is a part of the space after it. `space_before` is `None` before
+    /// another figure, which can start in the annotation band. The extent is then in the middle of its
+    /// places.
+    fn take_region(&mut self, across: f32, space_before: Option<f32>, is_last: bool) -> f32 {
         let count = self.places_for(across, is_last).unwrap_or_else(|| {
             self.end_page();
             let whole_page = self.per_page.unwrap_or(1);
@@ -583,11 +585,12 @@ impl Places {
         self.taken = self.taken.saturating_add(count);
         self.previous = None;
         let room = (self.region_end(self.taken, is_last) - start - across).max(0.0);
-        let shift = if self.ends_with_characters(self.taken, is_last) {
-            room / 2.0
-        } else {
-            let between_characters = room + self.metrics.annotation_band - space_before;
-            (between_characters / 2.0).min(room).max(0.0)
+        let shift = match space_before {
+            Some(space_before) if !self.ends_with_characters(self.taken, is_last) => {
+                let between_characters = room + self.metrics.annotation_band - space_before;
+                (between_characters / 2.0).min(room).max(0.0)
+            }
+            _ => room / 2.0,
         };
         start + shift
     }

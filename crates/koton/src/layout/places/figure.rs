@@ -27,6 +27,8 @@ pub(in crate::layout) struct Figure {
     pub(in crate::layout) before: Vec<CaptionLine>,
     /// The lines of the captions after the image.
     pub(in crate::layout) after: Vec<CaptionLine>,
+    /// Whether another figure follows directly.
+    pub(in crate::layout) is_before_figure: bool,
     /// Whether neither a line nor an image follows.
     pub(in crate::layout) is_last: bool,
 }
@@ -84,10 +86,12 @@ impl Places {
 
         self.take_left_after();
         let extent = side_before.extents[before] + across + side_after.extents[after];
+        let is_before_line = !figure.is_before_figure || !loose_after.is_empty();
         // The space beside the first line separates it from what is before the figure.
-        let space_before = near_before
-            .first()
-            .map_or(0.0, |line| self.space_beside(line));
+        let space_before = is_before_line.then(|| {
+            let first = near_before.first();
+            first.map_or(0.0, |line| self.space_beside(line))
+        });
         let start = self.take_region(extent, space_before, figure.is_last);
         let start = start + side_before.extents[before];
         let image_page = self.page();
