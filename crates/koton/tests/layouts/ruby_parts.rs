@@ -248,6 +248,16 @@ fn a_word_keeps_its_readings_apart_from_other_rubies() {
         &[&[0.0, 1.0, 2.0, 3.25, 4.5]],
         &[&[0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0]],
     );
+    // So they are when the character is the first part of the word.
+    assert_starts(
+        &Paragraph::new()
+            .decorated("山", scale(2.0).with_ruby("かき"))
+            .ruby_parts([("山", ""), ("川", "かきかき")])
+            .text("川"),
+        10,
+        &[&[0.0, 2.5, 3.75, 5.0]],
+        &[&[0.0, 1.0, 3.0, 3.5, 4.0, 4.5]],
+    );
 }
 
 #[test]

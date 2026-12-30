@@ -657,7 +657,10 @@ fn a_name_that_the_fonts_do_not_have_is_an_error() {
         name: "scale",
         value: 0.0,
     };
-    assert_eq!(error(first), Some(expected));
+    assert_eq!(error(first), Some(expected.clone()));
+    // A text has both errors.
+    let both = paragraph().decorated("川", named("other").with_scale(0.0));
+    assert_eq!(error(both), Some(expected));
     let message = unknown(6, "other").expect("an error").to_string();
     assert_eq!(
         message,
