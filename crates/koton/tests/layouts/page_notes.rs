@@ -3,8 +3,9 @@
 use std::collections::VecDeque;
 
 use koton::{
-    Block, Caption, Decoration, Document, Frame, Image, Item, Layout, LayoutOptions, Line, Note,
-    NotePlacement, Paragraph, ParagraphFormat, Role, ShapeKind, Size, TextPosition, Underline,
+    Block, Caption, Decoration, Document, Emphasis, Frame, Image, Item, Layout, LayoutOptions,
+    Line, Note, NotePlacement, Paragraph, ParagraphFormat, Role, ShapeKind, Size, TextPosition,
+    Underline, WritingMode,
 };
 
 use crate::fixtures::serif;
@@ -236,13 +237,26 @@ fn lines_with_marks(lines: usize, notes: &[usize]) -> Paragraph {
 /// body on a page.
 type LineOnPage = (usize, Option<usize>, f32, f32);
 
+/// Checks the lines on pages of `lines` lines. The notes of `expected` are where the pages end. In vertical
+/// text, those of the pages `before_breaks`, which have these numbers of lines of notes, follow the body.
 #[track_caller]
-fn assert_lines(document: &Document, lines: u32, expected: &[LineOnPage]) {
+fn assert_lines(
+    document: &Document,
+    lines: u32,
+    expected: &[LineOnPage],
+    before_breaks: &[(usize, usize)],
+) {
     for mode in MODES {
         let layout = lay_out_notes(document, Frame::grid(mode, 8, lines));
         let actual: Vec<LineOnPage> = layout.lines().map(|line| of_line(&layout, line)).collect();
+        let mut expected = expected.to_vec();
+        if mode == WritingMode::VerticalRl {
+            for &(page, count) in before_breaks {
+                follow_body(&mut expected, page, count);
+            }
+        }
         assert_eq!(actual.len(), expected.len(), "{mode:?} {actual:?}");
-        for (actual, expected) in actual.iter().zip(expected) {
+        for (actual, expected) in actual.iter().zip(&expected) {
             let is_same = (actual.0, actual.1) == (expected.0, expected.1);
             let is_there = is_near(actual.2, expected.2) && is_near(actual.3, expected.3);
             assert!(
@@ -250,6 +264,23 @@ fn assert_lines(document: &Document, lines: u32, expected: &[LineOnPage]) {
                 "{mode:?} {actual:?} is not {expected:?}"
             );
         }
+    }
+}
+
+/// Moves the last `count` lines of `page`, which are its notes, to where they follow the others.
+fn follow_body(lines: &mut [LineOnPage], page: usize, count: usize) {
+    let end = lines
+        .iter()
+        .rposition(|line| line.0 == page)
+        .expect("a line")
+        + 1;
+    let notes = end - count;
+    let before = lines[..notes].last().filter(|line| line.0 == page);
+    let start = before.map_or(-1.0, |line| line.3 + LINE_HEIGHT - 1.0) + 0.04 + 0.75 * NOTE_EM;
+    let shift = start - lines[notes].2;
+    for line in &mut lines[notes..end] {
+        line.2 += shift;
+        line.3 += shift;
     }
 }
 
@@ -293,7 +324,7 @@ fn image(width: f32, height: f32) -> Image {
 fn notes_end_where_the_last_line_of_the_page_would() {
     let document = with_notes([lines_with_marks(1, &[0]).into(), body().into()], &[2]);
     let expected = [vec![at_place(0, 0), at_place(0, 1)], at_end(0, 0, 2, 5)].concat();
-    assert_lines(&document, 5, &expected);
+    assert_lines(&document, 5, &expected, &[(0, 2)]);
 }
 
 #[test]
@@ -353,7 +384,7 @@ fn a_page_break_is_after_the_rest_of_the_notes() {
         [&[at_place(0, 0)], &*notes.concat(), &[last]].concat()
     };
     let document = with_notes([first.clone(), Block::PageBreak, body().into()], &[8]);
-    assert_lines(&document, 5, &expected(at_place(2, 0)));
+    assert_lines(&document, 5, &expected(at_place(2, 0)), &[(1, 4)]);
     // Without the break, the body goes on beside them.
     let layout = lay_out_notes(
         &with_notes([first, body().into()], &[8]),
@@ -374,7 +405,12 @@ fn a_line_is_on_a_page_with_all_of_its_notes_but_the_last() {
         last,
         at_end(2, 1, 2, 5),
     ];
-    assert_lines(&with_notes(blocks.clone(), &[3, 3]), 5, &expected.concat());
+    assert_lines(
+        &with_notes(blocks.clone(), &[3, 3]),
+        5,
+        &expected.concat(),
+        &[(2, 2)],
+    );
     let expected = [vec![at_place(0, 0), at_place(0, 1)], at_end(0, 0, 3, 5)].concat();
     let layout = lay_out_notes(&with_notes(blocks, &[2, 3]), Frame::grid(MODES[0], 8, 5));
     let lines = layout.lines().take(5).map(|line| of_line(&layout, line));
@@ -397,13 +433,13 @@ fn a_heading_is_on_a_page_with_its_text_and_the_notes_of_both() {
         let text = mark(body(), marks[1]).text("山川森林木山川森林");
         let blocks = [lines_with_marks(2, &[]).into(), heading.into(), text.into()];
         let on_one_page: Vec<_> = (0..5).map(|index| at_place(0, index)).collect();
-        assert_lines(&with_notes(blocks.clone(), &[]), 5, &on_one_page);
+        assert_lines(&with_notes(blocks.clone(), &[]), 5, &on_one_page, &[]);
         let expected = [
             (0..2).map(|index| at_place(0, index)).collect(),
             (0..3).map(|index| at_place(1, index)).collect(),
             at_end(1, 0, 1, 5),
         ];
-        assert_lines(&with_notes(blocks, &[1]), 5, &expected.concat());
+        assert_lines(&with_notes(blocks, &[1]), 5, &expected.concat(), &[(1, 1)]);
     }
 }
 
@@ -495,7 +531,7 @@ fn notes_without_a_mark_are_after_the_body() {
         (0, Some(0), 5.8, 6.6),
         (0, Some(2), 7.0, 7.8),
     ];
-    assert_lines(&document, 5, &expected);
+    assert_lines(&document, 5, &expected, &[(0, 2)]);
 }
 
 #[test]
@@ -593,7 +629,7 @@ fn a_page_of_one_line_has_a_line_of_the_notes_at_a_time() {
         (2, Some(0), 0.2, 1.0),
         at_place(3, 0),
     ];
-    assert_lines(&document, 1, &expected);
+    assert_lines(&document, 1, &expected, &[]);
 }
 
 #[test]
@@ -609,6 +645,50 @@ fn the_line_before_the_notes_is_apart_from_an_image() {
         is_near((start - end) / EM, LINE_HEIGHT - 1.0),
         "{start} {end}"
     );
+}
+
+#[test]
+fn the_line_before_the_notes_is_after_characters_that_reach_the_next_line() {
+    let options = page_end().with_line_height(0.8 * EM);
+    let document = with_notes([lines_with_marks(2, &[0]).into()], &[1]);
+    let layout = lay_out_with(
+        &options,
+        &document,
+        Frame::grid(WritingMode::VerticalRl, 8, 8),
+    );
+    let (_, end) = across(&layout, layout.line(1).expect("a line").rect());
+    let (_, start, _) = separators(&layout)[0];
+    assert!(is_near(start, end), "{start} {end}");
+}
+
+#[test]
+fn the_line_before_the_notes_is_before_their_annotations() {
+    let space =
+        |decoration: Decoration, line_span: Option<u32>, lines_before: u32, mode: WritingMode| {
+            let mut document = Document::from_iter([lines_with_marks(1, &[0]).into()]);
+            let mut format = ParagraphFormat::new().with_lines_before(lines_before);
+            format.line_span = line_span;
+            document.push_note(
+                Paragraph::new()
+                    .decorated("山", decoration)
+                    .with_format(format),
+            );
+            let layout = lay_out_notes(&document, Frame::grid(mode, 8, 8));
+            let (start, _) = across(&layout, layout.line(1).expect("a line").rect());
+            let (_, _, end) = separators(&layout)[0];
+            (start - end) / EM / NOTE_EM
+        };
+    for mode in MODES {
+        let ruby = Decoration::new().with_ruby("やま");
+        assert!(is_near(space(ruby.clone(), None, 0, mode), 0.75));
+        let both = ruby.with_emphasis(Emphasis::Standard);
+        for line_span in [None, Some(1)] {
+            assert!(is_near(space(both.clone(), line_span, 0, mode), 1.0));
+            // The empty line is after the line.
+            let space = space(both.clone(), line_span, 1, mode);
+            assert!(is_near(space, 1.0 + LINE_HEIGHT / NOTE_EM), "{space}");
+        }
+    }
 }
 
 #[test]
@@ -733,5 +813,27 @@ fn notes_without_lines_do_not_change_the_body() {
                 });
             assert_eq!(at_ends, hidden, "{document:?}");
         }
+    }
+}
+
+#[test]
+fn the_line_before_the_notes_follows_the_body_of_the_last_vertical_page() {
+    let blocks = [
+        lines_with_marks(2, &[0]).into(),
+        Block::PageBreak,
+        body().note_mark("", 1).into(),
+    ];
+    let document = with_notes(blocks, &[1, 1]);
+    for (mode, expected) in MODES.into_iter().zip([[6.36, 6.36], [3.4, 1.7]]) {
+        let layout = lay_out_notes(&document, Frame::grid(mode, 8, 5));
+        let starts = separators(&layout).into_iter();
+        let starts: Vec<f32> = starts.map(|(_, start, _)| start / EM - 1.0).collect();
+        assert!(
+            starts
+                .iter()
+                .zip(expected)
+                .all(|(&start, expected)| is_near(start, expected)),
+            "{starts:?}"
+        );
     }
 }

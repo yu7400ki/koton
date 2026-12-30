@@ -2,6 +2,7 @@
 
 use super::{LineSpace, NoteRoom, Places};
 use crate::geometry::Rect;
+use crate::options::WritingMode;
 
 impl Places {
     /// Returns the places for the notes of a page that has a line before them with `space`, or `None` on
@@ -52,17 +53,28 @@ impl Places {
         self.end_with_space() + extent <= end + self.tolerance()
     }
 
-    /// Returns how far `notes` have to move from their places to end where the page does, and the
-    /// rectangle of the line before them, which takes the first `part` of the length of a line.
+    /// Returns how far `notes` have to move from their places, and the rectangle of the line before them,
+    /// which takes the first `part` of the length of a line.
+    ///
+    /// The notes end where the page does, except those of vertical text on the last page before a page
+    /// break or the end of the document (`is_before_break`). They follow the body.
     pub(in crate::layout) fn position_of_notes(
         &self,
         notes: &Self,
         space: LineSpace,
         part: f32,
+        is_before_break: bool,
     ) -> (f32, Rect) {
         let (start_of_notes, end_of_notes) = notes.sides_of_notes(space);
-        let shift = self.end_of_page().unwrap_or(end_of_notes) - end_of_notes;
-        let start = (start_of_notes + shift - space.thickness).max(self.end_with_space());
+        let first = self.end_with_space();
+        let to_end = self.end_of_page().unwrap_or(end_of_notes) - end_of_notes;
+        let shift = match self.frame.writing_mode() {
+            WritingMode::VerticalRl if is_before_break => {
+                to_end.min(first + space.thickness - start_of_notes)
+            }
+            WritingMode::HorizontalTb | WritingMode::VerticalRl => to_end,
+        };
+        let start = (start_of_notes + shift - space.thickness).max(first);
         let along = (0.0, part * self.line_length);
         (shift, self.rect(along, start, space.thickness))
     }

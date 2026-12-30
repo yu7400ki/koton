@@ -182,13 +182,22 @@ impl<'a> PageNotes<'a> {
     }
 
     /// Takes the notes of the page of `body`, if there are any. The next ones are on another page.
-    pub(super) fn take_page(&mut self, body: &Places) -> Option<NotesOnPage<'a>> {
+    /// `is_before_break` states whether a page break or the end of the document follows the page.
+    pub(super) fn take_page(
+        &mut self,
+        body: &Places,
+        is_before_break: bool,
+    ) -> Option<NotesOnPage<'a>> {
         let places = std::mem::replace(&mut self.places, self.empty.clone());
         if self.on_page.is_empty() {
             return None;
         }
-        let (shift, separator) =
-            body.position_of_notes(&places, self.space_before, SEPARATOR_LENGTH);
+        let (shift, separator) = body.position_of_notes(
+            &places,
+            self.space_before,
+            SEPARATOR_LENGTH,
+            is_before_break,
+        );
         Some(NotesOnPage {
             blocks: std::mem::take(&mut self.on_page),
             shift,

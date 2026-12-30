@@ -150,7 +150,7 @@ struct NoteRoom {
 struct ContentStart {
     /// The start of the characters or the image, or of the empty places before them.
     distance: f32,
-    /// How far the annotations and the larger characters are before it.
+    /// How far the annotations are before it.
     overhang: f32,
 }
 
@@ -418,7 +418,7 @@ impl Places {
         let spaces_before = before as f32 * self.metrics.line_height;
         self.start_content(ContentStart {
             distance: line.center(&self.metrics) - reach.characters - spaces_before,
-            overhang: reach.overhang().max(reach.large - reach.characters),
+            overhang: reach.overhang(),
         });
         self.previous = Some(line);
         self.taken = self.place_of_body(0);

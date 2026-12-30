@@ -279,13 +279,14 @@ impl<'a> LayoutBuilder<'a> {
 
     /// Ends the page, and starts the next one with the notes that wait.
     fn turn_page(&mut self, page_notes: &mut PageNotes<'a>) {
-        self.end_page_with(page_notes);
+        self.end_page_with(page_notes, false);
         page_notes.place_waiting(&self.places);
     }
 
-    /// Ends the page after adding its notes.
-    fn end_page_with(&mut self, page_notes: &mut PageNotes<'a>) {
-        if let Some(notes) = page_notes.take_page(&self.places) {
+    /// Ends the page after adding its notes. `is_before_break` states whether a page break or the end of
+    /// the document follows it.
+    fn end_page_with(&mut self, page_notes: &mut PageNotes<'a>, is_before_break: bool) {
+        if let Some(notes) = page_notes.take_page(&self.places, is_before_break) {
             let page = self.places.page_of_notes();
             self.shapes.push(Shape {
                 kind: ShapeKind::Rectangle,
@@ -440,7 +441,7 @@ impl<'a> LayoutBuilder<'a> {
             while page_notes.has_waiting() {
                 self.turn_page(&mut page_notes);
             }
-            self.end_page_with(&mut page_notes);
+            self.end_page_with(&mut page_notes, true);
             self.page_notes = Some(page_notes);
         }
         self.places.end_page();
