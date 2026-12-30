@@ -213,7 +213,7 @@ impl ClusteredParagraph {
     /// Returns the space of up to `share` that a longer `ruby` puts between the clusters of its base.
     fn base_space(&self, ruby: &Ruby, share: f32) -> f32 {
         let mut base = self.clusters[ruby.first..ruby.end].iter();
-        if base.all(|cluster| cluster.class.can_stand_apart()) {
+        if base.all(|cluster| cluster.class.can_stand_apart() && !cluster.is_joined) {
             share.min(BASE_SPACE_LIMIT * ruby.base_size)
         } else {
             0.0

@@ -51,6 +51,8 @@ struct LayoutInner {
     images: Vec<ImageOnLine>,
     /// The marks of notes in the order of the lines.
     note_marks: Vec<MarkOnLine>,
+    /// The rows of the notes in two small lines, in the order of the lines.
+    rows: Vec<RowOnLine>,
     /// The texts of all annotations, one after another.
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
@@ -82,6 +84,21 @@ struct MarkOnLine {
     /// The coordinates along the line.
     start: f32,
     end: f32,
+    /// The coordinates of the sides across the line.
+    across: (f32, f32),
+}
+
+/// One of the two small lines of a note, or the part of it that is on a line.
+#[derive(Debug, Clone)]
+struct RowOnLine {
+    line: usize,
+    /// The indexes in the characters of the layout.
+    characters: Range<usize>,
+    /// The end of the last character along the line, and that of the longer row.
+    end: f32,
+    area_end: f32,
+    /// The coordinates of the sides across the line.
+    across: (f32, f32),
 }
 
 /// The mark of a note and its place on the page.
@@ -418,7 +435,7 @@ impl Layout {
                 mark: &placed.mark,
                 position: line.start.with_offset(placed.mark.offset),
                 line: placed.line,
-                rect: Rect::from_sides(mode, (placed.start, placed.end), line.rect.across(mode)),
+                rect: Rect::from_sides(mode, (placed.start, placed.end), placed.across),
             }
         })
     }

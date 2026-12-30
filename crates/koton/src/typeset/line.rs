@@ -96,7 +96,7 @@ pub(super) enum Method {
 }
 
 /// A line that does not exceed the measure once its spaces change.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct FittedLine {
     line: ComposedLine,
     method: Method,
@@ -112,6 +112,16 @@ impl FittedLine {
     /// Returns the index of the cluster after the line.
     pub(super) fn end(&self) -> usize {
         self.line.end
+    }
+
+    /// Returns the index of the cluster after the last one that is not a space at the end of the line.
+    pub(super) fn visible_end(&self) -> usize {
+        self.line.visible_end
+    }
+
+    /// Returns the length with the natural spaces.
+    pub(super) fn length(&self) -> f32 {
+        self.line.length
     }
 
     pub(super) fn method(&self) -> Method {
@@ -275,6 +285,19 @@ impl ClusteredParagraph {
     ) -> FittedLine {
         let line = self.compose(start, end, measure, alignment);
         line.changed(Method::Natural, 0.0, measure)
+    }
+
+    /// Returns the clusters from `start` to `end` as a line with its natural spaces that other text
+    /// follows.
+    pub(super) fn row(&self, start: usize, end: usize, measure: Measure) -> FittedLine {
+        let line = self.compose_between(start, end, TextStart::Line, TextEnd::Line, measure);
+        line.changed(Method::Natural, 0.0, measure)
+    }
+
+    /// Returns the length of a line of the clusters from `start` to `end` with its natural spaces.
+    pub(super) fn natural_length(&self, start: usize, end: usize, measure: Measure) -> f32 {
+        let line = self.compose_between(start, end, TextStart::Line, TextEnd::Line, measure);
+        line.length
     }
 
     /// Composes the line of the clusters from `start` to `end`. The end of a paragraph has the room that
@@ -488,6 +511,15 @@ impl FittedLine {
     }
 }
 
+/// Adds the character at `start_byte` to `characters`. Returns the start of its box, which is `position`
+/// or that of the character before it: glyphs with negative advances may bring the position back.
+fn add_character(characters: &mut Vec<LineCharacter>, start_byte: usize, position: f32) -> f32 {
+    let last = characters.last();
+    let start = last.map_or(position, |last| last.start.max(position));
+    characters.push(LineCharacter { start_byte, start });
+    start
+}
+
 /// Neighboring clusters of a line that have one underline together.
 struct UnderlinedPart<'a> {
     clusters: Range<usize>,
@@ -536,7 +568,10 @@ impl ComposedLine {
         let line_style = style;
         let mut line = TextLine {
             start_byte: paragraph.clusters[self.start].start,
-            has_text: (self.start..self.end).any(|index| !paragraph.is_blank(index)),
+            has_text: (self.start..self.end).any(|index| {
+                let is_note = matches!(paragraph.clusters[index].kind, ClusterKind::Warichu(_));
+                !is_note && !paragraph.is_blank(index)
+            }),
             start: area.line_start(self.length_with_ruby(), alignment) + self.ruby_before,
             glyphs: Vec::with_capacity(self.end - self.start),
             ..TextLine::new(style)
@@ -544,14 +579,6 @@ impl ComposedLine {
         let mut position = 0.0_f32;
         let mut extent = 0.0_f32;
         let mut characters: Vec<LineCharacter> = Vec::with_capacity(self.end - self.start);
-        let mut add_character = |start_byte, position: f32| {
-            // Glyphs with negative advances may bring the position back.
-            let start = characters
-                .last()
-                .map_or(position, |last| last.start.max(position));
-            characters.push(LineCharacter { start_byte, start });
-            start
-        };
         let mut rubies = self.rubies.iter().peekable();
         // The clusters of the dash that the cluster is a part of.
         let mut dash_run = 0..0;
@@ -565,6 +592,14 @@ impl ComposedLine {
             let (first_glyph, first_shape) = (line.glyphs.len(), line.shapes.len());
             let first_image = line.images.len();
             position += gap.width;
+            if let ClusterKind::Warichu(note) = cluster.kind {
+                let note = &paragraph.warichu[note];
+                let room = cluster.extent;
+                line.add_warichu(note, line_style, text, position, room, &mut characters);
+                position += room;
+                extent = extent.max(position);
+                continue;
+            }
             let part = underlined
                 .peek()
                 .filter(|part| part.clusters.contains(&index));
@@ -614,7 +649,8 @@ impl ComposedLine {
                 ClusterKind::Plain
                 | ClusterKind::Dash(_)
                 | ClusterKind::UprightGroup
-                | ClusterKind::Image(_) => Role::Body,
+                | ClusterKind::Image(_)
+                | ClusterKind::Warichu(_) => Role::Body,
             };
             if let ClusterKind::Image(image) = cluster.kind {
                 let image = &paragraph.images[image];
@@ -680,8 +716,13 @@ impl ComposedLine {
                 match line.note_marks.last_mut() {
                     Some(last) if last.mark == mark => last.end = end,
                     _ => {
-                        let start = add_character(cluster.start, position);
-                        line.note_marks.push(LineNoteMark { mark, start, end });
+                        let start = add_character(&mut characters, cluster.start, position);
+                        line.note_marks.push(LineNoteMark {
+                            mark,
+                            start,
+                            end,
+                            row: None,
+                        });
                     }
                 }
             }
@@ -703,7 +744,7 @@ impl ComposedLine {
                 } else {
                     extent
                 };
-                extent = extent.max(add_character(start_byte, start));
+                extent = extent.max(add_character(&mut characters, start_byte, start));
             }
             if part.is_some_and(|part| part.clusters.start == index) {
                 underline_start = position;
@@ -789,6 +830,7 @@ mod tests {
             &paragraph,
             line_format(Measure::new(ems * EM, EM), justification),
             line_segmenter(),
+            &[],
         )
         .lines;
         let place = |glyph: &super::LineGlyph| {

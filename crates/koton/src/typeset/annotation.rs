@@ -152,6 +152,7 @@ fn emphasis_bounds(kind: ClusterKind, text: &str) -> Vec<usize> {
         ClusterKind::Dash(_)
         | ClusterKind::UprightGroup
         | ClusterKind::NoteMark(_)
+        | ClusterKind::Warichu(_)
         | ClusterKind::Image(_) => vec![0, text.len()],
     }
 }

@@ -82,6 +82,14 @@ impl LineArea {
         }
     }
 
+    /// Returns an area with nothing before it.
+    pub(super) fn of_measure(measure: Measure) -> Self {
+        Self {
+            start: 0.0,
+            measure,
+        }
+    }
+
     /// Returns the start of a line of `length`.
     pub(super) fn line_start(&self, length: f32, alignment: Alignment) -> f32 {
         let room = (self.measure.length - length).max(0.0);
@@ -126,6 +134,11 @@ impl LineFormat {
     /// Returns the length of the shortest line that the characters can fill.
     pub(super) fn least_length(&self) -> f32 {
         self.first.measure.length.min(self.rest.measure.length)
+    }
+
+    /// Returns the length of the longest line.
+    pub(super) fn greatest_length(&self) -> f32 {
+        self.first.measure.length.max(self.rest.measure.length)
     }
 
     /// Returns the area of the line at `index`.
