@@ -16,9 +16,6 @@ use super::word::{Orientation, oriented_parts};
 use crate::font::Font;
 use crate::options::WritingMode;
 
-/// The part of a length by which rounding can change it.
-const ROUNDING: f32 = 1e-4;
-
 /// The orientation of a glyph and its origin.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum GlyphPlacement {
@@ -223,7 +220,7 @@ pub(super) fn place_group(
     };
     let mut scales: Vec<f32> = parts.iter().map(|(_, _, font)| font.scale).collect();
     let (mut width, mut shaped) = shape(&scales);
-    if width > font_size * (1.0 + ROUNDING) {
+    if width > font_size {
         if let [(_, _, font)] = parts[..] {
             let script = font.upright_script(ShapingScript::Japanese);
             let group_scale = style.fonts.font(font.index).group_scale(font.scale, script);
