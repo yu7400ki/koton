@@ -412,6 +412,50 @@ mod tests {
     use read_fonts::types::GlyphId;
 
     #[test]
+    fn upright_characters_have_one_em_each_from_their_first_visible_glyph() {
+        let glyph = |start: usize, is_hidden, y, advance| ShapedGlyph {
+            font: 0,
+            glyph_id: 1,
+            size: 10.0,
+            placement: GlyphPlacement::Upright { x: 0.0, y },
+            text: start..start + 1,
+            is_hidden,
+            missing: None,
+            pen: 100.0,
+            advance,
+        };
+        let mut glyphs = [
+            // A hidden glyph is before the visible one, and a mark is above it.
+            glyph(0, true, 3.0, 4.0),
+            glyph(0, false, 7.0, 5.0),
+            glyph(0, false, 6.0, 2.0),
+            // The character has no visible glyph.
+            glyph(1, true, 100.0, 4.0),
+            glyph(1, true, 101.0, 2.0),
+            glyph(2, false, 50.0, 5.0),
+        ];
+        let font = test_font();
+        let baseline = font.character_ascent(10.0);
+        let extent = place_in_cells(&mut glyphs, 10.0, &font);
+        assert!((extent - 26.0).abs() < 0.001, "{extent}");
+        let expected = [
+            (baseline - 4.0, 0.0, 10.0),
+            (baseline, 0.0, 0.0),
+            (baseline - 1.0, 0.0, 0.0),
+            (10.0, 10.0, 6.0),
+            (11.0, 10.0, 0.0),
+            (16.0 + baseline, 16.0, 10.0),
+        ];
+        for (glyph, (y, pen, advance)) in glyphs.iter().zip(expected) {
+            let GlyphPlacement::Upright { y: actual, .. } = glyph.placement else {
+                panic!("{glyph:?} is not upright");
+            };
+            assert!((actual - y).abs() < 0.001, "{glyph:?} is not at {y}");
+            assert_eq!((glyph.pen, glyph.advance), (pen, advance), "{glyph:?}");
+        }
+    }
+
+    #[test]
     fn vertical_layout_uses_vertical_punctuation_glyphs() {
         let font = test_font();
         let text = "、。「」";
