@@ -12,7 +12,7 @@
     java.util.List faces;
 }
 -keepclassmembers,allowobfuscation class me.yu7400ki.koton.FontFace {
-    me.yu7400ki.koton.FontSource source;
+    java.lang.Object key;
     android.graphics.fonts.Font androidFont;
 }
 

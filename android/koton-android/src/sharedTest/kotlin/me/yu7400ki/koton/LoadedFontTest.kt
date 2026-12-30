@@ -371,6 +371,15 @@ class LoadedFontTest {
     }
 
     @Test
+    fun onlyTheSameInstanceOfAGivenFontIsShared() {
+        val font = testFont()
+        val first = LoadedFont.load(FontSource.of(font)).faces.single()
+
+        assertSame(first, LoadedFont.load(FontSource.of(font)).faces.single())
+        assertNotSame(first, LoadedFont.load(FontSource.of(testFont())).faces.single())
+    }
+
+    @Test
     fun aFontIsReleasedAfterItsLastLayout() {
         val opened = mutableListOf<WeakReference<Font>>()
         val source = OpenedFontSource { testFont().also { opened += WeakReference(it, released) } }

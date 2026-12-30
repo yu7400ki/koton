@@ -8,13 +8,18 @@ import android.graphics.fonts.FontVariationAxis
 import android.graphics.text.PositionedGlyphs
 import android.graphics.text.TextRunShaper
 import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
+import android.util.TypedValue
 import androidx.annotation.FontRes
 import androidx.annotation.WorkerThread
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.util.Locale
 
-/** The fonts of a document: a [FontSource], or a [FontSet] of several. Equal ones are not opened again. */
+/** The fonts of a document: a [FontSource], or a [FontSet] of several. */
 abstract class FontSpec internal constructor()
 
 /**
@@ -46,8 +51,8 @@ class FontSet(
 }
 
 /**
- * Where a font comes from. Two sources are equal when they name the same font,
- * and an equal source is not opened again.
+ * Where a font comes from. Two sources are equal when they name the same font. The font of an equal source that is in
+ * use is not opened again, unless there is another font in its place now.
  *
  * A font in use reads its file or its buffer in place, so neither may be written to.
  */
@@ -55,6 +60,9 @@ abstract class FontSource : FontSpec() {
     @WorkerThread
     @Throws(IOException::class)
     abstract fun open(): Font
+
+    /** Finds the font that [open] returns now. */
+    internal open fun find(): FoundFont = FoundFont(this) { open() }
 
     abstract override fun equals(other: Any?): Boolean
 
@@ -68,7 +76,10 @@ abstract class FontSource : FontSpec() {
             variations: List<FontVariationAxis> = emptyList()
         ): FontSource {
             val assets = context.applicationContext.assets
-            return NamedFontSource("asset", path, index, variations.toList()) { Font.Builder(assets, path) }
+            val packageName = context.applicationContext.packageName
+            return NamedFontSource("asset", path, index, variations.toList()) {
+                FoundFile(packageName) { Font.Builder(assets, path) }
+            }
         }
 
         fun resource(
@@ -78,11 +89,22 @@ abstract class FontSource : FontSpec() {
             variations: List<FontVariationAxis> = emptyList()
         ): FontSource {
             val resources = context.applicationContext.resources
-            return NamedFontSource("resource", id, index, variations.toList()) { Font.Builder(resources, id) }
+            val packageName = context.applicationContext.packageName
+            return NamedFontSource("resource", id, index, variations.toList()) {
+                // The configuration decides which file the resource is.
+                val value = TypedValue().also { resources.getValue(id, it, true) }
+                FoundFile(listOf(packageName, value.assetCookie, value.string?.toString())) {
+                    Font.Builder(resources, id)
+                }
+            }
         }
 
+        /**
+         * The font in [file]. To update it, write the new font to another file, and rename that one to the path of
+         * [file]. The next [LoadedFont.load] opens the new font.
+         */
         fun file(file: File, index: Int = 0, variations: List<FontVariationAxis> = emptyList()): FontSource =
-            NamedFontSource("file", file, index, variations.toList()) { Font.Builder(file) }
+            NamedFontSource("file", file, index, variations.toList()) { openFile(file) }
 
         fun of(font: Font): FontSource = GivenFontSource(font)
 
@@ -98,16 +120,56 @@ abstract class FontSource : FontSpec() {
     }
 }
 
+/**
+ * A font that [open] opens until this is closed.
+ *
+ * @param key equal to that of another found font only when both have the same data and are read in the same way.
+ */
+internal class FoundFont(val key: Any, private val file: Closeable? = null, val open: () -> Font) : Closeable {
+    override fun close() {
+        file?.close()
+    }
+}
+
+/**
+ * A file with fonts that [builder] reads until [descriptor] is closed.
+ *
+ * @param state what differs between the files, and between the contents of one file, that a source can stand for.
+ */
+private class FoundFile(val state: Any, val descriptor: Closeable? = null, val builder: () -> Font.Builder)
+
+/** Opens [file], so that the state is that of the data even when another file takes its place. */
+private fun openFile(file: File): FoundFile {
+    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    val status =
+        try {
+            Os.fstat(descriptor.fileDescriptor)
+        } catch (e: ErrnoException) {
+            descriptor.close()
+            throw IOException(e)
+        }
+    // An app can set the time of the last modification, but not that of the last change.
+    val state = status.run { listOf(st_dev, st_ino, st_size, st_mtim, st_ctim) }
+    return FoundFile(state, descriptor) { Font.Builder(descriptor) }
+}
+
 /** The font [index] with [variations] in the file that [name] stands for among the files of its [kind]. */
 private class NamedFontSource(
     private val kind: String,
     private val name: Any,
     private val index: Int,
     private val variations: List<FontVariationAxis>,
-    private val builder: () -> Font.Builder
+    private val findFile: () -> FoundFile
 ) : FontSource() {
-    override fun open(): Font {
-        val builder = builder().setTtcIndex(index)
+    override fun open(): Font = find().use { it.open() }
+
+    override fun find(): FoundFont {
+        val file = findFile()
+        return FoundFont(this to file.state, file.descriptor) { build(file.builder()) }
+    }
+
+    private fun build(builder: Font.Builder): Font {
+        builder.setTtcIndex(index)
         if (variations.isNotEmpty()) {
             builder.setFontVariationSettings(variations.toTypedArray())
         }
@@ -133,11 +195,20 @@ private class NamedFontSource(
 private class GivenFontSource(private val font: Font) : FontSource() {
     override fun open(): Font = font
 
+    override fun find(): FoundFont = FoundFont(Key(font)) { font }
+
     override fun equals(other: Any?): Boolean = other is GivenFontSource && other.font == font
 
     override fun hashCode(): Int = font.hashCode()
 
     override fun toString(): String = "The given font"
+
+    /** Equal only for one instance, because the comparison of two reads all of their data. */
+    private class Key(private val font: Font) {
+        override fun equals(other: Any?): Boolean = other is Key && other.font === font
+
+        override fun hashCode(): Int = System.identityHashCode(font)
+    }
 }
 
 /** The font with which the device draws Japanese characters of [family] with [weight]. */

@@ -98,31 +98,27 @@ private class FontLoader {
 /** The fonts that are in use anywhere in the process. Any thread can use it. */
 private object OpenFaces {
     /** A face refers to the key of its entry, so that the entry exists for as long as the face. */
-    private val faces = WeakHashMap<FontSource, WeakReference<FontFace>>()
+    private val faces = WeakHashMap<Any, WeakReference<FontFace>>()
 
-    /** Returns the font of an equal source that is in use, or opens [source]. */
-    fun of(source: FontSource): FontFace {
-        find(source)?.let { return it }
+    /** Returns the font of [source] that is in use, or opens it. */
+    fun of(source: FontSource): FontFace = source.orNotFound { find() }.use { found ->
+        inUse(found.key)?.let { return it }
         // The lock is not held here, so that one slow source does not hold up the others.
-        val face = FontFace.of(source)
-        return synchronized(faces) {
-            find(source) ?: face.also {
-                // An entry without its face can have another source as its key.
-                faces.remove(source)
-                faces[source] = WeakReference(it)
+        val face = FontFace.of(source, found)
+        synchronized(faces) {
+            inUse(found.key) ?: face.also {
+                // An entry without its face can have another object as its key.
+                faces.remove(found.key)
+                faces[found.key] = WeakReference(it)
             }
         }
     }
 
-    private fun find(source: FontSource): FontFace? = synchronized(faces) { faces[source]?.get() }
+    private fun inUse(key: Any): FontFace? = synchronized(faces) { faces[key]?.get() }
 }
 
 /** One of the fonts of a [LoadedFont]. */
-class FontFace private constructor(
-    private val source: FontSource,
-    val androidFont: Font,
-    internal val native: FfiFont
-) {
+class FontFace private constructor(private val key: Any, val androidFont: Font, internal val native: FfiFont) {
     /** What the layout does in place of the glyphs and values that the font lacks. */
     val substitutions: Set<FontSubstitution> =
         callNative(androidFont) { native.substitutions() }.mapTo(mutableSetOf()) { it.toPublic() }
@@ -130,17 +126,8 @@ class FontFace private constructor(
     internal val ink = GlyphInk(androidFont)
 
     internal companion object {
-        fun of(source: FontSource): FontFace {
-            val font =
-                try {
-                    source.open()
-                } catch (e: IOException) {
-                    throw notFound(source, e)
-                } catch (e: Resources.NotFoundException) {
-                    throw notFound(source, e)
-                } catch (e: SecurityException) {
-                    throw notFound(source, e)
-                }
+        fun of(source: FontSource, found: FoundFont): FontFace {
+            val font = source.orNotFound { found.open() }
             if (font.ttcIndex < 0) {
                 throw KotonException(
                     KotonException.Reason.FontUnreadable,
@@ -151,13 +138,24 @@ class FontFace private constructor(
             val data = font.buffer.duplicate().apply { clear() }
             val variations = font.axes.orEmpty().map { FfiVariation(it.tag, it.styleValue) }
             val native = callNative(font, source) { FfiFont(data, font.ttcIndex.toUInt(), variations) }
-            return FontFace(source, font, native)
+            return FontFace(found.key, font, native)
         }
-
-        private fun notFound(source: FontSource, cause: Exception) =
-            KotonException(KotonException.Reason.FontNotFound, "$source cannot be opened.", cause)
     }
 }
+
+/** Calls [block], whose failures to read the font become those of [LoadedFont.load]. */
+private inline fun <T> FontSource.orNotFound(block: FontSource.() -> T): T = try {
+    block()
+} catch (e: IOException) {
+    throw notFound(e)
+} catch (e: Resources.NotFoundException) {
+    throw notFound(e)
+} catch (e: SecurityException) {
+    throw notFound(e)
+}
+
+private fun FontSource.notFound(cause: Exception) =
+    KotonException(KotonException.Reason.FontNotFound, "$this cannot be opened.", cause)
 
 enum class FontSubstitution {
     EmphasisMark,

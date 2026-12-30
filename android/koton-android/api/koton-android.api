@@ -140,7 +140,7 @@ public final class me/yu7400ki/koton/Emphasis : java/lang/Enum {
 }
 
 public final class me/yu7400ki/koton/FontFace {
-	public synthetic fun <init> (Lme/yu7400ki/koton/FontSource;Landroid/graphics/fonts/Font;Lme/yu7400ki/koton/ffi/FfiFont;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/Object;Landroid/graphics/fonts/Font;Lme/yu7400ki/koton/ffi/FfiFont;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAndroidFont ()Landroid/graphics/fonts/Font;
 	public final fun getSubstitutions ()Ljava/util/Set;
 }
