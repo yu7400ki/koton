@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -112,6 +113,55 @@ class ReaderSelectionTest : ReaderTest() {
     }
 
     @Test
+    fun aRangeThatComesWithAnotherDocumentIsInThatDocument() {
+        // The documents that come first have no such characters.
+        val short = numbered(paragraphs = 3)
+        document = short
+        val state = showReady()
+        for (selectsFirst in listOf(true, false)) {
+            val next = numbered(end = "あ")
+            change {
+                if (selectsFirst) selection?.select(range)
+                state.requestScrollTo(range.start)
+                document = next
+                if (!selectsFirst) selection?.select(range)
+            }
+            assertEquals(range, selection?.range)
+            assertEquals(next.text(range), selection?.text)
+            assertEquals(range.start, state.position)
+            change { document = short }
+            assertSelected(null, null)
+        }
+    }
+
+    @Test
+    fun aRangeFromBeforeAnotherDocumentEndsWithTheOldOne() {
+        showReady()
+        change { selection?.select(range) }
+        assertSelected()
+        change { document = numbered(end = "あ") }
+        assertSelected(null, null)
+
+        change { selection?.select(range) }
+        change {
+            selection?.clear()
+            document = numbered()
+        }
+        assertSelected(null, null)
+        change {
+            selection?.select(range)
+            selection?.clear()
+            document = numbered(end = "あ")
+        }
+        assertSelected(null, null)
+        change {
+            selection?.select(PositionRange(range.start, range.start))
+            document = numbered()
+        }
+        assertSelected(null, null)
+    }
+
+    @Test
     fun aSelectionFromBeforeTheLayoutIsMovedIntoTheDocument() {
         typesetter.waits = true
         selection?.select(PositionRange(TextPosition(30, 95), TextPosition(90, 3)))
@@ -170,12 +220,40 @@ class ReaderSelectionTest : ReaderTest() {
         assertNotSame(saved, selection)
         assertSelected()
 
-        document = numbered(end = "あ")
+        // The restored range is in the old content, and that of the app in the new one.
+        change {
+            document = numbered(end = "あ")
+            selection?.select(range)
+        }
+        assertEquals(range, selection?.range)
+        tester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        assertEquals(range, selection?.range)
+
+        document = numbered()
         tester.emulateSavedInstanceStateRestore()
         composeRule.waitForIdle()
         assertSelected(null, null)
         tester.emulateSavedInstanceStateRestore()
         assertSelected(null, null)
+    }
+
+    @Test
+    fun aRestoredRangeAndARequestAfterItBelongToDifferentContents() {
+        val saved = ReaderSelection()
+        saved.moveTo(numbered())
+        saved.select(range)
+        val restore = { with(ReaderSelection.Saver) { SaverScope { true }.save(saved)?.let(::restore) } }
+        assertEquals(range, restore()?.range)
+        assertEquals(range, restore()?.apply { moveTo(numbered()) }?.range)
+        val other = numbered(end = "あ")
+        assertNull(restore()?.apply { moveTo(other) }?.range)
+        val requested = PositionRange(TextPosition(1, 0), TextPosition(1, 101))
+        val selection = restore()?.apply {
+            select(requested)
+            moveTo(other)
+        }
+        assertEquals(requested, selection?.range)
     }
 
     @Test

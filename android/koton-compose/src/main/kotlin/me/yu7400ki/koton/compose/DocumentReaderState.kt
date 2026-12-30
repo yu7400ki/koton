@@ -278,15 +278,9 @@ public class DocumentReaderState(
         snapshotFlow { shown?.text?.run { listOf(this, lastRest, placeAfter(lastPlace)) } }.collect { follow() }
     }
 
-    /**
-     * Forgets the [requested] position after the frame that shows what the app has set together with the request, until
-     * it is cancelled. Another document comes to the reader only in that frame.
-     */
+    /** Forgets each [requested] position when a document can no longer come together with it, until it is cancelled. */
     internal suspend fun forgetRequests() {
-        snapshotFlow { requested }.filterNotNull().collectLatest {
-            repeat(2) { withFrameNanos {} }
-            requested = null
-        }
+        forgetAfterNextFrame({ requested }) { requested = null }
     }
 
     /** Returns the text to show for [document], or null when it is not ready or belongs to another one. */
@@ -412,6 +406,17 @@ public class DocumentReaderState(
                 }
             }
         )
+    }
+}
+
+/**
+ * Calls [forget] after the frame that shows what the app has set together with each new [request], until it is
+ * cancelled. Another document comes to the reader only in that frame.
+ */
+internal suspend fun forgetAfterNextFrame(request: () -> Any?, forget: () -> Unit) {
+    snapshotFlow(request).filterNotNull().collectLatest {
+        repeat(2) { withFrameNanos {} }
+        forget()
     }
 }
 

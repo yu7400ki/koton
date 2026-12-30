@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -90,7 +91,10 @@ public fun DocumentReader(
     end: (@Composable EndScope.() -> Unit)? = null
 ) {
     val look = TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls)
-    if (selection != null) SideEffect { selection.moveTo(document) }
+    if (selection != null) {
+        LaunchedEffect(selection) { selection.forgetRequests() }
+        SideEffect { selection.moveTo(document) }
+    }
     LaidOutText(
         document = document,
         font = font,
