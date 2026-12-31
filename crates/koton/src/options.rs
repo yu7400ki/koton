@@ -321,7 +321,7 @@ impl Frame {
     ///
     /// `gap` is a multiple of the font size of the options, and not a length like those of
     /// [`Frame::page`]. A page of that kind has fewer columns when `count` of them would not hold a character
-    /// each.
+    /// each, besides the place for punctuation that hangs.
     #[must_use]
     pub fn with_columns(self, count: u32, gap: f32) -> Self {
         if self.is_continuous() {
