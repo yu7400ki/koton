@@ -1195,7 +1195,8 @@ pub enum TextOrientation {
     /// Wider characters shrink together to one em. Each of two adjacent runs has an em, and so has each
     /// part of a run with a ruby beside each part. An image in the run stands between two groups of
     /// characters. The brackets around the whole text of a warichu enclose both lines as in other runs. It
-    /// has no effect on the superscripts and the subscripts of Western characters.
+    /// has no effect on the superscripts and the subscripts of Western characters. In horizontal lines,
+    /// the run is set as without an orientation, and characters of full width keep their width.
     Combined,
 }
 
