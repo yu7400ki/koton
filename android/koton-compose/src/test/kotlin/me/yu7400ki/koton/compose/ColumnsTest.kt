@@ -16,6 +16,8 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.DocumentLayout
+import me.yu7400ki.koton.NotePlacement
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.WritingMode
@@ -49,8 +51,8 @@ class ColumnsTest : ReaderTest() {
         framePolicy = TwoColumns(characters = 7, lines = 8)
         document =
             buildDocument {
-                val note = note("注")
                 for (index in 0 until 20) {
+                    val note = note("注の${index}番")
                     paragraph {
                         text("段落${index}霧が晴れた港の朝")
                         noteMark("※", note)
@@ -79,21 +81,26 @@ class ColumnsTest : ReaderTest() {
     }
 
     private fun forEachMode(block: (ReaderMode) -> Unit) {
-        for (mode in modes) {
-            change {
-                style = style.copy(mode = mode)
-                selection.clear()
+        for (placement in listOf(NotePlacement.End, NotePlacement.PageEnd)) {
+            for (mode in modes) {
+                change {
+                    style = style.copy(mode = mode, notePlacement = placement)
+                    selection.clear()
+                }
+                block(mode)
             }
-            block(mode)
         }
     }
+
+    /** The lines of the body on the first page. */
+    private fun DocumentLayout.bodyLines(): List<Int> = linesOf(0).filter { lines[it].note == null }
 
     /** The first line of the second column of the first page. */
     private fun DocumentReaderState.secondColumn(): Int {
         val layout = checkNotNull(layout)
         val isVertical = layout.frame.writingMode == WritingMode.VerticalRl
         // The second column starts after the 7 characters of the first one and the gap.
-        return layout.linesOf(0).first { layout.lines[it].rect.run { if (isVertical) top else left } > 8 * 20f }
+        return layout.bodyLines().first { layout.lines[it].rect.run { if (isVertical) top else left } > 8 * 20f }
     }
 
     @Test
@@ -114,7 +121,7 @@ class ColumnsTest : ReaderTest() {
         }
         val state = showReady()
         forEachMode {
-            val rects = checkNotNull(state.layout).run { linesOf(0).map { lines[it].rect } }
+            val rects = checkNotNull(state.layout).run { bodyLines().map { lines[it].rect } }
             val starts = rects.map { if (it.height() > it.width() || style.mode == modes[0]) it.top else it.left }
             assertEquals("$it", listOf(0f, 200f), starts.distinct().map { start -> start - starts.min() })
         }
@@ -147,7 +154,7 @@ class ColumnsTest : ReaderTest() {
         forEachMode { mode ->
             val layout = checkNotNull(state.layout)
             val second = state.secondColumn()
-            val last = layout.lines[second - 1].range.start
+            val last = layout.lines[layout.bodyLines().last { it < second }].range.start
             change { selection.select(PositionRange(last, last.run { TextPosition(block, offset + 2) })) }
             val key = if (mode == ReaderMode.VerticalPages) Key.DirectionLeft else Key.DirectionDown
             reader.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(key) } }
@@ -158,18 +165,37 @@ class ColumnsTest : ReaderTest() {
     }
 
     @Test
+    fun aDragToAnotherPageGoesToItsFirstOrLastCharacter() {
+        val state = showReady()
+        forEachMode { mode ->
+            val layout = checkNotNull(state.layout)
+            for (page in 0..1) {
+                val body = layout.linesOf(page).map { layout.lines[it] }.filter { it.note == null }
+                val notes = layout.linesOf(page).count() - body.size
+                assertEquals("$mode", style.notePlacement == NotePlacement.PageEnd, notes > 0)
+                val first = checkNotNull(layout.firstPlaceOn(page, forward = true, note = null))
+                val last = checkNotNull(layout.firstPlaceOn(page, forward = false, note = null))
+                val start = body.first().range.start
+                val end = body.last().range.end
+                assertEquals("$mode $page", start.run { TextPosition(block, offset + 1) }, first)
+                assertEquals("$mode $page", 1, document.text(PositionRange(last, end)).trim().length)
+            }
+        }
+    }
+
+    @Test
     fun marksInEachColumnTakeTaps() {
         val state = showReady()
         forEachMode { mode ->
             val layout = checkNotNull(state.layout)
-            val lines = layout.linesOf(0)
+            val lines = layout.bodyLines()
             val second = state.secondColumn()
             val marks = layout.noteMarks.filter { it.line in lines }
             for (mark in listOf(marks.first(), marks.last { it.line >= second })) {
                 openNotes.clear()
                 reader.performTouchInput { click(state.origin + mark.rect.toRect().center) }
                 composeRule.waitForIdle()
-                assertEquals("$mode", listOf(0), openNotes)
+                assertEquals("$mode", listOf(mark.mark.note), openNotes)
             }
         }
     }
@@ -181,7 +207,7 @@ class ColumnsTest : ReaderTest() {
         forEachMode { mode ->
             val layout = checkNotNull(state.layout)
             val order = screenReader.read().order.filter { it.contains("港") || it.contains("霧") }
-            val paragraphs = layout.linesOf(0).map { layout.lines[it].block }.distinct()
+            val paragraphs = layout.bodyLines().map { layout.lines[it].block }.distinct()
             assertTrue("$mode $order", paragraphs.size > 3)
             val read = order.mapNotNull { Regex("段落(\\d+)").find(it) }.map { it.groupValues[1].toInt() }
             assertEquals("$mode", paragraphs.dropLast(1), read.take(paragraphs.size - 1))
