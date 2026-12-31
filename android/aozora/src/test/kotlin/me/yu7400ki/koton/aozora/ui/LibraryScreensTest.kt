@@ -1,6 +1,7 @@
 package me.yu7400ki.koton.aozora.ui
 
 import android.content.Context
+import android.net.ConnectivityManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -36,6 +37,7 @@ import me.yu7400ki.koton.aozora.library.TextVersion
 import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.aozora.network.FakeAozora
 import me.yu7400ki.koton.aozora.network.answer
+import me.yu7400ki.koton.aozora.network.answerHalf
 import me.yu7400ki.koton.aozora.network.zipOf
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,6 +47,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
@@ -185,6 +188,27 @@ class LibraryScreensTest {
         application.aozora.isOnline = true
         scenario.onActivity { application.refresh() }
         compose.waitUntilDoesNotExist(hasContentDescription("本文未保存"), 10_000)
+    }
+
+    @Test
+    fun savesTheTextOverAnotherNetworkAfterAFailure() {
+        start()
+        val respond = application.aozora.respond
+        application.aozora.respond = { answerHalf(ByteArray(1000)) }
+        search("こころ")
+        clickIcon("こころを本棚に追加")
+        compose.waitUntil(10_000) {
+            compose.waitForIdle()
+            application.downloads.problem != null
+        }
+        application.aozora.respond = respond
+        val connectivity = application.getSystemService(ConnectivityManager::class.java)
+        compose.runOnUiThread {
+            for (callback in shadowOf(connectivity).networkCallbacks) {
+                callback.onAvailable(connectivity.activeNetwork!!)
+            }
+        }
+        waitForTheTextOf(KOKORO)
     }
 
     @Test
