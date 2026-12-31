@@ -66,7 +66,7 @@ class BookFramesTest {
     fun changesThePageWithEachMargin() {
         for (window in windows) {
             for (mode in WritingMode.entries) {
-                for (size in listOf(14, 20, 26)) {
+                for (size in FONT_SIZES) {
                     val (narrow, standard, wide) =
                         Spacing.entries.map { spacing ->
                             // The choice of the margins does not change the distance between the lines.
