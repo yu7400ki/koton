@@ -4,6 +4,7 @@ mod captions;
 mod columns;
 mod combined;
 mod cut_in;
+mod end_alignment;
 mod fixtures;
 mod font_sets;
 mod fonts;

@@ -111,6 +111,8 @@ pub struct FfiParagraph {
     pub runs: Vec<FfiRun>,
     /// The marks in the order of the text.
     pub note_marks: Vec<FfiNoteMark>,
+    /// The places in the order of the text.
+    pub end_alignments: Vec<FfiEndAlignment>,
     pub heading: Option<FfiHeading>,
     pub caption: Option<FfiCaption>,
     pub format: FfiParagraphFormat,
@@ -122,6 +124,13 @@ pub struct FfiNoteMark {
     pub offset: u32,
     pub text: String,
     pub note: u32,
+}
+
+/// `offset` is like that of an [`FfiNoteMark`].
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiEndAlignment {
+    pub offset: u32,
+    pub indent: f32,
 }
 
 /// `end` counts UTF-16 units, and is the end of a run.
@@ -750,11 +759,27 @@ pub(crate) fn id_of(image: &Image) -> u32 {
     image.key.parse().expect("the key of an image is its id")
 }
 
+/// What is between two characters of a paragraph.
+enum Insertion {
+    NoteMark { text: String, note: u32 },
+    EndAlignment { indent: f32 },
+}
+
+impl Insertion {
+    fn append_to(self, paragraph: Paragraph) -> Paragraph {
+        match self {
+            Self::NoteMark { text, note } => paragraph.note_mark(&text, note as usize),
+            Self::EndAlignment { indent } => paragraph.align_end(indent),
+        }
+    }
+}
+
 impl From<FfiParagraph> for Paragraph {
     fn from(paragraph: FfiParagraph) -> Self {
         let FfiParagraph {
             runs,
             note_marks,
+            end_alignments,
             heading,
             caption,
             format,
@@ -763,21 +788,29 @@ impl From<FfiParagraph> for Paragraph {
         if let Some(caption) = caption {
             paragraph = paragraph.with_caption(caption.into());
         }
-        let mut note_marks = note_marks.into_iter().peekable();
+        let marks = note_marks.into_iter().map(|mark| {
+            let FfiNoteMark { offset, text, note } = mark;
+            (offset, Insertion::NoteMark { text, note })
+        });
+        let alignments = end_alignments.into_iter().map(|alignment| {
+            let FfiEndAlignment { offset, indent } = alignment;
+            (offset, Insertion::EndAlignment { indent })
+        });
+        let mut insertions: Vec<(u32, Insertion)> = marks.chain(alignments).collect();
+        insertions.sort_by_key(|&(offset, _)| offset);
+        let mut insertions = insertions.into_iter().peekable();
         let mut units = 0;
         for run in runs {
             let mut text = &*run.text;
             let end = units + text.encode_utf16().count();
             let decoration = Decoration::from(&run);
-            while let Some(mark) = note_marks.next_if(|mark| {
-                let offset = mark.offset as usize;
+            while let Some((offset, insertion)) = insertions.next_if(|&(offset, _)| {
+                let offset = offset as usize;
                 offset <= units || (offset < end && decoration == Decoration::default())
             }) {
-                let count = (mark.offset as usize).saturating_sub(units);
+                let count = (offset as usize).saturating_sub(units);
                 let (before, after) = text.split_at(to_byte(text, count));
-                paragraph = paragraph
-                    .text(before)
-                    .note_mark(&mark.text, mark.note as usize);
+                paragraph = insertion.append_to(paragraph.text(before));
                 units += before.encode_utf16().count();
                 text = after;
             }
@@ -790,10 +823,9 @@ impl From<FfiParagraph> for Paragraph {
                 paragraph = paragraph.with_run_in_heading(heading.level);
             }
         }
-        for mark in note_marks {
-            paragraph = paragraph.note_mark(&mark.text, mark.note as usize);
-        }
-        paragraph
+        insertions.fold(paragraph, |paragraph, (_, insertion)| {
+            insertion.append_to(paragraph)
+        })
     }
 }
 

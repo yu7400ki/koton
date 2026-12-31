@@ -38,8 +38,8 @@ pub struct LineRect {
     pub rect: Rect,
 }
 
-/// A part of a line whose characters follow each other: a row of a note in two small lines, or all
-/// characters up to such a note or after it.
+/// A part of a line whose characters follow each other: a row of a note in two small lines, or the
+/// characters between two of such notes and the parts at the end of the line.
 struct Segment {
     /// The indexes in the characters of the layout.
     characters: Range<usize>,
@@ -169,18 +169,38 @@ impl Layout {
             let is_in_line = line.characters.contains(&character);
             is_in_line.then(|| self.0.characters[character].start)
         };
+        let spaces = &self.0.spaces;
+        let first_space = spaces.partition_point(|space| space.line < index);
+        let spaces = spaces[first_space..].iter();
+        let spaces = spaces.take_while(|space| space.line == index);
         let mut segments = Vec::new();
         let mut next = line.characters.start;
-        let around = |characters: Range<usize>, end: f32| Segment {
-            along: (start_of(characters.start).unwrap_or(line_start), end),
-            area_end: end,
-            across,
-            characters,
+        // Returns the segments of `characters`, which are up to `end`.
+        let around = |characters: Range<usize>, end: f32| {
+            let is_after_some = |next: usize| characters.start < next && next <= characters.end;
+            let before_spaces = spaces.clone().filter(|space| is_after_some(space.next));
+            let mut parts: Vec<(usize, f32)> = before_spaces
+                .map(|space| (space.next, space.start))
+                .collect();
+            if parts.last().is_none_or(|&(next, _)| next < characters.end) {
+                parts.push((characters.end, end));
+            }
+            let mut start = characters.start;
+            parts.into_iter().map(move |(next, end)| {
+                let characters = start..next;
+                start = next;
+                Segment {
+                    along: (start_of(characters.start).unwrap_or(line_start), end),
+                    area_end: end,
+                    across,
+                    characters,
+                }
+            })
         };
         for row in rows {
             let start = start_of(row.characters.start).unwrap_or(row.end);
             if next < row.characters.start {
-                segments.push(around(next..row.characters.start, start));
+                segments.extend(around(next..row.characters.start, start));
             }
             next = row.characters.end;
             segments.push(Segment {
@@ -191,7 +211,7 @@ impl Layout {
             });
         }
         if next < line.characters.end || segments.is_empty() {
-            segments.push(around(next..line.characters.end, line_end));
+            segments.extend(around(next..line.characters.end, line_end));
         }
         segments
     }

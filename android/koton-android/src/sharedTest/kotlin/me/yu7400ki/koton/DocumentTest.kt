@@ -303,6 +303,28 @@ class DocumentTest {
     }
 
     @Test
+    fun aPartAtTheEndOfTheLineStartsAfterTheCharactersBeforeIt() {
+        val (high, low) = "𠮷".map { it.toString() }
+        fun paragraph(indent: Float) = buildDocument {
+            paragraph {
+                alignEnd()
+                text("山$high")
+                alignEnd(indent)
+                text(low)
+                superscript {
+                    text("2")
+                    alignEnd(0.5f)
+                }
+            }
+        }.blocks.single() as Block.Paragraph
+
+        assertEquals("山𠮷2", paragraph(1f).text)
+        assertEquals(listOf(EndAlignment(0, 0f), EndAlignment(3, 1f), EndAlignment(4, 0.5f)), paragraph(1f).endAlignments)
+        assertEquals(paragraph(1f), paragraph(1f))
+        assertNotEquals(paragraph(1f), paragraph(2f))
+    }
+
+    @Test
     fun scriptsAndImagesReachWhatTheBlockAppends() {
         val (one, two) = List(2) { Block.Image("$it", 3f, 4f) }
         val runs =
@@ -454,6 +476,8 @@ class DocumentTest {
                     decorated(images = images) { ruby("山川", "やまかわ") }
                     noteMark("1", 0)
                     runInHeading(2)
+                    alignEnd(1f)
+                    text("川")
                 }
                 note {
                     image("a", width, height)
@@ -507,6 +531,26 @@ class DocumentTest {
                     paragraph {
                         emphasis("一")
                         emphasis("二")
+                    }
+                },
+                buildDocument {
+                    paragraph {
+                        text("一")
+                        alignEnd()
+                        text("二")
+                    }
+                },
+                buildDocument {
+                    paragraph {
+                        text("一")
+                        alignEnd(1f)
+                        text("二")
+                    }
+                },
+                buildDocument {
+                    paragraph {
+                        text("一二")
+                        alignEnd()
                     }
                 },
                 buildDocument { paragraph("\uD842") },

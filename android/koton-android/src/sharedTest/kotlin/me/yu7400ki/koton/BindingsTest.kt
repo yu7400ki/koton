@@ -36,7 +36,7 @@ class BindingsTest {
     private val layout by lazy {
         val run = FfiRun("一一一", null, 1f, null, false, emptyList(), null, null, null, emptyList())
         val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, false, false, 0u, 0u)
-        val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), emptyList(), null, null, format))
+        val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), emptyList(), emptyList(), null, null, format))
         val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2, 1, 1, 0f)
         val options = LayoutOptions(20f).toFfi()
         val font = FfiFont(data, 0u, emptyList())

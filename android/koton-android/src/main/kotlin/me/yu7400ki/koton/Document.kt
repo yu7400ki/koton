@@ -169,7 +169,7 @@ private fun Block.Paragraph.withImages(change: (Block.Image) -> Block.Image): Bl
             val images = run.images.mapValues { change(it.value) }
             TextRun(run.start, run.end, run.decoration.copy(images = images))
         }
-    return Block.Paragraph(text, runs, noteMarks, givenHeading, caption, format)
+    return Block.Paragraph(text, runs, noteMarks, endAlignments, givenHeading, caption, format)
 }
 
 /** Returns whether [offset] is in a surrogate pair or between a carriage return and its line feed. */
@@ -217,6 +217,8 @@ private class ContentDigest {
             is Note -> add(value.blocks)
 
             is NoteMark -> add(value.values)
+
+            is EndAlignment -> add(value.values)
 
             is ParagraphFormat -> add(value.values)
 
@@ -423,6 +425,7 @@ class ParagraphBuilder internal constructor() {
     /** The runs cover [text] in order. Two runs without a decoration are adjacent only at the end of [heading]. */
     private val runs = mutableListOf<TextRun>()
     private val noteMarks = mutableListOf<NoteMark>()
+    private val endAlignments = mutableListOf<EndAlignment>()
 
     /** The values of the enclosing calls of the functions with a block. */
     private var decoration = Decoration.None
@@ -537,6 +540,15 @@ class ParagraphBuilder internal constructor() {
         heading = Heading(if (level == 0) 1 else level, 0, text.length)
     }
 
+    /**
+     * Moves the text that is appended later to the end of its line, up to the next line end or the next call. The text
+     * ends [indent] ems of the body before the end of the line. When it does not fit after the text before it, it is at
+     * the end of the next line.
+     */
+    fun alignEnd(indent: Float = 0f) {
+        endAlignments += EndAlignment(text.length, indent)
+    }
+
     private fun append(base: String, decoration: Decoration) {
         val start = text.length
         text.append(base)
@@ -559,9 +571,10 @@ class ParagraphBuilder internal constructor() {
                 TextRun(boundary(run.start), boundary(run.end), run.decoration.copy(ruby = ruby))
             }
         val noteMarks = noteMarks.map { NoteMark(boundary(it.offset), it.text, it.note) }
+        val endAlignments = endAlignments.map { EndAlignment(boundary(it.offset), it.indent) }
         val heading = heading?.takeIf { caption == null }?.let { Heading(it.level, it.start, boundary(it.end)) }
         val visibleRuns = runs.filter { it.isDecorated || it.start < it.end }
-        return Block.Paragraph(text, visibleRuns, noteMarks, heading, caption, format)
+        return Block.Paragraph(text, visibleRuns, noteMarks, endAlignments, heading, caption, format)
     }
 }
 
@@ -644,6 +657,8 @@ abstract class Block internal constructor() {
         val runs: List<TextRun>,
         /** The marks of notes in the order of the text. */
         val noteMarks: List<NoteMark>,
+        /** The places from which the text is at the end of its line, in the order of the text. */
+        val endAlignments: List<EndAlignment>,
         /** The heading as it was given, whose title can be empty. */
         internal val givenHeading: Heading?,
         /** Which block the paragraph is the caption of. */
@@ -656,7 +671,7 @@ abstract class Block internal constructor() {
         /** The places in [text] that images are drawn in, in their order. */
         private val placesOfImages: List<IntRange> = runs.flatMap { it.placesOfImages(text) }
 
-        internal val values get() = listOf(text, runs, noteMarks, givenHeading, caption, format)
+        internal val values get() = listOf(text, runs, noteMarks, endAlignments, givenHeading, caption, format)
 
         /**
          * Returns the start of the character that [offset] is in. A carriage return with its line feed is one
@@ -678,7 +693,7 @@ abstract class Block internal constructor() {
         override fun hashCode(): Int = values.hashCode()
 
         internal companion object {
-            val Empty = Paragraph("", emptyList(), emptyList(), null, null, ParagraphFormat.Default)
+            val Empty = Paragraph("", emptyList(), emptyList(), emptyList(), null, null, ParagraphFormat.Default)
         }
     }
 
@@ -869,6 +884,20 @@ class NoteMark internal constructor(
     internal val values get() = listOf(offset, text, note)
 
     override fun equals(other: Any?): Boolean = other is NoteMark && other.values == values
+
+    override fun hashCode(): Int = values.hashCode()
+}
+
+/** A place in a paragraph from which the text is at the end of its line. */
+class EndAlignment internal constructor(
+    /** The number of UTF-16 units of the paragraph before the place. */
+    val offset: Int,
+    /** The space between the text and the end of its line as a multiple of the font size of the body. */
+    val indent: Float
+) {
+    internal val values get() = listOf(offset, indent)
+
+    override fun equals(other: Any?): Boolean = other is EndAlignment && other.values == values
 
     override fun hashCode(): Int = values.hashCode()
 }

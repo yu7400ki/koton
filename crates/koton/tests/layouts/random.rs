@@ -196,6 +196,28 @@ pub fn with_decorations(
     copy
 }
 
+/// Returns `table` with the cells that `edit` returns.
+fn with_cells(table: &Table, mut edit: impl FnMut(&Paragraph) -> Paragraph) -> Table {
+    let mut copy = Table::new()
+        .with_header_columns(table.header_columns())
+        .with_scale(table.scale())
+        .with_rules(table.rules())
+        .with_alignments(table.alignments().to_vec());
+    for row in 0..table.row_count() {
+        let cells = (0..table.column_count()).filter_map(|column| {
+            let cell = table.cell(row, column)?;
+            Some(edit(cell.paragraph))
+        });
+        let cells: Vec<Paragraph> = cells.collect();
+        copy = if row < table.header_rows() {
+            copy.header_row(cells)
+        } else {
+            copy.row(cells)
+        };
+    }
+    copy
+}
+
 impl Random {
     pub fn new(seed: u64) -> Self {
         Self(seed)
@@ -477,6 +499,48 @@ impl Random {
         blocks.collect()
     }
 
+    /// Returns `paragraph` with parts at the ends of lines. Its marks are at the ends of its runs.
+    fn with_parts(&mut self, paragraph: &Paragraph) -> Paragraph {
+        let mut marks = paragraph.note_marks().iter().peekable();
+        let copy = with_decorations(paragraph, |mut copy, text, decoration| {
+            let start = copy.as_str().len();
+            while let Some(mark) = marks.next_if(|mark| mark.offset <= start) {
+                copy = copy.note_mark(&mark.text, mark.note);
+            }
+            if !self.one_in(6) {
+                return copy.decorated(text, decoration);
+            }
+            let place = if decoration.ruby.is_none() {
+                self.below(text.chars().count() + 1)
+            } else {
+                0
+            };
+            let place = text.char_indices().nth(place);
+            let (before, part) = text.split_at(place.map_or(text.len(), |(place, _)| place));
+            copy.decorated(before, decoration.clone())
+                .align_end(*self.pick(&[0.0, 1.0, 0.3, 4.0, 100.0]))
+                .decorated(part, decoration)
+        });
+        marks.fold(copy, |copy, mark| copy.note_mark(&mark.text, mark.note))
+    }
+
+    /// Returns `document` with parts at the ends of lines in its paragraphs and cells.
+    pub fn document_with_parts(&mut self, document: &Document) -> Document {
+        let mut with_parts = |blocks: &[Block]| -> Vec<Block> {
+            let blocks = blocks.iter().map(|block| match block {
+                Block::Paragraph(paragraph) => self.with_parts(paragraph).into(),
+                Block::Table(table) => with_cells(table, |cell| self.with_parts(cell)).into(),
+                other => other.clone(),
+            });
+            blocks.collect()
+        };
+        let mut copy = Document::from_iter(with_parts(document.blocks()));
+        for note in document.notes() {
+            copy.push_note(Note::from_iter(with_parts(note.blocks())));
+        }
+        copy
+    }
+
     /// Returns `paragraph` with a mark in some cases.
     fn with_mark(&mut self, paragraph: Paragraph, note_count: usize) -> Paragraph {
         if !self.one_in(4) {
@@ -591,23 +655,7 @@ impl Random {
             for block in blocks {
                 if self.one_in(3) {
                     let table = self.table();
-                    let mut marked = Table::new()
-                        .with_header_columns(table.header_columns())
-                        .with_scale(table.scale())
-                        .with_rules(table.rules())
-                        .with_alignments(table.alignments().to_vec());
-                    for row in 0..table.row_count() {
-                        let cells = (0..table.column_count()).filter_map(|column| {
-                            let cell = table.cell(row, column)?;
-                            Some(self.with_mark(cell.paragraph.clone(), count))
-                        });
-                        let cells: Vec<Paragraph> = cells.collect();
-                        marked = if row < table.header_rows() {
-                            marked.header_row(cells)
-                        } else {
-                            marked.row(cells)
-                        };
-                    }
+                    let marked = with_cells(&table, |cell| self.with_mark(cell.clone(), count));
                     result.push(marked.into());
                 }
                 result.push(block.clone());

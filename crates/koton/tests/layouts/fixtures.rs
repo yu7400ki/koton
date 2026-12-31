@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Caption, Decoration, Document, Emphasis, Font, Frame, Image, Layout, LayoutOptions,
-    LineAdjustment, Note, NotePlacement, Paragraph, ParagraphFormat, ScriptPosition, Size,
+    LineAdjustment, Note, NotePlacement, Paragraph, ParagraphFormat, ScriptPosition, Size, Table,
     TextAlignment, TextOrientation, Underline, WritingMode,
 };
 use serde_json::Value;
@@ -595,6 +595,38 @@ fn document_of_warichu() -> Document {
     Document::from_iter([Block::from(paragraph)])
 }
 
+/// Returns a document with parts at the ends of lines: after text, on a line of their own, longer than a
+/// line, and in a table.
+fn document_of_end_alignments() -> Document {
+    let underline = Decoration::new().with_underline(Underline::Solid);
+    let centered = ParagraphFormat::new().with_alignment(TextAlignment::Center);
+    Document::from_iter([
+        Paragraph::from("山か。")
+            .align_end(1.0)
+            .ruby("川", "かわか")
+            .note_mark("1", 0)
+            .into(),
+        Paragraph::from("山川かきか")
+            .align_end(0.0)
+            .decorated("山川", underline)
+            .text("\n12")
+            .align_end(4.0)
+            .text("A")
+            .align_end(0.0)
+            .emphasis("川")
+            .with_format(centered.clone())
+            .into(),
+        Paragraph::from("か")
+            .align_end(0.5)
+            .text("山川、かきか「山」川。")
+            .warichu("かきか")
+            .into(),
+        Table::new()
+            .row([Paragraph::from("山").align_end(1.0).text("川"), "か".into()])
+            .into(),
+    ])
+}
+
 /// Returns the documents of this file with their conditions.
 fn written_cases() -> Vec<Case> {
     let case = |document: &str, font: (&str, Font), frame: Frame| Case {
@@ -603,6 +635,7 @@ fn written_cases() -> Vec<Case> {
             "blocks" => document_of_all_blocks(),
             "words" => document_of_words(),
             "combined characters" => document_of_combined_characters(),
+            "end alignments" => document_of_end_alignments(),
             "rubies" => document_of_rubies(),
             "ruby parts" => document_of_ruby_parts(),
             "formats" => document_of_formats(),
@@ -633,6 +666,9 @@ fn written_cases() -> Vec<Case> {
     let combined = grids.into_iter().flat_map(|frame| {
         [("serif", serif()), ("sans", sans())].map(|font| case("combined characters", font, frame))
     });
+    let end_alignments = frames
+        .clone()
+        .map(|frame| case("end alignments", ("serif", serif()), frame));
     let rubies = grids.map(|frame| case("rubies", ("serif", serif()), frame));
     let ruby_parts = frames
         .clone()
@@ -699,6 +735,7 @@ fn written_cases() -> Vec<Case> {
         .chain(scripts)
         .chain(warichu)
         .chain(cut_ins)
+        .chain(end_alignments)
         .collect()
 }
 

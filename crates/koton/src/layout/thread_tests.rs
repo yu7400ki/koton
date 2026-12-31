@@ -60,7 +60,7 @@ fn random_document(random: &mut Random, font_size: f32) -> Document {
     for note in notes {
         document.push_note(note);
     }
-    document
+    random.document_with_parts(&document)
 }
 
 /// Returns `document` with a value that is an error in one or two of its paragraphs.

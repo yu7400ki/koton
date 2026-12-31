@@ -72,6 +72,8 @@ struct LayoutInner {
     note_marks: Vec<MarkOnLine>,
     /// The rows of the notes in two small lines, in the order of the lines.
     rows: Vec<RowOnLine>,
+    /// The spaces before the parts at the ends of lines, in the order of the lines.
+    spaces: Vec<SpaceOnLine>,
     /// The texts of all annotations, one after another.
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
@@ -140,6 +142,16 @@ struct RowOnLine {
     area_end: f32,
     /// The coordinates of the sides across the line.
     across: (f32, f32),
+}
+
+/// The space before a part at the end of a line. No character has it.
+#[derive(Debug, Clone)]
+struct SpaceOnLine {
+    line: usize,
+    /// The index of the first character after it in those of the layout.
+    next: usize,
+    /// The coordinate along the line.
+    start: f32,
 }
 
 /// The mark of a note and its place on the page.
@@ -286,10 +298,12 @@ impl Layout {
     /// Returns an error when a length of `options`, `frame`, or an image, a `scale`, a `line_height_ratio`,
     /// or the scale of a Latin font is not a finite positive number, when the line height of `options` is
     /// less than their font size, when the scale of a Latin font makes its characters too large for finite
-    /// positions, when the indent of the notes, an indent of a [`ParagraphFormat`], or the gap between two
-    /// columns is not finite or less than 0, when a count of `frame` is 0, when `fonts` do not have the name
-    /// of a font in the document, or when the text or the result is [too large](LayoutError::TooLarge).
+    /// positions, when the indent of the notes, an indent of a [`ParagraphFormat`] or of an [`EndAlignment`],
+    /// or the gap between two columns is not finite or less than 0, when a count of `frame` is 0, when
+    /// `fonts` do not have the name of a font in the document, or when the text or the result is
+    /// [too large](LayoutError::TooLarge).
     ///
+    /// [`EndAlignment`]: crate::EndAlignment
     /// [`ParagraphFormat`]: crate::ParagraphFormat
     /// [`available_parallelism`]: std::thread::available_parallelism
     pub fn new(

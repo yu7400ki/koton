@@ -12,7 +12,7 @@ use super::character_class::{
 };
 use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
 use super::combined::RuleText;
-use super::line::{FittedLine, Justification, Measure, Method};
+use super::line::{FittedLine, Justification, Measure, Method, TOLERANCE};
 use super::line_format::{Alignment, LineFormat};
 use super::script_position::{script_groups, with_letters};
 use super::style::TextStyle;
@@ -99,9 +99,14 @@ pub(crate) struct TextLine {
     pub(crate) images: Vec<PlacedImageInText>,
     /// The rows of the notes in two small lines, in the order of the text.
     pub(crate) rows: Vec<LineRow>,
+    /// The spaces before the parts at the end of the line.
+    pub(crate) spaces: Vec<LineSpace>,
     /// The distance to the end of the last character, without the spaces that the line
     /// ends with.
     pub(crate) extent: f32,
+    /// The lengths of the rubies before the start of the line and after `extent`.
+    pub(super) ruby_before: f32,
+    pub(super) ruby_after: f32,
     pub(crate) reach: LineReach,
 }
 
@@ -120,9 +125,71 @@ impl TextLine {
             note_marks: Vec::new(),
             images: Vec::new(),
             rows: Vec::new(),
+            spaces: Vec::new(),
             extent: 0.0,
+            ruby_before: 0.0,
+            ruby_after: 0.0,
             reach: LineReach::of_characters(characters),
         }
+    }
+
+    /// Returns whether `part` is one line that starts `space` after the end of this one at least.
+    pub(super) fn has_room_for(&self, part: &[Self], space: f32) -> bool {
+        let [part] = part else {
+            return false;
+        };
+        let end = self.start + self.extent + self.ruby_after;
+        part.start - part.ruby_before >= end + space - TOLERANCE * space
+    }
+
+    /// Adds `part`, whose text follows that of this line, in its place.
+    pub(super) fn join(&mut self, part: Self, mode: WritingMode) {
+        let distance = part.start - self.start;
+        let (dx, dy) = mode.advance(distance);
+        self.has_text |= part.has_text;
+        self.glyphs
+            .extend(part.glyphs.into_iter().map(|glyph| LineGlyph {
+                placement: glyph.placement.shifted(dx, dy),
+                ..glyph
+            }));
+        self.shapes
+            .extend(part.shapes.into_iter().map(|shape| LineShape {
+                rect: shape.rect.shifted((dx, dy)),
+                ..shape
+            }));
+        let images = part.images.into_iter();
+        self.images.extend(images.map(|image| PlacedImageInText {
+            rect: image.rect.shifted((dx, dy)),
+            ..image
+        }));
+        let row_count = self.rows.len();
+        self.note_marks
+            .extend(part.note_marks.into_iter().map(|mark| LineNoteMark {
+                start: mark.start + distance,
+                end: mark.end + distance,
+                row: mark.row.map(|row| row_count + row),
+                ..mark
+            }));
+        let character_count = self.characters.len();
+        self.rows.extend(part.rows.into_iter().map(|row| LineRow {
+            characters: character_count + row.characters.start
+                ..character_count + row.characters.end,
+            end: row.end + distance,
+            area_end: row.area_end + distance,
+            ..row
+        }));
+        self.spaces.push(LineSpace {
+            next: character_count,
+            start: self.extent,
+        });
+        self.characters
+            .extend(part.characters.into_iter().map(|character| LineCharacter {
+                start: character.start + distance,
+                ..character
+            }));
+        self.extent = part.extent + distance;
+        self.ruby_after = part.ruby_after;
+        self.reach = self.reach.union(part.reach);
     }
 }
 
@@ -243,6 +310,15 @@ impl LineReach {
 pub(crate) struct LineCharacter {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
+    /// The distance from the start of the line.
+    pub(crate) start: f32,
+}
+
+/// The space before a part at the end of a line. No character has it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineSpace {
+    /// The index of the first character after it in those of the line.
+    pub(crate) next: usize,
     /// The distance from the start of the line.
     pub(crate) start: f32,
 }
@@ -825,8 +901,16 @@ pub(super) fn break_paragraph(
                     .unwrap_or(clustered.clusters.len());
                 clustered.unadjusted_line(start, end, measure, alignment)
             });
-        let line = clustered.with_aligned_ruby(line, alignment, measure);
         let end = line.end();
+        let is_at_start = format.is_last_at_start && !clustered.has_more_after(end);
+        let (line, alignment) = if is_at_start {
+            let alignment = Alignment::Start;
+            let line = clustered.unadjusted_line(start, end, measure, alignment);
+            (line, alignment)
+        } else {
+            let line = clustered.with_aligned_ruby(line, alignment, measure);
+            (line, alignment)
+        };
         let is_continued = !lines.is_empty();
         lines.push(TextLine {
             is_continued,

@@ -1,5 +1,6 @@
 //! The composition of the blocks of a document.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ops::Range;
 
@@ -267,7 +268,12 @@ impl<'a> Composer<'a> {
         let alignment = self.options.line_alignment(format.alignment, self.room);
         let style = self.style_of(format, self.scale_at(start));
         let line_format = LineFormat::new(format, self.measure, style.font_size, alignment, beside);
-        compose_paragraph(style, paragraph, line_format, self.segmenter)
+        let paragraph = if format.is_cut_in {
+            paragraph.without_end_alignments()
+        } else {
+            Cow::Borrowed(paragraph)
+        };
+        compose_paragraph(style, &paragraph, line_format, self.segmenter)
     }
 
     /// Returns the font size of the text at `position` as a multiple of that of the body.
@@ -427,8 +433,14 @@ impl<'a> Composer<'a> {
         let alignment = self.options.line_alignment(format.alignment, self.room);
         let style = self.style_of(&format, self.scale_at(start));
         let font_size = style.font_size;
-        let CutInHeading { composed, length } =
-            compose_cut_in_heading(style, heading, indent, limit, alignment, self.segmenter)?;
+        let CutInHeading { composed, length } = compose_cut_in_heading(
+            style,
+            &heading.without_end_alignments(),
+            indent,
+            limit,
+            alignment,
+            self.segmenter,
+        )?;
         let has_line_height = format.line_height_ratio.is_some();
         let mut heading = self.to_place(start, heading, format, font_size, composed);
         if !has_line_height {

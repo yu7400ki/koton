@@ -71,6 +71,7 @@ koton sets:
 
 - pages of vertical or horizontal lines, with columns of the same length and blocks across them, and one continuous surface of horizontal lines
 - ruby for whole words and for the parts of a word, emphasis marks, underlines, superscripts, and subscripts
+- text at the ends of lines that start with other text, such as the page numbers of a table of contents
 - upright and turned characters in vertical lines, and short numbers and other characters side by side in one em
 - headings that take several lines, and headings at the start of the lines of their text
 - notes at the ends of the pages, after their paragraphs, after the text, or in two small lines within a line
@@ -84,7 +85,7 @@ koton does not have:
 - merged cells in tables
 - notes beside the lines of horizontal text, or below those of vertical text
 - colors for a part of a paragraph
-- text spread over a given length (字取り), several short lines within a line (振分け) other than notes, and tab stops
+- text spread over a given length (字取り), several short lines within a line (振分け) other than notes, and tab stops other than the end of the line
 - text from right to left, hyphens where a Latin word is divided, and formulas
 - a parser for HTML or other formats, and a renderer for glyphs
 

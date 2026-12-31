@@ -153,8 +153,8 @@ mod position;
 mod typeset;
 
 pub use document::{
-    Block, Caption, Decoration, Document, Emphasis, Heading, Image, Note, NoteMark, Paragraph,
-    ParagraphFormat, Ruby, RubyPart, Run, ScriptPosition, Table, TableCell, TableRules,
+    Block, Caption, Decoration, Document, Emphasis, EndAlignment, Heading, Image, Note, NoteMark,
+    Paragraph, ParagraphFormat, Ruby, RubyPart, Run, ScriptPosition, Table, TableCell, TableRules,
     TextOrientation, Underline,
 };
 pub use drawing::{

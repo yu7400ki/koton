@@ -16,6 +16,7 @@ The first version of the crate `koton` and of the libraries for Android, `koton-
 - Ruby for whole words and for the parts of a word, emphasis marks of several kinds, underlines, superscripts, and subscripts.
 - Characters of different sizes in one line, and images in the place of characters.
 - Upright and turned characters in vertical lines, short numbers in one em, and any characters that a decoration puts side by side in one em.
+- Text at the end of the line that other text starts.
 - Several fonts for one text, with one for Latin letters and fonts that have a name.
 
 ### Blocks

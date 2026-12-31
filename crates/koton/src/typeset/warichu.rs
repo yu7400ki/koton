@@ -607,6 +607,15 @@ impl ClusteredParagraph {
         Some(self.unadjusted_line(start, start + 1, measure, alignment))
     }
 
+    /// Returns whether a line follows one that ends before `end`.
+    pub(super) fn has_more_after(&self, end: usize) -> bool {
+        let has_rest = match self.clusters[end - 1].kind {
+            ClusterKind::Warichu(index) => self.warichu[index].rest.is_some(),
+            _ => false,
+        };
+        has_rest || end < self.clusters.len()
+    }
+
     /// Returns the first cluster of the line after one that ends before `end`. It is the last cluster
     /// again when that is a note with a rest, which then stands for the rest.
     pub(super) fn start_after(&mut self, end: usize, longest: f32) -> usize {

@@ -16,7 +16,7 @@ use crate::geometry::Rect;
 use crate::options::LineAdjustment;
 
 /// The part of an em that inexact sums of widths can differ by.
-const TOLERANCE: f32 = 0.01;
+pub(super) const TOLERANCE: f32 = 0.01;
 
 /// Returns the number of whole ems in `length`.
 pub(crate) fn whole_ems(length: f32, font_size: f32) -> f32 {
@@ -586,6 +586,8 @@ impl ComposedLine {
             }),
             start: area.line_start(self.length_with_ruby(), alignment) + self.ruby_before,
             glyphs: Vec::with_capacity(self.end - self.start),
+            ruby_before: self.ruby_before,
+            ruby_after: (self.ruby_end - self.length).max(0.0),
             ..TextLine::new(style)
         };
         let mut position = 0.0_f32;
