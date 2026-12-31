@@ -165,8 +165,8 @@ public class DocumentReaderState(
      * the text is on the screen, it is there before the function returns. At other times, it can come as late as the text
      * is shown, which can be a frame after [status] has become [ReaderStatus.Ready].
      *
-     * A [requestScrollTo] or [requestScrollToEnd] together with another document has a stop in the document before, if
-     * that is on the screen, and one in the other document, both with that cause.
+     * If a document is on the screen, a [requestScrollTo] or [requestScrollToEnd] together with another one first has a
+     * stop at the nearest place in the document before, and then one in the other document, both with that cause.
      */
     public var settled: ReaderStop? by mutableStateOf(null)
         private set
