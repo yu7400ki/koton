@@ -468,6 +468,51 @@ fn a_part_of_a_named_paragraph_can_have_the_fonts_without_a_name() {
     }
 }
 
+#[test]
+fn warichu_and_notes_of_a_named_paragraph_can_have_the_fonts_without_a_name() {
+    let fonts = fonts().with_named("symbols", minimal_font("symbols.ttf"));
+    let unnamed = || Decoration::new().with_font(FontSet::UNNAMED);
+    let named = || ParagraphFormat::new().with_font("symbols");
+    let part = |decoration: Decoration| {
+        let mut of_paragraph = decoration.clone();
+        of_paragraph.font = None;
+        Paragraph::new()
+            .decorated("海", of_paragraph.clone())
+            .decorated("海A", decoration)
+            .decorated("海", of_paragraph)
+            .with_format(named())
+    };
+    for mode in MODES {
+        let fonts_of = |layout: &Layout| -> Vec<(String, usize)> {
+            let mut found = Vec::new();
+            for run in layout.glyph_runs() {
+                let glyphs = run.glyphs();
+                found.extend(glyphs.map(|glyph| {
+                    let text = glyph.text().unwrap_or_default().to_owned();
+                    (text, run.font_index())
+                }));
+            }
+            found.sort();
+            found
+        };
+        let glyph = |text: &str, font| (text.to_owned(), font);
+        let expected = [
+            glyph("A", LATIN),
+            glyph("海", FALLBACK),
+            glyph("海", NAMED),
+            glyph("海", NAMED),
+        ];
+        let warichu = lay_out_with(&fonts, part(unnamed().with_warichu()), mode);
+        assert_eq!(fonts_of(&warichu), expected);
+
+        let mut document = Document::new();
+        let note = document.push_note(part(unnamed()));
+        let frame = Frame::grid(mode, 10, 5);
+        let layout = Layout::of_note(&document, note, &fonts, &options(), frame);
+        assert_eq!(fonts_of(&layout.expect("a layout")), expected);
+    }
+}
+
 /// Returns `document` with the font `of_format` for each paragraph with text, and with the first font of
 /// `of_runs` and the second one in turn for its runs.
 fn with_font_names(
