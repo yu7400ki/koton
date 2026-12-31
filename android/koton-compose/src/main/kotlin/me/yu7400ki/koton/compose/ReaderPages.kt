@@ -74,8 +74,8 @@ import me.yu7400ki.koton.pager.PagerLayerScope
 import me.yu7400ki.koton.pager.ReaderPageScope
 import me.yu7400ki.koton.pager.ReaderPagerLabels
 import me.yu7400ki.koton.pager.TapZones
-import me.yu7400ki.koton.pager.isCenter
 import me.yu7400ki.koton.pager.tap
+import me.yu7400ki.koton.pager.turnsAt
 
 /** What a reader shows of a text apart from its characters. */
 internal class TextLook(
@@ -125,7 +125,7 @@ internal fun ReaderPages(
     var pager: LayoutCoordinates? by remember { mutableStateOf(null) }
     val direction = if (pages.isVertical) PageDirection.RightToLeft else PageDirection.LeftToRight
     val tapWidth = state.area.run { insetLeft.toFloat()..(width - insetRight).toFloat() }
-    val takesTap = { point: Offset -> look.takesTap(point, isForTables = tapZones.isCenter(point.x, tapWidth)) }
+    val takesTap = { point: Offset -> look.takesTap(point, isForTables = !tapZones.turnsAt(point.x, tapWidth)) }
     val selects =
         look.selection?.let { control ->
             Modifier.selectsTextByKeys(control).selectsTextByMouse(control) { point ->

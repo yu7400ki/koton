@@ -68,10 +68,10 @@ public fun ReaderPagerState.tap(
     }
 }
 
-/** Returns whether a tap at [x] of a [ReaderPager] is in the middle zone when these zones divide [width]. */
+/** Returns whether a tap at [x] of a [ReaderPager] is one to turn pages when these zones divide [width]. */
 @InternalPagerApi
-public fun TapZones.isCenter(x: Float, width: ClosedFloatingPointRange<Float>): Boolean =
-    zoneAt(x - width.start, width.endInclusive - width.start) == Zone.Center
+public fun TapZones.turnsAt(x: Float, width: ClosedFloatingPointRange<Float>): Boolean =
+    turns(zoneAt(x - width.start, width.endInclusive - width.start))
 
 /**
  * A [ReaderPager] with a [layer] over the pages and below the overlay, which takes no part in the turns.

@@ -64,8 +64,9 @@ import me.yu7400ki.koton.pager.TapZones
  * these taps alone.
  * @param onTextLongPress called for a long press on a character. Null, the default, leaves long presses alone. With a
  * [selection], long presses select text instead.
- * @param onTableTap called with the nearest position in the table for a tap on it, in the middle of a page or anywhere on
- * scrolled text. Null, the default, treats these taps like others.
+ * @param onTableTap called with the nearest position in the table for a tap on it, except where [tapZones] turn pages.
+ * With [TapZones.None] and in scrolled text, that is anywhere on the table. Null, the default, treats these taps like
+ * others.
  * @param drawBehindText draws below the characters of a page or of the lines on the screen. The default draws nothing.
  * @param image shows an image in its area. The default is [ReaderDefaults.Image].
  * @param imageHasControls whether [image] has parts that take taps. Screen readers find the parts of other images only

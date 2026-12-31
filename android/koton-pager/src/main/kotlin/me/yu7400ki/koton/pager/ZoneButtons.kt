@@ -83,7 +83,7 @@ internal fun ZoneButtons(
     }
 }
 
-private fun TapZones.turns(zone: Zone): Boolean = turnsForward(zone, PageDirection.RightToLeft) != null
+internal fun TapZones.turns(zone: Zone): Boolean = turnsForward(zone, PageDirection.RightToLeft) != null
 
 @Composable
 private fun ZoneButton(label: String, enabled: Boolean, onPress: () -> Unit) {

@@ -32,6 +32,8 @@ import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.buildDocument
+import me.yu7400ki.koton.pager.SideTap
+import me.yu7400ki.koton.pager.TapZones
 import me.yu7400ki.koton.test.ScreenReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -49,6 +51,7 @@ class TableTest : ReaderTest() {
     private var centerTaps = 0
     private val tableTaps = mutableListOf<TextPosition>()
     private var takesTableTaps by mutableStateOf(true)
+    private var tapZones by mutableStateOf(TapZones.Default)
     private val openNotes = mutableListOf<Int>()
 
     private val body = listOf(listOf("海は静か", "星が見える"), listOf("", "月の光"), listOf("港の船", "山の葉"))
@@ -68,6 +71,7 @@ class TableTest : ReaderTest() {
             selection = selection,
             style = style,
             contentInsets = contentInsets,
+            tapZones = tapZones,
             noteLabels = ReaderNoteLabels(noteMark = "（注%s）"),
             onCenterTap = { centerTaps += 1 },
             onTableTap = if (takesTableTaps) ({ tableTaps += it }) else null,
@@ -290,6 +294,35 @@ class TableTest : ReaderTest() {
             tap(inside.copy(x = 200f))
             assertEquals("$mode", if (isPage) 2 else 3, centerTaps)
             change { takesTableTaps = true }
+        }
+    }
+
+    @Test
+    fun aTapOnATableIsForItWhereNoTapTurnsPages() {
+        document = withTable(rows = 7)
+        val state = showReady()
+        forEachMode { mode ->
+            val isVertical = mode == ReaderMode.VerticalPages
+            val left = if (isVertical) state.middleOf(7, 1) else state.middleOf(2, 0)
+            val right = if (isVertical) state.middleOf(0, 1) else state.middleOf(1, 2, offset = 4)
+            assertTrue("$mode $left $right", left.x < 134f && right.x > 266f)
+            for (zones in listOf(TapZones.None, TapZones(left = SideTap.None))) {
+                change { tapZones = zones }
+                val name = "$mode $zones"
+                val turnsOnRight = zones != TapZones.None && mode != ReaderMode.HorizontalScroll
+                tableTaps.clear()
+                centerTaps = 0
+                openNotes.clear()
+                tap(left)
+                assertEquals(name, listOf(1), tableTaps.map { it.block })
+                tap(right)
+                assertEquals(name, if (turnsOnRight) 1 else 2, tableTaps.size)
+                change { state.requestScrollTo(TextPosition.Start) }
+                tap(state.middleOf(1, 1, offset = 3).let { it + (it - state.middleOf(1, 1, offset = 2)) * 0.6f })
+                assertEquals(name, listOf(0), openNotes)
+                assertEquals(name, if (turnsOnRight) 1 else 2, tableTaps.size)
+                assertEquals(name, 0, centerTaps)
+            }
         }
     }
 

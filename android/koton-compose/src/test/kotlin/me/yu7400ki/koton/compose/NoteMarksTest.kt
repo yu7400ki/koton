@@ -34,6 +34,7 @@ import me.yu7400ki.koton.PlacedNoteMark
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.buildDocument
+import me.yu7400ki.koton.pager.TapZones
 import me.yu7400ki.koton.test.ScreenReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -50,6 +51,7 @@ class NoteMarksTest : ReaderTest() {
     private lateinit var activity: Activity
     private var centerTaps = 0
     private var opensNotes by mutableStateOf(true)
+    private var tapZones by mutableStateOf(TapZones.Default)
 
     /** The note that is shown, or null without one. */
     private var shown: Int? = null
@@ -86,6 +88,7 @@ class NoteMarksTest : ReaderTest() {
             style = style,
             colors = colors,
             contentInsets = WindowInsets(0, 0, 0, 0),
+            tapZones = tapZones,
             onCenterTap = { centerTaps += 1 },
             image = {},
             note =
@@ -382,6 +385,22 @@ class NoteMarksTest : ReaderTest() {
         }
         goBack()
         assertTrue(activity.isFinishing)
+    }
+
+    @Test
+    fun aTapOnAMarkOpensItsNoteWithoutZones() {
+        tapZones = TapZones.None
+        val state = showReady()
+        for (mode in modes) {
+            change { style = style.copy(mode = mode) }
+            for (note in 0..1) {
+                shown = null
+                tap(state.centerOfMark(note))
+                assertEquals("$mode", note, shown)
+                goBack()
+            }
+        }
+        assertEquals(0, centerTaps)
     }
 
     @Test
