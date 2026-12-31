@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import me.yu7400ki.koton.aozora.library.Library
@@ -331,6 +332,25 @@ class TextStoreTest {
             waitUntil { store.saved.size == 2 }
         }
         assertEquals(2, aozora.arrivals.size)
+    }
+
+    @Test
+    fun savesTheShelfAfterACancelledOpening() = runBlocking {
+        val isAnswered = CountDownLatch(1)
+        aozora.respond = {
+            if (aozora.arrivals.size == 1) isAnswered.await()
+            answer(200, textZip("本文"))
+        }
+        val store = store()
+        withShelf(store, { listOf("1", "2") }) { downloads ->
+            val opening = launch(Dispatchers.Default) { store.open(source("1")) }
+            waitUntil { aozora.arrivals.size == 1 }
+            downloads.resume()
+            opening.cancel()
+            waitUntil { store.saved.size == 2 }
+            assertNull(downloads.problem)
+        }
+        isAnswered.countDown()
     }
 
     @Test
