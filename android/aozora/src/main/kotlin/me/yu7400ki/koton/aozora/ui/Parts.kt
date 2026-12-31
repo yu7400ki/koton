@@ -36,12 +36,14 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -137,6 +139,14 @@ fun ReadButton(
         }
         Icon(painterResource(R.drawable.icon_read), contentDescription = null)
     }
+}
+
+/** Returns the width that the [ReadButton] needs for its longest label, 最初から読む, on one line. */
+@Composable
+fun readButtonWidth(): Dp {
+    val style = MaterialTheme.typography.titleMediumEmphasized
+    val label = with(LocalDensity.current) { (style.fontSize.toDp() + style.letterSpacing.toDp()) * 6 }
+    return 24.dp + label + 24.dp + 24.dp
 }
 
 /** The space at the end of a list, where the bars of the system are above the content. */

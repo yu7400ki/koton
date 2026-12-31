@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -133,34 +134,42 @@ private fun CurrentWork(record: Record, font: FontSpec, onOpen: (Screen) -> Unit
     val work = record.work
     Surface(
         onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
-        modifier = Modifier.widthIn(max = 600.dp),
+        // The grid gives its items a fixed width.
+        modifier = Modifier.wrapContentWidth(Alignment.Start).widthIn(max = 600.dp),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Cover(work, font, 104.dp)
-            Column(
-                Modifier.weight(1f).heightIn(min = 104.dp * 148 / 105),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.padding(bottom = 8.dp)) {
-                    Text(
-                        work.title,
-                        overflow = TextOverflow.Ellipsis,
-                        maxLines = 3,
-                        style = MaterialTheme.typography.titleLargeEmphasized
-                    )
-                    if (work.subtitle.isNotEmpty()) {
-                        Text(
-                            work.subtitle,
-                            overflow = TextOverflow.Ellipsis,
-                            maxLines = 2,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+        BoxWithConstraints(Modifier.padding(16.dp)) {
+            val button = @Composable { ReadButton(record, Modifier.fillMaxWidth()) { onRead(work) } }
+            val hasSpaceBesideCover = maxWidth - 104.dp - 16.dp >= readButtonWidth()
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Cover(work, font, 104.dp)
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 104.dp * 148 / 105),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.padding(bottom = 8.dp)) {
+                            Text(
+                                work.title,
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 3,
+                                style = MaterialTheme.typography.titleLargeEmphasized
+                            )
+                            if (work.subtitle.isNotEmpty()) {
+                                Text(
+                                    work.subtitle,
+                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Detail(work.authors)
+                        }
+                        if (hasSpaceBesideCover) button()
                     }
-                    Detail(work.authors)
                 }
-                ReadButton(record, Modifier.fillMaxWidth()) { onRead(work) }
+                if (!hasSpaceBesideCover) button()
             }
         }
     }

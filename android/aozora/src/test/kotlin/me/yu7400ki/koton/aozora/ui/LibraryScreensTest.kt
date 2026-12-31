@@ -2,9 +2,12 @@ package me.yu7400ki.koton.aozora.ui
 
 import android.content.Context
 import android.net.ConnectivityManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -16,7 +19,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ActivityScenario
 import java.io.InputStream
 import java.nio.charset.Charset
@@ -288,6 +294,26 @@ class LibraryScreensTest {
         clickIcon("草枕、夏目漱石")
         waitFor("同じ題名の作品")
         compose.onNodeWithText("著作権あり").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "ja-w840dp-h600dp-land")
+    fun limitsTheWidthOfTheLargeCard() {
+        start { read(KOKORO) }
+        waitFor("続きを読む")
+        val card = compose.onNode(hasText("こころ") and hasClickAction()).getBoundsInRoot()
+        assertEquals(600f, card.width.value, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h640dp", fontScale = 2f)
+    fun keepsTheButtonOfTheLargeCardOnOneLine() {
+        start { read(KOKORO) }
+        waitFor("続きを読む")
+        val layouts = ArrayList<TextLayoutResult>()
+        compose.onNodeWithText("続きを読む", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
     }
 
     @Test
