@@ -53,6 +53,16 @@ class LayoutsTest {
     }
 
     @Test
+    fun aFontSizeInAnotherUnitThanSpHasItsOwnMessage() {
+        val failure =
+            assertThrows(KotonException::class.java) {
+                runBlocking { layouts.layOut(conditions("complete.ttf", 0f).copy(isFontSizeInSp = false)) }
+            }
+        assertEquals(KotonException.Reason.InvalidOption, failure.reason)
+        assertEquals("fontSize is in em or unspecified. It has to be in sp, as 20.sp is.", failure.message)
+    }
+
+    @Test
     fun aFontThatFailedIsLoadedAgain() {
         repeat(2) {
             val failure =

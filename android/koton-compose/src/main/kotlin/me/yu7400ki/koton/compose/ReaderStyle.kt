@@ -12,7 +12,7 @@ import me.yu7400ki.koton.TextAlignment
  *
  * @param mode the direction of the lines, and whether they are on pages or scroll. The default is
  * [ReaderMode.VerticalPages].
- * @param fontSize the size of the characters in `sp`. The default is 20.
+ * @param fontSize the size of the characters in `sp`. The layout fails for another unit. The default is 20.
  * @param lineHeightRatio the distance between the starts of two lines in relation to the font size, which is 1 or more.
  * The layout fails for another value. The default is 1.7.
  * @param alignment where the lines end. The default is [TextAlignment.Justify].

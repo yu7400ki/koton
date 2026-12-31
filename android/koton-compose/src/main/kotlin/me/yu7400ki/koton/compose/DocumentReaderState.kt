@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -91,6 +92,9 @@ public class DocumentReaderState(
      * place to show in the one with the text, which nothing on the reader changes.
      */
     private var lastPlace by mutableStateOf(Place(initialPosition, isInitiallyAtEnd))
+
+    /** The message of the failure that was logged last, which is not logged again before a layout succeeds. */
+    private var logged: String? = null
 
     /** The position that was last asked for, as it was before the shown document corrected it, for a short time. */
     private var requested: TextPosition? by mutableStateOf(null)
@@ -416,12 +420,21 @@ public class DocumentReaderState(
         settleNow()
         result
             .onSuccess {
+                logged = null
                 lastPlace = lastPlace.within(finished.conditions)
                 shown = Shown(latestInFinishedSize, it, textOf(it, latestInFinishedSize, input))
             }.onFailure {
                 shown = null
-                failure = it as KotonException
+                failure = (it as KotonException).also(::log)
             }
+    }
+
+    private fun log(failure: KotonException) {
+        // The message of an internal error can have a part of the text.
+        val detail = failure.message.takeUnless { failure.reason == KotonException.Reason.Internal }
+        val message = listOfNotNull("The text has no layout: ${failure.reason}", detail).joinToString(". ")
+        if (message != logged) Log.e("koton", message)
+        logged = message
     }
 
     /** Returns the text that shows [layout]. Scrolled text stays the same one, so that a scroll goes on. */

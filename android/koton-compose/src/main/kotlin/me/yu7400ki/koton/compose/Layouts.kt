@@ -23,7 +23,13 @@ internal class Layouts(
     private val fonts = mutableMapOf<FontSpec, WeakReference<LoadedFont>>()
 
     override suspend fun layOut(conditions: Conditions): DocumentLayout = withContext(dispatcher) {
-        // The library knows only the line height that comes from the ratio.
+        // The library knows neither the unit of the font size nor the ratio that the line height comes from.
+        if (!conditions.isFontSizeInSp) {
+            throw KotonException(
+                KotonException.Reason.InvalidOption,
+                "fontSize is in em or unspecified. It has to be in sp, as 20.sp is."
+            )
+        }
         val ratio = conditions.lineHeightRatio
         if (!ratio.isFinite() || ratio < 1) {
             throw KotonException(

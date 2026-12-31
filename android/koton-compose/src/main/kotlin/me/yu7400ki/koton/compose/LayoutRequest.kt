@@ -24,7 +24,9 @@ internal data class Conditions(
     val lineHeightRatio: Float,
     val frame: LayoutFrame,
     /** What is laid out alone, or null for the whole document. */
-    val alone: Alone? = null
+    val alone: Alone? = null,
+    /** Whether [ReaderStyle.fontSize] is in `sp`. The font size of [options] is 0 for another unit. */
+    val isFontSizeInSp: Boolean = true
 ) {
     /** Whether there is a text to show a place of. A document without blocks stands for one that is not there yet. */
     val hasText: Boolean get() = alone != null || document.blocks.isNotEmpty()
@@ -83,7 +85,6 @@ internal class ReaderInput(
 
     /** Returns the request for the same input with another font size. */
     fun requestWith(fontSize: TextUnit): LayoutRequest {
-        // The layout fails for a size in another unit as for one of 0.
         val size = if (fontSize.isSp) with(density) { fontSize.toPx() } else 0f
         val options =
             LayoutOptions(
@@ -111,7 +112,7 @@ internal class ReaderInput(
 
         fun request(frame: LayoutFrame, left: Float, top: Float, size: Size, columnDistance: Float = 0f) =
             LayoutRequest(
-                Conditions(document, font, style.mode, options, style.lineHeightRatio, frame, alone),
+                Conditions(document, font, style.mode, options, style.lineHeightRatio, frame, alone, fontSize.isSp),
                 fontSize,
                 left,
                 top,
