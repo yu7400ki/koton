@@ -42,6 +42,8 @@ abstract class CargoTask : DefaultTask() {
         execOperations.exec {
             workingDir(workspace)
             environment(environment)
+            // The environment can have the key for the signatures, and the build scripts of dependencies can read it.
+            this.environment.keys.removeAll { it.startsWith("ORG_GRADLE_PROJECT_") }
             commandLine("cargo", *arguments)
         }
     }

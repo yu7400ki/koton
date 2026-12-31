@@ -10,20 +10,22 @@ A release has one version for the crate `koton` on crates.io and the libraries f
 
 ## Prepare
 
-1. Set the version in `Cargo.toml`, in the dependency on `koton` in `crates/koton-ffi/Cargo.toml`, and in `android/gradle.properties`. `cargo check` updates `Cargo.lock`.
+1. Set the version in `Cargo.toml`, in the dependency on `koton` in `crates/koton-ffi/Cargo.toml`, and in `android/gradle.properties`. `cargo check` then updates `Cargo.lock`, and `cargo update --manifest-path fuzz/Cargo.toml koton` updates `fuzz/Cargo.lock`.
 2. Describe the changes in `CHANGELOG.md`.
 3. Run the checks under "Development" in the README, with the tests on a device for the release build.
 4. Commit, and wait for the checks on GitHub.
 
 ## Build the bundle for Maven Central
 
-The build signs the libraries when it has the properties `signingKey`, which is the secret key in the ASCII format, and `signingPassword`. They come from the environment, or from `gradle.properties` in the directory `.gradle` of the user, where `\n` stands for the ends of the lines of the key. Other builds need no key.
+The build signs the libraries when it has the properties `signingKey`, which is the secret key in the ASCII format, and `signingPassword`. Other builds need no key. These commands give them to this one build, and no later command in the shell receives them:
 
 ```sh
-export ORG_GRADLE_PROJECT_signingKey="$(gpg --armor --export-secret-keys <id of the key>)"
-read -rs ORG_GRADLE_PROJECT_signingPassword && export ORG_GRADLE_PROJECT_signingPassword
 cd android
-./gradlew centralBundle
+read -rs password
+ORG_GRADLE_PROJECT_signingKey="$(gpg --armor --export-secret-keys <id of the key>)" \
+    ORG_GRADLE_PROJECT_signingPassword="$password" \
+    ./gradlew --no-daemon centralBundle
+unset password
 ```
 
 The bundle is `android/build/central/koton-central-<version>.zip`. The task fails when a file has no signature.
