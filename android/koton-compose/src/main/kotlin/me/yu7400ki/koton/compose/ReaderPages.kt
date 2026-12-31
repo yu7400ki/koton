@@ -84,7 +84,7 @@ internal class TextLook(
     val drawBehindText: DrawScope.(VisibleText) -> Unit = {},
     /** How to name what has no words, or null to leave it without a name. */
     val names: ContentNames? = null,
-    val image: @Composable (Block.Image) -> Unit,
+    val image: @Composable ImageScope.() -> Unit,
     val imageHasControls: (Block.Image) -> Boolean = { false },
     /** What the user selects, or null when the text cannot be selected. */
     val selection: SelectionControl? = null,
@@ -493,7 +493,7 @@ internal fun VisibleImage(image: Block.Image, name: String?, look: TextLook, ord
             )
         }
         Box(if (hidesParts) Modifier.clearAndSetSemantics {} else Modifier, propagateMinConstraints = true) {
-            look.image(image)
+            look.image(ImageContent(image))
         }
     }
 }

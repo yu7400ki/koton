@@ -73,7 +73,7 @@ class ColumnsTest : ReaderTest() {
             framePolicy = framePolicy,
             contentInsets = contentInsets,
             selectionMenu = {},
-            note = { note, close ->
+            note = {
                 openNotes += note
                 close()
             }

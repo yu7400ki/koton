@@ -684,6 +684,22 @@ class ReaderPagerStateTest : ReaderPagerTest() {
     }
 
     @Test
+    fun aRememberedStateCanStartAtTheEnd() {
+        var key by mutableStateOf("first")
+        lateinit var state: ReaderPagerState
+        composeRule.setContent {
+            state = rememberReaderPagerState(key, initialPage = 2, isInitiallyAtEnd = key == "second") { pageCount }
+            Pager(state)
+        }
+        composeRule.waitForIdle()
+        assertShown("page 2")
+        composeRule.runOnIdle { key = "second" }
+        composeRule.waitForIdle()
+        assertShown("end")
+        assertTrue(state.isAtEnd)
+    }
+
+    @Test
     fun anotherInitialPageAloneMovesNothing() {
         var initialPage by mutableStateOf(2)
         composeRule.setContent { Pager(rememberReaderPagerState("pages", initialPage) { pageCount }) }

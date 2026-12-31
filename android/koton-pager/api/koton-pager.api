@@ -99,7 +99,7 @@ public final class me/yu7400ki/koton/pager/ReaderPagerState$Companion {
 }
 
 public final class me/yu7400ki/koton/pager/ReaderPagerStateKt {
-	public static final fun rememberReaderPagerState (Ljava/lang/String;ILkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;II)Lme/yu7400ki/koton/pager/ReaderPagerState;
+	public static final fun rememberReaderPagerState (Ljava/lang/String;IZLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;II)Lme/yu7400ki/koton/pager/ReaderPagerState;
 }
 
 public final class me/yu7400ki/koton/pager/SideTap : java/lang/Enum {

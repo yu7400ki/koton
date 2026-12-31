@@ -4,9 +4,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.unit.Dp
 import me.yu7400ki.koton.pager.ReaderPageScope
 
-/** The place of the content after the text. */
+/** The place of the content after the text. Later versions can give more. */
 @Stable
-public interface EndScope : ReaderPageScope {
+public sealed interface EndScope : ReaderPageScope {
     /** The height of the reader. */
     public val viewportHeight: Dp
 

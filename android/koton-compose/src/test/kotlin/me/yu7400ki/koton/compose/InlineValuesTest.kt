@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import me.yu7400ki.koton.pager.ReaderPagerLabels
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -18,6 +19,7 @@ import org.junit.Test
 class InlineValuesTest : ReaderTest() {
     private var composition by mutableIntStateOf(0)
     private var composed = -1
+    private var blankPage by mutableStateOf("空白")
     private var margin: Dp by mutableStateOf(16.dp)
 
     @Composable
@@ -30,8 +32,32 @@ class InlineValuesTest : ReaderTest() {
             state,
             style = ReaderStyle(style.mode),
             framePolicy = ReaderFramePolicy.withMargins(horizontal = margin, vertical = margin),
-            contentInsets = WindowInsets(0)
+            contentInsets = WindowInsets(0),
+            labels =
+                ReaderLabels(
+                    pager = ReaderPagerLabels(),
+                    content = ReaderContentLabels(blankPage = blankPage),
+                    notes = ReaderNoteLabels(openNote = "%s"),
+                    selection = ReaderSelectionLabels(copy = "写す")
+                )
         )
+    }
+
+    @Test
+    fun equalLabelsAreEqual() {
+        val make =
+            listOf(
+                { ReaderLabels() },
+                { ReaderLabels(pager = ReaderPagerLabels(nextPage = "次")) },
+                { ReaderLabels(content = ReaderContentLabels(image = "絵")) },
+                { ReaderLabels(notes = ReaderNoteLabels(openNote = "%s")) },
+                { ReaderLabels(selection = ReaderSelectionLabels(copy = "写す")) }
+            )
+        for ((index, first) in make.withIndex()) {
+            for ((other, second) in make.withIndex()) assertEquals(index == other, first() == second())
+            assertEquals(first().hashCode(), first().hashCode())
+        }
+        assertEquals(ReaderLabels.Default, ReaderLabels())
     }
 
     @Test
@@ -47,6 +73,8 @@ class InlineValuesTest : ReaderTest() {
             }
             assertEquals("$mode", 0, typesetter.requests.size)
             assertEquals("$mode", layout, state.layout)
+            change { blankPage += "。" }
+            assertEquals("$mode with other labels", 0, typesetter.requests.size)
             change { margin += 40.dp }
             assertEquals("$mode with other margins", 1, typesetter.requests.size)
         }

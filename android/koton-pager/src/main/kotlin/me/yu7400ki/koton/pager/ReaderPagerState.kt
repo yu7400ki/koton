@@ -14,21 +14,28 @@ import kotlinx.coroutines.CompletableDeferred
 /**
  * Remembers a state that is restored with the activity. A change of [key] starts again at [initialPage].
  *
- * A state that was saved with another [key] is not restored. A change of [initialPage] alone moves nothing.
+ * A state that was saved with another [key] is not restored. A change of [initialPage] or [isInitiallyAtEnd] alone
+ * moves nothing.
  *
  * @param key what tells the pages from other pages, such as the id of the chapter.
  * @param initialPage the page to show first. The default is the first page. It can be given before the pages are
  * known: while there are none, it waits for them. A page outside of them becomes the nearest one.
+ * @param isInitiallyAtEnd whether to show the content after the last page first instead. The default is false.
  * @param pageCount returns the number of pages. The pager follows the snapshot state that it reads.
  */
 @Composable
-public fun rememberReaderPagerState(key: String, initialPage: Int = 0, pageCount: () -> Int): ReaderPagerState {
+public fun rememberReaderPagerState(
+    key: String,
+    initialPage: Int = 0,
+    isInitiallyAtEnd: Boolean = false,
+    pageCount: () -> Int
+): ReaderPagerState {
     // The state of an earlier key keeps the number of pages of that key.
     val currentPageCount = remember(key) { mutableStateOf(pageCount) }
     currentPageCount.value = pageCount
     val count = { currentPageCount.value() }
     return rememberSaveable(key, saver = ReaderPagerState.saver(count) { it == key }) {
-        ReaderPagerState(key = key, initialPage = initialPage, pageCount = count)
+        ReaderPagerState(key, initialPage, isInitiallyAtEnd, count)
     }
 }
 

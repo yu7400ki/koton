@@ -63,7 +63,7 @@ class DocumentNoteTest : ReaderTest() {
     }
 
     /** A short note, a note of 40 paragraphs, and one with a mark of the first one. */
-    private var noteLabels by mutableStateOf(ReaderNoteLabels.Default)
+    private var labels by mutableStateOf(ReaderLabels.Default)
 
     private fun withNotes(): Document = buildDocument {
         val short = note("短い注。")
@@ -95,7 +95,7 @@ class DocumentNoteTest : ReaderTest() {
                 state,
                 selection = selection,
                 style = style,
-                noteLabels = noteLabels
+                labels = labels
             )
         } else {
             Box(Modifier.requiredSize(size)) {
@@ -107,6 +107,7 @@ class DocumentNoteTest : ReaderTest() {
                     selection = selection,
                     style = style,
                     colors = ReaderColors(text = Color.Black, background = paper),
+                    labels = labels,
                     onNoteMarkTap = onNoteMarkTap,
                     selectionMenu = {}
                 )
@@ -117,6 +118,19 @@ class DocumentNoteTest : ReaderTest() {
     private val height get() = reader.fetchSemanticsNode().size.height
 
     private fun read(): List<String> = screenReader.read().parts
+
+    @Test
+    fun anImageWithoutADescriptionHasItsLabelInANote() {
+        screenReader.turnOn()
+        labels = ReaderLabels(content = ReaderContentLabels(image = "挿絵"))
+        document =
+            buildDocument {
+                val note = note { image("map", 10f, 10f) }
+                paragraph { noteMark("一", note) }
+            }
+        show()
+        assertEquals(listOf("挿絵"), read())
+    }
 
     @Test
     fun aNoteIsAsHighAsItsText() {
@@ -222,7 +236,7 @@ class DocumentNoteTest : ReaderTest() {
     @Config(qualifiers = "ja")
     fun theWindowOfANoteTakesKeysAndTheNamesOfTheReader() {
         inReader = true
-        noteLabels = ReaderNoteLabels(noteMark = "＜%s＞")
+        labels = ReaderLabels(notes = ReaderNoteLabels(noteMark = "＜%s＞"))
         style = style.copy(notePlacement = NotePlacement.Hidden)
         screenReader.turnOn()
         val state = showReady()

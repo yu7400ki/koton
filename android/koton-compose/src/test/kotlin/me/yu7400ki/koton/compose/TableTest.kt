@@ -74,11 +74,11 @@ class TableTest : ReaderTest() {
             style = style,
             contentInsets = contentInsets,
             tapZones = tapZones,
-            noteLabels = ReaderNoteLabels(noteMark = "（注%s）"),
+            labels = ReaderLabels(notes = ReaderNoteLabels(noteMark = "（注%s）")),
             onCenterTap = { centerTaps += 1 },
             onTableTap = if (takesTableTaps) ({ tableTaps += it }) else null,
             selectionMenu = { selected = it },
-            note = { note, close ->
+            note = {
                 openNotes += note
                 close()
             }

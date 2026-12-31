@@ -69,7 +69,7 @@ class ScrolledDrawingTest : ReaderTest() {
             drawBehindText = { text ->
                 if (marks) text.rects(text.range).forEach { drawRect(mark, it.topLeft, it.size) }
             },
-            image = { Box(Modifier.fillMaxSize().background(Color.Red).testTag(it.key)) },
+            image = { Box(Modifier.fillMaxSize().background(Color.Red).testTag(image.key)) },
             end = if (hasEnd) {
                 (
                     {

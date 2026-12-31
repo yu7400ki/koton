@@ -110,7 +110,7 @@ class SelectionMenuTest : ReaderTest() {
                 selection = selection,
                 style = style,
                 contentInsets = contentInsets,
-                selectionLabels = labels,
+                labels = ReaderLabels(selection = labels),
                 selectionMenu = { menu(it) }
             )
         }

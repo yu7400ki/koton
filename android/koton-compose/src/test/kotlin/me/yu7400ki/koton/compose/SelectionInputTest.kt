@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
@@ -81,7 +80,7 @@ class NoMagnifier {
 class SelectionInputTest : ReaderTest() {
     private var selection by mutableStateOf<ReaderSelection?>(ReaderSelection())
     private var edges by mutableStateOf(ObscuredEdges.None)
-    private var image: @Composable (Block.Image) -> Unit by mutableStateOf({})
+    private var image: @Composable ImageScope.() -> Unit by mutableStateOf({})
     private val feedback = mutableListOf<HapticFeedbackType>()
     private var longPresses = 0
     private var centerTaps = 0

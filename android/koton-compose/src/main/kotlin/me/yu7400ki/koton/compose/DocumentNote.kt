@@ -2,10 +2,8 @@ package me.yu7400ki.koton.compose
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSpec
-import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.TextPosition
 
 /**
@@ -26,14 +24,14 @@ import me.yu7400ki.koton.TextPosition
  * @param style the size and the distances of the text. The direction is not used. The default is
  * [ReaderStyle.Default].
  * @param colors the colors of the text and what is behind it. The default is [ReaderDefaults.colors].
- * @param noteLabels what screen readers say of the marks of other notes. The default is [ReaderNoteLabels.Default].
- * @param selectionLabels the message about a failed copy. The default is [ReaderSelectionLabels.Default].
+ * @param labels what screen readers say of the marks of other notes, of images, and of the selection, and the message
+ * about a failed copy. The default is [ReaderLabels.Default].
  * @param onNoteMarkTap called with the index of the other note for a tap on its mark. Null, the default, leaves these
  * taps alone.
  * @param image shows an image in its area. The default is [ReaderDefaults.Image].
  * @param selectionMenu shows what the user can do with the selected text, over the whole note. The default is
  * [ReaderDefaults.SelectionMenu].
- * @param failure shown when the font or the layout failed. The second argument tries again. The default is
+ * @param failure shown when the font or the layout failed. The default is
  * [ReaderDefaults.Failure].
  */
 @Composable
@@ -45,14 +43,11 @@ public fun DocumentNote(
     selection: ReaderSelection? = null,
     style: ReaderStyle = ReaderStyle.Default,
     colors: ReaderColors = ReaderDefaults.colors(),
-    noteLabels: ReaderNoteLabels = ReaderNoteLabels.Default,
-    selectionLabels: ReaderSelectionLabels = ReaderSelectionLabels.Default,
+    labels: ReaderLabels = ReaderLabels.Default,
     onNoteMarkTap: ((note: Int) -> Unit)? = null,
-    image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
+    image: @Composable ImageScope.() -> Unit = { ReaderDefaults.Image(this.image, colors) },
     selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) },
-    failure: @Composable (KotonException, retry: () -> Unit) -> Unit = { error, retry ->
-        ReaderDefaults.Failure(error, retry, colors)
-    }
+    failure: @Composable FailureScope.() -> Unit = { ReaderDefaults.Failure(error, ::retry, colors) }
 ) {
     AloneText(
         document,
@@ -63,8 +58,7 @@ public fun DocumentNote(
         selection,
         style,
         colors,
-        noteLabels,
-        selectionLabels,
+        labels,
         onNoteMarkTap,
         image,
         selectionMenu,

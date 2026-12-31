@@ -44,8 +44,8 @@ class DocumentSampleTest : ReaderTest() {
             style = style,
             colors = colors,
             framePolicy = framePolicy,
-            failure = { error, retry ->
-                this.retry = retry
+            failure = {
+                this@DocumentSampleTest.retry = ::retry
                 BasicText("failed: ${error.reason}")
             }
         )

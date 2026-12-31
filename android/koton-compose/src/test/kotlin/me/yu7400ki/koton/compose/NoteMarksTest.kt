@@ -95,9 +95,9 @@ class NoteMarksTest : ReaderTest() {
                 if (!opensNotes) {
                     null
                 } else {
-                    { note, close ->
+                    {
                         shown = note
-                        this.close = close
+                        this@NoteMarksTest.close = ::close
                         Box(Modifier.fillMaxSize().testTag("note $note"))
                     }
                 }

@@ -50,7 +50,7 @@ class SelectionActionsTest : ReaderTest() {
             state = state,
             selection = selection,
             style = style,
-            selectionLabels = labels,
+            labels = ReaderLabels(selection = labels),
             selectionMenu = {}
         )
     }

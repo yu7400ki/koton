@@ -11,7 +11,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSpec
-import me.yu7400ki.koton.KotonException
 
 /**
  * Shows the first lines of [document] that fit. It takes no input.
@@ -29,7 +28,7 @@ import me.yu7400ki.koton.KotonException
  * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].
  * @param framePolicy decides the place of the text in the sample, which has no insets. The default has margins of 8 dp,
  * and is one of [ReaderFramePolicy.withMargins].
- * @param failure shown when the font or the layout failed. The second argument tries again. The default is
+ * @param failure shown when the font or the layout failed. The default is
  * [ReaderDefaults.Failure].
  */
 @Composable
@@ -40,9 +39,7 @@ public fun DocumentSample(
     style: ReaderStyle = ReaderStyle.Default,
     colors: ReaderColors = ReaderDefaults.colors(),
     framePolicy: ReaderFramePolicy = ReaderFramePolicy.withMargins(horizontal = 8.dp, vertical = 8.dp),
-    failure: @Composable (KotonException, retry: () -> Unit) -> Unit = { error, retry ->
-        ReaderDefaults.Failure(error, retry, colors)
-    }
+    failure: @Composable FailureScope.() -> Unit = { ReaderDefaults.Failure(error, ::retry, colors) }
 ) {
     val state = remember { DocumentReaderState("sample") }
     LaidOutText(
@@ -61,9 +58,9 @@ public fun DocumentSample(
         Box(Modifier.fillMaxSize().then(clip).background(colors.background)) {
             val substituted = state.substituted
             val error = state.failure
-            val look = TextLook(colors, image = { ReaderDefaults.Image(it, colors) })
+            val look = TextLook(colors, image = { ReaderDefaults.Image(image, colors) })
             when {
-                error != null -> failure(error, state::retry)
+                error != null -> failure(FailureContent(error, state::retry))
                 substituted != null -> SubstituteText(substituted, firstBlock = 0, look)
                 lines != null -> LaidOutPage(lines, look)
             }

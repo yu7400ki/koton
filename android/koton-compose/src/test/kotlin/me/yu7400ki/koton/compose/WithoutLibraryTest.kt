@@ -41,7 +41,7 @@ class WithoutLibraryTest {
                 Modifier.size(400.dp, 800.dp),
                 state,
                 loading = { unexpected += "loading" },
-                failure = { _, _ -> unexpected += "failure" },
+                failure = { unexpected += "failure" },
                 end = { BasicText("次の話") }
             )
         }

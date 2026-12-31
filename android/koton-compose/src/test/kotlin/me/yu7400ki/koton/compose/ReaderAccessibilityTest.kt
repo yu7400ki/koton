@@ -57,7 +57,7 @@ class ReaderAccessibilityTest : ReaderTest() {
     private val buttons = listOf("Next page", "Show or hide the controls", "Previous page")
     private var edges by mutableStateOf(ObscuredEdges.None)
     private var hasControls by mutableStateOf(false)
-    private var contentLabels by mutableStateOf(ReaderContentLabels.Default)
+    private var labels by mutableStateOf(ReaderLabels.Default)
     private var imageClicks = 0
     private var centerTaps = 0
     private var end: @Composable EndScope.() -> Unit by mutableStateOf({ BasicText("end") })
@@ -73,18 +73,18 @@ class ReaderAccessibilityTest : ReaderTest() {
             framePolicy = framePolicy,
             contentInsets = contentInsets,
             obscuredEdges = { edges },
-            contentLabels = contentLabels,
+            labels = labels,
             onCenterTap = { centerTaps += 1 },
             image = {
                 Box(Modifier.fillMaxSize()) {
-                    SideEffect { shownImages += it.key }
+                    SideEffect { shownImages += image.key }
                     var isPressed by rememberSaveable { mutableStateOf(false) }
                     val press = {
                         imageClicks += 1
                         isPressed = true
                     }
                     Box(Modifier.align(Alignment.Center).size(20.dp).clickable(onClick = press)) {
-                        BasicText("button of ${it.key}" + if (isPressed) ", pressed" else "")
+                        BasicText("button of ${image.key}" + if (isPressed) ", pressed" else "")
                     }
                 }
             },
@@ -281,7 +281,7 @@ class ReaderAccessibilityTest : ReaderTest() {
             image("sign", 4_000f, 8_000f)
             paragraph("船が来た。")
         }
-        contentLabels = ReaderContentLabels(image = "挿絵")
+        labels = ReaderLabels(content = ReaderContentLabels(image = "挿絵"))
         val state = show()
         assertEquals(listOf("挿絵", "button of sign") + buttons, screenReader.read().order)
         change { hasControls = true }
@@ -350,7 +350,7 @@ class ReaderAccessibilityTest : ReaderTest() {
     @Test
     fun aScreenOfBlankLinesIsReadAndScrolls() {
         document = sparse
-        contentLabels = ReaderContentLabels(blankPage = "空白")
+        labels = ReaderLabels(content = ReaderContentLabels(blankPage = "空白"))
         style = ReaderStyle(mode = ReaderMode.HorizontalScroll)
         val state = showReady()
         val read = mutableListOf<String>()

@@ -22,11 +22,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSpec
-import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.pager.ReaderPageScope
-import me.yu7400ki.koton.pager.ReaderPagerLabels
 import me.yu7400ki.koton.pager.TapZones
 
 /**
@@ -37,7 +35,7 @@ import me.yu7400ki.koton.pager.TapZones
  *
  * Screen readers read each paragraph and each cell of a table on a page without its ruby, and each image that has a
  * description. When they go on from the last one, the page turns or the text scrolls. A page or a screen with nothing
- * else to read has a name, which [contentLabels] gives.
+ * else to read has a name, which [labels] give.
  *
  * In a preview, and in a test on the JVM without the native library, plain text stands in for the layout.
  *
@@ -56,11 +54,8 @@ import me.yu7400ki.koton.pager.TapZones
  * consumed. The default is [ReaderDefaults.contentInsets].
  * @param obscuredEdges what the app shows over the edges. By default, nothing covers them.
  * @param tapZones the parts of the width of a page that take taps. The default is [TapZones.Default].
- * @param labels what screen readers call the zones. The default is Japanese or English.
- * @param contentLabels what screen readers call a blank page or an image without a description. The default is Japanese
- * or English.
- * @param noteLabels what screen readers say of the marks of notes. The default is [ReaderNoteLabels.Default].
- * @param selectionLabels what the reader says about a selection. The default is Japanese or English.
+ * @param labels what screen readers say of the reader, and the message about a failed copy. The default is Japanese or
+ * English.
  * @param onCenterTap called for a tap in the middle of a page, or anywhere on scrolled text. Null, the default, leaves
  * these taps alone.
  * @param onTextLongPress called for a long press on a character. Null, the default, leaves long presses alone. With a
@@ -74,11 +69,10 @@ import me.yu7400ki.koton.pager.TapZones
  * when the image has no description. The default is false.
  * @param selectionMenu shows what the user can do with the selected text, over the whole reader. It is shown while the
  * selection rests. The default is [ReaderDefaults.SelectionMenu].
- * @param note shows the note of the given index in [Document.notes], which a tap on its mark opens, over the text. The
- * second argument closes it, as the back gesture does. Null treats these taps like others. The default is
- * [ReaderDefaults.Note].
+ * @param note shows the note that a tap on its mark opens, over the text. Null treats these taps like others. The default
+ * is [ReaderDefaults.Note].
  * @param loading shown until the first layout is ready. The default is [ReaderDefaults.Loading].
- * @param failure shown when the font or the layout failed. The second argument tries again. The default is
+ * @param failure shown when the font or the layout failed. The default is
  * [ReaderDefaults.Failure].
  * @param pageOverlay drawn over the page of the given index, and moves with it. Scrolled text has none. The default is
  * empty.
@@ -100,49 +94,43 @@ public fun DocumentReader(
     contentInsets: WindowInsets = ReaderDefaults.contentInsets,
     obscuredEdges: () -> ObscuredEdges = { ObscuredEdges.None },
     tapZones: TapZones = TapZones.Default,
-    labels: ReaderPagerLabels = ReaderPagerLabels.Default,
-    contentLabels: ReaderContentLabels = ReaderContentLabels.Default,
-    noteLabels: ReaderNoteLabels = ReaderNoteLabels.Default,
-    selectionLabels: ReaderSelectionLabels = ReaderSelectionLabels.Default,
+    labels: ReaderLabels = ReaderLabels.Default,
     onCenterTap: (() -> Unit)? = null,
     onTextLongPress: ((TextHit) -> Unit)? = null,
     onTableTap: ((position: TextPosition) -> Unit)? = null,
     drawBehindText: DrawScope.(VisibleText) -> Unit = {},
-    image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
+    image: @Composable ImageScope.() -> Unit = { ReaderDefaults.Image(this.image, colors) },
     imageHasControls: (Block.Image) -> Boolean = { false },
     selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) },
-    note: (@Composable (note: Int, close: () -> Unit) -> Unit)? = { note, close ->
+    note: (@Composable NoteScope.() -> Unit)? = {
         ReaderDefaults.Note(
             document,
-            note,
+            this.note,
             font,
-            close,
+            ::close,
             selection = selection?.let { rememberReaderSelection() },
             style = style,
             colors = colors,
-            noteLabels = noteLabels,
-            selectionLabels = selectionLabels,
+            labels = labels,
             image = image,
             selectionMenu = selectionMenu
         )
     },
     loading: @Composable () -> Unit = { ReaderDefaults.Loading(colors) },
-    failure: @Composable (KotonException, retry: () -> Unit) -> Unit = { error, retry ->
-        ReaderDefaults.Failure(error, retry, colors)
-    },
+    failure: @Composable FailureScope.() -> Unit = { ReaderDefaults.Failure(error, ::retry, colors) },
     pageOverlay: @Composable BoxScope.(page: Int) -> Unit = {},
     end: (@Composable EndScope.() -> Unit)? = null
 ) {
     val control =
         selection?.let {
-            rememberSelectionControl(state, it, selectionLabels.names(), across = null, obscuredEdges)
+            rememberSelectionControl(state, it, labels.selection.names(), across = null, obscuredEdges)
         }
     val contentKey = document.contentKey
     // The note that is open, and the content that has it.
     var opened by rememberSaveable { mutableStateOf<Pair<String, Int>?>(null) }
     if (opened != null && opened?.first != contentKey && document.blocks.isNotEmpty()) SideEffect { opened = null }
     val open = { note: Int -> opened = contentKey to note }
-    val notes = rememberNoteControl(state, noteLabels.names(), if (note != null) open else null)
+    val notes = rememberNoteControl(state, labels.notes.names(), if (note != null) open else null)
     val currentOnTableTap by rememberUpdatedState(onTableTap)
     val tables =
         if (onTableTap == null) {
@@ -155,7 +143,7 @@ public fun DocumentReader(
             colors,
             obscuredEdges,
             drawBehindText,
-            contentLabels.names(),
+            labels.content.names(),
             image,
             imageHasControls,
             control,
@@ -182,7 +170,7 @@ public fun DocumentReader(
             val text = state.textOf(document)
             val error = state.failure
             when {
-                error != null -> failure(error, state::retry)
+                error != null -> failure(FailureContent(error, state::retry))
 
                 text == null -> loading()
 
@@ -196,14 +184,14 @@ public fun DocumentReader(
                                     look,
                                     insets,
                                     tapZones,
-                                    labels,
+                                    labels.pager,
                                     onCenterTap,
                                     pageOverlay,
                                     end
                                 )
 
                             is ScrolledText ->
-                                ReaderScroll(state, text, look, insets, labels, onCenterTap, end)
+                                ReaderScroll(state, text, look, insets, labels.pager, onCenterTap, end)
                         }
                     }
             }
@@ -217,7 +205,7 @@ public fun DocumentReader(
                 notes.onClosed()
             }
             if (LocalOnBackPressedDispatcherOwner.current != null) BackHandler(onBack = close)
-            Box(Modifier.fillMaxSize()) { note(index, close) }
+            Box(Modifier.fillMaxSize()) { note(NoteContent(index, close)) }
         }
     }
 }

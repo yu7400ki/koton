@@ -41,9 +41,7 @@ import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.FontSpec
-import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.TextPosition
-import me.yu7400ki.koton.pager.ReaderPagerLabels
 
 /**
  * Shows [alone] of [document] in horizontal lines, which are as long as the space, or as the columns of a table. It
@@ -62,12 +60,11 @@ internal fun AloneText(
     selection: ReaderSelection?,
     style: ReaderStyle,
     colors: ReaderColors,
-    noteLabels: ReaderNoteLabels,
-    selectionLabels: ReaderSelectionLabels,
+    labels: ReaderLabels,
     onNoteMarkTap: ((note: Int) -> Unit)?,
-    image: @Composable (Block.Image) -> Unit,
+    image: @Composable ImageScope.() -> Unit,
     selectionMenu: @Composable (SelectedText) -> Unit,
-    failure: @Composable (KotonException, retry: () -> Unit) -> Unit
+    failure: @Composable FailureScope.() -> Unit
 ) {
     val state = rememberDocumentReaderState(document.contentKey, document.rowStart(position))
     val across = if (alone is Alone.Block) rememberScrollState() else null
@@ -80,7 +77,7 @@ internal fun AloneText(
         }
     }
     val control =
-        selection?.let { rememberSelectionControl(state, it, selectionLabels.names(), across) { ObscuredEdges.None } }
+        selection?.let { rememberSelectionControl(state, it, labels.selection.names(), across) { ObscuredEdges.None } }
     if (selection != null) {
         SideEffect {
             selection.moveTo(document)
@@ -94,9 +91,10 @@ internal fun AloneText(
     val look =
         TextLook(
             colors = colors,
+            names = labels.content.names(),
             image = image,
             selection = control,
-            notes = rememberNoteControl(state, noteLabels.names(), onNoteMarkTap),
+            notes = rememberNoteControl(state, labels.notes.names(), onNoteMarkTap),
             columns = columns
         )
     val scrolls =
@@ -122,12 +120,12 @@ internal fun AloneText(
             val error = state.failure
             val substituted = state.substituted
             when {
-                error != null -> failure(error, state::retry)
+                error != null -> failure(FailureContent(error, state::retry))
 
                 substituted != null -> SubstituteText(substituted, firstBlock = 0, look)
 
                 text is ScrolledText ->
-                    ReaderScroll(state, text, look, insets, ReaderPagerLabels.Default, onCenterTap = null, end = null)
+                    ReaderScroll(state, text, look, insets, labels.pager, onCenterTap = null, end = null)
             }
         }
         control?.openMenu?.let { Box(Modifier.fillMaxSize()) { selectionMenu(it) } }

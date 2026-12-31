@@ -38,10 +38,10 @@ class SubstituteTextTest : ReaderTest() {
                 state = state,
                 style = style,
                 framePolicy = framePolicy,
-                image = { BasicText("slot of ${it.key}") },
+                image = { BasicText("slot of ${image.key}") },
                 drawBehindText = { unexpected += "drawBehindText" },
                 loading = { unexpected += "loading" },
-                failure = { _, _ -> unexpected += "failure" },
+                failure = { unexpected += "failure" },
                 pageOverlay = { BasicText("overlay $it") },
                 end = { BasicText("end") }
             )

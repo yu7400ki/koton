@@ -54,7 +54,7 @@ class LateTextTest : ReaderTest() {
             style,
             contentInsets = contentInsets,
             selectionMenu = {},
-            note = { note, _ -> Part("note $note") },
+            note = { Part("note $note") },
             end = { Part("end") }
         )
     }

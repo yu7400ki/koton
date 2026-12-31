@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.DocumentPainter
@@ -81,7 +80,7 @@ class DocumentReaderTest : ReaderTest() {
     private val longPresses = mutableListOf<TextHit>()
     private val drawings = mutableListOf<VisibleText>()
     private var centerTaps = 0
-    private var image: @Composable (Block.Image) -> Unit by mutableStateOf({ })
+    private var image: @Composable ImageScope.() -> Unit by mutableStateOf({ })
     private var end: (@Composable EndScope.() -> Unit)? by mutableStateOf(null)
     private var overlay: @Composable BoxScope.(Int) -> Unit by mutableStateOf({ })
     private var compositions = 0
@@ -385,7 +384,7 @@ class DocumentReaderTest : ReaderTest() {
             paragraph("あ")
             image("map", 200f, 100f, "地図")
         }
-        image = { Box(Modifier.fillMaxSize().testTag(it.key)) }
+        image = { Box(Modifier.fillMaxSize().testTag(image.key)) }
         contentInsets = WindowInsets(left = 40, top = 70, right = 10, bottom = 20)
         val state = show()
         for (mode in pageModes) {

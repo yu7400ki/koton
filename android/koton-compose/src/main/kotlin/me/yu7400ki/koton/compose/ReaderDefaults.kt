@@ -138,9 +138,8 @@ public object ReaderDefaults {
         selection: ReaderSelection? = null,
         style: ReaderStyle = ReaderStyle.Default,
         colors: ReaderColors = ReaderDefaults.colors(),
-        noteLabels: ReaderNoteLabels = ReaderNoteLabels.Default,
-        selectionLabels: ReaderSelectionLabels = ReaderSelectionLabels.Default,
-        image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
+        labels: ReaderLabels = ReaderLabels.Default,
+        image: @Composable ImageScope.() -> Unit = { ReaderDefaults.Image(this.image, colors) },
         selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) }
     ) {
         val currentClose by rememberUpdatedState(close)
@@ -173,8 +172,7 @@ public object ReaderDefaults {
                         selection,
                         style,
                         colors,
-                        noteLabels,
-                        selectionLabels,
+                        labels,
                         image = image,
                         selectionMenu = selectionMenu
                     )
