@@ -609,6 +609,32 @@ class DocumentTest {
     }
 
     @Test
+    fun cellsWithEqualValuesAreEqual() {
+        fun cell(rows: List<List<String>>, row: Int, column: Int): TableCell {
+            val document = buildDocument { table { rows.forEach { row(*it.toTypedArray()) } } }
+            return checkNotNull((document.blocks.single() as Block.Table).cell(row, column))
+        }
+        val rows = listOf(listOf("", "山"), listOf("山", ""))
+        val cell = cell(rows, 0, 1)
+
+        assertEquals(cell, cell(rows, 0, 1))
+        assertEquals(cell.hashCode(), cell(rows, 0, 1).hashCode())
+        val paragraph = cell.paragraph
+        val others =
+            listOf(
+                TableCell(1, 1, cell.start, cell.end, paragraph),
+                TableCell(0, 0, cell.start, cell.end, paragraph),
+                TableCell(0, 1, cell.start + 1, cell.end, paragraph),
+                TableCell(0, 1, cell.start, cell.end + 1, paragraph),
+                TableCell(0, 1, cell.start, cell.end, Block.Paragraph.Empty),
+            )
+        for (other in others) {
+            assertNotEquals(cell, other)
+        }
+        assertEquals(cell, TableCell(0, 1, cell.start, cell.end, paragraph))
+    }
+
+    @Test
     fun theTextOfATableHasTheCellsInOrder() {
         val document =
             buildDocument {

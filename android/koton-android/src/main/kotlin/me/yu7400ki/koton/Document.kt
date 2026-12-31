@@ -821,7 +821,13 @@ class TableCell internal constructor(
     val end: Int,
     /** The text of the cell. */
     val paragraph: Block.Paragraph
-)
+) {
+    private val values get() = listOf(row, column, start, end, paragraph)
+
+    override fun equals(other: Any?): Boolean = other is TableCell && other.values == values
+
+    override fun hashCode(): Int = values.hashCode()
+}
 
 /** The rules of a table. */
 enum class TableRules {
