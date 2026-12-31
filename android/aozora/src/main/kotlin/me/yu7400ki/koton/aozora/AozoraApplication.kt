@@ -28,6 +28,7 @@ import me.yu7400ki.koton.aozora.network.TextStore
 import me.yu7400ki.koton.aozora.reader.Books
 import me.yu7400ki.koton.aozora.text.CharacterTables
 import me.yu7400ki.koton.aozora.text.readBook
+import me.yu7400ki.koton.aozora.ui.LibraryActions
 
 /** The app with the server of Aozora Bunko. */
 class MainApplication : AozoraApplication() {
@@ -47,9 +48,12 @@ abstract class AozoraApplication : Application() {
     val catalogs by lazy { CatalogStore(scope, updater::read) }
     val catalogUpdates by lazy { CatalogUpdates(scope, updater, catalogs::replace) }
 
-    /** The shelf, the places, and the bookmarks, or null until they are read. */
-    var library: Library? by mutableStateOf(null)
+    /** What the screens do with the library, or null until it is read. */
+    var actions: LibraryActions? by mutableStateOf(null)
         private set
+
+    /** The shelf, the places, and the bookmarks, or null until they are read. */
+    val library: Library? get() = actions?.library
     val settings by lazy { Settings(getSharedPreferences("settings", Context.MODE_PRIVATE)) }
     val texts by lazy { TextStore(server, folder("texts")) }
     val books by lazy { Books(this, texts, scope) }
@@ -65,7 +69,8 @@ abstract class AozoraApplication : Application() {
         super.onCreate()
         catalogs
         scope.launch {
-            library = readLibrary(texts) { Library.read(LibraryDatabase(this@AozoraApplication), scope) }
+            val library = readLibrary(texts) { Library.read(LibraryDatabase(this@AozoraApplication), scope) }
+            actions = LibraryActions(library, texts, scope, downloads::saveAdded)
             downloads.resume()
             connectivity.onAvailable {
                 server.onNetworkAvailable()

@@ -29,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -64,19 +63,18 @@ fun AozoraApp(app: AozoraApplication) {
     AppTheme {
         Surface(Modifier.fillMaxSize()) {
             // The first screen depends on the library, which is there after a moment.
-            app.library?.let { Tabs(app, it) }
+            app.actions?.let { Tabs(app, it) }
         }
     }
 }
 
 @Composable
-private fun Tabs(app: AozoraApplication, library: Library) {
+private fun Tabs(app: AozoraApplication, actions: LibraryActions) {
+    val library = actions.library
     val navigator =
         rememberNavigator(if (library.shelf.isEmpty() && library.history.isEmpty()) Tab.Discover else Tab.Shelf)
     val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
     val hasTabs = navigator.screen.kind.hasTabs
-    val scope = rememberCoroutineScope()
-    val actions = remember(library, scope) { LibraryActions(library, app.texts, scope, app.downloads::saveAdded) }
     Row {
         AnimatedVisibility(wide && hasTabs, enter = expandHorizontally(), exit = shrinkHorizontally()) {
             TabRail(navigator)
@@ -84,7 +82,7 @@ private fun Tabs(app: AozoraApplication, library: Library) {
         Column {
             val insets = WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.Start else WindowInsetsSides.Bottom)
             Box(Modifier.weight(1f).then(if (hasTabs) Modifier.consumeWindowInsets(insets) else Modifier)) {
-                Screens(app, library, actions, navigator)
+                Screens(app, actions, navigator)
                 // The screen of a work has the messages above its buttons.
                 if (navigator.screen.kind != ScreenKind.Work) {
                     SnackbarHost(
@@ -132,7 +130,7 @@ private fun TabRail(navigator: Navigator) {
 
 /** Shows the screen on top. The screens of all tabs keep their states, such as the places in the lists. */
 @Composable
-private fun Screens(app: AozoraApplication, library: Library, actions: LibraryActions, navigator: Navigator) {
+private fun Screens(app: AozoraApplication, actions: LibraryActions, navigator: Navigator) {
     val entries =
         Tab.entries.associateWith { tab ->
             rememberDecoratedNavEntries(
@@ -141,7 +139,7 @@ private fun Screens(app: AozoraApplication, library: Library, actions: LibraryAc
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator())
             ) { entry ->
                 NavEntry(entry, contentKey = "$tab/${entry.index}/${entry.value.kind}/${entry.value.id}") {
-                    ScreenContent(entry.value, app, library, actions, navigator)
+                    ScreenContent(entry.value, app, actions, navigator)
                 }
             }
         }
@@ -154,13 +152,8 @@ private fun Screens(app: AozoraApplication, library: Library, actions: LibraryAc
 }
 
 @Composable
-private fun ScreenContent(
-    screen: Screen,
-    app: AozoraApplication,
-    library: Library,
-    actions: LibraryActions,
-    navigator: Navigator
-) {
+private fun ScreenContent(screen: Screen, app: AozoraApplication, actions: LibraryActions, navigator: Navigator) {
+    val library = actions.library
     val catalog = app.catalogs.catalog
     val settings = app.settings
     when (screen.kind) {

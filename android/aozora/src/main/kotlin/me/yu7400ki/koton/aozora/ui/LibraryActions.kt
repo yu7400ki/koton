@@ -14,11 +14,11 @@ import me.yu7400ki.koton.aozora.network.TextStore
  * What the user can do with the works on more than one screen. A removal happens at once, and a message offers to undo
  * it.
  *
- * @param scope runs the messages.
+ * @param scope runs the messages. It must outlive the activity, because the offers end with it.
  * @param onShelve is called after a work came to the shelf.
  */
 class LibraryActions(
-    private val library: Library,
+    val library: Library,
     private val texts: TextStore,
     private val scope: CoroutineScope,
     private val onShelve: () -> Unit

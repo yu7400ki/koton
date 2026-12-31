@@ -145,6 +145,7 @@ class LibraryScreensTest {
     private fun click(text: String) {
         compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
         compose.onNodeWithText(text).performClick()
+        compose.waitForIdle()
     }
 
     private fun clickIcon(name: String) {
@@ -275,6 +276,17 @@ class LibraryScreensTest {
         assertTrue(library.history.isEmpty())
         click("元に戻す")
         assertEquals(2, library.history.size)
+    }
+
+    @Test
+    fun bringsTheHistoryBackAfterARotation() {
+        start { read(KOKORO) }
+        openSettings("すべて削除")
+        click("すべて削除")
+        assertTrue(library.history.isEmpty())
+        scenario.recreate()
+        click("元に戻す")
+        assertEquals(1, library.history.size)
     }
 
     @Test
