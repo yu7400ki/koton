@@ -4,6 +4,7 @@ import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -266,6 +268,26 @@ class DocumentNoteTest : ReaderTest() {
         val point = Offset(mark.centerX(), mark.centerY()) + checkNotNull(layoutOrigin)
         composeRule.onNode(hasTestTag("page")).performTouchInput { click(point) }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun aMarkInTheWindowOfANoteIsReported() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides density, LocalTypesetter provides typesetter) {
+                ReaderDefaults.Note(document, note = 2, font, close = {}, onNoteMarkTap = onNoteMarkTap)
+            }
+        }
+        composeRule.waitForIdle()
+        val text = composeRule.onNodeWithText("別の注", substring = true)
+
+        fun tapEverywhere() {
+            for (x in 4..200 step 8) text.performTouchInput { click(Offset(x.toFloat(), centerY)) }
+            composeRule.waitForIdle()
+        }
+        tapEverywhere()
+        change { onNoteMarkTap = { tapped += it } }
+        tapEverywhere()
+        assertTrue("$tapped", tapped.isNotEmpty() && tapped.all { it == 0 })
     }
 
     @Test

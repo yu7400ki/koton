@@ -127,7 +127,9 @@ public object ReaderDefaults {
     /**
      * A panel over the text with [DocumentNote] and a button that calls [close], in a window of its own.
      *
-     * The back gesture and a tap beside the panel call it as well. [modifier] is applied to the panel.
+     * The back gesture and a tap beside the panel call it as well. [modifier] is applied to the panel. [onNoteMarkTap]
+     * is called with the index of the other note for a tap on its mark. With null, the default, nothing follows such a
+     * tap.
      */
     @Composable
     public fun Note(
@@ -140,6 +142,7 @@ public object ReaderDefaults {
         style: ReaderStyle = ReaderStyle.Default,
         colors: ReaderColors = ReaderDefaults.colors(),
         labels: ReaderLabels = ReaderLabels.Default,
+        onNoteMarkTap: ((note: Int) -> Unit)? = null,
         image: @Composable ImageScope.() -> Unit = { ReaderDefaults.Image(this.image, colors) },
         selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) }
     ) {
@@ -174,8 +177,9 @@ public object ReaderDefaults {
                         style,
                         colors,
                         labels,
-                        image = image,
-                        selectionMenu = selectionMenu
+                        onNoteMarkTap,
+                        image,
+                        selectionMenu
                     )
                     LabelButton(stringResource(R.string.koton_compose_close_note), colors, close)
                 }
