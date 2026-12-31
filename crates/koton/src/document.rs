@@ -375,7 +375,8 @@ impl Paragraph {
 
     /// Moves the text that is appended later to the end of its line, up to the next line end or the next
     /// call. The text ends `indent` ems of the body before the end of the line. When it does not fit
-    /// after the text before it, it is at the end of the next line.
+    /// after the text before it, it is at the end of the next line. In a paragraph with
+    /// [`with_cut_in`](ParagraphFormat::with_cut_in), it follows the text before it as if it were one text.
     #[must_use]
     pub fn align_end(self, indent: f32) -> Self {
         let offset = self.text.len();
@@ -1191,9 +1192,10 @@ pub enum TextOrientation {
     Sideways,
     /// All characters of the run upright side by side in one em, like one character of the text. Letters,
     /// digits, and signs of full width have their forms of half the width, and brackets have no blank half.
-    /// Wider characters shrink together to one em. In a run with a ruby beside each part, each part has an
-    /// em. An image in the run stands between two groups of characters. It has no effect on the
-    /// superscripts and the subscripts of Western characters.
+    /// Wider characters shrink together to one em. Each of two adjacent runs has an em, and so has each
+    /// part of a run with a ruby beside each part. An image in the run stands between two groups of
+    /// characters. The brackets around the whole text of a warichu enclose both lines as in other runs. It
+    /// has no effect on the superscripts and the subscripts of Western characters.
     Combined,
 }
 
