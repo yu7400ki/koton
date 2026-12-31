@@ -454,8 +454,8 @@ fn a_run_is_one_group_except_beside_readings_images_and_marks() {
     assert_eq!(boxes(&word), ["12", "345", "AB"]);
 
     let image = Image::new("sign", None);
-    let image = Paragraph::new().decorated("12●34", combined().with_image("●", image));
-    assert_eq!(boxes(&image), ["12", "●", "34"]);
+    let image = Paragraph::new().decorated("ab●cd", combined().with_image("●", image));
+    assert_eq!(boxes(&image), ["ab", "●", "cd"]);
 
     let mut document = Document::new();
     let note = document.push_note(body());
