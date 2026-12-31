@@ -99,7 +99,35 @@ class BlocksTest {
             listOf("frame 甲《こう》|{Sesame:乙}", "丙"),
             describe("［＃ここから罫囲み］", "甲《こう》", "乙［＃「乙」に傍点］", "［＃ここで罫囲み終わり］", "丙")
         )
-        assertEquals(listOf("frame 甲|乙"), describe("［＃ここから罫囲み］", "甲［＃地付き］乙"))
+        assertEquals(listOf("frame 甲|乙"), describe("［＃ここから罫囲み］", "甲［＃地付き］乙", "［＃ここで罫囲み終わり］"))
+    }
+
+    @Test
+    fun endsAFrameWithTheAnnotationThatOpenedIt() {
+        val expected = listOf("前", "frame RESTAURANT|西洋料理店", "後", "[indent 2.0] 次")
+        for (end in listOf("字下げ", "罫囲み", "字下げ、横書き、罫囲み", "罫囲み、字下げ")) {
+            assertEquals(
+                end,
+                if ("字下げ" in end) expected else expected.map { it.replace("後", "[indent 4.0] 後") },
+                describe(
+                    "前",
+                    "［＃ここから４字下げ、横書き、罫囲み］",
+                    "RESTAURANT",
+                    "西洋料理店",
+                    "［＃ここで${end}終わり］",
+                    "後",
+                    "［＃２字下げ］次"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun keepsAFrameAroundLinesThatAreSetIn() {
+        assertEquals(
+            listOf("frame 甲|乙|丙"),
+            describe("［＃ここから罫囲み］", "甲", "［＃ここから２字下げ］", "乙", "［＃ここで字下げ終わり］", "丙", "［＃ここで罫囲み終わり］")
+        )
     }
 
     @Test
@@ -179,8 +207,13 @@ class BlocksTest {
     fun closesWhatTheFileLeavesOpen() {
         val lines = arrayOf("［＃ここから中見出し］", "甲", "［＃ここから中見出し］", "乙", "［＃ここで中見出し終わり］")
         val heading = "[heading 2, bold, scale 1.25, 3 lines]"
-        assertEquals(listOf("$heading 甲", "$heading 乙"), describe(*lines))
-        assertEquals(listOf("[heading 2, bold, scale 1.25, 3 lines] 甲"), describe("［＃ここから中見出し］", "甲"))
-        assertEquals(listOf("frame 甲"), describe("［＃ここから罫囲み］", "甲"))
+        val open = mutableListOf<String>()
+        val blocksOf = { file: Array<String> -> read(*file, onUnknownAnnotation = open::add).document.describe() }
+        assertEquals(listOf("$heading 甲", "$heading 乙"), blocksOf(lines))
+        assertEquals(listOf("$heading 甲"), blocksOf(arrayOf("［＃ここから中見出し］", "甲")))
+        assertEquals(listOf("frame 甲"), blocksOf(arrayOf("［＃ここから罫囲み］", "甲", "［＃改ページ］")).take(1))
+        assertEquals(listOf("frame 甲"), blocksOf(arrayOf("［＃ここから罫囲み］", "［＃ここからキャプション］", "甲", "［＃ここで罫囲み終わり］")))
+        assertEquals(listOf("甲"), blocksOf(arrayOf("［＃ページの左右中央］", "［＃改ページ］", "甲")).takeLast(1))
+        assertEquals(listOf("ここから中見出し", "ここから中見出し", "ここから罫囲み", "ここからキャプション"), open)
     }
 }

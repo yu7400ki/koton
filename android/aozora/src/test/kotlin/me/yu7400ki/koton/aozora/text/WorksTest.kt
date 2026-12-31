@@ -42,7 +42,10 @@ class WorksTest {
         for (file in files) {
             val bytes = file.readBytes()
             val book =
-                readBook(bytes, characters, imageSize = { ImageSize(100, 100) }) { unknown.merge(it, 1, Int::plus) }
+                readBook(bytes, characters, imageSize = { ImageSize(100, 100) }) {
+                    unknown.merge(it, 1, Int::plus)
+                    if (it.matches(groupWithoutEnd)) problems += "${file.name}: $it has no end"
+                }
             val original = Original(String(bytes, Charset.forName("windows-31j")))
             original.differenceFrom(book.document)?.let { problems += "${file.name}: $it" }
             characterCount += original.characterCount
@@ -61,6 +64,9 @@ class WorksTest {
         assertEquals(emptyList<String>(), problems)
     }
 }
+
+/** What the reader reports when a group of lines has no end. The files have these annotations with an end. */
+private val groupWithoutEnd = Regex("ここから(罫囲み|キャプション|(同行|窓)?[大中小]見出し)")
 
 /** What a file has without its annotations, which this finds with other means than the code under test. */
 private class Original(file: String) {

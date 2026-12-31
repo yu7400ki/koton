@@ -21,9 +21,12 @@ internal class BlockReader(
     private val writer: BookWriter,
     private val onUnknownAnnotation: (String) -> Unit
 ) {
-    /** Lines that are one block together. */
-    private class Group(val close: (List<Paragraph>) -> Unit) {
+    /** Lines that are one block together. [openedWith] has all names in the annotation that opened it. */
+    private class Group(val openedWith: List<String>, val close: (List<Paragraph>) -> Unit) {
         val paragraphs = mutableListOf<Paragraph>()
+
+        /** The end of an annotation can have only one of its names, without the number of this. */
+        fun isEndedBy(name: String) = name.isNotEmpty() && openedWith.any { it.endsWith(name) }
     }
 
     private var style = BlockStyle()
@@ -41,9 +44,9 @@ internal class BlockReader(
         }
     }
 
-    /** Ends the groups that the file leaves open. */
+    /** Ends the groups that the file leaves open. The next page ends the middle of a page, which needs no annotation. */
     fun finish() {
-        groups.keys.firstOrNull()?.let(::closeGroup)
+        while (groups.isNotEmpty()) leaveOpen()
     }
 
     private fun annotate(annotation: String): Boolean {
@@ -55,20 +58,29 @@ internal class BlockReader(
 
             annotation.removePrefix(START) == MIDDLE_OF_PAGE || annotation == "左右中央" -> {
                 finish()
-                groups[MIDDLE_OF_PAGE] = Group(writer::middleOfPage)
+                groups[MIDDLE_OF_PAGE] = Group(listOf(MIDDLE_OF_PAGE), writer::middleOfPage)
             }
 
-            annotation.startsWith(START) -> return annotation.removePrefix(START).split('、').map(::open).all { it }
+            annotation.startsWith(START) -> {
+                val names = annotation.removePrefix(START).split('、')
+                return names.map { open(it, names) }.all { it }
+            }
 
-            annotation.endsWith(END) ->
-                return annotation.removePrefix("ここで").removeSuffix(END).split('、').map(::close).all { it }
+            annotation.endsWith(END) -> {
+                val names = annotation.removePrefix("ここで").removeSuffix(END).split('、')
+                val group = groups.entries.lastOrNull { (_, group) -> names.any(group::isEndedBy) }?.key
+                val isKnown = names.map { it == group || close(it) }.all { it }
+                group?.let(::closeGroup)
+                return isKnown
+            }
 
             else -> return false
         }
         return true
     }
 
-    private fun open(name: String): Boolean {
+    /** Applies one of the [names] in an annotation. */
+    private fun open(name: String, names: List<String>): Boolean {
         val indent = indent.find(name)?.let { numberOf(it.groupValues[1])?.toFloat() }
         val restIndent = restIndent.find(name)?.let { numberOf(it.groupValues[1])?.toFloat() }
         val distanceFromEnd = distanceFromEndOf(name)
@@ -92,12 +104,12 @@ internal class BlockReader(
 
             name == "罫囲み" -> {
                 finish()
-                groups[name] = Group(writer::frame)
+                groups[name] = Group(names, writer::frame)
             }
 
-            name == CAPTION -> openGroup(name) { add(join(it, isCaption = true)) }
+            name == CAPTION -> openGroup(name, names) { add(join(it, isCaption = true)) }
 
-            heading != null -> openGroup(name) { add(join(it, heading)) }
+            heading != null -> openGroup(name, names) { add(join(it, heading)) }
 
             // The lines are as long as those of the page, and have its direction.
             withoutForm.containsMatchIn(name) -> Unit
@@ -113,33 +125,41 @@ internal class BlockReader(
             name.endsWith("字上げ") || name == "地付き" -> style = style.copy(endIndent = 0f, isAtEnd = false)
             name.endsWith("な文字") -> style = style.copy(scale = 1f)
             name == "太字" -> style = style.copy(isBold = false)
-            name in groups -> closeGroup(name)
             withoutForm.containsMatchIn(name) -> Unit
             else -> return lines.close(name)
         }
         return true
     }
 
-    private fun openGroup(name: String, close: (List<Paragraph>) -> Unit) {
-        if (name in groups) closeGroup(name)
-        groups[name] = Group(close)
+    private fun openGroup(name: String, names: List<String>, close: (List<Paragraph>) -> Unit) {
+        while (name in groups) leaveOpen()
+        groups[name] = Group(names, close)
     }
 
-    /** Closes the group with [name] and those within it. */
+    /** Closes the group with [name] and those within it, which have no end of their own. */
     private fun closeGroup(name: String) {
-        do {
-            val last = groups.keys.last()
-            val group = groups.remove(last)!!
-            if (group.paragraphs.isNotEmpty()) group.close(group.paragraphs)
-        } while (last != name)
+        while (groups.keys.last() != name) leaveOpen()
+        closeLastGroup()
+    }
+
+    /** Closes the last group without an annotation for its end. */
+    private fun leaveOpen() {
+        val name = groups.keys.last()
+        if (name != MIDDLE_OF_PAGE) onUnknownAnnotation(START + name)
+        closeLastGroup()
+    }
+
+    private fun closeLastGroup() {
+        val group = groups.remove(groups.keys.last())!!
+        if (group.paragraphs.isNotEmpty()) group.close(group.paragraphs)
     }
 
     /** Writes what no group can have. The lines after it are groups of their own, and not in the middle of the page. */
     private fun betweenGroups(write: () -> Unit) {
-        val names = groups.toMap() - MIDDLE_OF_PAGE
-        finish()
+        val open = groups.toMap() - MIDDLE_OF_PAGE
+        while (groups.isNotEmpty()) closeLastGroup()
         write()
-        names.mapValuesTo(groups) { (_, group) -> Group(group.close) }
+        open.mapValuesTo(groups) { (_, group) -> Group(group.openedWith, group.close) }
     }
 
     private fun join(paragraphs: List<Paragraph>, heading: HeadingKind? = null, isCaption: Boolean = false): Paragraph {
