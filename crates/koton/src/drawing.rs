@@ -61,31 +61,37 @@ impl<'a> GlyphRun<'a> {
     }
 
     /// Returns the font of the glyphs.
+    #[must_use]
     pub fn font(&self) -> &'a Font {
         &self.layout.fonts()[self.strand.font_index]
     }
 
     /// Returns the index of the font in [`Layout::fonts`].
+    #[must_use]
     pub fn font_index(&self) -> usize {
         self.strand.font_index
     }
 
     /// Returns the font size of the glyphs.
+    #[must_use]
     pub fn size(&self) -> f32 {
         self.strand.size
     }
 
     /// Returns what the glyphs are in the text.
+    #[must_use]
     pub fn role(&self) -> Role {
         self.strand.role
     }
 
     /// Returns whether the glyphs are turned.
+    #[must_use]
     pub fn orientation(&self) -> GlyphOrientation {
         self.strand.orientation
     }
 
     /// Returns the lines that the run is taken from.
+    #[must_use]
     pub fn lines(&self) -> Range<usize> {
         self.lines.clone()
     }
@@ -101,6 +107,7 @@ impl<'a> GlyphRun<'a> {
     }
 
     /// Returns the glyphs of `line`, counted from the first glyph of the run.
+    #[must_use]
     pub fn glyphs_of_line(&self, line: usize) -> Range<usize> {
         if !self.lines.contains(&line) {
             return 0..0;
@@ -131,11 +138,13 @@ impl<'a> Glyph<'a> {
 
     /// Returns the number of the glyph in the font. A damaged font can have numbers beyond those
     /// of its glyphs.
+    #[must_use]
     pub fn id(&self) -> u32 {
         self.placed().glyph_id
     }
 
     /// Returns the origin of the glyph on the page.
+    #[must_use]
     pub fn origin(&self) -> Point {
         let PlacedGlyph { x, y, .. } = self.placed();
         Point { x, y }
@@ -143,6 +152,7 @@ impl<'a> Glyph<'a> {
 
     /// Returns `[a, b, c, d, e, f]`, which moves a point `(x, y)` of the outline at the size of the run,
     /// with `y` downward, to `(a * x + c * y + e, b * x + d * y + f)` on the page.
+    #[must_use]
     pub fn transform(&self) -> [f32; 6] {
         let Point { x, y } = self.origin();
         match self.strand.orientation {
@@ -158,6 +168,7 @@ impl<'a> Glyph<'a> {
     /// the whole text of a range.
     ///
     /// [`Document::text`]: crate::Document::text
+    #[must_use]
     pub fn text(&self) -> Option<&'a str> {
         let glyph = self.placed();
         let range = glyph.text_start as usize..glyph.text_end as usize;

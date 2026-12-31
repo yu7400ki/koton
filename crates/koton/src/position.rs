@@ -16,6 +16,7 @@ pub struct TextPosition {
 
 impl TextPosition {
     /// Makes the position after `offset` UTF-8 bytes of the block of the body at `block`.
+    #[must_use]
     pub fn new(block: usize, offset: usize) -> Self {
         Self {
             note: None,
@@ -25,6 +26,7 @@ impl TextPosition {
     }
 
     /// Makes the position after `offset` UTF-8 bytes of the block at `block` of the note at `note`.
+    #[must_use]
     pub fn in_note(note: usize, block: usize, offset: usize) -> Self {
         Self {
             note: Some(note),
@@ -63,6 +65,7 @@ pub struct PositionRange {
 impl PositionRange {
     /// Makes the range between two positions. When only one of them is in the body, or they are in two
     /// notes, the range is empty and at the lesser position.
+    #[must_use]
     pub fn new(a: TextPosition, b: TextPosition) -> Self {
         let (start, end) = (a.min(b), a.max(b));
         Self {
@@ -72,16 +75,19 @@ impl PositionRange {
     }
 
     /// Returns the lesser position.
+    #[must_use]
     pub fn start(&self) -> TextPosition {
         self.start
     }
 
     /// Returns the greater position.
+    #[must_use]
     pub fn end(&self) -> TextPosition {
         self.end
     }
 
     /// Returns whether the two positions are the same.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.start == self.end
     }

@@ -59,7 +59,9 @@
 #![deny(
     missing_docs,
     clippy::expect_used,
+    clippy::must_use_candidate,
     clippy::panic,
+    clippy::return_self_not_must_use,
     clippy::todo,
     clippy::unimplemented,
     clippy::unreachable,

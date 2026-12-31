@@ -17,6 +17,7 @@ pub struct FontSet {
 
 impl FontSet {
     /// Makes a set with `body` for all characters.
+    #[must_use]
     pub fn new(body: Font) -> Self {
         Self {
             body,
@@ -31,6 +32,7 @@ impl FontSet {
     ///
     /// Its capitals are as high as those of the body, for which its size is from 0.8 to 1.25 times
     /// the font size.
+    #[must_use]
     pub fn with_latin(mut self, font: Font) -> Self {
         self.latin = Some(font);
         self
@@ -38,12 +40,14 @@ impl FontSet {
 
     /// Sets the size of the Latin font as a multiple of the font size, in place of the one that makes
     /// its capitals as high as those of the body.
+    #[must_use]
     pub fn with_latin_scale(mut self, scale: f32) -> Self {
         self.latin_scale = Some(scale);
         self
     }
 
     /// Adds a font for the characters that the fonts before it have no glyph for.
+    #[must_use]
     pub fn with_fallback(mut self, font: Font) -> Self {
         self.fallbacks.push(font);
         self
@@ -51,6 +55,7 @@ impl FontSet {
 
     /// Sets the body, the Latin font, and the fallbacks of `fonts` as those of the text with the font
     /// `name`. The characters that they have no glyph for are in the fonts of this set.
+    #[must_use]
     pub fn with_named(mut self, name: &str, fonts: impl Into<FontSet>) -> Self {
         let fonts = Self {
             named: Vec::new(),
@@ -62,26 +67,31 @@ impl FontSet {
     }
 
     /// Returns the font of the body.
+    #[must_use]
     pub fn body(&self) -> &Font {
         &self.body
     }
 
     /// Returns the font of Western letters, digits, signs, and spaces, when it is not the body.
+    #[must_use]
     pub fn latin(&self) -> Option<&Font> {
         self.latin.as_ref()
     }
 
     /// Returns the size of the Latin font that was set, or `None` when it follows from the capitals.
+    #[must_use]
     pub fn latin_scale(&self) -> Option<f32> {
         self.latin_scale
     }
 
     /// Returns the fallbacks in their order.
+    #[must_use]
     pub fn fallbacks(&self) -> &[Font] {
         &self.fallbacks
     }
 
     /// Returns the fonts of the text with the font `name`.
+    #[must_use]
     pub fn named(&self, name: &str) -> Option<&FontSet> {
         self.all_named()
             .find_map(|(other, fonts)| (other == name).then_some(fonts))

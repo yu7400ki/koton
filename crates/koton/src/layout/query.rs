@@ -62,6 +62,7 @@ impl Segment {
 
 impl Layout {
     /// Returns the page of the line that [`Layout::line_of`] returns.
+    #[must_use]
     pub fn page_of(&self, position: TextPosition) -> Option<usize> {
         self.line_of(position).map(|line| self.0.lines[line].page)
     }
@@ -71,6 +72,7 @@ impl Layout {
     /// in the layout gives the line with the first mark of the note, or the last line without such a
     /// mark. In a layout of a note or a block alone, a position outside it gives the first line.
     /// Returns `None` without lines.
+    #[must_use]
     pub fn line_of(&self, position: TextPosition) -> Option<usize> {
         let position = self.document().resolve(position);
         let LayoutInner {
@@ -110,6 +112,7 @@ impl Layout {
     /// The position is in the column at the point, and in a table in the cell at the point. When that cell
     /// has no text, it is in the nearest one of its row that has text. Beside a heading with other lines
     /// beside it, the position is in these lines.
+    #[must_use]
     pub fn hit_test(&self, page: usize, point: Point) -> Option<Hit> {
         let mode = self.frame().writing_mode();
         let (along, across) = point.along_and_across(mode);
@@ -239,6 +242,7 @@ impl Layout {
 
     /// Returns a rectangle without an extent along the line at `position`, or `None` without lines. In a
     /// layout of a note or a block alone, it is at the start of the first line for a position outside it.
+    #[must_use]
     pub fn caret(&self, position: TextPosition) -> Option<LineRect> {
         let position = self.document().resolve(position);
         let line = self.line_of(position)?;
@@ -287,6 +291,7 @@ impl Layout {
     /// character of a range.
     ///
     /// [`Document::text`]: crate::Document::text
+    #[must_use]
     pub fn rects(&self, range: PositionRange) -> Vec<LineRect> {
         let mut start = self.document().resolve(range.start());
         let mut end = self.document().resolve(range.end());
