@@ -527,6 +527,22 @@ class PlacesTest {
     }
 
     @Test
+    fun aChangeOfAReturnedRectangleLeavesTheLayoutAsItIs() {
+        for ((layout, _) in recorded + noted) {
+            val places = layout.rects(layout.lines[0].range) + checkNotNull(layout.caret(TextPosition.Start))
+            val rects = {
+                layout.lines.map { it.rect } + layout.images.map { it.rect } + layout.noteMarks.map { it.rect } +
+                    places.map { it.rect }
+            }
+            val before = rects()
+
+            rects().forEach { it.offset(100f, 100f) }
+
+            assertEquals(before, rects())
+        }
+    }
+
+    @Test
     fun onlyTheLinesOfAContinuousFrameAreBetweenTwoHeights() {
         for ((layout, _) in recorded) {
             val expected = if (layout.pageCount == 1) layout.lines.indices else IntRange.EMPTY

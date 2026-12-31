@@ -3,6 +3,7 @@ package me.yu7400ki.koton
 import android.graphics.RectF
 import androidx.annotation.VisibleForTesting
 import me.yu7400ki.koton.ffi.FfiLayout
+import me.yu7400ki.koton.ffi.FfiRect
 
 /** The measures of the lines in pixels. */
 class LayoutMetrics internal constructor(
@@ -107,26 +108,26 @@ class DocumentLayout internal constructor(
                 (pageStarts[page] until pageStarts[page + 1]).map {
                     val range = PositionRange(starts[it], checkNotNull(ends[it]))
                     val line = lists.lines[it]
-                    LayoutLine(page, line.repeatedTo != null, range, line.rect.toPublic())
+                    LayoutLine(page, line.repeatedTo != null, range, line.rect)
                 }
             }
         images =
             lists.images.map {
                 val image = imagesOfDocument[it.id.toInt()]
-                PlacedImage(image, it.position.toPublic(), it.line.toInt(), it.rect.toPublic())
+                PlacedImage(image, it.position.toPublic(), it.line.toInt(), it.rect)
             }
         noteMarks =
             lists.noteMarks.map {
                 val position = it.position.toPublic()
                 val paragraph = checkNotNull(document.paragraphAt(position))
-                PlacedNoteMark(paragraph.noteMarks[it.index.toInt()], position, it.line.toInt(), it.rect.toPublic())
+                PlacedNoteMark(paragraph.noteMarks[it.index.toInt()], position, it.line.toInt(), it.rect)
             }
         missingCharacters = lists.missing.map { MissingCharacter(it.codePoint.toInt(), it.position.toPublic()) }
         isBlank = lists.isBlank
         drawing = Drawing.of(native, lists, font.faces)
 
-        tops = FloatArray(lines.size) { lines[it].rect.top - annotationBandOf(lines[it]) }
-        bottoms = FloatArray(lines.size) { lines[it].rect.bottom }
+        tops = FloatArray(lines.size) { lists.lines[it].rect.top - annotationBandOf(lines[it], lists.lines[it].rect) }
+        bottoms = FloatArray(lines.size) { lists.lines[it].rect.bottom }
         for (shape in drawing.shapes) {
             tops[shape.line] = minOf(tops[shape.line], shape.rect.top)
             bottoms[shape.line] = maxOf(bottoms[shape.line], shape.rect.bottom)
@@ -208,9 +209,9 @@ class DocumentLayout internal constructor(
     }
 
     /** Returns the size of the annotation band of [line], which is that of its largest character. */
-    private fun annotationBandOf(line: LayoutLine): Float = when {
+    private fun annotationBandOf(line: LayoutLine, rect: FfiRect): Float = when {
         document.blocksOf(line.note)[line.block] is Block.Image -> 0f
-        else -> line.rect.height() * (metrics.annotationBand / metrics.characterBand)
+        else -> (rect.bottom - rect.top) * (metrics.annotationBand / metrics.characterBand)
     }
 
     /** Returns the page of the line that [lineOf] returns. */
@@ -310,12 +311,14 @@ class LayoutLine internal constructor(
      * layout of a block alone, the last line ends with the block.
      */
     val range: PositionRange,
+    private val bounds: FfiRect
+) {
     /**
      * The rectangle of the characters or the image, without annotations. Across the line, it holds the largest character
-     * and one of the font size of the paragraph.
+     * and one of the font size of the paragraph. Each read returns a new [RectF].
      */
-    val rect: RectF
-) {
+    val rect: RectF get() = bounds.toPublic()
+
     /** The index of the note that the line is a part of, or null for the body. */
     val note: Int? get() = range.start.note
 
@@ -328,20 +331,25 @@ class PlacedImage internal constructor(
     /** The start of the characters in the place of which the image is, or of the block that is the image. */
     val position: TextPosition,
     val line: Int,
-    val rect: RectF
-)
+    private val bounds: FfiRect
+) {
+    /** The rectangle on the page. Each read returns a new [RectF]. */
+    val rect: RectF get() = bounds.toPublic()
+}
 
 class PlacedNoteMark internal constructor(
     val mark: NoteMark,
     /** The place of the mark in the text. */
     val position: TextPosition,
     val line: Int,
+    private val bounds: FfiRect
+) {
     /**
      * The rectangle of the mark on the page. Across the line, it has the sides of [LayoutLine.rect], or those of one of
-     * the two lines of a note within the line.
+     * the two lines of a note within the line. Each read returns a new [RectF].
      */
-    val rect: RectF
-)
+    val rect: RectF get() = bounds.toPublic()
+}
 
 /** A character of a paragraph, of a ruby, or of the mark of a note. One of a ruby is at the start of its base. */
 class MissingCharacter internal constructor(val codePoint: Int, val position: TextPosition)
@@ -366,12 +374,10 @@ class TextHit internal constructor(
 )
 
 /** A rectangle of a caret or of characters on one line. */
-class LineRect internal constructor(
-    val page: Int,
-    val line: Int,
+class LineRect internal constructor(val page: Int, val line: Int, private val bounds: FfiRect) {
     /**
      * The rectangle on the page. Across the line, it has the sides of [LayoutLine.rect], or those of one of the two lines
-     * of a note within the line.
+     * of a note within the line. Each read returns a new [RectF].
      */
-    val rect: RectF
-)
+    val rect: RectF get() = bounds.toPublic()
+}
