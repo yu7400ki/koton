@@ -20,8 +20,8 @@ import org.w3c.dom.Element
 /**
  * Collects the licenses of everything that an app with koton consists of.
  *
- * The file `licenses/index.json` of [outputDirectory] has an object for each name, with the license and the parts that
- * have this name. The file `licenses/<index>.txt` has the text of the license for the object with this index.
+ * The file `licenses/index.json` of [outputDirectory] has an object for each name, with the license, the parts that have
+ * this name, and the name of the file next to it with the text of the license.
  */
 abstract class CollectAppLicenses : CrateTask() {
     /** The `group:name:version` of the libraries for Android and Java. */
@@ -58,16 +58,19 @@ abstract class CollectAppLicenses : CrateTask() {
         val directory = outputDirectory.dir("licenses").get().asFile
         directory.deleteRecursively()
         directory.mkdirs()
-        val index = all.entries.mapIndexed { index, (name, parts) ->
+        val files = LinkedHashMap<String, String>()
+        val index = all.map { (name, parts) ->
             val texts = parts.flatMap { it.texts }.map { it.replace("\r\n", "\n").trim('\n') }.distinct()
             check(texts.isNotEmpty() && texts.all { it.isNotBlank() }) { "$name has no license text." }
-            directory.resolve("$index.txt").writeText(texts.joinToString("\n\n${"-".repeat(40)}\n\n"))
+            val text = texts.joinToString("\n\n${"-".repeat(40)}\n\n")
             mapOf(
                 "name" to name,
                 "license" to parts.map { it.license }.distinct().joinToString(),
-                "parts" to parts.map { it.id }
+                "parts" to parts.map { it.id },
+                "file" to files.getOrPut(text) { "${files.size}.txt" }
             )
         }
+        files.forEach { (text, file) -> directory.resolve(file).writeText(text) }
         directory.resolve("index.json").writeText(JsonOutput.toJson(index))
     }
 

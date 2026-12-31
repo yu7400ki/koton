@@ -78,7 +78,7 @@ fun readLicenses(assets: AssetManager): List<License> {
             entry.getString("name"),
             entry.getString("license"),
             List(parts.length(), parts::getString),
-            "licenses/$it.txt"
+            "licenses/${entry.getString("file")}"
         )
     }
 }
