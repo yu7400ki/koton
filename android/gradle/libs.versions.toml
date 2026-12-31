@@ -22,8 +22,10 @@ annotation = "1.9.1"
 compose = "1.8.3"
 jna = "5.17.0"
 
-# What the sample uses, which is newer than what the libraries require.
+# What the samples use, which is newer than what the libraries require.
 activityCompose = "1.13.1"
+material3 = "1.5.0"
+navigation3 = "1.2.2"
 sampleCompileSdk = "37.1"
 sampleCompose = "1.13.1"
 
@@ -32,11 +34,14 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-activity-sampleCompose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
 androidx-compose-sampleFoundation = { module = "androidx.compose.foundation:foundation", version.ref = "sampleCompose" }
+androidx-compose-ui-sampleTest-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "sampleCompose" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "compose" }
 androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "compose" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling", version.ref = "sampleCompose" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "sampleCompose" }
+androidx-navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestJunit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTest" }
 asm-tree = { module = "org.ow2.asm:asm-tree", version.ref = "asm" }

@@ -1,0 +1,113 @@
+import com.android.build.api.artifact.SingleArtifact
+import me.yu7400ki.koton.gradle.CheckApkAlignment
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("koton.ktlint")
+}
+
+android {
+    namespace = "me.yu7400ki.koton.aozora"
+    val (major, minor) =
+        libs.versions.sampleCompileSdk
+            .get()
+            .split('.')
+            .map(String::toInt)
+    compileSdk = major
+    compileSdkMinor = minor
+    ndkVersion = libs.versions.ndk.get()
+
+    defaultConfig {
+        applicationId = "me.yu7400ki.koton.aozora"
+        minSdk = 31
+        targetSdk = major
+        versionCode = 1
+        versionName = version.toString()
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs["debug"]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    lint {
+        disable += "GradleDependency"
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_11)
+        allWarningsAsErrors.set(true)
+        optIn.addAll(
+            "androidx.compose.material3.ExperimentalMaterial3Api",
+            "androidx.compose.material3.ExperimentalMaterial3ExpressiveApi"
+        )
+    }
+}
+
+// The unit tests lay text out on the platform of the build.
+val hostLibraryDirectory = project(":koton-android").layout.buildDirectory.dir("generated/koton/host")
+
+// The tests leave fonts and native libraries among the temporary files, and cannot delete a library that they loaded.
+val testFiles = layout.buildDirectory.dir("tmp/testFiles")
+
+val deleteTestFiles =
+    tasks.register<Delete>("deleteTestFiles") {
+        description = "Deletes the temporary files of the tests."
+        delete(testFiles)
+    }
+
+tasks.withType<Test>().configureEach {
+    dependsOn(":koton-android:buildHostLibrary")
+    inputs.dir(hostLibraryDirectory).withPropertyName("hostLibrary").withPathSensitivity(PathSensitivity.NAME_ONLY)
+    systemProperty("jna.library.path", hostLibraryDirectory.get().asFile.path)
+    val directory = testFiles.get().dir(name).asFile
+    systemProperty("java.io.tmpdir", directory.path)
+    doFirst { directory.mkdirs() }
+    finalizedBy(deleteTestFiles)
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val checkApkAlignment =
+            tasks.register<CheckApkAlignment>("checkApkAlignment") {
+                group = "verification"
+                description = "Checks that the uncompressed native libraries of the APK start at pages of 16 KB."
+                apk.set(variant.artifacts.get(SingleArtifact.APK))
+                buildTools.set(sdkComponents.sdkDirectory.map { it.dir("build-tools/${android.buildToolsVersion}") })
+            }
+        tasks.named("check") {
+            dependsOn(checkApkAlignment)
+        }
+    }
+}
+
+dependencies {
+    implementation(project(":koton-compose"))
+    implementation(libs.androidx.activity.sampleCompose)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.sampleFoundation)
+    implementation(libs.androidx.navigation3.ui)
+
+    testImplementation(libs.androidx.compose.ui.sampleTest.junit4)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testRuntimeOnly(libs.jna)
+}
