@@ -52,14 +52,13 @@ internal fun DrawScope.drawMarks(text: VisibleText, reading: Reading, color: Col
         if (found[index].start >= text.range.end) break
         for (rect in text.rects(found[index])) drawRect(color.copy(alpha = 0.3f), rect.topLeft, rect.size)
     }
-    if (!reading.isScrolled) return
-    val origin = reading.state.layoutOrigin ?: return
+    if (!text.layout.frame.isContinuous) return
     val lines = reading.bookmarks.mapNotNull { text.layout.lineOf(it.place.position) }.toSet()
     for (line in lines.filter { it in text.lines }) {
         val rect = text.layout.lines[line].rect
         val size = Size(ribbonWidth.toPx(), minOf(rect.bottom - rect.top, 20.dp.toPx()))
-        val left = origin.x - size.width - 2.dp.toPx()
-        drawRibbon(Rect(Offset(left, origin.y + rect.top), size), color)
+        val left = text.origin.x - size.width - 2.dp.toPx()
+        drawRibbon(Rect(Offset(left, text.origin.y + rect.top), size), color)
     }
 }
 

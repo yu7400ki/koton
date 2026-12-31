@@ -22,6 +22,9 @@ internal class Reading(val state: DocumentReaderState, private val library: Libr
     private var taken: ReaderStop? = null
     private var position = state.position
 
+    /** Whether the last request was only for a look at a place, so that its stops leave the saved place. */
+    private var isLooking = false
+
     /** Brings back the bookmarks that the button removed, or null after a move to another place. */
     private var restore: (() -> Unit)? = null
 
@@ -47,10 +50,8 @@ internal class Reading(val state: DocumentReaderState, private val library: Libr
         }
     }
 
-    /** Whether the text on the screen is scrolled text. Only that has lines between two heights. */
-    val isScrolled: Boolean by derivedStateOf {
-        state.layout?.linesBetween(0f, Float.MAX_VALUE)?.isEmpty() == false
-    }
+    /** Whether the text on the screen is scrolled text. */
+    val isScrolled: Boolean get() = state.layout?.frame?.isContinuous == true
 
     /** The read part of the work, as the other screens show it for the place that is saved here. */
     val readPart: String by derivedStateOf { readPartAt(state.position, state.progress?.percent) }
@@ -79,10 +80,10 @@ internal class Reading(val state: DocumentReaderState, private val library: Libr
             // The user has read a work that is shown at once.
             MoveCause.Restore -> if (state.progress?.stopCount == 1 && !isFinished) library.finish(workId)
 
-            // The new layout can come before a scroll has ended.
+            // The new layout can come before a scroll of the user has ended.
             MoveCause.Relayout -> if (isMoved) savePlace()
 
-            MoveCause.Jump -> savePlace()
+            MoveCause.Jump -> if (!isLooking) savePlace()
 
             MoveCause.User -> {
                 found = emptyList()
@@ -96,20 +97,32 @@ internal class Reading(val state: DocumentReaderState, private val library: Libr
         }
     }
 
-    /** Shows [bookmark]. The saved place stays until the user goes on from there. */
-    fun show(bookmark: Bookmark) {
+    /** Ends a turn, and takes over where the text rests. */
+    fun rest() {
+        state.settleNow()
         takeStop()
-        state.requestScrollTo(bookmark.place.position)
-        restore = null
-        position = state.position
-        taken = state.settled
     }
 
-    /** Shows one of the [found] places. */
+    /** Goes to [position], which becomes the saved place. */
+    fun goTo(position: TextPosition) = move(isLook = false) { state.requestScrollTo(position) }
+
+    /** Goes to a stop of [DocumentReaderState.progress], which becomes the saved place. */
+    fun goToStop(stop: Int) = move(isLook = false) { state.requestScrollToStop(stop) }
+
+    /** Shows [bookmark]. The saved place stays until the user goes on from there. */
+    fun show(bookmark: Bookmark) = move(isLook = true) { state.requestScrollTo(bookmark.place.position) }
+
+    /** Shows one of the [found] places. The saved place stays until the user goes on from there. */
     fun show(place: PositionRange, found: List<PositionRange>) {
-        takeStop()
-        state.requestScrollTo(place.start)
+        move(isLook = true) { state.requestScrollTo(place.start) }
         this.found = found
+    }
+
+    /** Calls [request]. Its stop can come later, and more than once when the document changes together with it. */
+    private inline fun move(isLook: Boolean, request: () -> Unit) {
+        rest()
+        isLooking = isLook
+        request()
     }
 
     /** Adds a bookmark, or removes those that are shown. Without a move in between, a further call brings these back. */

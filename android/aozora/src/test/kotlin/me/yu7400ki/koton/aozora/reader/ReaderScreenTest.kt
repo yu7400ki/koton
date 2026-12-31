@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -288,6 +289,27 @@ class ReaderScreenTest {
     }
 
     @Test
+    fun keepsThePlaceOfAScrollFromABookmarkThatIsLaidOutAgain() {
+        application.settings.reader = application.settings.reader.copy(mode = ReaderMode.HorizontalScroll)
+        openLong()
+        showControls()
+        clickIcon("しおりを挟む")
+        click("しおり")
+        val excerpt = library.bookmarksOf(LONG_ID).single().excerpt
+        compose.onNode(hasText(excerpt) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntilExactlyOneExists(isRoot(), 10_000)
+        compose.onRoot().performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -height * 0.4f))
+        }
+        compose.waitForIdle()
+        assertNull(record(LONG_ID)!!.place)
+        application.settings.reader = application.settings.reader.copy(fontSize = 30)
+        waitUntil { record(LONG_ID)!!.place != null }
+        assertTrue(record(LONG_ID)!!.place!!.position.block > 1)
+    }
+
+    @Test
     fun showsTheSameReadPartAsTheOtherScreens() {
         application.settings.reader = application.settings.reader.copy(mode = ReaderMode.HorizontalScroll)
         openLong()
@@ -412,7 +434,10 @@ class ReaderScreenTest {
         compose.onAllNodes(hasText("第80段落の文", substring = true)).onFirst().performClick()
         compose.waitUntilDoesNotExist(hasSetTextAction(), 10_000)
         waitFor("第80段落")
-        waitUntil { record(LONG_ID)?.place?.quote.orEmpty().isNotEmpty() }
+        compose.waitForIdle()
+        assertNull(record(LONG_ID)!!.place)
+        turn()
+        assertTrue(record(LONG_ID)!!.place!!.position.block > 80)
     }
 
     @Test

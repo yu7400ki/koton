@@ -154,7 +154,7 @@ internal fun BookReader(
                 ReaderAction("本文を検索", R.drawable.icon_search) { sheet = Sheet.Search },
                 ReaderAction("表示", R.drawable.icon_display) { sheet = Sheet.Display }
             ),
-            state::requestScrollToStop
+            reading::goToStop
         ) { panelHeight = it }
     }
     // The controls are out of the way of the text that the user has chosen.
@@ -166,7 +166,7 @@ internal fun BookReader(
     when (sheet) {
         Sheet.Contents ->
             ContentsSheet(headlines, state.position, onOpen = {
-                state.requestScrollTo(it)
+                reading.goTo(it)
                 closeAll()
             }, close)
 
@@ -210,10 +210,7 @@ private fun KeepsPlace(reading: Reading, onMove: () -> Unit) {
         snapshotFlow { state.isMovingAway(reading.isScrolled) }.filter { it }.collect { onMove() }
     }
     LifecycleResumeEffect(reading) {
-        onPauseOrDispose {
-            state.settleNow()
-            reading.takeStop()
-        }
+        onPauseOrDispose { reading.rest() }
     }
 }
 
