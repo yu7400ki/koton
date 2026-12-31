@@ -394,21 +394,25 @@ impl Layout {
     }
 
     /// Returns the document that is laid out.
+    #[must_use]
     pub fn document(&self) -> &Document {
         &self.0.document
     }
 
     /// Returns the options of the layout.
+    #[must_use]
     pub fn options(&self) -> &LayoutOptions {
         &self.0.options
     }
 
     /// Returns the frame of the layout.
+    #[must_use]
     pub fn frame(&self) -> Frame {
         self.0.frame
     }
 
     /// Returns the measures of the lines.
+    #[must_use]
     pub fn metrics(&self) -> Metrics {
         self.0.metrics
     }
@@ -416,27 +420,32 @@ impl Layout {
     /// Returns the fonts that [`GlyphRun::font_index`] refers to: the body, the Latin font, and the
     /// fallbacks of the [`FontSet`], and those of each name in the order in which the names were added
     /// last.
+    #[must_use]
     pub fn fonts(&self) -> &[Font] {
         &self.0.fonts
     }
 
     /// Returns the size of a page, or of the whole surface of a continuous frame. The commas and
     /// full stops beyond the ends of the lines are inside.
+    #[must_use]
     pub fn page_size(&self) -> Size {
         self.0.page_size
     }
 
     /// Returns whether there is no glyph, shape, or image to draw.
+    #[must_use]
     pub fn is_blank(&self) -> bool {
         self.0.strands.all().is_empty() && self.0.shapes.is_empty() && self.0.images.is_empty()
     }
 
     /// Returns the number of pages, which is 1 for a continuous frame with a line and 0 without lines.
+    #[must_use]
     pub fn page_count(&self) -> usize {
         self.0.page_starts.len() - 1
     }
 
     /// Returns the page at `index`, or `None` without such a page.
+    #[must_use]
     pub fn page(&self, index: usize) -> Option<Page<'_>> {
         (index < self.page_count()).then_some(Page {
             layout: self,
@@ -453,11 +462,13 @@ impl Layout {
     }
 
     /// Returns the number of lines on all pages. An image is one line.
+    #[must_use]
     pub fn line_count(&self) -> usize {
         self.0.lines.len()
     }
 
     /// Returns the line at `index`, counted from the first page, or `None` without such a line.
+    #[must_use]
     pub fn line(&self, index: usize) -> Option<Line<'_>> {
         (index < self.line_count()).then_some(Line {
             layout: self,
@@ -528,6 +539,7 @@ impl Layout {
     /// Returns the visible characters without a glyph in any of their fonts, in the order of the lines.
     /// Control characters, format characters, line and paragraph separators, and the characters with
     /// the Unicode property `Default_Ignorable_Code_Point` count as invisible.
+    #[must_use]
     pub fn missing_characters(&self) -> &[MissingCharacter] {
         &self.0.missing_characters
     }
@@ -576,11 +588,13 @@ pub struct Page<'a> {
 
 impl<'a> Page<'a> {
     /// Returns the number of pages before this one.
+    #[must_use]
     pub fn index(&self) -> usize {
         self.index
     }
 
     /// Returns the indexes of the lines of the page.
+    #[must_use]
     pub fn lines(&self) -> Range<usize> {
         let starts = &self.layout.0.page_starts;
         starts[self.index]..starts[self.index + 1]
@@ -592,6 +606,7 @@ impl<'a> Page<'a> {
     ///
     /// [`Layout::page_of`] returns this page for the start, except for such a page and for one that starts
     /// with a line of nothing but a mark of a note.
+    #[must_use]
     pub fn start(&self) -> TextPosition {
         let (before, lines) = self.layout.0.lines.split_at(self.lines().start);
         let is_new = |line: &&PlacedLine| line.repeated_to.is_none();
@@ -603,6 +618,7 @@ impl<'a> Page<'a> {
     /// Returns the smallest range with the lines of the body on the page that are not repeated. The range is
     /// empty on a page with nothing but notes. In a layout of a note or a block alone, the lines are those
     /// of the note or the block.
+    #[must_use]
     pub fn range(&self) -> PositionRange {
         let inner = &self.layout.0;
         let ranks = &inner.ranks_of_pages[self.index];
@@ -617,7 +633,7 @@ impl<'a> Page<'a> {
     }
 
     /// Passes every item of the page to `painter`.
-    pub fn draw(&self, painter: &mut impl Painter) {
+    pub fn draw(&self, painter: &mut (impl Painter + ?Sized)) {
         for item in self.items() {
             match item {
                 Item::Glyphs(run) => painter.glyphs(run),
@@ -644,33 +660,39 @@ impl<'a> Line<'a> {
     }
 
     /// Returns the number of lines before this one on all pages.
+    #[must_use]
     pub fn index(&self) -> usize {
         self.index
     }
 
     /// Returns the index of the page that has the line.
+    #[must_use]
     pub fn page(&self) -> usize {
         self.placed().page
     }
 
     /// Returns the index of the note that the line is a part of, or `None` for the body.
+    #[must_use]
     pub fn note(&self) -> Option<usize> {
         self.placed().start.note
     }
 
     /// Returns the index of the block that the line is a part of, in the body or in the note.
+    #[must_use]
     pub fn block(&self) -> usize {
         self.placed().start.block
     }
 
     /// Returns whether the line shows again a cell that names a row or a column of a table.
     /// [`Layout::line_of`] returns the line that shows it first.
+    #[must_use]
     pub fn is_repeated(&self) -> bool {
         self.placed().repeated_to.is_some()
     }
 
     /// Returns the text from the start of the line to that of the next one of the body or of the note,
     /// or to the end of it. In a layout of a block alone, the last line ends with the block.
+    #[must_use]
     pub fn range(&self) -> PositionRange {
         let PlacedLine {
             start, repeated_to, ..
@@ -687,6 +709,7 @@ impl<'a> Line<'a> {
 
     /// Returns the rectangle of the characters or the image, without annotations. Across the line, it
     /// holds the largest character and one of the font size of the paragraph.
+    #[must_use]
     pub fn rect(&self) -> Rect {
         self.placed().rect
     }

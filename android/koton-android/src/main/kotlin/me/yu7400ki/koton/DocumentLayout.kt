@@ -276,6 +276,10 @@ class DocumentLayout internal constructor(
     /**
      * Returns a rectangle without an extent along the line at [position], or null without lines. In a layout of a note
      * or a block alone, it is at the start of the first line for a position outside it.
+     *
+     * Between two lines of a paragraph, the end of the one is the same position as the start of the other, and the
+     * caret is at the start. The end of the characters of a line is a side of [LayoutLine.rect], and [rects] has the
+     * ends of a range on each line.
      */
     fun caret(position: TextPosition): LineRect? =
         callNative(this) { native.caret(document.resolve(position).toFfi()) }?.toPublic()

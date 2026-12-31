@@ -63,6 +63,9 @@ enum class NotePlacement {
      * At the end of the page with the first mark of the note, below a line: at the bottom of horizontal text, and at the
      * left of vertical text. The lines that do not fit are on the pages that follow. The notes without a mark are after
      * the body, and so are all in a continuous frame.
+     *
+     * On a page with columns, the note is at the end of the column with the mark, and the note of a mark in a block
+     * across all columns is in the first column after the block.
      */
     PageEnd,
 
@@ -106,8 +109,11 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
     internal val isContinuous: Boolean get() = native is FfiFrame.Continuous
 
     /**
-     * Divides each page into [count] columns with [gap] between them, as a multiple of the font size of the options. The
-     * characters of [grid] are then those of a column. A continuous frame stays the same.
+     * Divides each page into [count] columns with [gap] between them. The characters of [grid] are then those of a
+     * column. A continuous frame stays the same.
+     *
+     * [gap] is a multiple of the font size of the options, and not a length like those of [page]. A page of that kind has
+     * fewer columns when [count] of them would not hold a character each, besides the place for punctuation that hangs.
      */
     fun withColumns(count: Int, gap: Float = 2f): LayoutFrame = when (native) {
         is FfiFrame.Page -> LayoutFrame(writingMode, native.copy(columns = count, columnGap = gap))

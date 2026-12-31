@@ -129,7 +129,12 @@ class Document(blocks: List<Block>, notes: List<Note> = emptyList()) {
     }
 }
 
-/** A text that marks in the body or in other notes refer to. */
+/**
+ * A text that marks in the body or in other notes refer to.
+ *
+ * The layout draws a mark only at its place in the text that refers to the note. A number before the note itself is a
+ * part of the text of the note.
+ */
 class Note(blocks: List<Block>) {
     val blocks: List<Block> = blocks.toList()
 
@@ -561,6 +566,10 @@ class ParagraphBuilder internal constructor() {
  * The font size of a paragraph, and where its lines stand. By default, they are those of the body: the lines fill their
  * length, and no space is around the paragraph. Two formats with equal values are equal.
  *
+ * The space before a larger paragraph is that between two lines of the body, or half of its own font size when that is
+ * more. The body after it goes on at the places of its lines, so that a heading that is only larger can have more space
+ * after it than before it. With a [lineSpan], both are equal.
+ *
  * @param font the name of the fonts in [FontSet.named]. With null, they are those without a name.
  * @param scale the font size as a multiple of that of the body.
  * @param lineHeightRatio the distance between the starts of two lines as a multiple of the font size of the paragraph.
@@ -848,7 +857,10 @@ class NoteMark internal constructor(
     val offset: Int,
     /** The characters of the mark. */
     val text: String,
-    /** The index of the note in [Document.notes]. A document can lack the note. */
+    /**
+     * The index of the note in [Document.notes]. A document can lack the note. The mark is then drawn like the others,
+     * and [TextHit.noteOfMark] has this index too.
+     */
     val note: Int
 ) {
     internal val values get() = listOf(offset, text, note)

@@ -147,16 +147,19 @@ impl Font {
     }
 
     /// Returns the bytes that the font was read from.
+    #[must_use]
     pub fn data(&self) -> &[u8] {
         self.0.data.as_bytes()
     }
 
     /// Returns the index of the font in its collection.
+    #[must_use]
     pub fn index(&self) -> u32 {
         self.0.index
     }
 
     /// Returns the axes of a variable font. Another font has none.
+    #[must_use]
     pub fn axes(&self) -> Vec<Axis> {
         let axes = self.0.face.axes();
         axes.iter()
@@ -171,21 +174,25 @@ impl Font {
 
     /// Returns the values that were given to [`Font::with_variations`], within the ranges of their
     /// axes.
+    #[must_use]
     pub fn variations(&self) -> &[Variation] {
         &self.0.variations
     }
 
     /// Returns the variations as F2Dot14 numbers in the order of [`Font::axes`].
+    #[must_use]
     pub fn normalized_coords(&self) -> &[i16] {
         &self.0.normalized_coords
     }
 
     /// Returns whether the font has a glyph for `character`.
+    #[must_use]
     pub fn has_glyph(&self, character: char) -> bool {
         self.0.face.has_glyph(character)
     }
 
     /// Returns what the layout does in place of the glyphs and values that the font lacks.
+    #[must_use]
     pub fn substitutions(&self) -> &[Substitution] {
         self.0.measures.substitutions()
     }

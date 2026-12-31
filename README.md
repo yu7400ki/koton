@@ -1,21 +1,98 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="/assets/logo/logo-dark.svg">
-    <img src="/assets/logo/logo.svg" alt="koton" height="48">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/yu7400ki/koton/main/assets/logo/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/yu7400ki/koton/main/assets/logo/logo.svg" alt="koton" height="48">
   </picture>
 </h1>
 
 koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library.
 
+<img src="https://raw.githubusercontent.com/yu7400ki/koton/main/assets/sample/sample.svg" alt="Two pages of vertical Japanese text with a heading, ruby, emphasis marks, upright numbers, turned Latin letters, an illustration, and a note">
+
+The example [`sample`](https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/sample.rs) lays these pages out.
+
 ## Usage
 
-The example [`minimal`](/crates/koton/examples/minimal.rs) lays two paragraphs out and prints the first page as an SVG image:
-
 ```sh
-cargo run --example minimal -- font.otf > page.svg
+cargo add koton
 ```
 
-koton lays text out with TrueType and OpenType fonts. `Font::substitutions` lists what the layout does in place of the glyphs and values that a font lacks.
+This program lays a paragraph out in pages of 16 vertical lines, and prints what to draw. It needs a Japanese font in the TrueType or OpenType format:
+
+```rust,no_run
+use koton::{
+    Document, Font, Frame, GlyphRun, Layout, LayoutOptions, Painter, Paragraph, PlacedImage, Shape,
+    WritingMode,
+};
+
+struct Printer;
+
+impl Painter for Printer {
+    fn glyphs(&mut self, run: GlyphRun<'_>) {
+        for glyph in run.glyphs() {
+            println!("glyph {} at {:?}, size {}", glyph.id(), glyph.transform(), run.size());
+        }
+    }
+    fn rectangle(&mut self, shape: Shape) {
+        println!("rectangle {:?}", shape.rect);
+    }
+    fn ellipse(&mut self, shape: Shape) {
+        println!("ellipse {:?}", shape.rect);
+    }
+    fn image(&mut self, image: PlacedImage<'_>) {
+        println!("image {} in {:?}", image.image.key, image.rect);
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let font = Font::from_data(std::fs::read("NotoSerifJP-Regular.otf")?, 0)?;
+
+    let mut document = Document::new();
+    document.push(Paragraph::new().text("　").ruby("吾輩", "わがはい").text("は猫である。"));
+
+    let frame = Frame::grid(WritingMode::VerticalRl, 40, 16);
+    let layout = Layout::new(&document, &font, &LayoutOptions::new(16.0), frame)?;
+    for page in layout.pages() {
+        page.draw(&mut Printer);
+    }
+    Ok(())
+}
+```
+
+The [documentation](https://docs.rs/koton) describes the types, and has examples of a table of contents and of the character at a point. The example [`minimal`](https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/minimal.rs) writes a page as an SVG image, and its module [`svg`](https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/svg/mod.rs) draws the outlines of the glyphs.
+
+## Typesetting
+
+The rules are those of [JLREQ](https://www.w3.org/TR/jlreq/), the requirements for Japanese text layout of the W3C. Where JLREQ gives several methods, koton chooses from those of JLREQ and of the draft [JLREQ-D](https://github.com/w3c/jlreq-d), which is for digital text. Where neither gives one, as for the width of an underline, koton has its own.
+
+About thirty rules differ from what JLREQ prefers, or are in neither document. The reasons are that lines on a screen can be short, that readers change the font size, and that nobody corrects the result by hand. For example, JLREQ prefers to shrink the spaces of a line, and koton shrinks or widens them, whichever changes them less. `LineAdjustment::ShrinkFirst` selects the order of JLREQ.
+
+koton sets:
+
+- pages of vertical or horizontal lines, with columns of the same length and blocks across them, and one continuous surface of horizontal lines
+- ruby for whole words and for the parts of a word, emphasis marks, underlines, superscripts, and subscripts
+- upright and turned characters in vertical lines, and short numbers in one em
+- headings that take several lines, and headings at the start of the lines of their text
+- notes at the ends of the pages, after their paragraphs, after the text, or in two small lines within a line
+- images with captions, images in place of characters, and tables that continue on other pages
+
+koton does not have:
+
+- text that flows around images
+- a continuous surface of vertical lines
+- ruby on both sides of the text
+- merged cells in tables
+- notes beside the lines of horizontal text, or below those of vertical text
+- colors for a part of a paragraph
+- text spread over a given length (字取り), several short lines within a line (振分け) other than notes, and tab stops
+- text from right to left, hyphens where a Latin word is divided, and formulas
+- a parser for HTML or other formats, and a renderer for glyphs
+
+Headers and page numbers are for the application to draw.
+
+## Fonts
+
+koton uses the metrics, the glyphs for vertical text, and the features of the font. `Font::substitutions` lists what the layout does in place of the ones that a font lacks, and `Layout::missing_characters` lists the characters without a glyph. A `FontSet` holds several fonts, such as one for Latin letters.
 
 ## Android
 
@@ -49,11 +126,15 @@ The [examples](android/sample/src/main/kotlin/samples) of the sample app have se
 
 The licenses of the crates in the native library are in `META-INF/koton-android/THIRD-PARTY-LICENSES.txt`.
 
-## Status
+## Versions
 
-koton is under development. There is no release, and the API changes without notice.
+koton follows [Semantic Versioning](https://semver.org/). Before 1.0, a new minor version can change the API and the result of the layout. The [changelog](https://github.com/yu7400ki/koton/blob/main/CHANGELOG.md) lists the changes.
+
+koton needs Rust 1.88 or later.
 
 ## Development
+
+The commands of this section run in a clone of the [repository](https://github.com/yu7400ki/koton). The published package lacks the fonts that the tests read, so `cargo test` does not compile there.
 
 `cargo xtask check` runs the checks of the workspace, and needs the Rust toolchains `stable` and `1.88.0`.
 
@@ -100,6 +181,6 @@ On Windows, `PATH` needs the directory of `clang_rt.asan_dynamic-x86_64.dll`, wh
 
 ## License
 
-koton is licensed under either of the [Apache License, Version 2.0](/LICENSE-APACHE) or the [MIT License](/LICENSE-MIT) at your option.
+koton is licensed under either of the [Apache License, Version 2.0](https://github.com/yu7400ki/koton/blob/main/LICENSE-APACHE) or the [MIT License](https://github.com/yu7400ki/koton/blob/main/LICENSE-MIT) at your option.
 
-The fonts in `fixtures/fonts` are only for the tests and are not a part of the published package. [Their README](/fixtures/fonts/README.md) states their licenses.
+The fonts in `fixtures/fonts` are only for the tests and are not a part of the published package. [Their README](https://github.com/yu7400ki/koton/blob/main/fixtures/fonts/README.md) states their licenses.
