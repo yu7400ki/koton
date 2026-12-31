@@ -587,6 +587,113 @@ class ReaderPagerStateTest : ReaderPagerTest() {
     }
 
     @Test
+    fun aRequestThatWaitsForThePagesHasAJumpAsItsStop() {
+        pageCount = 0
+        val state = newState()
+        state.requestScrollToPage(5)
+        show(state)
+        composeRule.runOnIdle { state.requestScrollToPage(4) }
+        composeRule.waitForIdle()
+        assertNull(state.settled)
+        composeRule.runOnIdle { pageCount = 9 }
+        composeRule.waitForIdle()
+        assertShown("page 4")
+        assertStop(4, MoveCause.Jump, isForward = false)
+
+        composeRule.runOnIdle { pageCount = 0 }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { state.requestScrollToEnd() }
+        composeRule.runOnIdle { pageCount = 9 }
+        composeRule.waitForIdle()
+        assertStop(8, MoveCause.Jump, isForward = true, isAtEnd = true)
+
+        // Without a request, the same pages are another layout.
+        composeRule.runOnIdle { pageCount = 0 }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { pageCount = 9 }
+        composeRule.waitForIdle()
+        assertStop(8, MoveCause.Relayout, isForward = false, isAtEnd = true)
+        assertEquals(3, stops.size)
+    }
+
+    @Test
+    fun aRequestBeforeThePagesAreOnTheScreenHasAJumpAsItsStop() {
+        val state = newState(initialPage = 2)
+        state.requestScrollToPage(5)
+        assertNull(state.settled)
+        composeRule.setContent { Pager(state) }
+        composeRule.waitForIdle()
+        assertShown("page 5")
+        assertEquals(1, stops.size)
+        assertStop(5, MoveCause.Jump, isForward = false)
+
+        // The request has had its stop.
+        composeRule.runOnIdle { pageCount = 3 }
+        composeRule.waitForIdle()
+        assertStop(2, MoveCause.Relayout, isForward = false)
+    }
+
+    @Test
+    fun aRequestTogetherWithAnotherNumberOfPagesHasAJumpAsItsFirstStop() {
+        val state = show()
+        composeRule.runOnIdle {
+            pageCount = 3
+            state.requestScrollToPage(6)
+        }
+        composeRule.waitForIdle()
+        assertShown("page 2")
+        assertEquals(1, stops.size)
+        assertStop(2, MoveCause.Jump, isForward = true)
+
+        composeRule.runOnIdle {
+            pageCount = 9
+            state.requestScrollToPage(6)
+        }
+        composeRule.waitForIdle()
+        assertShown("page 6")
+        assertEquals(2, stops.size)
+        assertStop(6, MoveCause.Jump, isForward = true)
+
+        composeRule.runOnIdle {
+            state.requestScrollToPage(7)
+            assertStop(7, MoveCause.Jump, isForward = true, stop = state.settled)
+            pageCount = 5
+        }
+        composeRule.waitForIdle()
+        assertShown("page 4")
+        assertStop(4, MoveCause.Relayout, isForward = false, stop = state.settled)
+    }
+
+    @Test
+    fun aRequestWhileThePagesAreAwayHasOneStop() {
+        val state = newState()
+        var isShown by mutableStateOf(true)
+        composeRule.setContent { if (isShown) Pager(state) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { isShown = false }
+        composeRule.runOnIdle { state.requestScrollToPage(6) }
+        val stop = state.settled
+        assertStop(6, MoveCause.Jump, isForward = true, stop = stop)
+        composeRule.runOnIdle { isShown = true }
+        composeRule.waitForIdle()
+        assertShown("page 6")
+        assertTrue(stop === state.settled)
+
+        composeRule.runOnIdle { isShown = false }
+        composeRule.runOnIdle {
+            pageCount = 0
+            state.requestScrollToPage(3)
+        }
+        composeRule.runOnIdle { isShown = true }
+        composeRule.waitForIdle()
+        assertTrue(stop === state.settled)
+        composeRule.runOnIdle { pageCount = 9 }
+        composeRule.waitForIdle()
+        assertShown("page 3")
+        assertStop(3, MoveCause.Jump, isForward = false, stop = state.settled)
+    }
+
+    @Test
     fun aWaitingPageOutsideOfThePagesIsCorrectedWithoutAMoveOfTheUser() {
         pageCount = 0
         val state = newState(initialPage = 5)
@@ -623,7 +730,7 @@ class ReaderPagerStateTest : ReaderPagerTest() {
         composeRule.waitForIdle()
         assertShown("end")
         assertPlace(state, page = 8, isAtEnd = true)
-        assertStop(8, MoveCause.Relayout, isForward = true, isAtEnd = true)
+        assertStop(8, MoveCause.Jump, isForward = true, isAtEnd = true)
     }
 
     @Test
