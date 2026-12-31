@@ -102,9 +102,14 @@ Three libraries bring this layout to Android:
 - `koton-pager` turns the pages of comics and of other content in Compose, by swipes, taps, and keys. It has no layout and no native library.
 - `koton-android` has the layout and a painter for `Canvas`, for apps that draw the text themselves.
 
-`koton-compose` brings the other two into the app:
+The libraries are on Maven Central, and `koton-compose` brings the other two into the app:
 
 ```kts
+repositories {
+    google()
+    mavenCentral()
+}
+
 dependencies {
     implementation("me.yu7400ki.koton:koton-compose:0.1.0")
 }
