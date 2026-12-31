@@ -154,6 +154,9 @@ public class DocumentReaderState(
     /**
      * Where the text rests, or null before it is shown. It changes once after each move, also when the move leads to
      * the same place.
+     *
+     * While the text is laid out on the reader, [requestScrollTo], [requestScrollToStop], and [requestScrollToEnd] change
+     * it before they return. The value right after such a call is the stop of that request.
      */
     public var settled: ReaderStop? by mutableStateOf(null)
         private set
