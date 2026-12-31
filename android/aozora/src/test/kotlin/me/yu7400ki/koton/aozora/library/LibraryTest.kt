@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.aozora.catalog.ListRow
+import me.yu7400ki.koton.aozora.catalog.RYUNOSUKE
 import me.yu7400ki.koton.aozora.catalog.SOSEKI
 import me.yu7400ki.koton.aozora.catalog.catalogOf
 import org.junit.After
@@ -133,7 +134,11 @@ class LibraryTest {
 
     @Test
     fun keepsWhatTheCatalogSaysOfAWork() {
-        val catalog = catalogOf(ListRow("1", "こころ", "こころ", SOSEKI, subtitle = "上"))
+        val catalog =
+            catalogOf(
+                ListRow("1", "こころ", "こころ", SOSEKI, subtitle = "上"),
+                ListRow("1", "こころ", "こころ", RYUNOSUKE, "校訂者", subtitle = "上")
+            )
         val work = catalog.work("1")!!
         val info = WorkInfo(work, catalog)
         assertEquals(WorkInfo("1", "こころ", "上", "夏目漱石", work.cardUrl, work.textUrl, work.textUpdated), info)

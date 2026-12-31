@@ -216,13 +216,16 @@ class Server(
 }
 
 /**
- * The largest file that is read from the server. The list has 2 MB. Texts have a median of 11 KB before the
- * compression, and the largest known archive, which has 44 images, has 4.7 MB.
+ * The largest file that is read from the server. The list has 2 MB, and the largest known archive of a text, which has
+ * 44 images, has 4.7 MB.
  */
-internal const val MAX_RESPONSE = 32 * 1024 * 1024
+internal const val MAX_RESPONSE = 16 * 1024 * 1024
 
-/** The largest content of an archive. That of the list has 17 MB, and that of the largest known text 4.8 MB. */
-internal const val MAX_CONTENT = 64 * 1024 * 1024
+/**
+ * The largest content of an archive. That of the list has 17 MB, and that of the largest known text with its images
+ * 4.8 MB. The content of a text is in memory as a whole, and some devices give an app only 192 MB.
+ */
+internal const val MAX_CONTENT = 32 * 1024 * 1024
 
 /** Returns the rest of the stream, or null when it has more than [limit] bytes. */
 internal fun InputStream.readAtMost(limit: Int): ByteArray? {

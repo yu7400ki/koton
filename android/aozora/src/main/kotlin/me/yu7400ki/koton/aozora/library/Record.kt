@@ -18,7 +18,7 @@ data class WorkInfo(
         work.id,
         work.title,
         work.subtitle,
-        catalog.creditsOf(work).filter { it.role == AUTHOR }.joinToString("、") { it.person.name },
+        catalog.creditsOf(work).filter { it.role == AUTHOR }.joinToString("・") { it.person.name },
         work.cardUrl,
         work.textUrl,
         work.textUpdated

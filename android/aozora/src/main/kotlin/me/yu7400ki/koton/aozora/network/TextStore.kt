@@ -51,7 +51,7 @@ class TextStore(private val server: Server, private val folder: Folder) {
     }
 
     /**
-     * Fetches the text and saves it, unless it is saved already. It takes the place of an older one.
+     * Fetches the text and saves it, unless the saved one is as new. It takes the place of an older one.
      *
      * @throws FetchException if the text cannot be fetched or saved.
      */
@@ -81,7 +81,8 @@ class TextStore(private val server: Server, private val folder: Folder) {
     /** Returns null when the text was saved before the request had its turn. */
     private suspend fun fetch(source: TextSource, isUrgent: Boolean): OpenedText? {
         val response =
-            server.get(source.url, isUrgent, isNeeded = { source.fileName !in folder.names }) ?: return null
+            server.get(source.url, isUrgent, isNeeded = { savedTexts()[source.workId].orEmpty() < source.updated })
+                ?: return null
         val files =
             try {
                 WorkFiles.read(response.bytes.inputStream())

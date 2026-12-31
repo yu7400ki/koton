@@ -3,11 +3,12 @@ package me.yu7400ki.koton.aozora.catalog
 /**
  * A class of works after the Nippon Decimal Classification.
  *
- * In the numbers of literature, which start with 9, the second digit is the language and the third is the form.
+ * In the numbers of literature, which start with 9, the second digit is the language and the third is the form. Those
+ * that start with 90 are about literature as a whole, and their third digit is not a form.
  */
 enum class Genre(val label: String, private val matches: (number: String) -> Boolean) {
     Fiction("小説・物語", { it.isLiterature('3') }),
-    Essays("随筆・評論", { it.startsWith("9") && it.last() !in "12356" }),
+    Essays("随筆・評論", { it.startsWith("90") || (it.startsWith("9") && it.last() !in "12356") }),
     Poetry("詩歌", { it.isLiterature('1') }),
     Children("児童書", { false }),
     Foreign("外国の文学", { it.startsWith("9") && it[1] in '2'..'9' }),
@@ -37,4 +38,4 @@ enum class Genre(val label: String, private val matches: (number: String) -> Boo
 
 private val NUMBER = Regex("K?[0-9]{3}")
 
-private fun String.isLiterature(form: Char) = startsWith("9") && last() == form
+private fun String.isLiterature(form: Char) = startsWith("9") && this[1] != '0' && last() == form

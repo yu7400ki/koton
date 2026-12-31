@@ -151,12 +151,12 @@ class ServerTest {
     fun sendsOneRequestAtATimeWithASecondBetween() = runBlocking {
         aozora.respond = {
             Thread.sleep(100)
+            it.end = System.nanoTime()
             answer(200, byteArrayOf(1))
         }
         val server = aozora.client(sleep = ::delay)
         (1..4).map { async(Dispatchers.Default) { server.get(url("/$it.zip"), isUrgent = false) } }.awaitAll()
         val gaps = aozora.arrivals.zipWithNext { a, b -> (b.start - a.end) / 1_000_000 }
-        println("The gaps between the requests are $gaps ms.")
         assertEquals(3, gaps.size)
         assertTrue("$gaps", gaps.all { it >= 1_000 })
     }
@@ -168,6 +168,7 @@ class ServerTest {
         aozora.respond = {
             isStarted.countDown()
             canEnd.await()
+            it.end = System.nanoTime()
             answer(200, byteArrayOf(1))
         }
         val server = aozora.client(sleep = ::delay)

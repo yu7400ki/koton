@@ -114,6 +114,8 @@ class TextStoreTest {
         assertEquals("1", store.open(newer).text())
         store.save(newer)
         assertEquals("3", store.open(newer).text())
+        store.save(source("1"))
+        assertEquals(3, aozora.arrivals.size)
         assertEquals(mapOf("1" to "2021-01-01", "11" to "2020-01-01"), store.saved)
         assertEquals(setOf("1-2021-01-01.zip", "11-2020-01-01.zip"), texts.list()!!.toSet())
     }

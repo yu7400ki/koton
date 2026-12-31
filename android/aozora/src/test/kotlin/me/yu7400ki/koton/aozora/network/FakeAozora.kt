@@ -16,8 +16,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.fail
 
-/** A request that arrived, with the times of its start and of the end of its response. */
+/** A request that arrived. */
 class Arrival(val path: String, val headers: Map<String, List<String>>, val start: Long) {
+    /** The time right before the response, which the client cannot have received earlier. */
     @Volatile
     var end = 0L
 
@@ -43,7 +44,6 @@ class FakeAozora(directory: File) : AutoCloseable {
             val arrival = Arrival(exchange.requestURI.path, exchange.requestHeaders.toMap(), System.nanoTime())
             arrivals += arrival
             exchange.use { it.respond(arrival) }
-            arrival.end = System.nanoTime()
         }
         http.start()
     }
