@@ -59,8 +59,8 @@ class CatalogTest {
         val catalog =
             catalogOf(
                 installment("1", "010 十", "010"),
-                installment("2", "002 二", "002", "旧字旧仮名"),
-                installment("3", "002 二", "002"),
+                installment("2", "002 二", "002 あ", "旧字旧仮名"),
+                installment("3", "002 二", "002 い"),
                 installment("4", "001 一", "001", "旧字旧仮名"),
                 ListRow("5", "捕物控", "とりものひかえ", RYUNOSUKE, subtitle = "003 序"),
                 ListRow("6", "捕物控", "とりものひかえ", SOSEKI, subtitle = "あとがき"),
@@ -77,6 +77,7 @@ class CatalogTest {
     fun genresFollowTheNumbers() {
         assertEquals(setOf(Genre.Fiction), Genre.of("NDC 913"))
         assertEquals(setOf(Genre.Fiction, Genre.Children, Genre.Foreign), Genre.of("NDC K933"))
+        assertEquals(setOf(Genre.Fiction, Genre.Foreign), Genre.of("NDC 923"))
         assertEquals(setOf(Genre.Essays), Genre.of("NDC 914"))
         assertEquals(setOf(Genre.Essays), Genre.of("NDC 910"))
         assertEquals(setOf(Genre.Drama, Genre.Foreign), Genre.of("NDC 932"))

@@ -22,6 +22,12 @@ class CatalogSearchTest {
     }
 
     @Test
+    fun findsTheExactTitleFirst() {
+        val catalog = catalogOf(ListRow("1", "東京", "とうきょう", SOSEKI), ListRow("2", "東", "ひがし", SOSEKI))
+        assertEquals(listOf("東", "東京"), catalog.titles("東"))
+    }
+
+    @Test
     fun putsTheModernEditionFirst() {
         val catalog =
             catalogOf(
