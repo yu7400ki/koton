@@ -100,12 +100,13 @@ abstract class ReaderTest {
             return layouts.layOut(conditions)
         }
 
-        /** Ends the running layout, with [failure] unless it is null. */
-        fun finish(failure: KotonException? = null) {
+        /** Ends the running layout, with [failure] unless it is null, and calls [then] before the next frame. */
+        fun finish(failure: KotonException? = null, then: () -> Unit = {}) {
             composeRule.runOnIdle {
                 val layout = checkNotNull(running) { "No layout is running" }
                 running = null
                 layout.complete(failure)
+                then()
             }
             composeRule.waitForIdle()
         }

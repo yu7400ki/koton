@@ -17,7 +17,7 @@ public class ReaderStop internal constructor(
     public val cause: MoveCause,
     /**
      * Whether the stop is after the one before it. The content after the text is after every position. It is false for
-     * [MoveCause.Restore] and [MoveCause.Relayout], and for a stop at the same place.
+     * [MoveCause.Restore] and [MoveCause.Relayout], for a stop at the same place, and for the first stop in a document.
      */
     public val isForward: Boolean,
     /** How much of the text is read at the stop, from 0 to 100. */

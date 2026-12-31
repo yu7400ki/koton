@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSet
@@ -158,7 +159,7 @@ class DocumentReaderStateTest : ReaderTest() {
         assertPlace(state, middle)
         assertPageOfPositionIsShown(state)
         assertEquals(1, stops.size)
-        assertStop(middle, MoveCause.Restore)
+        assertStop(middle, MoveCause.Jump)
     }
 
     @Test
@@ -830,18 +831,60 @@ class DocumentReaderStateTest : ReaderTest() {
                 assertStopsAt(end, MoveCause.Jump)
             }
             assertPlace(state, place)
-            assertStopsAt(place, MoveCause.Relayout)
+            assertStopsAt(place, MoveCause.Jump)
             change {
                 state.requestScrollTo(TextPosition(70, 1))
                 document = document("う", paragraphs = 90)
                 assertStopsAt(TextPosition(70, 1), MoveCause.Jump)
             }
             assertPlace(state, TextPosition(70, 1))
-            assertStopsAt(TextPosition(70, 1), MoveCause.Relayout)
+            assertStopsAt(TextPosition(70, 1), MoveCause.Jump)
         }
     }
 
     private lateinit var shownState: DocumentReaderState
+
+    @Test
+    fun aRequestForTheEndTogetherWithAnotherDocumentIsAJumpThere() {
+        val state = showReady()
+        change {
+            state.requestScrollToEnd()
+            document = document("い", paragraphs = 80)
+        }
+        assertPlace(state, TextPosition.Start, isAtEnd = true)
+        assertStop(TextPosition.Start, MoveCause.Jump, isAtEnd = true)
+
+        // A document that comes later without a request is no jump.
+        composeRule.mainClock.advanceTimeBy(100)
+        change { document = document("う", paragraphs = 80) }
+        assertStop(TextPosition.Start, MoveCause.Relayout, isAtEnd = true)
+    }
+
+    @Test
+    fun theRequestOfACallerThatTheRequestBeforeLetGoOnWins() {
+        val place = TextPosition(50, 3)
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)) {
+            style = ReaderStyle(mode = mode)
+            document = document()
+            val state = if (mode == ReaderMode.VerticalPages) showReady() else shownState
+            shownState = state
+            composeRule.waitForIdle()
+            change { state.requestScrollTo(TextPosition.Start) }
+            withPausedClock {
+                composeRule.runOnUiThread {
+                    scope.launch(Dispatchers.Main.immediate) {
+                        state.moveForward()
+                        state.requestScrollTo(place)
+                        document = document("い", paragraphs = 80)
+                    }
+                }
+                composeRule.mainClock.advanceTimeBy(100)
+                assertTrue("$mode", state.isMoving)
+                composeRule.runOnUiThread { state.requestScrollTo(middle) }
+            }
+            assertPlace(state, place)
+        }
+    }
 
     @Test
     fun aRequestForTheShownDocumentStaysThereInTheNextOne() {

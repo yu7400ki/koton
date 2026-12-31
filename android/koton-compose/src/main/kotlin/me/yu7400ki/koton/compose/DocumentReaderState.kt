@@ -96,8 +96,14 @@ public class DocumentReaderState(
     /** The message of the failure that was logged last, which is not logged again before a layout succeeds. */
     private var logged: String? = null
 
-    /** The position that was last asked for, as it was before the shown document corrected it, for a short time. */
-    private var requested: TextPosition? by mutableStateOf(null)
+    /** The place that was last asked for, as it was before the shown document corrected it, for a short time. */
+    private var requested: Place? by mutableStateOf(null)
+
+    /** Whether the place that was last asked for has had no stop in the document that the reader shows or waits for. */
+    private var isRequestOpen = false
+
+    /** The document of [settled]. */
+    private var documentOfStop: Document? = null
 
     /** What the app and the screen ask for. One that shows the same as the one before it is no change. */
     private var input: ReaderInput? by mutableStateOf(null)
@@ -155,9 +161,10 @@ public class DocumentReaderState(
      * Where the text rests, or null before it is shown. It changes once after each move, also when the move leads to
      * the same place.
      *
-     * While the text is laid out on the reader, [requestScrollTo], [requestScrollToStop], and [requestScrollToEnd] change
-     * it before they return. The value right after such a call is the stop of that request. For a request together with
-     * another document, it is one in the document before, and a [MoveCause.Relayout] in the other document follows.
+     * The first stop after [requestScrollTo], [requestScrollToStop], or [requestScrollToEnd] is a [MoveCause.Jump]. When
+     * the text is on the screen, it is there before the function returns. Otherwise it comes with the text, which can be
+     * a frame after [status] has become [ReaderStatus.Ready]. A request together with another document has a stop in the
+     * document before, if that is on the screen, and one in the other document, both with that cause.
      */
     public var settled: ReaderStop? by mutableStateOf(null)
         private set
@@ -180,11 +187,10 @@ public class DocumentReaderState(
      * Shows [position] without a motion. Before the text is laid out, the request waits for the layout. Together with
      * another document for the reader, it is a position in that document.
      *
-     * It ends a turn or a scroll, and [settled] becomes a [MoveCause.Jump].
+     * It ends a turn or a scroll. The stop of the request in [settled] is a [MoveCause.Jump].
      */
     public fun requestScrollTo(position: TextPosition) {
         moveTo(Place(position))
-        requested = position
     }
 
     /**
@@ -195,6 +201,7 @@ public class DocumentReaderState(
         val text = shown?.takeIf { it.hasText }?.text ?: return
         follow()
         requested = null
+        isRequestOpen = true
         // The pages report a move while they make it.
         lastPlace = text.placeOfStop(stop, lastPlace)
         text.showStop(stop, lastPlace)
@@ -325,7 +332,9 @@ public class DocumentReaderState(
 
     private fun moveTo(place: Place) {
         follow()
-        requested = null
+        // A caller that waits for a turn can go on while the text moves, and ask for another place.
+        requested = place
+        isRequestOpen = true
         lastPlace = shown?.run { place.within(request.conditions) } ?: place
         shown?.run { text.show(lastPlace.within(request.conditions.document)) }
         follow()
@@ -333,11 +342,21 @@ public class DocumentReaderState(
 
     /** Takes over the moves of the user, and reports where the text rests. */
     private fun follow() {
-        val text = shown?.takeIf { it.hasText }?.text ?: return
-        val place = text.placeAfter(lastPlace)
+        val shown = shown?.takeIf { it.hasText } ?: return
+        val place = shown.text.placeAfter(lastPlace)
         if (place != lastPlace) requested = null
         lastPlace = place
-        text.takeStop(place, settled)?.let { settled = it }
+        val document = shown.request.conditions.document
+        val causeOfShowing =
+            when {
+                isRequestOpen -> MoveCause.Jump
+                settled == null -> MoveCause.Restore
+                else -> MoveCause.Relayout
+            }
+        val before = settled?.takeIf { documentOfStop?.hasSameContentAs(document) == true }
+        settled = shown.text.takeStop(place, before, causeOfShowing) ?: return
+        documentOfStop = document
+        isRequestOpen = false
     }
 
     /** Follows the text on the reader until it is cancelled. */
@@ -345,7 +364,7 @@ public class DocumentReaderState(
         snapshotFlow { shown?.text?.run { listOf(this, lastRest, placeAfter(lastPlace)) } }.collect { follow() }
     }
 
-    /** Forgets each [requested] position when a document can no longer come together with it, until it is cancelled. */
+    /** Forgets each [requested] place when a document can no longer come together with it, until it is cancelled. */
     internal suspend fun forgetRequests() {
         forgetAfterNextFrame({ requested }) { requested = null }
     }
@@ -364,7 +383,8 @@ public class DocumentReaderState(
         val hasSameContent = before?.document?.hasSameContentAs(input.document) ?: true
         if (!hasSameContent) {
             settleNow()
-            lastPlace = (requested?.let(::Place) ?: lastPlace).within(conditions)
+            isRequestOpen = isRequestOpen || requested != null
+            lastPlace = (requested ?: lastPlace).within(conditions)
         }
         when (changeOf(before?.request?.conditions, conditions, hasSameContent, hasFailed = failure != null)) {
             Change.StartOver -> {

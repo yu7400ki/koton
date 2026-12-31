@@ -138,6 +138,9 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     private var takenRest: Rest? = null
     private var topOfRest = 0.0
 
+    /** What would have been a stop while the text was not on the screen, which is one as soon as the text is there. */
+    private var waitingCause: MoveCause? = null
+
     /** Whether the text was scrolled since it came to rest. */
     private var hasMoved by mutableStateOf(false)
 
@@ -285,7 +288,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         this.obscuredEdges = obscuredEdges
         jumpCover = JumpCover()
         update(hasEnd)
-        if (rest == null) settle(MoveCause.Restore)
+        (waitingCause ?: MoveCause.Restore.takeIf { rest == null })?.let(::settle)
     }
 
     fun detach() {
@@ -308,21 +311,22 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
 
     override fun placeAfter(place: Place): Place = this.place
 
-    override fun takeStop(place: Place, before: ReaderStop?): ReaderStop? {
+    override fun takeStop(place: Place, before: ReaderStop?, causeOfShowing: MoveCause): ReaderStop? {
         val rest = rest
         if (rest == null || rest === takenRest) return null
         takenRest = rest
         val now = rest.place
+        val cause = if (rest.cause.isMove) rest.cause else causeOfShowing
         val isForward =
             when {
-                before == null || !rest.cause.isMove -> false
+                before == null || !cause.isMove -> false
                 now.isAtEnd != before.isAtEnd -> now.isAtEnd
-                rest.cause == MoveCause.User -> rest.isForward
+                cause == MoveCause.User -> rest.isForward
                 else -> now.isAfter(before, layout::lineOf)
             }
         return ReaderStop(
             position = now.position,
-            cause = reportedCause(rest.cause, before),
+            cause = cause,
             isForward = isForward,
             percent = rest.percent,
             isTextEndShown = rest.isTextEndShown,
@@ -566,6 +570,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
 
     private fun settle(cause: MoveCause) {
         hasMoved = false
+        waitingCause = cause.takeIf { scope == null }
         if (scope == null) return
         rest = Rest(place, cause, isForward = top > topOfRest, percent, isTextEndShown)
         topOfRest = top

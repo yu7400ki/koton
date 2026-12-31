@@ -79,6 +79,9 @@ public class ReaderPagerState(
     private var motion: PageMotion? = null
     private var drag: Drag? = null
 
+    /** Whether the place that was last requested has had no stop. */
+    private var isRequestOpen = false
+
     /** What the pager was last told to show, or null while it has nothing to show, and the index of it there. */
     private var shown: Place? = null
     private var shownIndex = 0
@@ -117,6 +120,9 @@ public class ReaderPagerState(
     /**
      * Where the pages rest, or null before they are shown. It changes once after each move, also when the move leads
      * to the same place. A drag that goes back to its page is no move. Without pages, it does not change.
+     *
+     * The first stop after [requestScrollToPage] or [requestScrollToEnd] is a [MoveCause.Jump]. When the pages are on the
+     * screen, it is there before the function returns, and otherwise it comes with the pages.
      */
     public var settled: PagerStop? by mutableStateOf(null)
         private set
@@ -130,7 +136,8 @@ public class ReaderPagerState(
         get() = pageCount.let { if (it > 0 && hasEnd == true) it + 1 else it }
 
     /**
-     * Shows [page] without a motion. It ends a turn or a drag, and [settled] becomes a [MoveCause.Jump].
+     * Shows [page] without a motion. It ends a turn or a drag. The stop of the request in [settled] is a
+     * [MoveCause.Jump].
      *
      * A page outside of the pages becomes the nearest one. Without pages, [page] is shown as soon as there are pages.
      */
@@ -139,8 +146,8 @@ public class ReaderPagerState(
     }
 
     /**
-     * Shows the content after the last page without a motion. It ends a turn or a drag, and [settled] becomes a
-     * [MoveCause.Jump]. Without such content, it shows the last page.
+     * Shows the content after the last page without a motion. It ends a turn or a drag. The stop of the request in
+     * [settled] is a [MoveCause.Jump]. Without such content, it shows the last page.
      */
     public fun requestScrollToEnd() {
         jump(Place(currentPage, isAtEnd = true))
@@ -268,6 +275,7 @@ public class ReaderPagerState(
     private fun jump(place: Place) {
         endTurn {
             drag = null
+            isRequestOpen = true
             change(place)
             settle(MoveCause.Jump)
             if (shown != null) motion?.show(shownIndex)
@@ -288,6 +296,7 @@ public class ReaderPagerState(
         val isShown = settled != null || motion != null
         if (!isShown || indexCount == 0) return
         val now = place.within(pageCount, hasEnd)
+        isRequestOpen = false
         val before = settled?.let { Place(it.page, it.isAtEnd) }
         settled = PagerStop(now.page, now.isAtEnd, cause, isForward = before != null && now.isAfter(before))
     }
@@ -332,7 +341,13 @@ public class ReaderPagerState(
                 change(place)
             } else {
                 change(place)
-                settle(if (settled == null) MoveCause.Restore else MoveCause.Relayout)
+                settle(
+                    when {
+                        isRequestOpen -> MoveCause.Jump
+                        settled == null -> MoveCause.Restore
+                        else -> MoveCause.Relayout
+                    }
+                )
             }
             drag = null
             motion?.show(shownIndex)

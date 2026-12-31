@@ -101,11 +101,16 @@ internal class PagedText(key: String, private val layout: DocumentLayout?, place
         }
     }
 
-    override fun takeStop(place: Place, before: ReaderStop?): ReaderStop? {
+    override fun takeStop(place: Place, before: ReaderStop?, causeOfShowing: MoveCause): ReaderStop? {
         val stop = pager.settled
         if (stop == null || stop === takenStop) return null
         takenStop = stop
-        val cause = if (isNextOfUser) MoveCause.User else reportedCause(stop.cause, before)
+        val cause =
+            when {
+                isNextOfUser -> MoveCause.User
+                stop.cause.isMove -> stop.cause
+                else -> causeOfShowing
+            }
         isNextOfUser = false
         val position = if (stop.isAtEnd) place.position else positionOn(stop.page, place.position)
         return ReaderStop(

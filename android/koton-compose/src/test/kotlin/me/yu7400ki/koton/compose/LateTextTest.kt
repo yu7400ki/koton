@@ -72,10 +72,10 @@ class LateTextTest : ReaderTest() {
         assertNull(message, state.settled)
     }
 
-    private fun assertPlaceIsShown(message: String) {
+    private fun assertPlaceIsShown(message: String, cause: MoveCause = MoveCause.Restore) {
         assertEquals(message, ReaderStatus.Ready, state.status)
         assertEquals(message, place, state.position)
-        assertEquals(message, listOf(MoveCause.Restore), stops.map { it.cause })
+        assertEquals(message, listOf(cause), stops.map { it.cause })
         assertEquals(message, place, stops.single().position)
     }
 
@@ -109,7 +109,7 @@ class LateTextTest : ReaderTest() {
         change { state.requestScrollToStop(0) }
         assertWaits("stop")
         change { document = text }
-        assertPlaceIsShown("text")
+        assertPlaceIsShown("text", MoveCause.Jump)
         change { document = none }
         assertEquals("The text can go away", place, state.position)
         change { state.requestScrollToEnd() }
@@ -118,6 +118,7 @@ class LateTextTest : ReaderTest() {
         change { document = text }
         assertTrue(state.isAtEnd && isShown("end"))
         assertEquals(place, state.position)
+        assertStop(place, MoveCause.Jump, isForward = true, isAtEnd = true)
     }
 
     @Test
