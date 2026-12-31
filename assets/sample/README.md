@@ -1,12 +1,12 @@
 # Sample
 
-`sample.svg` shows two pages that koton laid out, and is at the top of the README of the repository. This command writes it, with `Serif/SubsetOTF/JP/NotoSerifJP-Regular.otf` of [Noto CJK](https://github.com/notofonts/noto-cjk):
+`sample.svg` shows two pages that koton laid out, and is at the top of the README of the repository. This command writes it:
 
 ```sh
-cargo run --example sample -- NotoSerifJP-Regular.otf > assets/sample/sample.svg
+cargo run --example sample -- fixtures/fonts/KotonTestSerif-Regular.otf > assets/sample/sample.svg
 ```
 
-The SHA-256 digest of the font is `2c9a12dbd4f2408c4610c7ee84a108b62d7236c3775baed618c64d9cb44b2f04`.
+The font is a subset of Noto Serif JP, and a sample with other characters needs [a new subset](../../fixtures/fonts/README.md). `cargo xtask check` fails when a change of the layout makes the image out of date.
 
 ## License
 

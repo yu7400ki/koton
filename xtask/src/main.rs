@@ -66,7 +66,39 @@ const LICENSES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE"];
 
 fn check() -> Result<(), String> {
     CHECKS.iter().try_for_each(|arguments| cargo(arguments))?;
+    check_sample()?;
     DISTRIBUTED.iter().try_for_each(|path| check_licenses(path))
+}
+
+/// The arguments of the command that writes the image at [`SAMPLE`].
+const DRAW_SAMPLE: &[&str] = &[
+    "run",
+    "--locked",
+    "--package=koton",
+    "--example=sample",
+    "--",
+    "fixtures/fonts/KotonTestSerif-Regular.otf",
+];
+
+const SAMPLE: &str = "assets/sample/sample.svg";
+
+/// Checks that the image of the README shows what the layout does now.
+fn check_sample() -> Result<(), String> {
+    let output = command(DRAW_SAMPLE)
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!("the example `sample`: {}", output.status));
+    }
+    let sample =
+        std::fs::read(format!("{ROOT}/{SAMPLE}")).map_err(|error| format!("{SAMPLE}: {error}"))?;
+    if output.stdout != sample {
+        return Err(format!(
+            "{SAMPLE} is out of date, and assets/sample/README.md has the command that writes it"
+        ));
+    }
+    Ok(())
 }
 
 /// Checks that the package of the crate at `path` has the licenses of the repository.
