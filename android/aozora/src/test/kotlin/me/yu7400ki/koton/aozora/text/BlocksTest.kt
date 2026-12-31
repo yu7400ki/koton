@@ -156,6 +156,26 @@ class BlocksTest {
     }
 
     @Test
+    fun putsAHeadingInTheMiddleOfAPage() {
+        assertEquals(
+            listOf("[heading 1, bold, scale 1.5, 999 lines, indent 3.0] 甲", "page break", "乙"),
+            describe("［＃ページの左右中央］", "", "［＃３字下げ］甲［＃「甲」は大見出し］", "［＃改丁］", "乙")
+        )
+        val lines =
+            arrayOf("［＃ここからページの左右中央］", "［＃ここから大見出し］", "甲", "　　（乙）", "［＃ここで大見出し終わり］", "［＃改丁］")
+        assertEquals(listOf("[heading 1, bold, scale 1.5, 999 lines] 甲|　　（乙）", "page break"), describe(*lines))
+        assertEquals(
+            listOf("[heading 1, bold, scale 1.5, 4 lines] 甲|　　（乙）", "page break"),
+            read(*lines, isContinuous = true).document.describe()
+        )
+        assertEquals(
+            listOf("[999 lines, to End] 甲", "page break"),
+            describe("［＃ページの左右中央］", "［＃地付き］甲", "［＃改丁］")
+        )
+        assertEquals(listOf("甲", "[to End] 乙", "page break"), describe("［＃ページの左右中央］", "甲［＃地付き］乙", "［＃改丁］"))
+    }
+
+    @Test
     fun putsImagesBetweenParagraphs() {
         val sizes =
             mapOf(
