@@ -18,7 +18,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 
-/** What the content of a page of a [ReaderPager] can place. */
+/**
+ * What the content of a page of a [ReaderPager] can place.
+ *
+ * Only the libraries of koton implement it. It can get more members in a later version, which breaks other
+ * implementations.
+ */
 @Stable
 public interface ReaderPageScope {
     /**

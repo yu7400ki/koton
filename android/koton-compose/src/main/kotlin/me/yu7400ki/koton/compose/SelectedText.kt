@@ -26,7 +26,7 @@ public class SelectedText internal constructor(
     public val bounds: Rect
         get() = control.boundsOf(range) ?: Rect.Zero
 
-    /** The body, or the note that [range] is in. */
+    /** The body, the note that [range] is in, or the table that is shown alone. */
     private val whole: PositionRange
         get() = control.wholeOf(range.start.note) ?: document.wholeOf(range.start.note)
 
@@ -40,7 +40,10 @@ public class SelectedText internal constructor(
         if (control.putOnClipboard(text)) clear()
     }
 
-    /** Selects all characters of the body, or of the note that [range] is in. */
+    /**
+     * Selects all characters of the body, or of the note that [range] is in. In a [DocumentTable], it selects those of
+     * the table that is shown.
+     */
     public fun selectAll() {
         control.selectAll(whole)
     }
