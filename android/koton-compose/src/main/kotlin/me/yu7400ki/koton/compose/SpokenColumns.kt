@@ -53,8 +53,8 @@ internal class SpokenColumns(private val scroll: ScrollState) {
                 val end = start + scroll.viewportSize
                 when {
                     abs(row - this@SpokenColumns.row) > 1 -> bounds.left
-                    bounds.right <= start -> start + column + 1 - bounds.width
-                    bounds.left >= end -> end - (table.columnCount - column)
+                    bounds.right <= start + column -> start + column + 1 - bounds.width
+                    bounds.left > end - (table.columnCount - column) -> end - (table.columnCount - column)
                     else -> bounds.left
                 }
             }

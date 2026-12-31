@@ -11,11 +11,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
@@ -281,6 +285,56 @@ class DocumentTableTest : ReaderTest() {
             composeRule.waitForIdle()
             assertRowsAreRead("$it", row = 5)
         }
+    }
+
+    private fun assertColumnsAreReadWhereverTheTableIs(columns: Int, width: Int, fontSize: Int) {
+        // The columns have different widths, so that their sides are at different distances from those of the screen.
+        document =
+            buildDocument {
+                table {
+                    repeat(3) { row -> row(*Array(columns) { "列${it}行$row".padEnd(5 + it * 7 % 5, '　') + "。" }) }
+                }
+            }
+        position = TextPosition(0, 0)
+        size = DpSize(width.dp, 400.dp)
+        style = style.copy(fontSize = fontSize.sp)
+        composeRule.waitForIdle()
+        val expected = List(3) { row -> List(columns) { "列${it}行$row" } }.flatten()
+
+        fun range() = reader.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+
+        fun scrollTo(place: Int) {
+            val distance = place - range().value()
+            reader.performSemanticsAction(SemanticsActions.ScrollBy) { it(distance, 0f) }
+            composeRule.waitForIdle()
+        }
+        // The rows beside the one that is read have all of their cells too.
+        screenReader.focus(parts().first { "列0行1" in it })
+        composeRule.waitForIdle()
+        val end = range().maxValue().toInt()
+        val steps = 11 * fontSize
+        val places = (0..steps) + (end / 2..end / 2 + steps) + (end - steps..end)
+        for (place in places.filter { it in 0..end }.distinct()) {
+            scrollTo(place)
+            val message = "$columns columns, $width, $fontSize, $place"
+            val read = parts().map { it.trimEnd('。', '　') }.filter { "行" in it }
+            assertEquals(message, emptyList<String>(), expected - read.toSet())
+            if (place % 20 == 0) {
+                assertEquals(message, expected, screenReader.read().order.map { it.trimEnd('。', '　') })
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w1000dp-h900dp")
+    fun noColumnIsLostWhereverTheTableIs() {
+        screenReader.turnOn()
+        show()
+        assertColumnsAreReadWhereverTheTableIs(columns = 6, width = 300, fontSize = 18)
+        assertColumnsAreReadWhereverTheTableIs(columns = 14, width = 411, fontSize = 20)
+        assertColumnsAreReadWhereverTheTableIs(columns = 14, width = 160, fontSize = 12)
+        assertColumnsAreReadWhereverTheTableIs(columns = 40, width = 360, fontSize = 16)
+        assertColumnsAreReadWhereverTheTableIs(columns = 40, width = 800, fontSize = 10)
     }
 
     @Test
