@@ -617,7 +617,7 @@ impl<'a> Page<'a> {
     }
 
     /// Passes every item of the page to `painter`.
-    pub fn draw(&self, painter: &mut impl Painter) {
+    pub fn draw(&self, painter: &mut (impl Painter + ?Sized)) {
         for item in self.items() {
             match item {
                 Item::Glyphs(run) => painter.glyphs(run),

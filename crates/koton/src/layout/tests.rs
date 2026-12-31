@@ -878,11 +878,16 @@ fn a_page_passes_its_items_to_the_painter() {
         let options = vertical_options(100.0, 100.0);
         let layout = Layout::new(&document, &font, &options.options(), options.frame())
             .expect("the layout succeeds");
+        let page = layout.page(0).expect("a page");
         let mut recorder = Recorder::default();
-        layout.page(0).expect("a page").draw(&mut recorder);
+        page.draw(&mut recorder);
         let mut expected = expected;
         expected.push(Drawn::Image("photo".to_owned()));
         assert_eq!(recorder.0, expected);
+        let mut other = Recorder::default();
+        let painter: &mut dyn Painter = &mut other;
+        page.draw(painter);
+        assert_eq!(other.0, expected);
     }
 }
 
