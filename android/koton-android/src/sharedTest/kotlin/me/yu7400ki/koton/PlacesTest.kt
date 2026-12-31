@@ -534,7 +534,7 @@ class PlacesTest {
                 layout.lines.map { it.rect } + layout.images.map { it.rect } + layout.noteMarks.map { it.rect } +
                     places.map { it.rect }
             }
-            val before = rects()
+            val before = rects().map { RectF(it) }
 
             rects().forEach { it.offset(100f, 100f) }
 
