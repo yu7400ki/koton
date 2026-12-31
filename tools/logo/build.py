@@ -7,7 +7,7 @@
 `svg` writes the images of `assets/logo`. It takes `IBMPlexSansJP-Bold.ttf`,
 version 1.001, of https://github.com/IBM/plex for the letters.
 
-`android` writes the launcher icons of the sample.
+`android` writes the launcher icons of the two sample apps.
 
 `assets/logo/README.md` describes the shapes.
 """
@@ -28,7 +28,8 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES = ROOT / "assets" / "logo"
-RESOURCES = ROOT / "android" / "sample" / "src" / "main" / "res"
+SAMPLE = ROOT / "android" / "sample" / "src" / "main" / "res"
+AOZORA = ROOT / "android" / "aozora" / "src" / "main" / "res"
 
 FONT_DIGEST = "caaae63378895dcc12c4262cbb64d775274e1f159eeadbf74cde725e66682264"
 
@@ -409,32 +410,77 @@ def write_images(font_path: Path) -> None:
         (IMAGES / name).write_text(content, "utf-8", newline="\n")
 
 
-def vector(shape: Shape, color: str, accent: str) -> str:
-    """Returns a layer of a launcher icon, on which the unit of `shape` is 1 dp."""
-    side = shape.frame.side
-    place = (108 - side) / 2
-    stem, upper, lower = (outline.data(side, place, place) for outline in outlines(shape))
-    paths = "".join(
-        f'    <path\n        android:fillColor="{fill}"\n        android:pathData="{data}" />\n'
-        for fill, data in ((color, stem), (accent, upper), (color, lower))
+def layer(*paths: tuple[str, str]) -> str:
+    """Returns a layer of a launcher icon of 108 dp with the path data, each after its color.
+
+    A place inside of two outlines of one path is not filled.
+    """
+    elements = "".join(
+        f'    <path\n        android:fillColor="{fill}"\n'
+        + ('        android:fillType="evenOdd"\n' if data.count("Z") > 1 else "")
+        + f'        android:pathData="{data}" />\n'
+        for fill, data in paths
     )
     return (
         '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
         '    android:width="108dp"\n    android:height="108dp"\n'
-        f'    android:viewportWidth="108"\n    android:viewportHeight="108">\n{paths}</vector>\n'
+        f'    android:viewportWidth="108"\n    android:viewportHeight="108">\n{elements}</vector>\n'
     )
 
 
+def shape_layer(shape: Shape, color: str, accent: str) -> str:
+    """Returns the layer with the shape, whose unit is 1 dp."""
+    side = shape.frame.side
+    place = (108 - side) / 2
+    stem, upper, lower = (outline.data(side, place, place) for outline in outlines(shape))
+    return layer((color, stem), (accent, upper), (color, lower))
+
+
+def book_layers() -> dict[str, str]:
+    """Returns the layers with a paperback that opens to the right, and the shape on its cover."""
+    left, top, spine, right, bottom, corner = 33.5, 26, 67.5, 74.5, 82, 3.5
+    side, center = 24.84, complex(50.5, 50)
+    stem, upper, lower = (
+        outline.data(side, center.real - side / 2, center.imag - side / 2)
+        for outline in outlines(ICON)
+    )
+
+    def cover(end: float) -> str:
+        arc = f"A{corner},{corner} 0 0 1"
+        return (
+            f"M{left + corner:g},{top}H{end}V{bottom}H{left + corner:g}{arc} {left},{bottom - corner:g}"
+            f"V{top + corner:g}{arc} {left + corner:g},{top}Z"
+        )
+
+    def back(start: float) -> str:
+        arc = f"A{corner},{corner} 0 0 1"
+        return (
+            f"M{start},{top}H{right - corner:g}{arc} {right},{top + corner:g}"
+            f"V{bottom - corner:g}{arc} {right - corner:g},{bottom}H{start}Z"
+        )
+
+    return {
+        "foreground": layer(
+            (PAPER, cover(spine)), (MINT, back(spine)), (NAVY, stem), (TEAL, upper), (NAVY, lower)
+        ),
+        "monochrome": layer(
+            ("#000000", cover(spine - 1) + stem + upper + lower), ("#000000", back(spine + 0.6))
+        ),
+    }
+
+
 def write_resources() -> None:
-    directory = RESOURCES / "drawable"
-    directory.mkdir(parents=True, exist_ok=True)
-    for name, shape in (("launcher", ICON), ("launcher_round", ROUND_ICON)):
-        layers = {
-            "foreground": vector(shape, PAPER, MINT),
-            "monochrome": vector(shape, "#000000", "#000000"),
-        }
-        for layer, content in layers.items():
-            (directory / f"{name}_{layer}.xml").write_text(content, "utf-8", newline="\n")
+    icons = {
+        SAMPLE / "drawable" / f"{name}_{kind}.xml": shape_layer(shape, *colors)
+        for name, shape in (("launcher", ICON), ("launcher_round", ROUND_ICON))
+        for kind, colors in (("foreground", (PAPER, MINT)), ("monochrome", ("#000000", "#000000")))
+    } | {
+        AOZORA / "drawable" / f"launcher_{kind}.xml": content
+        for kind, content in book_layers().items()
+    }
+    for file, content in icons.items():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content, "utf-8", newline="\n")
 
 
 # endregion
@@ -445,7 +491,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     svg = commands.add_parser("svg", help="write the images of assets/logo")
     svg.add_argument("font", type=Path, help="the path of IBMPlexSansJP-Bold.ttf")
-    commands.add_parser("android", help="write the launcher icons of the sample")
+    commands.add_parser("android", help="write the launcher icons of the sample apps")
     arguments = parser.parse_args()
     if arguments.command == "svg":
         write_images(arguments.font)

@@ -1,6 +1,6 @@
 # Logo
 
-`tools/logo/build.py` draws every image in this directory, and the launcher icons of the Android sample.
+`tools/logo/build.py` draws every image in this directory, and the launcher icons of the Android samples.
 
 - `logo.svg` and `logo-dark.svg` have the shape and the name, for light and dark backgrounds.
 - `icon.svg` is a square without rounded corners, for places that cut the icon out themselves.
@@ -47,6 +47,10 @@ In a launcher icon the unit of the superellipse and the circle is 1 dp. The visi
 
 Beside the name, the side of the square is 48 for letters of 44, and the space between them is 15. The square and the letter k have their middles at the same height. The letters are 0.88 closer together than those of the font.
 
+## The book
+
+The icon of `android/aozora` has a paperback of 41 by 56 dp, which opens to the right as books with vertical lines do. The superellipse on its cover has a side of 24.84 dp, with the values above. The monochrome icon has the shape cut out of the cover, and a gap of 1.6 dp beside the spine.
+
 ## Colors
 
 | Part | Light background | Dark background and icons |
@@ -55,7 +59,7 @@ Beside the name, the side of the square is 48 for letters of 44, and the space b
 | Upper arm | `#2a9d9a` | `#5dbbb7` |
 | Name | `#1f2328` | `#f0f6fc` |
 
-The background of the icons is `#1d3b6b`.
+The background of the icons is `#1d3b6b`. The cover of the book is `#f3f1ec` and its spine `#5dbbb7`, with the colors for a light background on it.
 
 ## License
 
