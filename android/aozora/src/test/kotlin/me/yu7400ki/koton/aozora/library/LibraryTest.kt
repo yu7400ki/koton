@@ -12,7 +12,9 @@ import me.yu7400ki.koton.aozora.catalog.SOSEKI
 import me.yu7400ki.koton.aozora.catalog.catalogOf
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -153,8 +155,11 @@ class LibraryTest {
         library.addToShelf(KOKORO)
         assertEquals(listOf(KOKORO), library.shelf.map { it.work })
         assertEquals(emptyMap<String, Record>(), library().records)
+        library.writeAgain()
+        assertTrue(library.hasUnwrittenChanges)
         database.execSQL("DROP TRIGGER full")
-        library.addToShelf(BOTCHAN)
+        library.writeAgain()
+        assertFalse(library.hasUnwrittenChanges)
         assertEquals(library.records, library().records)
     }
 
