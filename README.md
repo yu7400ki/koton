@@ -236,6 +236,8 @@ The tests of the last command run with the native library of the debug build. Be
 python sample/check_on_device.py sample/build/outputs/apk/release/sample-release.apk
 ```
 
+`android/aozora` is an app that reads the works of Aozora Bunko. [Its README](https://github.com/yu7400ki/koton/blob/main/android/aozora/README.md) describes it.
+
 `tools/consumer` is an app with the oldest versions of the Android Gradle plugin, Gradle, and Kotlin that the libraries support. It takes the libraries from `android/build/repository`:
 
 ```sh
