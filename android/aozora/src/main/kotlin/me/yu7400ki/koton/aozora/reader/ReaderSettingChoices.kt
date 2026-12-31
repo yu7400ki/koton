@@ -135,7 +135,7 @@ private fun <T> Choice(name: String, values: Map<T, String>, selected: T, onSele
             ToggleButton(
                 checked = value == selected,
                 onCheckedChange = { onSelect(value) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton },
+                modifier = Modifier.weight(shareOf(label)).heightIn(min = 48.dp).semantics { role = Role.RadioButton },
                 shapes =
                     when (index) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -162,7 +162,7 @@ private fun NamedChoice(name: String, buttons: @Composable FlowRowScope.() -> Un
             content = buttons
         )
     }
-    if (LocalDensity.current.fontScale > 1.15f) {
+    if (isTextLarge()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ChoiceName(name)
             row(Modifier.fillMaxWidth())
@@ -174,6 +174,14 @@ private fun NamedChoice(name: String, buttons: @Composable FlowRowScope.() -> Un
         }
     }
 }
+
+/** Whether the user has made the text of the device so large that short names no longer fit side by side. */
+@Composable
+private fun isTextLarge() = LocalDensity.current.fontScale > 1.15f
+
+/** Returns the share of a row that a button with [label] has. A longer label has more of it when the text is large. */
+@Composable
+internal fun shareOf(label: String): Float = if (isTextLarge()) label.length + 1f else 1f
 
 @Composable
 private fun ChoiceName(name: String, modifier: Modifier = Modifier) {

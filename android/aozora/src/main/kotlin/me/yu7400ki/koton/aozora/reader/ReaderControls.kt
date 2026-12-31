@@ -164,7 +164,9 @@ internal fun BoxScope.ReaderPanel(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (progress != null) PageSlider(progress, isScrolled, isVertical, onSeek)
-                FlowRow(Modifier.fillMaxWidth()) { for (action in actions) ActionButton(action, Modifier.weight(1f)) }
+                FlowRow(Modifier.fillMaxWidth()) {
+                    for (action in actions) ActionButton(action, Modifier.weight(shareOf(action.label)))
+                }
             }
         }
     }
