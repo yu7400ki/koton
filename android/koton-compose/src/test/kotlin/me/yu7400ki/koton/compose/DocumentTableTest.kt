@@ -242,8 +242,8 @@ class DocumentTableTest : ReaderTest() {
     }
 
     /** A table of 6 columns, of which about two fit the screen. */
-    private fun wideTable(): Document = buildDocument {
-        table { repeat(30) { row -> row(*Array(6) { "列${it}行$row".padEnd(9, '　') + "。" }) } }
+    private fun wideTable(rows: Int = 30): Document = buildDocument {
+        table { repeat(rows) { row -> row(*Array(6) { "列${it}行$row".padEnd(9, '　') + "。" }) } }
     }
 
     @Test
@@ -287,6 +287,41 @@ class DocumentTableTest : ReaderTest() {
         }
     }
 
+    /** How far the table is scrolled across. */
+    private fun range() = reader.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+
+    @Test
+    fun aDocumentWithAnotherContentIsShownFromTheRowOfThePosition() {
+        screenReader.turnOn()
+        document = wideTable()
+        val table = document.blocks.single() as Block.Table
+        position = TextPosition(0, checkNotNull(table.cell(7, 0)).start)
+        show()
+
+        fun scroll(): Float {
+            reader.performTouchInput { swipeLeft() }
+            reader.performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+            assertTrue("${parts()}", parts().none { "列0行7" in it })
+            return range().value().also { assertTrue("$it", it > 0f) }
+        }
+        val place = scroll()
+        change { document = wideTable() }
+        assertEquals("The content is the same", place, range().value())
+        assertTrue("${parts()}", parts().none { "列0行7" in it })
+
+        change { document = wideTable(rows = 31) }
+        assertEquals(0f, range().value())
+        assertTrue("${parts()}", "列0行7" in parts().first())
+
+        scroll()
+        typesetter.waits = true
+        change { document = wideTable(rows = 32) }
+        typesetter.finish()
+        assertEquals("The layout comes later", 0f, range().value())
+        assertTrue("${parts()}", "列0行7" in parts().first())
+    }
+
     private fun assertColumnsAreReadWhereverTheTableIs(columns: Int, width: Int, fontSize: Int) {
         // The columns have different widths, so that their sides are at different distances from those of the screen.
         document =
@@ -300,8 +335,6 @@ class DocumentTableTest : ReaderTest() {
         style = style.copy(fontSize = fontSize.sp)
         composeRule.waitForIdle()
         val expected = List(3) { row -> List(columns) { "列${it}行$row" } }.flatten()
-
-        fun range() = reader.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
 
         fun scrollTo(place: Int) {
             val distance = place - range().value()

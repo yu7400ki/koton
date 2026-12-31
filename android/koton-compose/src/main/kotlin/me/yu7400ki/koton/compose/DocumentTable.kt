@@ -13,7 +13,7 @@ import me.yu7400ki.koton.TextPosition
  * in both directions when it is larger than its space.
  *
  * It starts at the row of [position]. When [position] changes, it goes to the row of the new one, in the same table or in
- * another one.
+ * another one. When the content of [document] changes, it goes back to the first column of the row of [position].
  *
  * It fills the width that it is given, and is as high as the table. It needs a limit of its height, which a parent that
  * scrolls vertically does not give. It has almost no height until the text is laid out. [DocumentNote] describes what that
