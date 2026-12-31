@@ -170,7 +170,7 @@ private fun WorkListScreen(
                 state,
                 style,
                 hasHeadings = isInReadingOrder,
-                hasIndex = isInReadingOrder && works.size > 50
+                hasIndex = isInReadingOrder && list.rows.size > 50
             ) { item { header() } }
         }
     }

@@ -45,7 +45,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.aozora.R
+import me.yu7400ki.koton.aozora.catalog.AUTHOR
 import me.yu7400ki.koton.aozora.catalog.Catalog
+import me.yu7400ki.koton.aozora.catalog.Contribution
 import me.yu7400ki.koton.aozora.catalog.FilteredWorks
 import me.yu7400ki.koton.aozora.catalog.Genre
 import me.yu7400ki.koton.aozora.catalog.Person
@@ -192,7 +194,7 @@ fun WorkRowItem(
                 onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
                 details = {
                     val people =
-                        catalog.authorsOf(work).filter { it != style.person }.map { it.name } + work.translators
+                        catalog.creditsOf(work).filter { it.person != style.person }.mapNotNull { it.label }
                     Detail(people.joinToString("・"), if (style.showsDate) shortDate(work.published) else "")
                     if (!work.isModern) Tag(work.orthographyLabel)
                     if (work.isCopyrighted) Tag("著作権あり")
@@ -249,9 +251,14 @@ fun RowIcon(@DrawableRes icon: Int, description: String? = null) {
     )
 }
 
-/** The translators as they stand beside the authors. */
-val Work.translators: List<String>
-    get() = contributions.filter { it.role == TRANSLATOR }.map { "${it.person.name} 訳" }
+/** The person as a row shows it, or null for the roles that only the screen of the work has. */
+val Contribution.label: String?
+    get() =
+        when (role) {
+            AUTHOR -> person.name
+            TRANSLATOR -> "${person.name} 訳"
+            else -> null
+        }
 
 val Work.orthographyLabel get() = if (orthography == "その他") "その他の文字遣い" else orthography
 

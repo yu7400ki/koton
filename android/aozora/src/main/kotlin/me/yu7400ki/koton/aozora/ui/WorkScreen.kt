@@ -51,6 +51,7 @@ import me.yu7400ki.koton.aozora.R
 import me.yu7400ki.koton.aozora.catalog.AUTHOR
 import me.yu7400ki.koton.aozora.catalog.Catalog
 import me.yu7400ki.koton.aozora.catalog.Genre
+import me.yu7400ki.koton.aozora.catalog.TRANSLATOR
 import me.yu7400ki.koton.aozora.catalog.Work
 
 /** The work with [id] and its bibliography. */
@@ -91,7 +92,7 @@ fun WorkScreen(catalog: Catalog?, id: String, onOpen: (Screen) -> Unit, onBack: 
             item { Bibliography(work) }
             if (sameTitle.isNotEmpty()) {
                 item { WorkHeading("同じ題名の作品") }
-                items(sameTitle, key = { it.id }) { SameTitleRow(it, onOpen) }
+                items(sameTitle, key = { it.id }) { SameTitleRow(it, catalog, onOpen) }
             }
         }
         if (work.textUrl == null) CardButton { uris.openUri(work.cardUrl) }
@@ -115,19 +116,18 @@ private fun WorkTitle(work: Work) {
 
 /** The people of [work], each with the role if it is not that of the author. */
 private fun LazyListScope.people(work: Work, catalog: Catalog, onOpen: (Screen) -> Unit) {
-    val others = work.contributions.filter { it.role != AUTHOR }.map { it.person to it.role }
-    items(catalog.authorsOf(work).map { it to AUTHOR } + others) { (person, role) ->
+    items(catalog.creditsOf(work)) { credit ->
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable { onOpen(Screen(ScreenKind.Person, person.id)) }
+                .clickable { onOpen(Screen(ScreenKind.Person, credit.person.id)) }
                 .heightIn(min = 48.dp)
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (role != AUTHOR) Detail(role)
-            Text(person.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
+            if (credit.role != AUTHOR) Detail(credit.role)
+            Text(credit.person.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
             RowIcon(R.drawable.icon_chevron)
         }
     }
@@ -190,13 +190,14 @@ private fun Bibliography(work: Work) {
 }
 
 @Composable
-private fun SameTitleRow(work: Work, onOpen: (Screen) -> Unit) {
+private fun SameTitleRow(work: Work, catalog: Catalog, onOpen: (Screen) -> Unit) {
     ListRow(
         title = work.title,
         subtitle = work.subtitle,
         onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
         details = {
-            val parts = listOf(work.orthographyLabel) + work.translators + work.sources.map { it.title }
+            val translators = catalog.creditsOf(work).filter { it.role == TRANSLATOR }.mapNotNull { it.label }
+            val parts = listOf(work.orthographyLabel) + translators + work.sources.map { it.title }
             Detail(parts.joinToString("・"))
         },
         trailing = { RowIcon(R.drawable.icon_chevron) }

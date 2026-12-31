@@ -1,6 +1,8 @@
 package me.yu7400ki.koton.aozora.ui
 
 import android.content.Context
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,10 +16,13 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import java.util.concurrent.CountDownLatch
 import me.yu7400ki.koton.aozora.AozoraApplication
 import me.yu7400ki.koton.aozora.MainActivity
@@ -57,6 +62,18 @@ private val ROWS =
         // The people after the others let the list of the people scroll to each of them.
         (1..30).map {
             ListRow("last-$it", "末$it", "ん", ListPerson("last-$it", "末", "$it", "ん", ""), published = "1999-01-01")
+        } +
+        (1..60).map {
+            val number = "$it".padStart(3, '0')
+            ListRow(
+                "old-$it",
+                "歌$number",
+                "うた$number",
+                MANY,
+                classification = "NDC 911",
+                orthography = "旧字旧仮名",
+                published = "1999-01-01"
+            )
         }
 
 /** Reads the catalog of the test once [isReadable] is open. */
@@ -156,6 +173,23 @@ class AozoraAppTest {
     }
 
     @Test
+    fun leavesTheHeightOfTheKeyboardFreeBelowTheResults() {
+        readCatalog()
+        click(SEARCH_HINT)
+        type("題")
+        waitFor("題あ")
+        val keyboard = 300
+        compose.runOnUiThread {
+            val insets = Insets.of(0, 0, 0, keyboard)
+            compose.activity.window.decorView
+                .dispatchApplyWindowInsets(WindowInsets.Builder().setInsets(WindowInsets.Type.ime(), insets).build())
+        }
+        compose.onNode(hasScrollToNodeAction()).performTouchInput { repeat(20) { swipeUp(durationMillis = 50) } }
+        val end = compose.onNodeWithText("題ん").fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue(end <= compose.onRoot().fetchSemanticsNode().size.height - keyboard)
+    }
+
+    @Test
     fun keepsTheQueriesWhoseResultsWereOpened() {
         readCatalog()
         openPerson("夏目漱石")
@@ -232,6 +266,17 @@ class AozoraAppTest {
         compose.onNodeWithContentDescription("や行へ移動").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("題や")
         compose.onNodeWithText("題や").assertIsDisplayed()
+    }
+
+    @Test
+    fun hasNoIndexOfAListThatTheFiltersLeaveShort() {
+        application.settings.modernOnly = true
+        readCatalog()
+        openGenre("詩歌")
+        waitFor("ほかの文字遣いの 60 作品を表示")
+        compose.onNodeWithContentDescription("あ行へ移動").assertDoesNotExist()
+        click("新字新仮名")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("あ行へ移動"), 10_000)
     }
 
     @Test

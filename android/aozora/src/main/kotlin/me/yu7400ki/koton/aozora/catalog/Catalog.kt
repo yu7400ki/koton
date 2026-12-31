@@ -126,17 +126,18 @@ class Catalog(
     fun worksOf(person: Person): List<Work> = worksByPerson[person].orEmpty()
 
     /**
-     * Returns the authors of [work], each once.
+     * Returns the people of [work] with their roles, the authors first.
      *
-     * Two authors with the same days of birth and death are two names of one person. Only the one with more works is in
-     * the result.
+     * Two people in one role with the same days of birth and death are two names of one person. Only the one with more
+     * works is in the result.
      */
-    fun authorsOf(work: Work): List<Person> {
-        val authors = work.authors
-        return authors.filter { author ->
-            val names = authors.filter { it.isSamePerson(author) }
-            author == names.maxBy { worksOf(it).size }
-        }
+    fun creditsOf(work: Work): List<Contribution> {
+        val credits = work.contributions
+        return credits
+            .filter { credit ->
+                val names = credits.filter { it.role == credit.role && it.person.isSamePerson(credit.person) }
+                credit.person == names.maxBy { worksOf(it.person).size }.person
+            }.sortedBy { it.role != AUTHOR }
     }
 
     private fun Person.isSamePerson(other: Person) =

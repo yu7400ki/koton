@@ -29,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.aozora.R
@@ -100,11 +102,16 @@ private fun KanaButtons(modifier: Modifier, onClick: (Char) -> Unit) {
                 for (kana in row) {
                     FilledTonalButton(
                         onClick = { onClick(kana) },
-                        modifier =
-                            Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "${kana}行の作家" },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues()
-                    ) { Text("$kana", style = MaterialTheme.typography.titleMediumEmphasized) }
+                    ) {
+                        Text(
+                            "$kana",
+                            Modifier.clearAndSetSemantics { contentDescription = "${kana}行の作家" },
+                            style = MaterialTheme.typography.titleMediumEmphasized
+                        )
+                    }
                 }
             }
         }
@@ -125,6 +132,7 @@ private fun NewWorksHeading(onClick: () -> Unit) {
             .padding(top = 12.dp)
             .fillMaxWidth()
             .clickable(onClickLabel = "すべての新着を表示", onClick = onClick)
+            .semantics { heading() }
             .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically

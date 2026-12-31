@@ -10,17 +10,26 @@ class CatalogTest {
     private val other = ListPerson("4", "丙", "丁", "へい", "てい")
 
     @Test
-    fun namesOfOnePersonAreOneAuthor() {
+    fun namesOfOnePersonAreOneCredit() {
         val catalog =
             catalogOf(
                 ListRow("1", "舞姫", "まいひめ", ogai),
                 ListRow("1", "舞姫", "まいひめ", rintaro),
                 ListRow("2", "雁", "がん", ogai),
                 ListRow("3", "共著", "きょうちょ", unknown),
-                ListRow("3", "共著", "きょうちょ", other)
+                ListRow("3", "共著", "きょうちょ", other),
+                ListRow("4", "翻訳", "ほんやく", rintaro, TRANSLATOR),
+                ListRow("4", "翻訳", "ほんやく", ogai, TRANSLATOR),
+                ListRow("4", "翻訳", "ほんやく", unknown),
+                ListRow("5", "自訳", "じやく", rintaro),
+                ListRow("5", "自訳", "じやく", ogai, TRANSLATOR)
             )
-        assertEquals(listOf("森鴎外"), catalog.authorsOf(catalog.work("1")!!).map { it.name })
-        assertEquals(listOf("甲乙", "丙丁"), catalog.authorsOf(catalog.work("3")!!).map { it.name })
+
+        fun credits(id: String) = catalog.creditsOf(catalog.work(id)!!).map { it.person.name to it.role }
+        assertEquals(listOf("森鴎外" to AUTHOR), credits("1"))
+        assertEquals(listOf("甲乙" to AUTHOR, "丙丁" to AUTHOR), credits("3"))
+        assertEquals(listOf("甲乙" to AUTHOR, "森鴎外" to TRANSLATOR), credits("4"))
+        assertEquals(listOf("森林太郎" to AUTHOR, "森鴎外" to TRANSLATOR), credits("5"))
     }
 
     @Test
