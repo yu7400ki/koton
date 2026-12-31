@@ -5,6 +5,7 @@ import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -158,6 +159,13 @@ class AozoraAppTest {
         compose.onNodeWithText("草枕").assertDoesNotExist()
         readCatalog()
         waitFor("草枕")
+    }
+
+    @Test
+    fun namesTheEmptySearchFieldForScreenReaders() {
+        click(SEARCH_HINT)
+        compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
+        compose.onNode(hasSetTextAction()).assertContentDescriptionEquals(SEARCH_HINT)
     }
 
     @Test
