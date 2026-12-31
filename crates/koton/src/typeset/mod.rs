@@ -10,6 +10,7 @@ mod combined;
 mod cut_in;
 mod dash;
 mod fonts;
+mod glyph_cache;
 mod line;
 mod line_break;
 mod line_format;
