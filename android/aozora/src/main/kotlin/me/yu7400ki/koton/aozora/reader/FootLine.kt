@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.aozora.reader
 
+import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,25 +67,28 @@ internal fun BoxScope.PageFoot(page: Int, state: DocumentReaderState, colors: Re
 @Composable
 internal fun BoxScope.ScrollFoot(reading: Reading, height: Dp, colors: ReaderColors) {
     val state = reading.state
-    // A scroll changes the progress with each line, and the percentage less often.
-    val percent by remember(state) { derivedStateOf { state.progress?.percent } }
-    val shown = percent?.takeIf { reading.isScrolled && it < 100 } ?: return
+    // A scroll changes the progress with each line, and this less often.
+    val isShown by remember(reading) {
+        derivedStateOf {
+            reading.isScrolled &&
+                state.progress.let { it != null && it.percent < 100 }
+        }
+    }
+    if (!isShown) return
     // The origin of the layout changes in every frame of a scroll, so that only the drawing reads it.
     Box(Modifier.fillMaxSize().drawBehind { drawFootEdge(state, height, colors.background) })
-    FootLine("$shown%", colors, Modifier.align(Alignment.BottomCenter))
+    FootLine(reading.readPart, colors, Modifier.align(Alignment.BottomCenter))
 }
 
 @Composable
 private fun FootLine(place: String, colors: ReaderColors, modifier: Modifier) {
     val context = LocalContext.current
-    val time by produceState(LocalTime.now()) {
+    val time by produceState(context.formatted(LocalTime.now())) {
         while (true) {
             delay(60_000L - System.currentTimeMillis() % 60_000)
-            value = LocalTime.now()
+            value = context.formatted(LocalTime.now())
         }
     }
-    val format =
-        remember(context) { DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm") }
     val height = footTextHeight()
     val size = with(LocalDensity.current) { (height * 0.75f).toSp() }
     val insets = ReaderDefaults.contentInsets
@@ -99,7 +103,7 @@ private fun FootLine(place: String, colors: ReaderColors, modifier: Modifier) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        for (text in listOf(time.format(format), place)) {
+        for (text in listOf(time, place)) {
             Text(
                 text,
                 color = colors.text.copy(alpha = 0.7f),
@@ -109,6 +113,13 @@ private fun FootLine(place: String, colors: ReaderColors, modifier: Modifier) {
             )
         }
     }
+}
+
+/** Returns [time] in the format of the status bar. */
+internal fun Context.formatted(time: LocalTime): String {
+    // The activity is always in Japanese, and the format can depend on the language of the device.
+    val is24Hour = DateFormat.is24HourFormat(applicationContext)
+    return time.format(DateTimeFormatter.ofPattern(if (is24Hour) "H:mm" else "h:mm"))
 }
 
 /** Draws the page behind the line at the foot. It fades over a line of the text that it cuts, and never over a whole one. */

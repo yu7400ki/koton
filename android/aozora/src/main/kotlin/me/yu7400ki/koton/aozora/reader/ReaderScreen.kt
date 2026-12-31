@@ -86,6 +86,12 @@ fun ReaderScreen(
                 Loaded.Failure(e.problem)
             }
     }
+    // The bar with the way back comes while the text is read, and stays until its layout is ready.
+    val isSlow by produceState(false, work?.id, settings.mode, attempt) {
+        value = false
+        delay(SLOW_LOAD_MILLIS)
+        value = true
+    }
     val hasScreenReader = hasScreenReader()
     ReaderTheme(settings.pageColor) {
         val colors = settings.pageColor.readerColors
@@ -100,6 +106,7 @@ fun ReaderScreen(
                         settings,
                         onChange,
                         hasScreenReader,
+                        isSlow,
                         next,
                         onReadNext,
                         onBack
@@ -108,10 +115,6 @@ fun ReaderScreen(
                 else -> {
                     val problem = (result as? Loaded.Failure)?.problem
                     if (problem == null) ReaderDefaults.Loading(colors) else FetchFailure(problem) { attempt++ }
-                    val isSlow by produceState(false) {
-                        delay(SLOW_LOAD_MILLIS)
-                        value = true
-                    }
                     ReaderTopBar(isSlow || problem != null || hasScreenReader, work, null, {}, onBack, {})
                 }
             }
@@ -164,4 +167,4 @@ private fun hasScreenReader(): Boolean {
 }
 
 /** The time after which a work is one that the user waits for. */
-internal const val SLOW_LOAD_MILLIS = 1_000L
+private const val SLOW_LOAD_MILLIS = 1_000L

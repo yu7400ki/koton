@@ -32,6 +32,7 @@ class Library private constructor(
         private set
 
     private var bookmarks: Map<Long, Bookmark> by mutableStateOf(bookmarks.associateBy { it.id })
+    private val removedBookmarks = HashMap<Long, Bookmark>()
     private var lastBookmark = bookmarks.maxOfOrNull { it.id } ?: 0
 
     /** The rows to write, by their names. */
@@ -88,15 +89,27 @@ class Library private constructor(
     fun bookmarksOf(workId: String): List<Bookmark> =
         bookmarks.values.filter { it.workId == workId }.sortedBy { it.place.position }
 
+    /** Returns the bookmark with [id], or null when it was removed before the app started. */
+    fun bookmark(id: Long): Bookmark? = bookmarks[id] ?: removedBookmarks[id]
+
+    /** Whether the bookmark with [id] is one that is not removed. */
+    fun hasBookmark(id: Long): Boolean = id in bookmarks
+
     fun addBookmark(workId: String, place: Place, excerpt: String): Bookmark =
         Bookmark(++lastBookmark, workId, place, excerpt, now()).also(::change)
 
     fun removeBookmarks(removed: List<Bookmark>): () -> Unit {
         for (bookmark in removed) {
             bookmarks -= bookmark.id
+            removedBookmarks[bookmark.id] = bookmark
             write("bookmark ${bookmark.id}") { deleteBookmark(bookmark.id) }
         }
-        return { removed.forEach(::change) }
+        return { removed.forEach { restoreBookmark(it.id) } }
+    }
+
+    /** Brings back a bookmark that was removed since the app started. */
+    fun restoreBookmark(id: Long) {
+        removedBookmarks.remove(id)?.let(::change)
     }
 
     /** Moves the place and the bookmarks of a work to their positions in [text], which is the version now shown. */

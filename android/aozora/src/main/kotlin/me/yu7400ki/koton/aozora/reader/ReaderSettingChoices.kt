@@ -142,7 +142,7 @@ private fun <T> Choice(name: String, values: Map<T, String>, selected: T, onSele
                         values.size - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
-                contentPadding = PaddingValues(horizontal = 8.dp)
+                contentPadding = PaddingValues(horizontal = 4.dp)
             ) {
                 // A button that is narrower than its label goes to the next row.
                 Text(label, Modifier.width(IntrinsicSize.Max), maxLines = 1)
@@ -169,15 +169,15 @@ private fun NamedChoice(name: String, buttons: @Composable FlowRowScope.() -> Un
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ChoiceName(name, Modifier.padding(end = 16.dp).weight(1f))
-            row(Modifier.weight(3f))
+            ChoiceName(name, Modifier.width(64.dp))
+            row(Modifier.weight(1f))
         }
     }
 }
 
 /** Whether the user has made the text of the device so large that short names no longer fit side by side. */
 @Composable
-private fun isTextLarge() = LocalDensity.current.fontScale > 1.15f
+private fun isTextLarge() = LocalDensity.current.fontScale >= 1.15f
 
 /** Returns the share of a row that a button with [label] has. A longer label has more of it when the text is large. */
 @Composable

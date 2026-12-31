@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -152,6 +153,23 @@ class ServerTest {
         aozora.respond = { answer(200, byteArrayOf(1)) }
         server.get(url("/3.zip"), isUrgent = false)
         assertEquals(listOf("/1.zip", "/3.zip"), aozora.arrivals.map { it.path })
+    }
+
+    @Test
+    fun endsACancelledRequestAtOnce() = runBlocking {
+        val isAnswered = CountDownLatch(1)
+        aozora.respond = { arrival ->
+            if (arrival.path == "/1.zip") isAnswered.await()
+            answer(200)
+        }
+        val client = aozora.client()
+        val cancelled = launch(Dispatchers.Default) { client.get(url("/1.zip"), isUrgent = true) }
+        while (aozora.arrivals.isEmpty()) delay(10)
+        cancelled.cancel()
+        // The time is shorter than that until the first request fails without an answer. The end is no failure either.
+        withTimeout(10_000) { client.get(url("/2.zip"), isUrgent = false) }
+        assertEquals(listOf("/1.zip", "/2.zip"), aozora.arrivals.map { it.path })
+        isAnswered.countDown()
     }
 
     @Test

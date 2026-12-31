@@ -145,6 +145,20 @@ class LibraryTest {
     }
 
     @Test
+    fun knowsTheRemovedBookmarksUntilTheAppEnds() {
+        val library = library()
+        val bookmark = library.addBookmark(KOKORO.id, place(9), "後")
+        library.removeBookmarks(listOf(bookmark))
+        assertEquals(bookmark, library.bookmark(bookmark.id))
+        assertFalse(library.hasBookmark(bookmark.id))
+        assertNull(library().bookmark(bookmark.id))
+        library.restoreBookmark(bookmark.id)
+        library.restoreBookmark(bookmark.id)
+        assertTrue(library.hasBookmark(bookmark.id))
+        assertEquals(listOf(bookmark), library().bookmarksOf(KOKORO.id))
+    }
+
+    @Test
     fun readingAgainTakesTheNewValuesOfTheCatalogAndKeepsTheRest() {
         val library = library()
         library.addToShelf(KOKORO)

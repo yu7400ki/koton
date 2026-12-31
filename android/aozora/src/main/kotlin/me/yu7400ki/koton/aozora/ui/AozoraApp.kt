@@ -6,6 +6,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import me.yu7400ki.koton.aozora.AozoraApplication
 import me.yu7400ki.koton.aozora.catalog.Genre
 import me.yu7400ki.koton.aozora.library.Appearance
 import me.yu7400ki.koton.aozora.library.Library
+import me.yu7400ki.koton.aozora.library.PageColor
 import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.aozora.library.shelfWorks
 import me.yu7400ki.koton.aozora.network.TextSource
@@ -143,6 +145,14 @@ private fun Screens(app: AozoraApplication, actions: LibraryActions, navigator: 
                 }
             }
         }
+    SystemBarsAppearance(
+        dark =
+            if (navigator.screen.kind == ScreenKind.Reader) {
+                app.settings.reader.pageColor == PageColor.Black
+            } else {
+                isSystemInDarkTheme()
+            }
+    )
     // The shelf is below the other tabs, so the system can show it while the user swipes back to it.
     val shown = if (navigator.tab == Tab.Shelf) listOf(Tab.Shelf) else listOf(Tab.Shelf, navigator.tab)
     NavDisplay(
