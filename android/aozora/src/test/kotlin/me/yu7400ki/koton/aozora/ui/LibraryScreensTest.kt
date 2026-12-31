@@ -303,6 +303,20 @@ class LibraryScreensTest {
         assertEquals(Appearance.Dark, Settings(preferences).appearance)
     }
 
+    @Test
+    fun showsTheLicenseOfTheSelectedPart() {
+        start { addToShelf(info(KOKORO)) }
+        openSettings(APP_NAME)
+        click(APP_NAME)
+        click("オープンソースライセンス")
+        waitFor("Activity Compose")
+        // The address is only on the screen with the license.
+        compose.onNodeWithText("earthian", substring = true).assertDoesNotExist()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("JIS X 0213 の表"))
+        click("JIS X 0213 の表")
+        waitFor("earthian")
+    }
+
     private companion object {
         val PLACE = Place(TextPosition(1, 0), TextVersion("2020-01-01", 1), "　二つ目の段落である。", 0.5)
     }

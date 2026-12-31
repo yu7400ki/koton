@@ -1,21 +1,32 @@
 package me.yu7400ki.koton.aozora.ui
 
-import android.content.Context
+import android.content.res.AssetManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import java.io.InputStream
+import me.yu7400ki.koton.aozora.R
+import org.json.JSONArray
 
 const val APP_NAME = "青空文庫 by koton"
 
@@ -24,25 +35,6 @@ const val APP_NAME = "青空文庫 by koton"
 fun appVersion(): String {
     val context = LocalContext.current
     return context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-}
-
-/** A part of the app by others. [open] opens the text of its license. */
-enum class License(val title: String, val detail: String, val open: (Context) -> InputStream) {
-    Libraries(
-        "koton、JNA、AndroidX、Kotlin、Google Material Icons",
-        "Apache License 2.0",
-        { it.assets.open("licenses/Apache-2.0.txt") }
-    ),
-    Crates(
-        "koton に含まれる Rust のクレート",
-        "",
-        { checkNotNull(License::class.java.getResourceAsStream("/META-INF/koton-android/THIRD-PARTY-LICENSES.txt")) }
-    ),
-    Font(
-        "Noto Serif JP",
-        "SIL Open Font License 1.1",
-        { it.assets.open("fonts/NotoSerifJP-LICENSE.txt") }
-    )
 }
 
 /** Who made the app, and where its parts come from. */
@@ -55,20 +47,9 @@ fun AboutScreen(onOpen: (Screen) -> Unit, onBack: () -> Unit) {
         }
         Link("一覧の配布元", "https://www.aozora.gr.jp/index_pages/index_top.html")
         Link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/deed.ja")
-        SettingsHeading("ライセンス")
-        val rows =
-            License.entries.map { license ->
-                @Composable {
-                    SettingsLink(license.title, license.detail) { onOpen(Screen(ScreenKind.License, license.name)) }
-                }
-            }
-        SettingsGroup(*rows.toTypedArray())
-        SettingsHeading("外字とアクセント文字の表")
-        Text(
-            "JIS X 0213 の表：Copyright (C) 2001 earthian@tama.or.jp, (C) 2001 I'O, (C) 2006, 2009 Project X0213\n" +
-                "アクセント文字の表：aozora2html（CC0 1.0）",
-            style = MaterialTheme.typography.bodyMedium
-        )
+        Column(Modifier.padding(top = 16.dp)) {
+            SettingsGroup({ SettingsLink("オープンソースライセンス") { onOpen(Screen(ScreenKind.Licenses)) } })
+        }
     }
 }
 
@@ -79,18 +60,72 @@ private fun Link(label: String, url: String) {
     TextButton({ uris.openUri(url) }, Modifier.offset(x = (-12).dp)) { Text(label) }
 }
 
+/**
+ * A part of the app by others, or koton. The build collects them.
+ *
+ * @property parts the libraries or the crates with the [name].
+ * @property file the asset with the text of the license.
+ */
+class License(val name: String, val license: String, val parts: List<String>, val file: String)
+
+/** Returns all parts of the app in the order of their names. */
+fun readLicenses(assets: AssetManager): List<License> {
+    val index = JSONArray(assets.open("licenses/index.json").use { it.readBytes().decodeToString() })
+    return List(index.length()) {
+        val entry = index.getJSONObject(it)
+        val parts = entry.getJSONArray("parts")
+        License(
+            entry.getString("name"),
+            entry.getString("license"),
+            List(parts.length(), parts::getString),
+            "licenses/$it.txt"
+        )
+    }
+}
+
 @Composable
-fun LicenseScreen(license: License, onBack: () -> Unit) {
-    val context = LocalContext.current
-    // A line for each paragraph, because the texts are too long for one item.
-    val lines =
-        rememberComputed(license) { license.open(context).bufferedReader().use { it.readText() }.split("\n\n") }
-    Column {
-        ScreenBar(license.title, showsTitle = true, onBack)
-        LazyColumn(contentPadding = listPadding()) {
-            items(lines.orEmpty()) {
-                Text(it, Modifier.padding(16.dp, 6.dp), style = MaterialTheme.typography.bodySmall)
-            }
+fun LicensesScreen(onOpen: (Screen) -> Unit, onBack: () -> Unit) {
+    val assets = LocalContext.current.assets
+    val licenses = rememberComputed(assets) { readLicenses(assets) }
+    TitledList("オープンソースライセンス", onBack) {
+        items(licenses.orEmpty(), key = { it.name }) { license ->
+            ListRow(
+                license.name,
+                onClick = { onOpen(Screen(ScreenKind.License, license.name)) },
+                details = { Detail(license.license) },
+                trailing = { RowIcon(R.drawable.icon_chevron) }
+            )
+        }
+    }
+}
+
+/** The license of the part with [name]. */
+@Composable
+fun LicenseScreen(name: String, onBack: () -> Unit) {
+    val assets = LocalContext.current.assets
+    // An item for each paragraph, because some texts are too long for one.
+    val paragraphs =
+        rememberComputed(assets, name) {
+            val file = readLicenses(assets).find { it.name == name }?.file
+            file?.let(assets::open)?.use { it.readBytes().decodeToString() }?.split("\n\n").orEmpty()
+        }
+    TitledList(name, onBack) {
+        items(paragraphs.orEmpty()) {
+            Text(it, Modifier.padding(16.dp, 6.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** A list below its [title], which moves to the bar while the list is scrolled. */
+@Composable
+private fun TitledList(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+    val state = rememberLazyListState()
+    val isScrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
+    Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        ScreenBar(title, isScrolled, onBack)
+        LazyColumn(state = state, contentPadding = listPadding()) {
+            item { ScreenTitle(title, Modifier.padding(16.dp, 8.dp)) }
+            content()
         }
     }
 }

@@ -1,10 +1,13 @@
 import com.android.build.api.artifact.SingleArtifact
 import me.yu7400ki.koton.gradle.CheckApkAlignment
+import me.yu7400ki.koton.gradle.CollectAppLicenses
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("koton.app-licenses")
     id("koton.ktlint")
 }
 
@@ -67,6 +70,13 @@ kotlin {
     }
 }
 
+tasks.named<CollectAppLicenses>("collectAppLicenses") {
+    part("Google Material Icons", "Apache-2.0", rootProject.file("../LICENSE-APACHE"))
+    part("Noto Serif JP", "OFL-1.1", file("src/main/assets/fonts/NotoSerifJP-LICENSE.txt"))
+    part("JIS X 0213 の表", "独自のライセンス", file("licenses/jisx0213.txt"))
+    part("aozora2html のアクセント文字の表", "CC0-1.0", file("licenses/aozora2html.txt"))
+}
+
 // The unit tests lay text out on the platform of the build.
 val hostLibraryDirectory = project(":koton-android").layout.buildDirectory.dir("generated/koton/host")
 
@@ -88,6 +98,16 @@ tasks.withType<Test>().configureEach {
     systemProperty("java.io.tmpdir", directory.path)
     doFirst { directory.mkdirs() }
     finalizedBy(deleteTestFiles)
+    // A component without files of its own only points to another one, or has the versions of others.
+    val components =
+        configurations.named("releaseRuntimeClasspath").map { classpath ->
+            classpath.incoming.resolutionResult.allComponents.filter { component ->
+                component.id is ModuleComponentIdentifier &&
+                    component.variants.none { it.externalVariant.isPresent || "platform" in it.displayName.lowercase() }
+            }
+        }
+    inputs.property("libraries", components.map { found -> found.joinToString(",") { it.id.displayName } })
+    doFirst { systemProperty("aozora.libraries", inputs.properties.getValue("libraries")!!) }
 }
 
 // The list is not in the repository. These commands in `android` renew the catalog that comes with the app:

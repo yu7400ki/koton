@@ -204,7 +204,9 @@ private fun ScreenContent(
 
         ScreenKind.About -> AboutScreen(navigator::open, navigator::back)
 
-        ScreenKind.License -> LicenseScreen(License.valueOf(screen.id), navigator::back)
+        ScreenKind.Licenses -> LicensesScreen(navigator::open, navigator::back)
+
+        ScreenKind.License -> LicenseScreen(screen.id, navigator::back)
 
         ScreenKind.Discover -> DiscoverScreen(catalog, settings, actions, navigator::open)
 

@@ -62,7 +62,7 @@ The MIT and Apache-2.0 licenses of this repository do not apply to these files.
 | `characters/jisx0213.tsv` | The EUC-JIS-2004 table of [Project X0213](http://x0213.org/codetable/), `euc-jis-2004-std.txt`. Copyright (C) 2001 earthian@tama.or.jp, (C) 2001 I'O, (C) 2006, 2009 Project X0213 | "You can use, modify, distribute this table freely." |
 | `characters/accents.tsv` | [`yml/accent_table.yml`](https://github.com/aozorahack/aozora2html/blob/master/yml/accent_table.yml) of aozora2html | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
-The images `src/main/res/drawable/icon_*.xml` are [Material Icons](https://github.com/google/material-design-icons) of Google, under the [Apache License 2.0](src/main/assets/licenses/Apache-2.0.txt).
+The images `src/main/res/drawable/icon_*.xml` are [Material Icons](https://github.com/google/material-design-icons) of Google, under the [Apache License 2.0](../../LICENSE-APACHE).
 
 This builds the tables, and needs Python 3:
 

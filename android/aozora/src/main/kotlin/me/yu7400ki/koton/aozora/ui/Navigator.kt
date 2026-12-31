@@ -39,6 +39,8 @@ enum class ScreenKind(val hasTabs: Boolean = true) {
     ReaderSettings(hasTabs = false),
     About(hasTabs = false),
 
+    Licenses(hasTabs = false),
+
     /** The name of the [License]. */
     License(hasTabs = false)
 }
