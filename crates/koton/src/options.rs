@@ -313,9 +313,12 @@ impl Frame {
         }
     }
 
-    /// Divides each page into `count` columns with `gap` between them, as a multiple of the font size of
-    /// the options. The characters of [`Frame::grid`] are then those of a column. A continuous frame
-    /// stays the same.
+    /// Divides each page into `count` columns with `gap` between them. The characters of [`Frame::grid`]
+    /// are then those of a column. A continuous frame stays the same.
+    ///
+    /// `gap` is a multiple of the font size of the options, and not a length like those of
+    /// [`Frame::page`]. A page of that kind has fewer columns when `count` of them would not hold a character
+    /// each.
     #[must_use]
     pub fn with_columns(self, count: u32, gap: f32) -> Self {
         if self.is_continuous() {
