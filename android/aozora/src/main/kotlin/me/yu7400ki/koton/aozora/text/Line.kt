@@ -59,8 +59,8 @@ internal class Line {
     /** The distance of the line from the start of the page, in characters. */
     var indent: Float? = null
 
-    /** The index of the first character that stands at the end of the line, and the distance from there. */
-    var tail: Pair<Int, Float>? = null
+    /** The indices from which the characters stand at the end of the line, each with the distance from there. */
+    val tails = mutableListOf<Pair<Int, Float>>()
 
     /** Returns the last range of cells with the text [target]. Inserted characters can stand in it. */
     fun rangeOf(target: String): IntRange? {
@@ -86,7 +86,7 @@ internal class Line {
         cells.add(place, inserted)
         rubies.replaceAll { (range, text) -> move(range) to text }
         heading = heading?.let { (range, kind) -> move(range) to kind }
-        tail = tail?.let { (start, distance) -> (if (start > place) start + 1 else start) to distance }
+        tails.replaceAll { (start, distance) -> (if (start > place) start + 1 else start) to distance }
     }
 
     /** Returns the cells of [range] with what belongs to them, as a line. */
@@ -103,6 +103,7 @@ internal class Line {
                 part.rubies += base.first - range.first..base.last - range.first to text
             }
         }
+        for ((start, distance) in tails) if (start in range) part.tails += start - range.first to distance
         return part
     }
 
@@ -116,7 +117,7 @@ internal class Line {
         rest.heading = heading?.let { (range, kind) -> move(range) to kind }
         rest.isCaption = isCaption
         rest.indent = indent
-        rest.tail = tail?.let { (start, distance) -> places[start] to distance }
+        tails.mapTo(rest.tails) { (start, distance) -> places[start] to distance }
         return rest
     }
 
@@ -129,6 +130,7 @@ internal class Line {
                 val start = joined.cells.size
                 joined.cells += line.cells
                 line.rubies.mapTo(joined.rubies) { (range, text) -> range.first + start..range.last + start to text }
+                line.tails.mapTo(joined.tails) { (index, distance) -> index + start to distance }
             }
             return joined
         }
@@ -139,7 +141,7 @@ private enum class CharacterKind { Kanji, Hiragana, Katakana, Letter, FullWidthL
 
 /** Returns the start of the characters of one kind before the end of the line, which a ruby without a start is for. */
 internal fun Line.startOfWord(): Int {
-    val floor = maxOf(rubies.lastOrNull()?.let { it.first.last + 1 } ?: 0, tail?.first ?: 0)
+    val floor = maxOf(rubies.lastOrNull()?.let { it.first.last + 1 } ?: 0, tails.lastOrNull()?.first ?: 0)
     val kind = cells.lastOrNull()?.let(::kindOf)
     if (kind == null || cells.size <= floor || kind == CharacterKind.Other) return cells.size - 1
     return (cells.size downTo floor + 1).first { it == floor + 1 || kindOf(cells[it - 2]) != kind } - 1

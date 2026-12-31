@@ -86,11 +86,18 @@ class LineTest {
     }
 
     @Test
-    fun setsDigitsAcrossTheLine() {
-        assertEquals("平成29年12月", textOf("平成29［＃「29」は縦中横］年１２［＃「１２」は縦中横］月"))
-        assertEquals("何!?", textOf("何［＃縦中横］！？［＃縦中横終わり］"))
-        assertEquals("第{Upright:123}号{Upright:（29）}", textOf("第123［＃「123」は縦中横］号［＃縦中横］（29）［＃縦中横終わり］"))
-        assertEquals("12{Upright:345}", textOf("１２［＃「１２」は縦中横］345［＃「345」は縦中横］"))
+    fun setsCharactersAcrossTheLine() {
+        assertEquals("平成{Combined:29}年{Combined:１２}月", textOf("平成29［＃「29」は縦中横］年１２［＃「１２」は縦中横］月"))
+        assertEquals("何{Combined:！？}", textOf("何［＃縦中横］！？［＃縦中横終わり］"))
+        assertEquals("{Combined:甲}{Combined:乙}", textOf("甲［＃「甲」は縦中横］乙［＃「乙」は縦中横］"))
+        assertEquals("{Sesame, Combined:（29）}", textOf("（29）［＃「（29）」は縦中横］［＃「（29）」に傍点］"))
+        assertEquals("{Combined:X}{Superscript, Combined:12}", textOf("X12［＃「12」は上付き小文字］［＃「X12」は縦中横］"))
+    }
+
+    @Test
+    fun setsACharacterWithARubyAcrossTheLineOnlyAsAWhole() {
+        assertEquals("{Combined:4B《しびー》}の", textOf("4B《しびー》［＃「4B」は縦中横］の"))
+        assertEquals("29日《にち》", textOf("｜29日《にち》［＃「29」は縦中横］"))
     }
 
     @Test

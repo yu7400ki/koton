@@ -7,7 +7,7 @@ import me.yu7400ki.koton.buildDocument
  * The version of [readBook]. It increases when the same file gives a document with other positions, so an app can tell
  * whether the positions that it has saved belong to the document.
  */
-const val BOOK_VERSION = 1
+const val BOOK_VERSION = 2
 
 /** A work as it is shown, and the lines about its source, which stand after it. */
 class Book(val document: Document, val colophon: List<String>)

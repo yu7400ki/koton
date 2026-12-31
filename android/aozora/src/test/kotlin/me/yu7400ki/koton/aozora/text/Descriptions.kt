@@ -30,7 +30,8 @@ internal fun describe(vararg lines: String): List<String> = read(*lines).documen
 
 /**
  * Returns a line for each block. A paragraph has the parts of its format that are not the default in `[]` before its
- * text. In the text, `base《ruby》` is a ruby, and `{look:text}` are characters with another look.
+ * text. In the text, `base《ruby》` is a ruby, and `{look:text}` are characters with another look. After `<end 1.0>`, the
+ * text stands at the end of the line.
  */
 internal fun Document.describe(): List<String> = blocks.map { block ->
     when (block) {
@@ -46,7 +47,12 @@ private fun Block.Paragraph.describe(): String {
     val heading = heading?.let { "heading ${it.level}" + if (it.end < text.length) " to ${it.end}" else "" }
     val format = listOfNotNull(heading, caption?.toString()) + format.describe()
     val marks = noteMarks.associate { it.offset to "(${it.text}${it.note})" }
-    val content = runs.joinToString("") { it.describe(text.substring(it.start, it.end)) + marks[it.end].orEmpty() }
+    val ends = endAlignments.associate { it.offset to "<end ${it.indent}>" }
+    val content =
+        runs.joinToString("") { run ->
+            val base = (run.start until run.end).joinToString("") { ends[it].orEmpty() + text[it] }
+            run.describe(base) + marks[run.end].orEmpty()
+        }
     return (if (format.isEmpty()) "" else "[${format.joinToString()}] ") + content.replace("\n", "|")
 }
 
