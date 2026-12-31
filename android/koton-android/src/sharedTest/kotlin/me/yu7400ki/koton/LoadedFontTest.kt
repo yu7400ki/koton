@@ -189,6 +189,23 @@ class LoadedFontTest {
     }
 
     @Test
+    fun theColumnsOfAPageHaveTheGapBetweenThem() {
+        val document = buildDocument { paragraph("山".repeat(20)) }
+        val pages = LayoutFrame.page(WritingMode.HorizontalTb, 210f, 40f)
+        val layouts = listOf(pages.withColumns(2, 0.5f), pages.withColumns(2, 1.5f), pages.withColumns(2))
+        val places =
+            layouts.map { frame ->
+                val lines = loadTestFont().layOut(document, options, frame).run { linesOf(0).map { lines[it] } }
+                lines.map { Triple(it.range.start.offset, it.rect.left, it.rect.right) }
+            }
+
+        // The last half of an em is for punctuation, so that the columns have 95, 85, and 80 pixels.
+        assertEquals(listOf(Triple(0, 0f, 80f), Triple(4, 105f, 185f)), places[0])
+        assertEquals(listOf(Triple(0, 0f, 80f), Triple(4, 115f, 195f)), places[1])
+        assertEquals(listOf(Triple(0, 0f, 80f), Triple(4, 120f, 200f)), places[2])
+    }
+
+    @Test
     fun theNarrowestColumnHoldsACharacter() {
         val document = buildDocument { paragraph("山".repeat(20)) }
         val pages = LayoutFrame.page(WritingMode.HorizontalTb, 100f, 100f)
@@ -217,8 +234,19 @@ class LoadedFontTest {
         assertNamed("lineHeight") { font.metrics(LayoutOptions(20f, lineHeight = 0f)) }
         assertNamed("noteScale") { font.layOut(document, LayoutOptions(20f, noteScale = 0f), frame) }
         assertNamed("noteIndent") { font.layOut(document, LayoutOptions(20f, noteIndent = -1f), frame) }
-        assertNamed("count") { font.layOut(document, options, frame.withColumns(0)) }
         assertNamed("gap") { font.layOut(document, options, frame.withColumns(1, -1f)) }
+        for (count in listOf(0, -1, Int.MIN_VALUE)) {
+            val mode = WritingMode.VerticalRl
+            for ((name, invalid) in listOf(
+                "characters" to LayoutFrame.grid(mode, count, 1),
+                "lines" to LayoutFrame.grid(mode, 1, count),
+                "count" to LayoutFrame.grid(mode, 1, 1).withColumns(count),
+                "count" to frame.withColumns(count),
+            )) {
+                val exception = assertFails(Reason.InvalidOption) { font.layOut(document, options, invalid) }
+                assertEquals("`$name` cannot be $count", exception.message)
+            }
+        }
         assertNamed("lineLength") { font.layOut(document, options, LayoutFrame.continuous(0f)) }
         assertNamed("latinScale") {
             LoadedFont.load(FontSet(latin, latin, latinScale = 0f)).layOut(document, options, frame)
@@ -304,6 +332,27 @@ class LoadedFontTest {
                 }
             }
         }
+        for (image in invalidImages()) {
+            position(2, 0) {
+                paragraph("山")
+                image(image.key, image.width, image.height)
+            }
+            position(1, 2) {
+                paragraph {
+                    text("𠮷")
+                    image("川", image)
+                }
+            }
+            position(1, 6) {
+                table {
+                    headerRow("山")
+                    row {
+                        cell("𠮷")
+                        cell { image("川", image) }
+                    }
+                }
+            }
+        }
         loadTestFont().layOut(buildDocument { heading(255, "山") }, options, frame)
         assertNull(assertFails(Reason.InvalidOption) { loadTestFont().metrics(LayoutOptions(0f)) }.position)
     }
@@ -313,6 +362,7 @@ class LoadedFontTest {
         for (append in listOf<ParagraphBuilder.() -> Unit>(
             { decorated(scale = 0f) { text("山") } },
             { noteMark("1", Int.MIN_VALUE) },
+            { image("川", Block.Image("a", 0f, 1f)) },
         )) {
             val document =
                 buildDocument {
@@ -338,6 +388,48 @@ class LoadedFontTest {
                 assertEquals(TextPosition(1, 2, note = 1), exception.position)
             }
         }
+    }
+
+    /** Returns images with a length that is not valid, beside a valid one and beside an unknown one. */
+    private fun invalidImages() =
+        listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY).flatMap {
+            listOf(
+                Block.Image("a", it, 1f),
+                Block.Image("a", 1f, it),
+                Block.Image("a", it, null),
+                Block.Image("a", null, it),
+            )
+        }
+
+    @Test
+    fun theMessageOfAnInvalidImageNamesItsLength() {
+        for (image in invalidImages()) {
+            val exception =
+                assertFails(Reason.InvalidDocument) {
+                    loadTestFont().layOut(buildDocument { image(image.key, image.width, image.height) }, options, frame)
+                }
+            val name = if (image.width == null || image.width == 1f) "height" else "width"
+            val message = checkNotNull(exception.message)
+            assertTrue(message, message.startsWith("`$name` cannot be "))
+        }
+        val unknown = buildDocument { image("a") }
+        assertFails(Reason.InvalidDocument) { loadTestFont().layOut(unknown.withImageSize("a", 0f, 0f), options, frame) }
+        for (image in listOf(Block.Image("a"), Block.Image("a", 1f, null), Block.Image("a", null, 1f))) {
+            val layout = loadTestFont().layOut(buildDocument { image(image.key, image.width, image.height) }, options, frame)
+            assertEquals(loadTestFont().layOut(unknown, options, frame).images.single().rect, layout.images.single().rect)
+        }
+    }
+
+    @Test
+    fun aLineHeightBelowTheFontSizeIsInvalid() {
+        val font = loadTestFont()
+        val invalid = LayoutOptions(20f, lineHeight = 1.7f)
+        val expected =
+            "`lineHeight` 1.7 is less than `fontSize` 20; it is a distance in pixels and not a multiple of `fontSize`"
+
+        assertEquals(expected, assertFails(Reason.InvalidOption) { font.metrics(invalid) }.message)
+        assertEquals(expected, assertFails(Reason.InvalidOption) { font.layOut(document, invalid, frame) }.message)
+        assertEquals(20f, font.metrics(LayoutOptions(20f, lineHeight = 20f)).lineHeight)
     }
 
     @Test

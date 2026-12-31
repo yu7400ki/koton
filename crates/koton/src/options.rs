@@ -53,7 +53,8 @@ impl LayoutOptions {
         }
     }
 
-    /// Sets the distance between the starts of two lines.
+    /// Sets the distance between the starts of two lines in layout units, like the font size. One that is
+    /// less than the font size is an error of the layout.
     pub fn with_line_height(mut self, line_height: f32) -> Self {
         self.line_height = Some(line_height);
         self
@@ -255,6 +256,12 @@ impl Frame {
     /// Pages of `width` by `height` that hold as many lines and characters as fit. When punctuation
     /// may hang, as by default, the last half of an em of the length of the lines is the place for it,
     /// so that a length of 20 em has lines of 19 characters.
+    ///
+    /// A page has the lines of the largest [`Frame::grid`] that fits it. The square frames of the Japanese
+    /// characters of the last line are on the page. The parts of Latin letters below their baseline, such as
+    /// that of `g`, can stand beyond its edge: at the bottom in horizontal lines, and at the left in vertical
+    /// ones, by about 0.15 em in usual fonts. Draw into the margin around the page, without a clip at its
+    /// size, to keep them whole.
     pub fn page(mode: WritingMode, width: f32, height: f32) -> Self {
         Self::of_kind(FrameKind::Page {
             mode,
@@ -263,7 +270,8 @@ impl Frame {
         })
     }
 
-    /// Pages of exactly `lines` lines of `characters` full-width characters.
+    /// Pages of exactly `lines` lines of `characters` full-width characters. The Latin letters of the last
+    /// line can stand beyond the edge of the page as in [`Frame::page`].
     pub fn grid(mode: WritingMode, characters: u32, lines: u32) -> Self {
         Self::of_kind(FrameKind::Grid {
             mode,
@@ -437,32 +445,34 @@ impl Frame {
     }
 
     /// Returns the number of places for lines on a page, or `None` for one page with all lines.
+    ///
+    /// A page has the most places that a grid of its size or a smaller one has, and one at least.
     pub(crate) fn places_per_page(&self, metrics: &Metrics) -> Option<usize> {
-        match self.kind {
+        let extent = match self.kind {
             FrameKind::Page {
                 mode: WritingMode::HorizontalTb,
                 height,
                 ..
-            } => {
-                let available = height - metrics.annotation_band;
-                let fit = (available / metrics.line_height).floor();
-                Some(if fit < 1.0 { 1 } else { fit as usize })
-            }
+            } => height,
             FrameKind::Page {
                 mode: WritingMode::VerticalRl,
                 width,
                 ..
-            } => {
-                let available = width - metrics.annotation_band - metrics.character_band;
-                Some(if available < 0.0 {
-                    1
-                } else {
-                    ((available / metrics.line_height).floor() as usize).saturating_add(1)
-                })
-            }
-            FrameKind::Grid { lines, .. } => Some(lines as usize),
-            FrameKind::Continuous { .. } => None,
-        }
+            } => width,
+            FrameKind::Grid { lines, .. } => return Some(lines as usize),
+            FrameKind::Continuous { .. } => return None,
+        };
+        let after_first = (extent - metrics.line_extent()) / metrics.line_height;
+        let count = (after_first.max(0.0) as usize).saturating_add(1);
+        // The quotient can be rounded across a whole number.
+        let is_held = |count: usize| metrics.extent_of_places(count) <= extent;
+        Some(if is_held(count.saturating_add(1)) {
+            count.saturating_add(1)
+        } else if is_held(count) {
+            count
+        } else {
+            (count - 1).max(1)
+        })
     }
 
     /// Returns the origin of the line at `distance` from the first place of its page, which starts
@@ -597,7 +607,7 @@ pub struct Metrics {
 
 impl Metrics {
     /// Returns the measures that a layout with `fonts` and `options` has. A length of `options` that
-    /// is not a finite positive number is an error.
+    /// is not a finite positive number is an error, and so is a line height that is less than the font size.
     pub fn new(fonts: impl Into<FontSet>, options: &LayoutOptions) -> Result<Self, LayoutError> {
         Self::of_body(fonts.into().body(), options)
     }
@@ -608,6 +618,12 @@ impl Metrics {
         let line_height = options.line_height();
         validate_length("font_size", font_size)?;
         validate_length("line_height", line_height)?;
+        if line_height < font_size {
+            return Err(LayoutError::LineHeightTooSmall {
+                line_height,
+                font_size,
+            });
+        }
         Ok(Self {
             font_size,
             line_height,

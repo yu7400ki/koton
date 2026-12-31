@@ -15,6 +15,12 @@ use crate::typeset::UNDERLINE_THICKNESS;
 /// The part of an em by which the ends of lines beside each other can differ.
 const TOLERANCE: f32 = 0.01;
 
+/// Returns the greatest extent of the cells that a page repeats when it has the extent `room` for a table.
+/// The other cells need the rest.
+pub(super) fn greatest_repeated(room: f32) -> f32 {
+    room / 2.0
+}
+
 /// What the rows of a table have in common.
 #[derive(Debug)]
 pub(super) struct TableFrame {
@@ -241,6 +247,21 @@ impl<'a> TableToPlace<'a> {
         paragraphs.chain(&self.captions_after)
     }
 
+    /// Returns the extent of the highest row with only the cells that another table has as well, or 0
+    /// without such cells.
+    pub(super) fn extent_of_repeated_cells(&self) -> f32 {
+        let rows = self.rows.iter().map(|row| {
+            let cells = row.cells.iter().filter(|cell| cell.is_repeated);
+            RowToPlace::new(row.index, cells.cloned().collect())
+        });
+        let extents = rows.filter(|row| !row.cells.is_empty()).map(|row| {
+            let mut stack = TableStack::new(0.0);
+            stack.add(&self.frame, &row);
+            stack.end()
+        });
+        extents.fold(0.0, f32::max)
+    }
+
     /// Returns the rows that stand again before the others at the start of a page.
     pub(super) fn header(&self) -> &[RowToPlace<'a>] {
         self.header.as_deref().unwrap_or_default()
@@ -276,7 +297,8 @@ impl<'a> TableToPlace<'a> {
         for row in &rows[..header_count] {
             header_stack.add(&frame, row);
         }
-        let is_repeated = header_count < rows.len() && header_stack.end() <= room / 2.0;
+        let is_repeated =
+            header_count < rows.len() && header_stack.end() <= greatest_repeated(room);
         let header = rows[..header_count].iter().map(RowToPlace::repeated);
         let header: Option<Rc<[_]>> = (is_repeated && header_count > 0).then(|| header.collect());
 

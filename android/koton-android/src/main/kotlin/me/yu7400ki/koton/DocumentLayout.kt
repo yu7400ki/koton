@@ -147,13 +147,20 @@ class DocumentLayout internal constructor(
 
     /**
      * Returns the start of the first line of [page] that is not repeated, which can be in a note, or null without such a
-     * page. [pageOf] returns [page] for it, or a later page when [page] starts with a line of nothing but a mark of a
-     * note, or has only repeated lines.
+     * page. For a page that has only repeated lines, the line is the next one after the page, or the last one before it
+     * when nothing else follows.
+     *
+     * [pageOf] returns [page] for the start, except for such a page and for one that starts with a line of nothing but a
+     * mark of a note.
      */
-    fun startOf(page: Int): TextPosition? = if (page in 0 until pageCount) {
-        (pageStarts[page]..lines.lastIndex).firstOrNull { !lines[it].isRepeated }?.let { lines[it].range.start }
-    } else {
-        null
+    fun startOf(page: Int): TextPosition? {
+        if (page !in 0 until pageCount) {
+            return null
+        }
+        val isNew = { line: Int -> !lines[line].isRepeated }
+        val first = pageStarts[page]
+        val line = (first..lines.lastIndex).firstOrNull(isNew) ?: (first - 1 downTo 0).firstOrNull(isNew)
+        return line?.let { lines[it].range.start }
     }
 
     /**

@@ -215,13 +215,18 @@ fn check_document(
     for note in std::iter::once(None).chain(notes.map(Some)) {
         for (block, content) in document.blocks_of(note).iter().enumerate() {
             let start = TextPosition::start_of_block(note, block);
-            if let Block::Table(table) = content
-                && !is_positive(table.scale())
-            {
+            let invalid_field = match content {
+                Block::Table(table) if !is_positive(table.scale()) => {
+                    Some(("scale", table.scale()))
+                }
+                Block::Image(image) => image.invalid_field(),
+                _ => None,
+            };
+            if let Some((name, value)) = invalid_field {
                 return Err(LayoutError::InvalidDocument {
                     position: start,
-                    name: "scale",
-                    value: table.scale(),
+                    name,
+                    value,
                 });
             }
             for (offset, paragraph) in content.paragraphs() {
@@ -254,12 +259,12 @@ impl fmt::Debug for Layout {
 impl Layout {
     /// Lays `document` out in `frame`.
     ///
-    /// Returns an error when a length of `options` or `frame`, a `scale`, a `line_height_ratio`, or the
-    /// scale of a Latin font is not a finite positive number, when the scale of a Latin font makes its
-    /// characters too large for finite positions, when the indent of the notes, an indent of a
-    /// [`ParagraphFormat`], or the gap between two columns is not finite or less than 0, when a count of
-    /// `frame` is 0, when `fonts` do not have the name of a font in the document, or when the text or the
-    /// result is [too large](LayoutError::TooLarge).
+    /// Returns an error when a length of `options`, `frame`, or an image, a `scale`, a `line_height_ratio`,
+    /// or the scale of a Latin font is not a finite positive number, when the line height of `options` is
+    /// less than their font size, when the scale of a Latin font makes its characters too large for finite
+    /// positions, when the indent of the notes, an indent of a [`ParagraphFormat`], or the gap between two
+    /// columns is not finite or less than 0, when a count of `frame` is 0, when `fonts` do not have the name
+    /// of a font in the document, or when the text or the result is [too large](LayoutError::TooLarge).
     ///
     /// [`ParagraphFormat`]: crate::ParagraphFormat
     pub fn new(
@@ -581,13 +586,18 @@ impl<'a> Page<'a> {
         starts[self.index]..starts[self.index + 1]
     }
 
-    /// Returns the start of the first line that is not repeated, which can be in a note.
-    /// [`Layout::page_of`] returns this page for it, or a later one when the page starts with a line of
-    /// nothing but a mark of a note, or has only repeated lines.
+    /// Returns the start of the first line that is not repeated, which can be in a note. For a page that has
+    /// only repeated lines, the line is the next one after the page, or the last one before it when nothing
+    /// else follows.
+    ///
+    /// [`Layout::page_of`] returns this page for the start, except for such a page and for one that starts
+    /// with a line of nothing but a mark of a note.
     pub fn start(&self) -> TextPosition {
-        let lines = &self.layout.0.lines[self.lines().start..];
-        let first = lines.iter().find(|line| line.repeated_to.is_none());
-        first.unwrap_or(&lines[0]).start
+        let (before, lines) = self.layout.0.lines.split_at(self.lines().start);
+        let is_new = |line: &&PlacedLine| line.repeated_to.is_none();
+        let line = lines.iter().find(is_new);
+        let line = line.or_else(|| before.iter().rfind(is_new));
+        line.unwrap_or(&lines[0]).start
     }
 
     /// Returns the smallest range with the lines of the body on the page that are not repeated. The range is
@@ -700,6 +710,13 @@ pub enum LayoutError {
         /// The value that was given.
         value: f32,
     },
+    /// The line height of the options is less than the font size. Both are in layout units.
+    LineHeightTooSmall {
+        /// The line height that was given.
+        line_height: f32,
+        /// The font size of the options.
+        font_size: f32,
+    },
     /// A length or a scale in the document is not finite, is negative, or is 0 where it has to be
     /// positive.
     InvalidDocument {
@@ -726,6 +743,14 @@ impl fmt::Display for LayoutError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidOption { name, value } => write!(f, "`{name}` cannot be {value}"),
+            Self::LineHeightTooSmall {
+                line_height,
+                font_size,
+            } => write!(
+                f,
+                "the line height {line_height} is less than the font size {font_size}; it is a \
+                 distance in layout units and not a multiple of the font size"
+            ),
             Self::InvalidDocument {
                 position,
                 name,

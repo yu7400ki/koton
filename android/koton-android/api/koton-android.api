@@ -464,11 +464,13 @@ public final class me/yu7400ki/koton/TableBuilder {
 }
 
 public final class me/yu7400ki/koton/TableCell {
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getColumn ()I
 	public final fun getEnd ()I
 	public final fun getParagraph ()Lme/yu7400ki/koton/Block$Paragraph;
 	public final fun getRow ()I
 	public final fun getStart ()I
+	public fun hashCode ()I
 }
 
 public final class me/yu7400ki/koton/TableRules : java/lang/Enum {

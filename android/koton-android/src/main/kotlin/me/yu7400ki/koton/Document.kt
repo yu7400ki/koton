@@ -305,7 +305,8 @@ abstract class BlocksBuilder internal constructor() {
      * Appends a table.
      *
      * @param headerColumns the number of columns at the start that name the rows. When the columns do not fit beside
-     * each other, those that name the rows stand again before the ones that follow below.
+     * each other, those that name the rows stand again before the ones that follow below, unless a row of them takes more
+     * than a half of a page.
      * @param alignments where the lines end in the cells of each column, from the first one. The others are
      * [TextAlignment.Start]. The format of the cell comes first.
      * @param scale the font size as a multiple of that of the body.
@@ -361,7 +362,7 @@ class TableBuilder internal constructor() {
 
     /**
      * Appends a row to those that name the columns, which stand before the others and again at the start of each page of
-     * the table.
+     * the table, unless they take more than a half of it.
      */
     fun headerRow(vararg cells: String) = headerRow { cells.forEach { cell(it) } }
 
@@ -672,9 +673,9 @@ abstract class Block internal constructor() {
     /**
      * An image between two paragraphs, or in the place of characters.
      *
-     * The size is unknown when [width] or [height] is null, not finite, 0, or negative. Between two paragraphs, such an
-     * image takes a whole page, or a square as wide as the lines of a continuous frame. In the place of characters, it
-     * is a square of one character.
+     * The size is unknown when [width] or [height] is null. Between two paragraphs, such an image takes a whole page, or
+     * a square as wide as the lines of a continuous frame. In the place of characters, it is a square of one character.
+     * A length that is not a finite positive number is an error of the layout.
      *
      * @param key the name by which the app finds the image again.
      * @param width the width in pixels, or null while it is unknown. In the place of characters, only the ratio to
@@ -820,7 +821,13 @@ class TableCell internal constructor(
     val end: Int,
     /** The text of the cell. */
     val paragraph: Block.Paragraph
-)
+) {
+    private val values get() = listOf(row, column, start, end, paragraph)
+
+    override fun equals(other: Any?): Boolean = other is TableCell && other.values == values
+
+    override fun hashCode(): Int = values.hashCode()
+}
 
 /** The rules of a table. */
 enum class TableRules {

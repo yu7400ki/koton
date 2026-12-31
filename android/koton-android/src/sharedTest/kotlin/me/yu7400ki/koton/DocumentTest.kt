@@ -597,6 +597,44 @@ class DocumentTest {
     }
 
     @Test
+    fun aTableHasItsDefaultValues() {
+        val build: TableBuilder.() -> Unit = { row("山", "川") }
+        val document = buildDocument { table(build = build) }
+        val alignments = listOf(TextAlignment.Start, TextAlignment.Start)
+
+        val table = document.blocks.single() as Block.Table
+        assertEquals(listOf(0, alignments, 0.8f), table.run { listOf(headerColumns, this.alignments, scale) })
+        assertEquals(TableRules.Rows to false, table.run { rules to spansColumns })
+        assertEquals(buildDocument { table(0, alignments, 0.8f, TableRules.Rows, false, build) }, document)
+    }
+
+    @Test
+    fun cellsWithEqualValuesAreEqual() {
+        fun cell(rows: List<List<String>>, row: Int, column: Int): TableCell {
+            val document = buildDocument { table { rows.forEach { row(*it.toTypedArray()) } } }
+            return checkNotNull((document.blocks.single() as Block.Table).cell(row, column))
+        }
+        val rows = listOf(listOf("", "山"), listOf("山", ""))
+        val cell = cell(rows, 0, 1)
+
+        assertEquals(cell, cell(rows, 0, 1))
+        assertEquals(cell.hashCode(), cell(rows, 0, 1).hashCode())
+        val paragraph = cell.paragraph
+        val others =
+            listOf(
+                TableCell(1, 1, cell.start, cell.end, paragraph),
+                TableCell(0, 0, cell.start, cell.end, paragraph),
+                TableCell(0, 1, cell.start + 1, cell.end, paragraph),
+                TableCell(0, 1, cell.start, cell.end + 1, paragraph),
+                TableCell(0, 1, cell.start, cell.end, Block.Paragraph.Empty),
+            )
+        for (other in others) {
+            assertNotEquals(cell, other)
+        }
+        assertEquals(cell, TableCell(0, 1, cell.start, cell.end, paragraph))
+    }
+
+    @Test
     fun theTextOfATableHasTheCellsInOrder() {
         val document =
             buildDocument {

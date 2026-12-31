@@ -37,7 +37,7 @@ class BindingsTest {
         val run = FfiRun("一一一", null, 1f, null, false, emptyList(), null, null, null, emptyList())
         val format = FfiParagraphFormat(null, 1f, null, null, 0f, 0f, 0f, 0f, null, false, false, 0u, 0u)
         val block = FfiBlock.Paragraph(FfiParagraph(listOf(run), emptyList(), null, null, format))
-        val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2u, 1u, 1u, 0f)
+        val frame = FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 2, 1, 1, 0f)
         val options = LayoutOptions(20f).toFfi()
         val font = FfiFont(data, 0u, emptyList())
         val fonts = FfiFonts(font, null, null, emptyList(), emptyList())
@@ -118,9 +118,9 @@ class BindingsTest {
         val pages = LayoutFrame.page(WritingMode.VerticalRl, 10f, 20f)
         val grid = LayoutFrame.grid(WritingMode.HorizontalTb, 3, 4)
         val mode = FfiWritingMode.VERTICAL_RL
-        assertEquals(FfiFrame.Page(mode, 10f, 20f, 1u, 0f), pages.toFfi())
-        assertEquals(FfiFrame.Page(mode, 10f, 20f, 3u, 0.5f), pages.withColumns(3, 0.5f).toFfi())
-        assertEquals(FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 3u, 4u, 2u, 2f), grid.withColumns(2).toFfi())
+        assertEquals(FfiFrame.Page(mode, 10f, 20f, 1, 0f), pages.toFfi())
+        assertEquals(FfiFrame.Page(mode, 10f, 20f, 3, 0.5f), pages.withColumns(3, 0.5f).toFfi())
+        assertEquals(FfiFrame.Grid(FfiWritingMode.HORIZONTAL_TB, 3, 4, 2, 2f), grid.withColumns(2).toFfi())
         val image = Block.Image("a", 1f, 2f, spansColumns = true)
         val document =
             buildDocument {

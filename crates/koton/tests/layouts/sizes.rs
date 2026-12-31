@@ -1,8 +1,8 @@
 //! Where characters and lines of different sizes stand.
 
 use koton::{
-    Block, Decoration, Document, Emphasis, Frame, Image, Item, Layout, LayoutError, Line,
-    Paragraph, ParagraphFormat, Point, PositionRange, Role, Size, TextPosition, WritingMode,
+    Block, Decoration, Document, Emphasis, Frame, Image, Item, Layout, LayoutError, Line, Note,
+    Paragraph, ParagraphFormat, Point, PositionRange, Role, Size, Table, TextPosition, WritingMode,
 };
 
 use crate::fixtures::{fonts, serif};
@@ -495,6 +495,74 @@ fn a_scale_is_a_positive_length() {
             );
         }
     }
+}
+
+#[test]
+fn the_lengths_of_an_image_are_positive() {
+    let result = |document: Document| {
+        Layout::new(&document, serif(), &options(), Frame::continuous(100.0)).map(|_| ())
+    };
+    for value in [0.0, -1.0, f32::NEG_INFINITY, f32::INFINITY, f32::NAN] {
+        for (width, height, expected) in [(value, 1.0, "width"), (1.0, value, "height")] {
+            let image = Image::new("image", Some(Size { width, height }));
+            let of_text = Paragraph::from("山").image("川", image.clone());
+            let table = Table::new().row([body(), of_text.clone()]);
+            let in_note = |block| {
+                let mut document = Document::from_iter([body().into()]);
+                document.push_note(Note::from_iter([block]));
+                document
+            };
+            let in_body = |block| Document::from_iter([body().into(), block]);
+            let position = |offset| TextPosition::new(1, offset);
+            for (document, expected_position) in [
+                (in_body(image.clone().into()), position(0)),
+                (in_body(of_text.clone().into()), position(3)),
+                (in_body(table.into()), position(7)),
+                (in_note(image.into()), TextPosition::in_note(0, 0, 0)),
+            ] {
+                let error = result(document).expect_err("a length is wrong");
+                let LayoutError::InvalidDocument {
+                    position,
+                    name,
+                    value: actual,
+                } = error
+                else {
+                    panic!("{error:?}");
+                };
+                assert_eq!((position, name), (expected_position, expected));
+                assert!(actual == value || actual.is_nan() && value.is_nan());
+            }
+        }
+    }
+    // The first wrong value in the text is that of the error.
+    let image = Image::new(
+        "image",
+        Some(Size {
+            width: 0.0,
+            height: 1.0,
+        }),
+    );
+    for (paragraph, expected) in [
+        (
+            Paragraph::new()
+                .image("川", image.clone())
+                .decorated("山", scale(-1.0)),
+            "width",
+        ),
+        (
+            Paragraph::new()
+                .decorated("山", scale(-1.0))
+                .image("川", image),
+            "scale",
+        ),
+    ] {
+        let error = result(Document::from_iter([paragraph.into()]));
+        assert!(
+            matches!(error, Err(LayoutError::InvalidDocument { name, .. }) if name == expected)
+        );
+    }
+    let unknown = Document::from_iter([Image::new("image", None).into()]);
+    assert_eq!(result(unknown), Ok(()));
 }
 
 #[test]

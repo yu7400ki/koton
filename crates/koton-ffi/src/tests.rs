@@ -545,7 +545,7 @@ fn layouts(data: &[u8]) -> Vec<(Arc<FfiLayout>, Layout)> {
         FRAMES.into_iter().map(move |frame| {
             let (ffi_document, document) = documents();
             let options_of_koton = options.clone().into();
-            let frame_of_koton = Frame::from(frame.clone());
+            let frame_of_koton = Frame::try_from(frame.clone()).expect("a frame");
             let expected = match part {
                 FfiPart::Whole => {
                     Layout::new(&document, of_koton, &options_of_koton, frame_of_koton)
@@ -1154,8 +1154,8 @@ fn the_frames_have_their_columns() {
         Frame::grid(mode, 5, 4).with_columns(3, 0.25),
         Frame::continuous(170.0),
     ];
-    let actual = [0, 4, 5, 6].map(|index| Frame::from(FRAMES[index].clone()));
-    assert_eq!(actual, expected);
+    let actual = [0, 4, 5, 6].map(|index| Frame::try_from(FRAMES[index].clone()));
+    assert_eq!(actual, expected.map(Ok));
 }
 
 #[test]
@@ -1170,6 +1170,104 @@ fn an_error_of_an_option_has_its_name_in_kotlin() {
         result.expect_err("an invalid value"),
         FfiError::InvalidOption { detail }
     );
+}
+
+#[test]
+fn an_error_of_a_small_line_height_has_both_lengths() {
+    let options = |line_height| FfiOptions {
+        line_height,
+        ..OPTIONS
+    };
+    let detail = "`lineHeight` 1.7 is less than `fontSize` 20; it is a distance in pixels and not a \
+                  multiple of `fontSize`";
+    let error = FfiError::InvalidOption {
+        detail: detail.to_owned(),
+    };
+    let fonts = only(SERIF);
+    let result = layout_of(Vec::new(), &fonts, options(1.7), FRAMES[0].clone());
+    assert_eq!(result.expect_err("an invalid value"), error);
+    assert_eq!(fonts.metrics(options(1.7)).unwrap_err(), error);
+    assert!(fonts.metrics(options(FONT_SIZE)).is_ok());
+}
+
+#[test]
+fn an_error_of_an_image_has_its_length_and_position() {
+    let layout = |blocks| layout_of(blocks, &only(SERIF), OPTIONS, FRAMES[0].clone());
+    let in_text = |width, height| {
+        let replaced = FfiRun {
+            images: vec![FfiReplacement {
+                text: "川".to_owned(),
+                image: FfiImage {
+                    id: 0,
+                    width,
+                    height,
+                    spans_columns: false,
+                },
+            }],
+            ..run("山川", None, None)
+        };
+        block(paragraph(vec![run("𠮷", None, None), replaced]))
+    };
+    for value in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for (width, height, name) in [
+            (Some(value), Some(1.0), "width"),
+            (Some(value), None, "width"),
+            (Some(1.0), Some(value), "height"),
+            (None, Some(value), "height"),
+            (Some(value), Some(value), "width"),
+        ] {
+            for (block, offset) in [(image(0, width, height), 0), (in_text(width, height), 3)] {
+                let error = FfiError::InvalidDocument {
+                    detail: format!("`{name}` cannot be {value}"),
+                    position: FfiPosition {
+                        note: None,
+                        block: 1,
+                        offset,
+                    },
+                };
+                let result = layout(vec![FfiBlock::PageBreak, block]);
+                assert_eq!(result.expect_err("an invalid value"), error);
+            }
+        }
+    }
+    for (width, height) in [(None, None), (Some(1.0), None), (None, Some(1.0))] {
+        for block in [image(0, width, height), in_text(width, height)] {
+            assert!(layout(vec![block]).is_ok());
+        }
+    }
+}
+
+#[test]
+fn an_error_of_a_count_has_its_value() {
+    let grid = |characters, lines, columns| FfiFrame::Grid {
+        mode: FfiWritingMode::VerticalRl,
+        characters,
+        lines,
+        columns,
+        column_gap: 0.0,
+    };
+    let page = FfiFrame::Page {
+        mode: FfiWritingMode::VerticalRl,
+        width: 100.0,
+        height: 100.0,
+        columns: i32::MIN,
+        column_gap: 0.0,
+    };
+    for (frame, detail) in [
+        (grid(-1, 1, 1), "`characters` cannot be -1"),
+        (grid(0, 1, 1), "`characters` cannot be 0"),
+        (grid(1, -2, 1), "`lines` cannot be -2"),
+        (grid(1, 1, -3), "`count` cannot be -3"),
+        (grid(1, 1, 0), "`count` cannot be 0"),
+        (page, "`count` cannot be -2147483648"),
+    ] {
+        let detail = detail.to_owned();
+        let result = layout_of(Vec::new(), &only(SERIF), OPTIONS, frame);
+        assert_eq!(
+            result.expect_err("an invalid value"),
+            FfiError::InvalidOption { detail }
+        );
+    }
 }
 
 #[test]
@@ -1278,7 +1376,12 @@ fn a_set_has_its_fonts_in_their_places() {
     let (fonts, expected) = font_sets(SERIF);
     let fonts_of = |fonts: &FontSet| -> Vec<Vec<u8>> {
         let options = OPTIONS.into();
-        let layout = Layout::new(&Document::new(), fonts, &options, FRAMES[0].clone().into());
+        let layout = Layout::new(
+            &Document::new(),
+            fonts,
+            &options,
+            Frame::page(WritingMode::VerticalRl, 150.0, 210.0),
+        );
         let layout = layout.expect("a layout");
         layout
             .fonts()

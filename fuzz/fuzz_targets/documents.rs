@@ -10,7 +10,7 @@ use libfuzzer_sys::fuzz_target;
 fn lay_out(u: &mut Unstructured<'_>) -> Result<()> {
     let fonts = fonts(u)?;
     let font_size = f32::from(u.int_in_range(1..=100_u8)?);
-    let line_height = font_size * f32::from(u.int_in_range(1..=12_u8)?) / 4.0;
+    let line_height = font_size * f32::from(u.int_in_range(4..=12_u8)?) / 4.0;
     let options = LayoutOptions::new(font_size).with_line_height(line_height);
     let options = with_settings(options, u)?;
     let mode = *u.choose(&[WritingMode::HorizontalTb, WritingMode::VerticalRl])?;

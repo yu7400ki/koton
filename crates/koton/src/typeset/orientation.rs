@@ -350,38 +350,39 @@ fn classified_parts(
 ) -> Vec<TextPart> {
     let first_of = |start: usize| text[start..].chars().next().unwrap_or_default();
     let body = style.fonts.body();
-    let parts: Vec<(usize, Orientation)> = parts.collect();
-    let firsts: Vec<char> = parts.iter().map(|&(start, _)| first_of(start)).collect();
-    let parts = parts.into_iter().zip(firsts.iter().zip(dashes(&firsts)));
-    let parts = parts.map(|((start, orientation), (&first, dash))| {
-        let class = match dash {
-            Some(Dash::Western) => CharacterClass::WesternMark,
-            _ => part_class(text, start, orientation, style.mode),
-        };
+    let parts = parts.map(|(start, orientation)| {
+        let class = part_class(text, start, orientation, style.mode);
         TextPart {
             start,
             orientation,
             class,
-            script: ShapingScript::of(first, class),
+            script: ShapingScript::of(first_of(start), class),
             font: body,
         }
     });
     let mut parts: Vec<TextPart> = parts.collect();
+    if text.contains(is_dash_character) {
+        let firsts: Vec<char> = parts.iter().map(|part| first_of(part.start)).collect();
+        for ((part, &first), dash) in parts.iter_mut().zip(&firsts).zip(dashes(&firsts)) {
+            if dash == Some(Dash::Western) {
+                part.class = CharacterClass::WesternMark;
+                part.script = ShapingScript::of(first, part.class);
+            }
+        }
+    }
     let ends = parts.iter().skip(1).map(|part| part.start);
-    let units =
-        parts
-            .iter()
-            .zip(ends.chain([text.len()]))
-            .zip(&firsts)
-            .map(|((part, end), &first)| {
-                let before = text[..part.start].chars().next_back();
-                TextUnit {
-                    start: part.start,
-                    end,
-                    class: part.class,
-                    is_unit_of_number: is_unit_of_number(before, first),
-                }
-            });
+    let units = parts
+        .iter()
+        .zip(ends.chain([text.len()]))
+        .map(|(part, end)| {
+            let before = text[..part.start].chars().next_back();
+            TextUnit {
+                start: part.start,
+                end,
+                class: part.class,
+                is_unit_of_number: is_unit_of_number(before, first_of(part.start)),
+            }
+        });
     if let Some(fonts) = style.fonts.of_units(text, units) {
         for (part, font) in parts.iter_mut().zip(fonts) {
             part.font = font;

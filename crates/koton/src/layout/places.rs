@@ -660,9 +660,7 @@ impl Places {
             Some(count) => self.region_end_on(self.per_whole_page, count, is_last),
             None => CONTINUOUS_IMAGE_LIMIT * line_length,
         };
-        let is_length = |length: f32| length.is_finite() && length > 0.0;
-        let known = size.filter(|size| is_length(size.width) && is_length(size.height));
-        match known {
+        match size {
             Some(Size { width, height }) => {
                 let (along, across) = match mode {
                     WritingMode::HorizontalTb => (width, height),

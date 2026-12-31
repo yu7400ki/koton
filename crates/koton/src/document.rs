@@ -501,18 +501,21 @@ impl Paragraph {
     }
 
     /// Returns the first value of the paragraph that is not a length or a scale: the offset of the
-    /// text that has it, the name of its field, and the value.
+    /// text that has it, the name of its field, and the value. Those of the format are before the others.
     pub(crate) fn invalid_value(&self) -> Option<(usize, &'static str, f32)> {
         let of_format = self.format.invalid_field();
         let of_format = of_format.map(|(name, value)| (0, name, value));
         of_format.or_else(|| {
-            let scales = self
-                .runs
-                .iter()
-                .map(|run| (run.bytes.start, "scale", run.decoration.scale));
-            scales
-                .into_iter()
-                .find(|&(_, _, value)| !is_positive(value))
+            let of_runs = self.runs.iter().find_map(|run| {
+                let scale = run.decoration.scale;
+                (!is_positive(scale)).then_some((run.bytes.start, "scale", scale))
+            });
+            let of_images = self.images.iter().find_map(|image| {
+                let (name, value) = image.image.invalid_field()?;
+                Some((image.bytes.start, name, value))
+            });
+            let values = of_runs.into_iter().chain(of_images);
+            values.min_by_key(|&(offset, _, _)| offset)
         })
     }
 
@@ -1080,8 +1083,8 @@ pub enum TextOrientation {
 pub struct Image {
     /// The name by which the caller finds the image again.
     pub key: Arc<str>,
-    /// The size in layout units, or `None` while it is unknown. In the place of characters, only the
-    /// ratio of the two lengths matters.
+    /// The size in layout units, or `None` while it is unknown. A length that is not a finite positive
+    /// number is an error of the layout. In the place of characters, only the ratio of the two matters.
     pub size: Option<Size>,
     /// What the image shows, for readers who do not see it. In the place of characters, `None` stands
     /// for the characters.
@@ -1112,6 +1115,13 @@ impl Image {
     pub fn with_column_span(mut self) -> Self {
         self.spans_columns = true;
         self
+    }
+
+    /// Returns the name and the value of the first length of the size that is not a finite positive number.
+    pub(crate) fn invalid_field(&self) -> Option<(&'static str, f32)> {
+        let Size { width, height } = self.size?;
+        let lengths = [("width", width), ("height", height)];
+        lengths.into_iter().find(|&(_, value)| !is_positive(value))
     }
 }
 

@@ -214,21 +214,13 @@ fn a_large_image_is_scaled_down_to_the_page() {
 
 #[test]
 fn an_image_without_a_known_size_fills_a_page_or_a_square() {
-    let sizes = [
-        None,
-        Some((0.0, 1.0)),
-        Some((1.0, f32::NAN)),
-        Some((f32::INFINITY, 1.0)),
-    ];
-    for size in sizes.map(|size| size.map(|(width, height)| Size { width, height })) {
-        for mode in MODES {
-            let mut places = five_places(mode);
-            assert_eq!(take_line(&mut places), 0);
-            assert_eq!(take_size(&mut places, size, false), (0, 5, (0.0, 128.0)));
-        }
-        let mut places = places(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
-        assert_eq!(take_size(&mut places, size, false), (0, 7, (8.0, 168.0)));
+    for mode in MODES {
+        let mut places = five_places(mode);
+        assert_eq!(take_line(&mut places), 0);
+        assert_eq!(take_size(&mut places, None, false), (0, 5, (0.0, 128.0)));
     }
+    let mut places = places(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
+    assert_eq!(take_size(&mut places, None, false), (0, 7, (8.0, 168.0)));
 }
 
 #[test]
@@ -255,7 +247,12 @@ fn a_continuous_surface_ends_with_the_characters_of_its_last_place() {
 #[test]
 fn an_image_does_not_cover_the_line_before_it_in_narrow_spacing() {
     for mode in MODES {
-        let mut places = places(Frame::grid(mode, 10, 8), metrics(10.0));
+        // The characters of a font can be higher than its em.
+        let metrics = Metrics {
+            line_height: 10.0,
+            ..metrics(TEST_LINE_HEIGHT)
+        };
+        let mut places = places(Frame::grid(mode, 10, 8), metrics);
         take_line(&mut places);
         // The line ends at 32, and the fifth place starts at 40.
         assert_eq!(take(&mut places, (10.0, 6.0), false), (1, 3, (34.0, 40.0)));

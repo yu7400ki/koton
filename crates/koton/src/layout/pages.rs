@@ -509,10 +509,38 @@ impl<'a> Pages<'a> {
             return;
         }
         self.text.notes.extend_from_slice(&unit.notes);
+        if self.text.units.is_empty() && self.page.has_content() && self.add_after_span(&unit) {
+            return;
+        }
         while !self.columns.add(&unit, &self.text.notes) {
             self.turn_page(false);
         }
         self.text.units.push(unit);
+    }
+
+    /// Adds `unit`, the first one after a span, with the empty lines before it in front of all columns.
+    /// Returns whether it has such lines and the page holds it.
+    fn add_after_span(&mut self, unit: &UnitWithNotes<'a>) -> bool {
+        let mut blocks = Unit::clone(&unit.blocks);
+        let count = blocks
+            .first_mut()
+            .map_or(0, BlockToPlace::take_space_before);
+        if count == 0 {
+            return false;
+        }
+        let unit = UnitWithNotes {
+            blocks: Rc::new(blocks),
+            ..unit.clone()
+        };
+        let mut page = self.page.clone();
+        page.leave_empty(count);
+        let mut columns = self.columns_after(&page);
+        if !columns.add(&unit, &self.text.notes) {
+            return false;
+        }
+        self.columns = columns;
+        self.text.units.push(unit);
+        true
     }
 
     /// Adds blocks that stand across all columns, on the next page if the rest of the current one does not
@@ -601,9 +629,14 @@ impl<'a> Pages<'a> {
 
     /// Starts columns after the last span.
     fn start_columns(&mut self) {
-        let body = self.page.for_column(self.room.line.length);
+        self.columns = self.columns_after(&self.page);
+    }
+
+    /// Returns columns for the present text after the last span of `page`.
+    fn columns_after(&self, page: &Places) -> Columns {
+        let body = page.for_column(self.room.line.length);
         let page_notes = self.page_notes.clone();
-        self.columns = Columns::new(self.room.count, body, page_notes, &self.text);
+        Columns::new(self.room.count, body, page_notes, &self.text)
     }
 
     /// Gives the present text its final places in the columns, which are used up. `is_before_break` states

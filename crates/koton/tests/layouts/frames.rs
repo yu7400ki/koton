@@ -1,11 +1,15 @@
 //! What holds for the lines and the images of every frame.
 
+use std::fmt::Debug;
+
 use icu_segmenter::GraphemeClusterSegmenter;
 use koton::{
-    Block, Decoration, Document, Emphasis, Font, Frame, Item, Layout, LayoutOptions,
+    Block, Decoration, Document, Emphasis, Font, Frame, GlyphRun, Item, Layout, LayoutOptions,
     LineAdjustment, NotePlacement, Paragraph, Point, PositionRange, Rect, TextAlignment,
-    TextOrientation, TextPosition, WritingMode,
+    TextOrientation, TextPosition, Underline, WritingMode,
 };
+use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
+use read_fonts::types::GlyphId;
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
 use crate::random::Random;
@@ -606,4 +610,201 @@ fn images_in_notes_cover_no_other_line() {
         }
     }
     assert!(images > 1000, "{images} images");
+}
+
+/// Returns the extent of a page across the lines.
+fn extent_of_page(layout: &Layout) -> f32 {
+    let size = layout.page_size();
+    match layout.frame().writing_mode() {
+        WritingMode::HorizontalTb => size.height,
+        WritingMode::VerticalRl => size.width,
+    }
+}
+
+/// Returns a page with the extent `across` across lines of 20 characters.
+fn page_of(mode: WritingMode, options: &LayoutOptions, across: f32) -> Frame {
+    let along = 20.5 * options.font_size();
+    match mode {
+        WritingMode::HorizontalTb => Frame::page(mode, along, across),
+        WritingMode::VerticalRl => Frame::page(mode, across, along),
+    }
+}
+
+#[test]
+fn a_page_has_the_most_lines_of_a_grid_that_fits_it() {
+    let mut random = Random::new(91);
+    let lines = Document::from_iter([Paragraph::from(&*vec!["山"; 120].join("\n")).into()]);
+    let mut exact = 0;
+    for index in 0..300 {
+        let options = random.options();
+        let (_, font) = &fonts()[index % 2];
+        for mode in MODES {
+            let lay_out = |frame| lay_out(&lines, font, &options, frame);
+            let extents: Vec<f32> = (1..60)
+                .map(|count| extent_of_page(&lay_out(Frame::grid(mode, 20, count))))
+                .collect();
+            let extent = match random.below(3) {
+                0 => *random.pick(&extents),
+                1 => random.pick(&extents).next_down(),
+                _ => options.font_size() * (0.5 + 50.0 * random.fraction()),
+            };
+            let expected = extents.iter().filter(|&&of_grid| of_grid <= extent).count();
+            if expected == extents.len() {
+                continue;
+            }
+            let layout = lay_out(page_of(mode, &options, extent));
+            let page = layout.page(0).expect("a page");
+            assert_eq!(
+                page.lines().len(),
+                expected.max(1),
+                "{mode:?} {extent} {options:?}"
+            );
+            exact += usize::from(extents.contains(&extent));
+        }
+    }
+    assert!(exact > 100, "{exact}");
+}
+
+/// The ends of the lines and the curves of an outline.
+#[derive(Default)]
+struct Ends(Vec<(f32, f32)>);
+
+impl PathSink for Ends {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn quad_to(&mut self, _: f32, _: f32, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn close(&mut self) {}
+}
+
+/// Returns the glyphs of `run` with the ends of their outlines around their origins, whose `y` is downward.
+fn outlines_of<'a>(run: &GlyphRun<'a>) -> Vec<(koton::Glyph<'a>, Vec<Point>)> {
+    let font = run.font();
+    let face = read_fonts::model::Font::new(font.data().to_vec(), font.index());
+    let face = face.expect("the font is valid");
+    let outlines = face.outline_glyphs();
+    let options = DrawOptions::new().with_ppem(Some(run.size()));
+    let glyphs = run.glyphs().map(|glyph| {
+        let mut ends = Ends::default();
+        if let Some(outline) = outlines.get(GlyphId::new(glyph.id())) {
+            let drawn = outline.draw(&options, DrawMemory::Scratch, &mut ends);
+            drawn.expect("the glyph is drawn");
+        }
+        // The outline has `y` upward.
+        let ends = ends.0.into_iter().map(|(x, y)| Point { x, y: -y });
+        (glyph, ends.collect())
+    });
+    glyphs.collect()
+}
+
+/// Returns `point` of the outline of `glyph` on the page.
+fn on_page(glyph: &koton::Glyph<'_>, point: Point) -> Point {
+    let [a, b, c, d, e, f] = glyph.transform();
+    Point {
+        x: a * point.x + c * point.y + e,
+        y: b * point.x + d * point.y + f,
+    }
+}
+
+#[test]
+fn only_the_descenders_of_the_last_line_leave_a_page_without_room_after_it() {
+    let underlined = Decoration::new().with_underline(Underline::Solid);
+    let text = "山川gjpqy（）「」、。";
+    let lines = (0..30).map(|index| {
+        let paragraph = Paragraph::new().decorated(text, underlined.clone());
+        let paragraph = paragraph.ruby("山川", "gjpqy").emphasis("川");
+        let has_note = index % 7 == 0;
+        Block::from(if has_note {
+            paragraph.note_mark("1", index / 7)
+        } else {
+            paragraph
+        })
+    });
+    let mut document = Document::from_iter(lines);
+    for _ in 0..5 {
+        document.push_note(Paragraph::new().decorated(text, underlined.clone()));
+    }
+    let mut shape_count = 0;
+    for (name, font) in fonts() {
+        for line_height in [1.0, 1.7] {
+            for placement in [NotePlacement::PageEnd, NotePlacement::End] {
+                let options = LayoutOptions::new(16.0)
+                    .with_line_height(16.0 * line_height)
+                    .with_note_placement(placement);
+                for mode in MODES {
+                    let mut greatest: f32 = 0.0;
+                    for count in 3..9 {
+                        let lay_out = |frame| lay_out(&document, &font, &options, frame);
+                        let extent = extent_of_page(&lay_out(Frame::grid(mode, 20, count)));
+                        let layout = lay_out(page_of(mode, &options, extent));
+                        let metrics = layout.metrics();
+                        let context =
+                            format!("{name} {line_height} {placement:?} {mode:?} {count}");
+                        // The extent of what is between two coordinates across the lines beyond the
+                        // edge before the first line and beyond that after the last one.
+                        let beyond = |start: f32, end: f32| match mode {
+                            WritingMode::HorizontalTb => (-start, end - extent),
+                            WritingMode::VerticalRl => (end - extent, -start),
+                        };
+                        let assert_on_page = |rect: Rect, what: &dyn Debug| {
+                            let (before, after) = match mode {
+                                WritingMode::HorizontalTb => beyond(rect.top, rect.bottom),
+                                WritingMode::VerticalRl => beyond(rect.left, rect.right),
+                            };
+                            assert!(before.max(after) <= 0.01, "{context}: {what:?} {rect:?}");
+                        };
+                        for line in layout.lines() {
+                            assert_on_page(line.rect(), &"a line");
+                        }
+                        for shape in layout.shapes() {
+                            assert_on_page(shape.rect, &shape.role);
+                            shape_count += 1;
+                        }
+                        for run in layout.glyph_runs() {
+                            for (glyph, outline) in outlines_of(&run) {
+                                // The part below the frame of a character of the same size.
+                                let lowest =
+                                    outline.iter().map(|point| point.y).fold(0.0, f32::max);
+                                let frame = metrics.character_band - metrics.character_ascent;
+                                let frame = frame * run.size() / metrics.font_size;
+                                let descender = (lowest - frame).max(0.0);
+                                for point in outline {
+                                    let point = on_page(&glyph, point);
+                                    let across = match mode {
+                                        WritingMode::HorizontalTb => point.y,
+                                        WritingMode::VerticalRl => point.x,
+                                    };
+                                    let (before, after) = beyond(across, across);
+                                    let what = run.role();
+                                    assert!(before <= 0.01, "{context}: {what:?} {before}");
+                                    assert!(
+                                        after <= descender + 0.01,
+                                        "{context}: {what:?} {after}"
+                                    );
+                                    greatest = greatest.max(after / metrics.font_size);
+                                }
+                            }
+                        }
+                    }
+                    assert!(
+                        (0.1..0.16).contains(&greatest),
+                        "{name} {mode:?} {greatest}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(shape_count > 1000, "{shape_count}");
 }

@@ -671,6 +671,23 @@ fn an_error_says_which_value_is_wrong() {
         name: "lines",
         value: 0.0,
     };
+    // 1.7 is meant as a multiple of the font size.
+    let options = LayoutOptions::new(TEST_FONT_SIZE).with_line_height(1.7);
+    let expected_height = LayoutError::LineHeightTooSmall {
+        line_height: 1.7,
+        font_size: TEST_FONT_SIZE,
+    };
+    let result = Layout::new(&document, &font, &options, grid);
+    assert_eq!(result.expect_err("a value is wrong"), expected_height);
+    assert_eq!(Metrics::new(&font, &options), Err(expected_height.clone()));
+    assert_eq!(
+        expected_height.to_string(),
+        "the line height 1.7 is less than the font size 16; it is a distance in layout units and not a \
+         multiple of the font size"
+    );
+    let equal = LayoutOptions::new(TEST_FONT_SIZE).with_line_height(TEST_FONT_SIZE);
+    assert!(Metrics::new(&font, &equal).is_ok());
+
     // The error of the frame is before those of the document.
     assert_eq!(error(&document, grid), expected);
     assert_eq!(expected.to_string(), "`lines` cannot be 0");
