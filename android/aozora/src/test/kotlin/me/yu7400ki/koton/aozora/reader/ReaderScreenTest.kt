@@ -368,7 +368,7 @@ class ReaderScreenTest {
         click("読む")
         waitFor("オフラインです")
         application.aozora.isOnline = true
-        click("本文を取得し直す")
+        click("本文を再読み込み")
         waitFor("第1段落")
         application.aozora.isOnline = false
         back()

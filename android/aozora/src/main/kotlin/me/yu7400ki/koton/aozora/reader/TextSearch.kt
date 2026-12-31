@@ -57,7 +57,7 @@ internal fun TextSearch(
             SearchField(field, "本文を検索", onClose)
             if (query.isBlank() || found == null) return@Column
             Heading(
-                if (found.isEmpty()) "一致する文がありません" else "%,d 件".format(found.size),
+                if (found.isEmpty()) "一致する箇所がありません" else "%,d 件".format(found.size),
                 Modifier.padding(16.dp, 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
             )
             LazyColumn(contentPadding = listPadding()) {

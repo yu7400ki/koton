@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -179,7 +181,14 @@ private fun ActionButton(action: ReaderAction, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(24.dp))
-        Text(action.label, maxLines = 1, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+        Text(
+            action.label,
+            // A button that is narrower than its label goes to the next row.
+            Modifier.width(IntrinsicSize.Max),
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium
+        )
     }
 }
 

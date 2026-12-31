@@ -91,7 +91,7 @@ internal fun EndScope.EndPage(
             }
             if (next != null) NextWork(next) { if (isReady) onReadNext() }
             TextButton(onClick = { if (isReady) onBack() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("作品の画面に戻る")
+                Text("作品詳細に戻る")
             }
         }
     }

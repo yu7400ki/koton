@@ -131,7 +131,7 @@ private fun FetchFailure(problem: Problem, onRetry: () -> Unit) {
             if (problem == Problem.Offline) "オフラインです" else "本文を取得できませんでした",
             Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         )
-        Button(onClick = onRetry) { Text("本文を取得し直す") }
+        Button(onClick = onRetry) { Text("本文を再読み込み") }
     }
 }
 
