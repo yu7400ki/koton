@@ -123,6 +123,16 @@ class Catalog(
 
     fun series(work: Work): Series? = if (work.number == null) null else series(work.title)
 
+    /**
+     * Returns the work with the next number in the series of [work], or null when there is none. The edition in the same
+     * characters and kana comes first.
+     */
+    fun nextOf(work: Work): Work? {
+        val later = series(work)?.works.orEmpty().filter { it.number!! > work.number!! }
+        val editions = later.filter { it.number == later.first().number }
+        return editions.find { it.orthography == work.orthography } ?: editions.firstOrNull()
+    }
+
     fun worksOf(person: Person): List<Work> = worksByPerson[person].orEmpty()
 
     /**

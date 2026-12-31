@@ -1,10 +1,10 @@
 package me.yu7400ki.koton.aozora.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -53,10 +53,25 @@ import me.yu7400ki.koton.aozora.catalog.Catalog
 import me.yu7400ki.koton.aozora.catalog.Genre
 import me.yu7400ki.koton.aozora.catalog.TRANSLATOR
 import me.yu7400ki.koton.aozora.catalog.Work
+import me.yu7400ki.koton.aozora.library.Library
+import me.yu7400ki.koton.aozora.library.WorkInfo
+import me.yu7400ki.koton.aozora.reader.BookmarkSheet
 
-/** The work with [id] and its bibliography. */
+/**
+ * The work with [id] and its bibliography.
+ *
+ * @param library the library, or null while it is read.
+ * @param onRead opens the reader, at the bookmark with the ID if there is one.
+ */
 @Composable
-fun WorkScreen(catalog: Catalog?, id: String, onOpen: (Screen) -> Unit, onBack: () -> Unit) {
+fun WorkScreen(
+    catalog: Catalog?,
+    id: String,
+    library: Library?,
+    onOpen: (Screen) -> Unit,
+    onRead: (WorkInfo, bookmarkId: Long?) -> Unit,
+    onBack: () -> Unit
+) {
     val work = catalog?.work(id)
     val uris = LocalUriHandler.current
     val state = rememberLazyListState()
@@ -75,15 +90,26 @@ fun WorkScreen(catalog: Catalog?, id: String, onOpen: (Screen) -> Unit, onBack: 
         }
         if (catalog == null) LoadingRows()
         if (catalog == null || work == null) return@Column
+        val bookmarks = library?.bookmarksOf(id).orEmpty()
+        var showsBookmarks by rememberSaveable { mutableStateOf(false) }
         val sameTitle = remember(work) { catalog.sameTitle(work) }
         LazyColumn(
             Modifier.weight(1f).widthIn(max = 720.dp).fillMaxWidth(),
-            state,
-            contentPadding = if (work.textUrl == null) PaddingValues() else listPadding()
+            state
         ) {
             item { WorkTitle(work) }
             people(work, catalog, onOpen)
             item { WorkTags(work) }
+            if (bookmarks.isNotEmpty()) {
+                item {
+                    ListRow(
+                        "しおり",
+                        onClick = { showsBookmarks = true },
+                        details = { Detail("${bookmarks.size} 件") },
+                        trailing = { RowIcon(R.drawable.icon_bookmarks) }
+                    )
+                }
+            }
             if (work.firstAppearance.isNotEmpty()) {
                 item { WorkHeading("初出") }
                 item { FirstAppearance(work.firstAppearance) }
@@ -95,7 +121,29 @@ fun WorkScreen(catalog: Catalog?, id: String, onOpen: (Screen) -> Unit, onBack: 
                 items(sameTitle, key = { it.id }) { SameTitleRow(it, catalog, onOpen) }
             }
         }
-        if (work.textUrl == null) CardButton { uris.openUri(work.cardUrl) }
+        if (work.textUrl == null) {
+            BottomButton("図書カードを開く", R.drawable.icon_browser) { uris.openUri(work.cardUrl) }
+        } else {
+            val record = library?.records?.get(id)
+            val label =
+                when {
+                    record?.place != null -> "続きを読む（${percentOf(record.place)}）"
+                    record?.isFinished == true -> "最初から読む"
+                    else -> "読む"
+                }
+            BottomButton(label, R.drawable.icon_read, library != null) { onRead(WorkInfo(work, catalog), null) }
+        }
+        if (showsBookmarks && library != null) {
+            BookmarkSheet(
+                bookmarks,
+                onOpen = {
+                    showsBookmarks = false
+                    onRead(WorkInfo(work, catalog), it.id)
+                },
+                onRemove = { library.removeBookmarks(listOf(it)) },
+                onClose = { showsBookmarks = false }
+            )
+        }
     }
 }
 
@@ -204,9 +252,9 @@ private fun SameTitleRow(work: Work, catalog: Catalog, onOpen: (Screen) -> Unit)
     )
 }
 
-/** The button at the bottom for a work whose text only another site has. */
+/** The button at the bottom for what most users do with the work. */
 @Composable
-private fun CardButton(onClick: () -> Unit) {
+private fun BottomButton(label: String, @DrawableRes icon: Int, isEnabled: Boolean = true, onClick: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -218,10 +266,12 @@ private fun CardButton(onClick: () -> Unit) {
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                     .padding(16.dp)
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = 56.dp),
+            enabled = isEnabled
         ) {
-            Text("図書カードを開く", style = MaterialTheme.typography.titleMediumEmphasized)
-            BrowserIcon()
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(label, style = MaterialTheme.typography.titleMediumEmphasized)
         }
     }
 }

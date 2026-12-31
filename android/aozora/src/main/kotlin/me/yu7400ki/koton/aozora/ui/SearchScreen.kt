@@ -67,7 +67,7 @@ fun SearchScreen(catalog: Catalog?, settings: Settings, onOpen: (Screen) -> Unit
             WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
         )
     ) {
-        SearchField(field, onBack) { if (query.isNotBlank()) settings.addSearch(query) }
+        SearchField(field, SEARCH_HINT, onBack) { if (query.isNotBlank()) settings.addSearch(query) }
         when {
             query.isBlank() -> RecentSearches(settings.searches) { field.setTextAndPlaceCursorAtEnd(it) }
 
@@ -82,8 +82,9 @@ fun SearchScreen(catalog: Catalog?, settings: Settings, onOpen: (Screen) -> Unit
     }
 }
 
+/** A field for the words to search, with the button that closes the screen. [name] says what is searched. */
 @Composable
-private fun SearchField(field: TextFieldState, onBack: () -> Unit, onSearch: () -> Unit) {
+fun SearchField(field: TextFieldState, name: String, onBack: () -> Unit, onSearch: () -> Unit = {}) {
     val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
     var isNew by rememberSaveable { mutableStateOf(true) }
@@ -101,7 +102,7 @@ private fun SearchField(field: TextFieldState, onBack: () -> Unit, onSearch: () 
             IconButton(onClick = onBack) { Icon(painterResource(R.drawable.icon_back), contentDescription = "戻る") }
             BasicTextField(
                 state = field,
-                modifier = Modifier.weight(1f).focusRequester(requester).semantics { contentDescription = SEARCH_HINT },
+                modifier = Modifier.weight(1f).focusRequester(requester).semantics { contentDescription = name },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = {
@@ -113,7 +114,7 @@ private fun SearchField(field: TextFieldState, onBack: () -> Unit, onSearch: () 
                 decorator = { text ->
                     Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                         if (field.text.isEmpty()) {
-                            Text(SEARCH_HINT, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         text()
                     }

@@ -31,7 +31,10 @@ enum class ScreenKind {
     Series,
 
     /** The ID of the work. */
-    Work
+    Work,
+
+    /** The ID of the work, and that of a bookmark after a `/` if the reader starts there. */
+    Reader
 }
 
 /** A screen of the [kind] that shows what [id] stands for. */
@@ -56,6 +59,20 @@ class Navigator(tab: Tab = Tab.Discover, stacks: List<List<Screen>> = Tab.entrie
     fun open(screen: Screen) {
         // A second tap on a row arrives while its screen already comes in.
         if (screen != this.screen) stacks[tab.ordinal].add(screen)
+    }
+
+    /**
+     * Opens the reader above the screen of the work, or above that of the work whose reader is open. The way back from
+     * the reader always leads to the work.
+     */
+    fun read(workId: String, bookmarkId: Long? = null) {
+        val stack = stacks[tab.ordinal]
+        if (screen.kind == ScreenKind.Reader) {
+            stack.removeAt(stack.lastIndex)
+            if (screen.kind == ScreenKind.Work) stack.removeAt(stack.lastIndex)
+        }
+        open(Screen(ScreenKind.Work, workId))
+        open(Screen(ScreenKind.Reader, listOfNotNull(workId, bookmarkId).joinToString("/")))
     }
 
     /** Selects [tab], or returns to its first screen if it is selected. */

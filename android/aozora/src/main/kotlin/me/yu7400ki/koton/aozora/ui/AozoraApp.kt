@@ -31,15 +31,16 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import me.yu7400ki.koton.aozora.catalog.CatalogStore
+import me.yu7400ki.koton.aozora.AozoraApplication
 import me.yu7400ki.koton.aozora.catalog.Genre
-import me.yu7400ki.koton.aozora.library.Settings
+import me.yu7400ki.koton.aozora.library.WorkInfo
+import me.yu7400ki.koton.aozora.reader.ReaderScreen
 
 @Composable
-fun AozoraApp(catalogs: CatalogStore, settings: Settings) {
+fun AozoraApp(app: AozoraApplication) {
     val navigator = rememberNavigator()
     val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
-    val hasTabs = navigator.screen.kind != ScreenKind.Work
+    val hasTabs = navigator.screen.kind != ScreenKind.Work && navigator.screen.kind != ScreenKind.Reader
     AppTheme {
         Surface(Modifier.fillMaxSize()) {
             Row {
@@ -51,8 +52,7 @@ fun AozoraApp(catalogs: CatalogStore, settings: Settings) {
                         if (wide) WindowInsetsSides.Start else WindowInsetsSides.Bottom
                     )
                     Screens(
-                        catalogs,
-                        settings,
+                        app,
                         navigator,
                         Modifier.weight(1f).then(if (hasTabs) Modifier.consumeWindowInsets(insets) else Modifier)
                     )
@@ -97,7 +97,7 @@ private fun TabRail(navigator: Navigator) {
 
 /** Shows the screen on top. The screens of all tabs keep their states, such as the places in the lists. */
 @Composable
-private fun Screens(catalogs: CatalogStore, settings: Settings, navigator: Navigator, modifier: Modifier) {
+private fun Screens(app: AozoraApplication, navigator: Navigator, modifier: Modifier) {
     val entries =
         Tab.entries.associateWith { tab ->
             rememberDecoratedNavEntries(
@@ -106,7 +106,7 @@ private fun Screens(catalogs: CatalogStore, settings: Settings, navigator: Navig
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator())
             ) { entry ->
                 NavEntry(entry, contentKey = "$tab/${entry.index}/${entry.value.kind}/${entry.value.id}") {
-                    ScreenContent(entry.value, catalogs, settings, navigator)
+                    ScreenContent(entry.value, app, navigator)
                 }
             }
         }
@@ -120,17 +120,57 @@ private fun Screens(catalogs: CatalogStore, settings: Settings, navigator: Navig
 }
 
 @Composable
-private fun ScreenContent(screen: Screen, catalogs: CatalogStore, settings: Settings, navigator: Navigator) {
-    val catalog = catalogs.catalog
+private fun ScreenContent(screen: Screen, app: AozoraApplication, navigator: Navigator) {
+    val catalog = app.catalogs.catalog
+    val settings = app.settings
     when (screen.kind) {
         ScreenKind.Shelf, ScreenKind.History -> EmptyScreen { navigator.select(Tab.Discover) }
+
         ScreenKind.Discover -> DiscoverScreen(catalog, settings, navigator::open)
+
         ScreenKind.Search -> SearchScreen(catalog, settings, navigator::open, navigator::back)
+
         ScreenKind.People -> PeopleScreen(catalog, screen.id, navigator::open, navigator::back)
+
         ScreenKind.Person -> PersonScreen(catalog, screen.id, settings, navigator::open, navigator::back)
+
         ScreenKind.Genre -> GenreScreen(catalog, Genre.valueOf(screen.id), settings, navigator::open, navigator::back)
+
         ScreenKind.NewWorks -> NewWorksScreen(catalog, settings, navigator::open, navigator::back)
+
         ScreenKind.Series -> SeriesScreen(catalog, screen.id, settings, navigator::open, navigator::back)
-        ScreenKind.Work -> WorkScreen(catalog, screen.id, navigator::open, navigator::back)
+
+        ScreenKind.Work ->
+            WorkScreen(
+                catalog,
+                screen.id,
+                app.library,
+                navigator::open,
+                onRead = { work, bookmark -> app.read(work, navigator, bookmark) },
+                navigator::back
+            )
+
+        ScreenKind.Reader -> {
+            val (workId, bookmarkId) = screen.id.split('/') + ""
+            val next = catalog?.work(workId)?.let(catalog::nextOf)?.let { WorkInfo(it, catalog) }
+            ReaderScreen(
+                workId,
+                bookmarkId.toLongOrNull(),
+                app.library,
+                app.books,
+                settings.reader,
+                { settings.reader = it },
+                next,
+                onReadNext = { if (next != null) app.read(next, navigator) },
+                navigator::back
+            )
+        }
     }
+}
+
+/** Opens the reader for [work], at the place where the user left it or at the bookmark with [bookmarkId]. */
+private fun AozoraApplication.read(work: WorkInfo, navigator: Navigator, bookmarkId: Long? = null) {
+    library?.open(work)
+    books.close()
+    navigator.read(work.id, bookmarkId)
 }

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.yu7400ki.koton.aozora.R
+import me.yu7400ki.koton.aozora.library.Place
 
 /** Returns the result of [compute], which runs in the background after each change of [keys], or null before the first. */
 @Composable
@@ -88,6 +89,9 @@ fun Tag(text: String) {
         Text(text, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
     }
 }
+
+/** The read part before [place]. A work that is opened and not finished has neither 0% nor 100%. */
+fun percentOf(place: Place): String = "${(place.fraction * 100).toInt().coerceIn(1, 99)}%"
 
 /** The space at the end of a list, where the bars of the system are above the content. */
 @Composable
