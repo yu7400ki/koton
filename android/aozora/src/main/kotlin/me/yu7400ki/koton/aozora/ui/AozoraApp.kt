@@ -1,21 +1,136 @@
 package me.yu7400ki.koton.aozora.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import me.yu7400ki.koton.aozora.catalog.CatalogStore
+import me.yu7400ki.koton.aozora.catalog.Genre
+import me.yu7400ki.koton.aozora.library.Settings
 
 @Composable
-fun AozoraApp() {
-    AozoraTheme {
+fun AozoraApp(catalogs: CatalogStore, settings: Settings) {
+    val navigator = rememberNavigator()
+    val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
+    val hasTabs = navigator.screen.kind != ScreenKind.Work
+    AppTheme {
         Surface(Modifier.fillMaxSize()) {
-            NavDisplay(listOf("discover")) { key ->
-                NavEntry(key) { Text("さがす", Modifier.safeDrawingPadding()) }
+            Row {
+                AnimatedVisibility(wide && hasTabs, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+                    TabRail(navigator)
+                }
+                Column {
+                    val insets = WindowInsets.safeDrawing.only(
+                        if (wide) WindowInsetsSides.Start else WindowInsetsSides.Bottom
+                    )
+                    Screens(
+                        catalogs,
+                        settings,
+                        navigator,
+                        Modifier.weight(1f).then(if (hasTabs) Modifier.consumeWindowInsets(insets) else Modifier)
+                    )
+                    AnimatedVisibility(!wide && hasTabs, enter = expandVertically(), exit = shrinkVertically()) {
+                        TabBar(navigator)
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun TabBar(navigator: Navigator) {
+    NavigationBar {
+        for (tab in Tab.entries) {
+            NavigationBarItem(
+                selected = tab == navigator.tab,
+                onClick = { navigator.select(tab) },
+                icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                label = { Text(tab.label) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TabRail(navigator: Navigator) {
+    NavigationRail {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            for (tab in Tab.entries) {
+                NavigationRailItem(
+                    selected = tab == navigator.tab,
+                    onClick = { navigator.select(tab) },
+                    icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                    label = { Text(tab.label) }
+                )
+            }
+        }
+    }
+}
+
+/** Shows the screen on top. The screens of all tabs keep their states, such as the places in the lists. */
+@Composable
+private fun Screens(catalogs: CatalogStore, settings: Settings, navigator: Navigator, modifier: Modifier) {
+    val entries =
+        Tab.entries.associateWith { tab ->
+            rememberDecoratedNavEntries(
+                // The depth tells apart two entries for the same screen.
+                backStack = navigator.stack(tab).withIndex().toList(),
+                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator())
+            ) { entry ->
+                NavEntry(entry, contentKey = "$tab/${entry.index}/${entry.value.kind}/${entry.value.id}") {
+                    ScreenContent(entry.value, catalogs, settings, navigator)
+                }
+            }
+        }
+    // The shelf is below the other tabs, so the system can show it while the user swipes back to it.
+    val shown = if (navigator.tab == Tab.Shelf) listOf(Tab.Shelf) else listOf(Tab.Shelf, navigator.tab)
+    NavDisplay(
+        entries = shown.flatMap(entries::getValue),
+        modifier = modifier,
+        onBack = navigator::back
+    )
+}
+
+@Composable
+private fun ScreenContent(screen: Screen, catalogs: CatalogStore, settings: Settings, navigator: Navigator) {
+    val catalog = catalogs.catalog
+    when (screen.kind) {
+        ScreenKind.Shelf, ScreenKind.History -> EmptyScreen { navigator.select(Tab.Discover) }
+        ScreenKind.Discover -> DiscoverScreen(catalog, settings, navigator::open)
+        ScreenKind.Search -> SearchScreen(catalog, settings, navigator::open, navigator::back)
+        ScreenKind.People -> PeopleScreen(catalog, screen.id, navigator::open, navigator::back)
+        ScreenKind.Person -> PersonScreen(catalog, screen.id, settings, navigator::open, navigator::back)
+        ScreenKind.Genre -> GenreScreen(catalog, Genre.valueOf(screen.id), settings, navigator::open, navigator::back)
+        ScreenKind.NewWorks -> NewWorksScreen(catalog, settings, navigator::open, navigator::back)
+        ScreenKind.Series -> SeriesScreen(catalog, screen.id, settings, navigator::open, navigator::back)
+        ScreenKind.Work -> WorkScreen(catalog, screen.id, navigator::open, navigator::back)
     }
 }

@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
+        android:name=".AozoraApplication"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/launcher"
         android:label="青空文庫 by koton"
         android:theme="@style/App">

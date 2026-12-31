@@ -1,0 +1,318 @@
+package me.yu7400ki.koton.aozora.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.launch
+import me.yu7400ki.koton.aozora.R
+import me.yu7400ki.koton.aozora.catalog.Catalog
+import me.yu7400ki.koton.aozora.catalog.FilteredWorks
+import me.yu7400ki.koton.aozora.catalog.Genre
+import me.yu7400ki.koton.aozora.catalog.Person
+import me.yu7400ki.koton.aozora.catalog.SeriesRow
+import me.yu7400ki.koton.aozora.catalog.SingleRow
+import me.yu7400ki.koton.aozora.catalog.TRANSLATOR
+import me.yu7400ki.koton.aozora.catalog.Work
+import me.yu7400ki.koton.aozora.catalog.WorkRow
+import me.yu7400ki.koton.aozora.catalog.workCount
+import me.yu7400ki.koton.aozora.library.Settings
+
+/** What the rows of a list leave out, because the list as a whole shows it, and what they add. */
+class RowStyle(
+    /** The person whose works the list has. */
+    val person: Person? = null,
+    /** Whether all works are of one series, whose title is over the list. */
+    val inSeries: Boolean = false,
+    val showsDate: Boolean = false
+)
+
+/** A list of works. */
+@Composable
+fun WorkList(
+    list: FilteredWorks,
+    catalog: Catalog,
+    onOpen: (Screen) -> Unit,
+    state: LazyListState = rememberLazyListState(),
+    style: RowStyle = RowStyle(),
+    /** Whether the works are in the order of their readings, and have headings with their first kana. */
+    hasHeadings: Boolean = false,
+    /** Whether an index of the kana is at the end of the rows. The [header] of such a list is one item. */
+    hasIndex: Boolean = false,
+    header: LazyListScope.() -> Unit
+) {
+    var showsOtherOrthography by rememberSaveable { mutableStateOf(false) }
+    var showsWithoutGenre by rememberSaveable { mutableStateOf(false) }
+    val items = remember(list, hasHeadings) { if (hasHeadings) withHeadings(list.rows) else list.rows.map(::RowItem) }
+    val scope = rememberCoroutineScope()
+    val endPadding = if (hasIndex) KanaIndexWidth else 0.dp
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = listPadding()) {
+            header()
+            items(items, key = { it.key }, contentType = { it::class }) { item ->
+                when (item) {
+                    is HeadingItem -> KanaHeading(item.kana)
+                    is RowItem -> WorkRowItem(item.row, catalog, style, Modifier.padding(end = endPadding), onOpen)
+                }
+            }
+
+            fun hiddenWorks(name: String, action: String, rows: List<WorkRow>, shown: Boolean, onShow: () -> Unit) {
+                if (rows.isEmpty()) return
+                if (!shown) {
+                    item(name) {
+                        TextButton(onShow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) { Text(action) }
+                    }
+                } else {
+                    item(name) { Heading(name, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)) }
+                    items(rows, key = { "$name/${it.id}" }, contentType = { RowItem::class }) { row ->
+                        WorkRowItem(row, catalog, style, Modifier.padding(end = endPadding), onOpen)
+                    }
+                }
+            }
+            hiddenWorks(
+                "ほかの文字遣い",
+                "ほかの文字遣いの ${list.otherOrthography.workCount} 作品を表示",
+                list.otherOrthography,
+                showsOtherOrthography
+            ) { showsOtherOrthography = true }
+            hiddenWorks(
+                "分類の無い作品",
+                "分類の無い ${list.withoutGenre.workCount} 作品を表示",
+                list.withoutGenre,
+                showsWithoutGenre
+            ) { showsWithoutGenre = true }
+        }
+        if (hasIndex) {
+            KanaIndex(
+                onSelect = { kana ->
+                    val index = items.indexOfFirst { it is HeadingItem && it.kana >= "$kana" }
+                    if (index >= 0) scope.launch { state.scrollToItem(1 + index) }
+                },
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
+        }
+    }
+}
+
+private sealed interface ListItem {
+    val key: String
+}
+
+private class HeadingItem(val kana: String) : ListItem {
+    override val key get() = "heading/$kana"
+}
+
+private class RowItem(val row: WorkRow) : ListItem {
+    override val key get() = row.id
+}
+
+private fun withHeadings(rows: List<WorkRow>): List<ListItem> =
+    rows.groupBy { kanaHeading(it.sortReading) }.flatMap { (kana, rows) ->
+        listOf(HeadingItem(kana)) +
+            rows.map(::RowItem)
+    }
+
+@Composable
+fun KanaHeading(kana: String) {
+    Text(
+        kana,
+        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleSmallEmphasized
+    )
+}
+
+/** The row of a work or of a series. */
+@Composable
+fun WorkRowItem(
+    row: WorkRow,
+    catalog: Catalog,
+    style: RowStyle,
+    modifier: Modifier = Modifier,
+    onOpen: (Screen) -> Unit
+) {
+    when (row) {
+        is SeriesRow ->
+            ListRow(
+                title = row.series.title,
+                modifier = modifier,
+                onClick = { onOpen(Screen(ScreenKind.Series, row.series.title)) },
+                details = {
+                    val author = row.series.author?.takeIf { it != style.person }
+                    Detail(author?.name.orEmpty(), "${row.count} 作品")
+                },
+                trailing = { RowIcon(R.drawable.icon_chevron) }
+            )
+
+        is SingleRow -> {
+            val work = row.work
+            ListRow(
+                title = if (style.inSeries) work.subtitle else work.title,
+                subtitle = if (style.inSeries) "" else work.subtitle,
+                modifier = modifier,
+                onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
+                details = {
+                    val people =
+                        catalog.authorsOf(work).filter { it != style.person }.map { it.name } + work.translators
+                    Detail(people.joinToString("・"), if (style.showsDate) shortDate(work.published) else "")
+                    if (!work.isModern) Tag(work.orthographyLabel)
+                    if (work.isCopyrighted) Tag("著作権あり")
+                },
+                trailing = { if (work.textUrl == null) RowIcon(R.drawable.icon_browser, "本文はブラウザで開く") }
+            )
+        }
+    }
+}
+
+/** A row that opens a screen, with a [title] and smaller [details] below it. */
+@Composable
+fun ListRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    onClick: () -> Unit,
+    details: @Composable () -> Unit = {},
+    trailing: @Composable () -> Unit = {}
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).then(modifier).heightIn(min = 56.dp).padding(16.dp, 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+            if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) { details() }
+        }
+        trailing()
+    }
+}
+
+/** Shows the [texts] that are not empty side by side. */
+@Composable
+fun Detail(vararg texts: String, modifier: Modifier = Modifier) {
+    val text = texts.filter { it.isNotEmpty() }.joinToString("\u3000")
+    if (text.isEmpty()) return
+    Text(text, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+fun RowIcon(@DrawableRes icon: Int, description: String? = null) {
+    Icon(
+        painterResource(icon),
+        contentDescription = description,
+        modifier = Modifier.size(20.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/** The translators as they stand beside the authors. */
+val Work.translators: List<String>
+    get() = contributions.filter { it.role == TRANSLATOR }.map { "${it.person.name} 訳" }
+
+val Work.orthographyLabel get() = if (orthography == "その他") "その他の文字遣い" else orthography
+
+/** Returns the [date] without the year if it is the present one. */
+private fun shortDate(date: String): String {
+    val day = LocalDate.parse(date)
+    return formatDate(day, if (day.year == LocalDate.now().year) "M月d日" else "y年M月d日")
+}
+
+fun formatDate(day: LocalDate, pattern: String = "y年M月d日"): String =
+    day.format(DateTimeFormatter.ofPattern(pattern, Locale.JAPAN))
+
+/** The filters of a list. The menu of the genres is there only with [onGenre]. */
+@Composable
+fun WorkFilters(
+    settings: Settings,
+    genre: Genre? = null,
+    onGenre: ((Genre?) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = settings.modernOnly,
+            onClick = { settings.modernOnly = !settings.modernOnly },
+            label = { Text("新字新仮名") },
+            leadingIcon = checkIcon(settings.modernOnly)
+        )
+        if (onGenre != null) GenreFilter(genre, onGenre)
+    }
+}
+
+@Composable
+private fun GenreFilter(genre: Genre?, onGenre: (Genre?) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            selected = genre != null,
+            onClick = { isOpen = true },
+            label = { Text(genre?.label ?: "分類") },
+            leadingIcon = checkIcon(genre != null),
+            trailingIcon = { Icon(painterResource(R.drawable.icon_dropdown), contentDescription = null) }
+        )
+        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+            for (choice in listOf(null) + Genre.entries) {
+                DropdownMenuItem(
+                    text = { Text(choice?.label ?: "すべての分類") },
+                    onClick = {
+                        isOpen = false
+                        onGenre(choice)
+                    },
+                    modifier =
+                        Modifier.semantics {
+                            role = Role.RadioButton
+                            selected = choice == genre
+                        },
+                    trailingIcon = checkIcon(choice == genre)
+                )
+            }
+        }
+    }
+}
+
+private fun checkIcon(shown: Boolean): (@Composable () -> Unit)? =
+    if (shown) ({ Icon(painterResource(R.drawable.icon_check), contentDescription = null) }) else null

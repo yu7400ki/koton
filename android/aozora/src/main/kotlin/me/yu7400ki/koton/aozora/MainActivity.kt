@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { AozoraApp() }
+        val application = application as AozoraApplication
+        setContent { AozoraApp(application.catalogs, application.settings) }
     }
 }

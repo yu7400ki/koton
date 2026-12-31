@@ -1,0 +1,122 @@
+package me.yu7400ki.koton.aozora.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.yu7400ki.koton.aozora.R
+
+/** Returns the result of [compute], which runs in the background after each change of [keys], or null before the first. */
+@Composable
+fun <T : Any> rememberComputed(vararg keys: Any?, compute: () -> T?): T? {
+    val result by produceState<T?>(null, *keys) { value = withContext(Dispatchers.Default) { compute() } }
+    return result
+}
+
+/** The bar with the button that closes the screen, and with [title] while the screen does not show it itself. */
+@Composable
+fun ScreenBar(title: String, showsTitle: Boolean, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    TopAppBar(
+        title = {
+            AnimatedVisibility(showsTitle, enter = fadeIn(), exit = fadeOut()) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        navigationIcon = {
+            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.icon_back), contentDescription = "戻る") }
+        },
+        actions = actions
+    )
+}
+
+/** The name of what a screen shows, in its content. */
+@Composable
+fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.semantics { heading() },
+        style = MaterialTheme.typography.headlineMediumEmphasized
+    )
+}
+
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.titleMediumEmphasized)
+}
+
+/** A short mark, such as that of a work under copyright. */
+@Composable
+fun Tag(text: String) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(4.dp)) {
+        Text(text, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** The space at the end of a list, where the bars of the system are above the content. */
+@Composable
+fun listPadding(): PaddingValues = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues()
+
+/** Stands in for the rows of a list while the catalog is read. */
+@Composable
+fun LoadingRows(count: Int = 8) {
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "読み込み中" }) {
+        repeat(count) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                for (fraction in listOf(0.5f, 0.35f)) {
+                    Box(
+                        Modifier
+                            .padding(vertical = 3.dp)
+                            .fillMaxWidth(fraction)
+                            .height(14.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A tab without works, which leads to the works to read. */
+@Composable
+fun EmptyScreen(onDiscover: () -> Unit) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Button(onClick = onDiscover) { Text("作品をさがす") }
+    }
+}

@@ -15,6 +15,7 @@ class Series(val title: String, works: List<Work>) {
 /** A row of a list of works. */
 sealed interface WorkRow {
     val id: String
+    val sortReading: String
 
     /** The number of the works behind the row. */
     val count: Int
@@ -22,12 +23,14 @@ sealed interface WorkRow {
 
 class SingleRow(val work: Work) : WorkRow {
     override val id get() = work.id
+    override val sortReading get() = work.sortReading
     override val count get() = 1
 }
 
 /** A row for the [works] of a [series] in the list, which leads to all works of the series. */
 class SeriesRow(val series: Series, val works: List<Work>) : WorkRow {
     override val id get() = series.title
+    override val sortReading get() = works.first().sortReading
     override val count = works.distinctBy { it.number }.size
 }
 
