@@ -13,7 +13,8 @@ enum class WritingMode {
 /**
  * Lengths in pixels. Two options with equal values are equal.
  *
- * @param lineHeight the distance between the starts of two lines. The default is 1.7 times [fontSize].
+ * @param lineHeight the distance between the starts of two lines. One that is less than [fontSize] is an error of the
+ * layout. The default is 1.7 times [fontSize].
  * @param alignment where the lines end.
  * @param lineAdjustment how the lines of [TextAlignment.Justify] reach their end.
  * @param hangingPunctuation whether a comma or a full stop may stand beyond the end of a line of [TextAlignment.Justify].
@@ -120,11 +121,19 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
         /**
          * Pages of [width] by [height] pixels that hold as many lines and characters as fit. When punctuation may hang,
          * the last half of an em of the length of the lines is the place for it.
+         *
+         * A page has the lines of the largest [grid] that fits it. The square frames of the Japanese characters of the
+         * last line are on the page. The parts of Latin letters below their baseline, such as that of `g`, can stand
+         * beyond its edge: at the bottom in horizontal lines, and at the left in vertical ones, by about 0.15 em in usual
+         * fonts. Draw into the margin around the page, without a clip at its size, to keep them whole.
          */
         fun page(mode: WritingMode, width: Float, height: Float): LayoutFrame =
             LayoutFrame(mode, FfiFrame.Page(mode.toFfi(), width, height, columns = 1, columnGap = 0f))
 
-        /** Pages of exactly [lines] lines of [characters] full-width characters. */
+        /**
+         * Pages of exactly [lines] lines of [characters] full-width characters. The Latin letters of the last line can
+         * stand beyond the edge of the page as in [page].
+         */
         fun grid(mode: WritingMode, characters: Int, lines: Int): LayoutFrame = LayoutFrame(
             mode,
             FfiFrame.Grid(mode.toFfi(), characters, lines, columns = 1, columnGap = 0f)
