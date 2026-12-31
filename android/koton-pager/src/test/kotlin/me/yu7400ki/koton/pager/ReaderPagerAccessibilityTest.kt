@@ -375,7 +375,7 @@ class ReaderPagerAccessibilityTest : ReaderPagerTest() {
     @Config(qualifiers = "+ja")
     fun theDefaultLabelsAreJapaneseOnAJapaneseDevice() {
         show()
-        for (name in listOf("次のページ", "前のページ", "操作の部品の表示を切り替える")) button(name).assertExists()
+        for (name in listOf("次のページ", "前のページ", "メニューの表示を切り替える")) button(name).assertExists()
     }
 
     @Test

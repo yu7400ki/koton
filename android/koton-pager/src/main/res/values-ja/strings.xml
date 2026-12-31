@@ -2,5 +2,5 @@
 <resources>
     <string name="koton_pager_next_page">次のページ</string>
     <string name="koton_pager_previous_page">前のページ</string>
-    <string name="koton_pager_center">操作の部品の表示を切り替える</string>
+    <string name="koton_pager_center">メニューの表示を切り替える</string>
 </resources>

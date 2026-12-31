@@ -58,9 +58,9 @@ internal sealed interface MovableText {
 
     /**
      * Returns the stop for [lastRest] at [place], or null when the last call already did. [before] is the stop before
-     * it, also when that was of another text.
+     * it in the same document. The cause is [causeOfShowing] when nothing has moved the text since it was shown.
      */
-    fun takeStop(place: Place, before: ReaderStop?): ReaderStop?
+    fun takeStop(place: Place, before: ReaderStop?, causeOfShowing: MoveCause): ReaderStop?
 
     /** Shows [place] without a motion. */
     fun show(place: Place)
@@ -84,12 +84,6 @@ internal sealed interface MovableText {
 
     /** Returns the lines on the screen, or those that a decided turn moves to. It is null without a line. */
     fun visibleText(): VisibleText?
-}
-
-/** Returns what to report for [cause] of a text when [before] was the last stop. */
-internal fun reportedCause(cause: MoveCause, before: ReaderStop?): MoveCause = when (cause) {
-    MoveCause.User, MoveCause.Jump -> cause
-    MoveCause.Relayout, MoveCause.Restore -> if (before == null) MoveCause.Restore else MoveCause.Relayout
 }
 
 /** Whether something moved the text to another place, rather than showing the same place in another way. */

@@ -1,6 +1,7 @@
 package me.yu7400ki.koton.compose
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -19,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -110,6 +112,113 @@ class ReaderStopTest : ReaderTest() {
         change { state.requestScrollTo(before) }
         assertStop(before, MoveCause.Jump)
         assertEquals(3, stops.size)
+    }
+
+    @Test
+    fun theStopOfARequestIsThereWhenTheRequestReturns() {
+        for (mode in ReaderMode.entries) {
+            change { style = ReaderStyle(mode = mode) }
+            val state = shown ?: showReady().also { shown = it }
+            change { state.requestScrollTo(TextPosition.Start) }
+            stops.clear()
+            val before = TextPosition(middle.block, middle.offset - 1)
+            var last: ReaderStop? = null
+
+            fun assertStopOf(position: TextPosition, isAtEnd: Boolean = false, request: () -> Unit) {
+                request()
+                val stop = state.settled
+                assertNotSame("$mode", last, stop)
+                assertEquals("$mode", position, stop?.position)
+                assertEquals("$mode", MoveCause.Jump, stop?.cause)
+                assertEquals("$mode", isAtEnd, stop?.isAtEnd)
+                last = stop
+            }
+            change {
+                last = state.settled
+                assertStopOf(before) { state.requestScrollTo(before) }
+                // Neither the text nor the place moves for some of these requests.
+                assertStopOf(middle) { state.requestScrollTo(middle) }
+                assertStopOf(middle) { state.requestScrollTo(middle) }
+                assertStopOf(middle) { state.requestScrollToStop(checkNotNull(state.progress).stop) }
+                assertStopOf(middle, isAtEnd = true) { state.requestScrollToEnd() }
+                assertStopOf(middle) { state.requestScrollTo(middle) }
+            }
+            assertSame("$mode", last, state.settled)
+            assertSame("$mode", last, stops.last())
+        }
+    }
+
+    @Test
+    fun aRequestDuringAMoveOfTheUserHasTheStopThatIsThereWhenItReturns() {
+        for (mode in ReaderMode.entries) {
+            change { style = ReaderStyle(mode = mode) }
+            val state = shown ?: showReady().also { shown = it }
+            change { state.requestScrollTo(TextPosition.Start) }
+            withPausedClock {
+                composeRule.runOnUiThread { scope.launch { state.moveForward() } }
+                composeRule.mainClock.advanceTimeBy(100)
+                assertTrue("$mode", state.isMoving)
+                composeRule.runOnUiThread {
+                    state.requestScrollTo(middle)
+                    assertEquals("$mode", middle, state.settled?.position)
+                    assertEquals("$mode", MoveCause.Jump, state.settled?.cause)
+                }
+            }
+            assertStop(middle, MoveCause.Jump, isForward = true, stop = state.settled)
+        }
+    }
+
+    @Test
+    fun aRequestBeforeTheTextIsOnTheScreenHasAJumpAsItsStop() {
+        for (mode in ReaderMode.entries) {
+            style = ReaderStyle(mode = mode)
+            typesetter.waits = true
+            val state = newState()
+            shown = state
+            if (mode == ReaderMode.entries.first()) composeRule.setContent { shown?.let { key(it) { Reader(it) } } }
+            composeRule.waitForIdle()
+            typesetter.finish {
+                assertEquals("$mode", ReaderStatus.Ready, state.status)
+                assertNull("$mode", state.settled)
+                state.requestScrollTo(middle)
+            }
+            assertStop(middle, MoveCause.Jump, stop = state.settled)
+
+            change { style = style.copy(fontSize = 14.sp) }
+            typesetter.finish()
+            assertStop(middle, MoveCause.Relayout, stop = state.settled)
+
+            val later = TextPosition(20, 5)
+            change { style = style.copy(fontSize = 18.sp) }
+            typesetter.finish {
+                assertEquals("$mode", MoveCause.Relayout, state.settled?.cause)
+                state.requestScrollTo(later)
+            }
+            assertStop(later, MoveCause.Jump, isForward = true, stop = state.settled)
+            change { style = style.copy(fontSize = 14.sp) }
+            typesetter.finish { state.requestScrollToStop(0) }
+            assertStop(TextPosition.Start, MoveCause.Jump, stop = state.settled)
+        }
+    }
+
+    @Test
+    fun aRequestWhileTheReaderIsAwayHasAStopWhenItIsBack() {
+        for (mode in ReaderMode.entries) {
+            style = ReaderStyle(mode = mode)
+            val state = newState()
+            shown = state
+            if (mode == ReaderMode.entries.first()) composeRule.setContent { shown?.let { key(it) { Reader(it) } } }
+            composeRule.waitForIdle()
+            change { shown = null }
+            val before = state.settled
+            change { shown = state }
+            assertSame("$mode", before, state.settled)
+
+            change { shown = null }
+            change { state.requestScrollTo(middle) }
+            change { shown = state }
+            assertStop(middle, MoveCause.Jump, isForward = true, stop = state.settled)
+        }
     }
 
     @Test
