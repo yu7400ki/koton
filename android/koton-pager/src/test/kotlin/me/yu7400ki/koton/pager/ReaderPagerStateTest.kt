@@ -306,6 +306,48 @@ class ReaderPagerStateTest : ReaderPagerTest() {
     }
 
     @Test
+    fun aSwipeDuringATurnEndsOnAPageWhenTheCallerMovesAgainAtOnce() {
+        val state = newState()
+        lateinit var scope: CoroutineScope
+        composeRule.setContent {
+            scope = rememberCoroutineScope()
+            Pager(state)
+        }
+        composeRule.waitForIdle()
+        val moves =
+            mapOf<String, suspend () -> Unit>(
+                "turn" to { state.turnForward() },
+                "turn back" to { state.turnBackward() },
+                "jump" to { state.requestScrollToPage(5) }
+            )
+        for ((name, next) in moves) {
+            for (frames in 1..9 step 2) {
+                for (to in listOf(0.35f, 0.6f, 0.9f, 0.1f)) {
+                    val message = "$name, $frames, $to"
+                    composeRule.runOnIdle { state.requestScrollToPage(2) }
+                    composeRule.waitForIdle()
+                    var hasEnded = false
+                    withPausedClock {
+                        composeRule.runOnUiThread {
+                            scope.launch(Dispatchers.Main.immediate) {
+                                state.turnForward()
+                                next()
+                                hasEnded = true
+                            }
+                        }
+                        repeat(frames) { composeRule.mainClock.advanceTimeByFrame() }
+                        drag(from = 0.3f, to = to)
+                    }
+                    assertTrue(message, hasEnded)
+                    assertFalse(message, state.isTurning)
+                    assertEquals(message, state.currentPage, state.settledPage)
+                    assertEquals(message, 0f, leftOf("page ${state.currentPage}"), 0.5f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun aTurnDuringATurnReportsThePageOfTheFirstOne() {
         val state = show()
         withPausedClock {

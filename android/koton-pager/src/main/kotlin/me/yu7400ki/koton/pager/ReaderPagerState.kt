@@ -205,7 +205,9 @@ public class ReaderPagerState(
     /** Records the place where a drag begins. */
     internal fun onDragStarted() {
         val motion = motion ?: return
-        finishTurn { drag = Drag(from = shownIndex, start = motion.position) }
+        finishTurn {}
+        // The callers that wait for the turn have gone on by now, and the drag begins where they have moved to.
+        drag = Drag(from = shownIndex, start = motion.position)
     }
 
     /**
