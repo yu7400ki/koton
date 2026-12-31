@@ -96,7 +96,8 @@ fun ReaderScreen(
                         result.book,
                         result.start,
                         checkNotNull(library),
-                        settings.copy(mode = result.mode),
+                        result.mode,
+                        settings,
                         onChange,
                         hasScreenReader,
                         next,
@@ -131,7 +132,7 @@ private fun FetchFailure(problem: Problem, onRetry: () -> Unit) {
             if (problem == Problem.Offline) "オフラインです" else "本文を取得できませんでした",
             Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         )
-        Button(onClick = onRetry) { Text("本文を取得し直す") }
+        Button(onClick = onRetry) { Text("本文を再読み込み") }
     }
 }
 

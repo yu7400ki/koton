@@ -25,11 +25,18 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.Lifecycle
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.charset.Charset
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import me.yu7400ki.koton.aozora.AozoraApplication
 import me.yu7400ki.koton.aozora.MainActivity
 import me.yu7400ki.koton.aozora.catalog.ListRow
@@ -40,10 +47,13 @@ import me.yu7400ki.koton.aozora.library.Library
 import me.yu7400ki.koton.aozora.library.PageColor
 import me.yu7400ki.koton.aozora.library.Record
 import me.yu7400ki.koton.aozora.library.Settings
+import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.aozora.network.FakeAozora
 import me.yu7400ki.koton.aozora.network.Folder
+import me.yu7400ki.koton.aozora.network.Problem
 import me.yu7400ki.koton.aozora.network.Server
 import me.yu7400ki.koton.aozora.network.answer
+import me.yu7400ki.koton.aozora.network.assertProblem
 import me.yu7400ki.koton.aozora.network.zipOf
 import me.yu7400ki.koton.aozora.ui.SEARCH_HINT
 import me.yu7400ki.koton.compose.ReaderMode
@@ -185,14 +195,20 @@ class ReaderScreenTest {
 
     private fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
-    /** The number of the first paragraph on the screen. */
-    private fun firstShown(): Int {
+    /** The numbers of the paragraphs whose starts are on the screen. */
+    private fun shownNumbers(): List<Int> {
         val texts =
             compose
                 .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
                 .fetchSemanticsNodes()
                 .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
-        return texts.firstNotNullOf { text -> Regex("第(\\d+)段落").find(text.text)?.groupValues?.get(1)?.toInt() }
+        return texts.mapNotNull { text -> Regex("第(\\d+)段落").find(text.text)?.groupValues?.get(1)?.toInt() }
+    }
+
+    /** Whether the lines of the paragraphs on the screen are horizontal. */
+    private fun isHorizontal(): Boolean? {
+        val nodes = compose.onAllNodes(hasText("段落の文", substring = true)).fetchSemanticsNodes()
+        return nodes.maxByOrNull { it.size.width * it.size.height }?.size?.let { it.width > it.height }
     }
 
     @Test
@@ -223,15 +239,48 @@ class ReaderScreenTest {
         openLong()
         turn(4)
         val place = record(LONG_ID)!!.place!!
-        val first = firstShown()
-        for (mode in listOf(ReaderMode.HorizontalPages, ReaderMode.HorizontalScroll, ReaderMode.VerticalPages)) {
+        val number = shownNumbers().first()
+        val modes = listOf(ReaderMode.HorizontalPages, ReaderMode.HorizontalScroll).flatMap {
+            listOf(it, ReaderMode.VerticalPages)
+        }
+        for (mode in modes) {
             application.settings.reader = application.settings.reader.copy(mode = mode)
+            waitUntil { isHorizontal() == (mode != ReaderMode.VerticalPages) }
             compose.waitForIdle()
-            waitFor("段落")
-            compose.waitForIdle()
-            assertTrue("$mode", firstShown() in first - 1..first + 1)
+            val shown = shownNumbers()
+            assertTrue("$mode: $number in $shown", shown.first() - 1 <= number && number <= shown.last())
             assertEquals(place, record(LONG_ID)!!.place)
         }
+    }
+
+    @Test
+    fun keepsThePlaceOfAScrollThatHasNotEnded() {
+        application.settings.reader = application.settings.reader.copy(mode = ReaderMode.HorizontalScroll)
+        openLong()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput { swipeUp(durationMillis = 100) }
+        compose.mainClock.advanceTimeBy(50)
+        assertNull(record(LONG_ID)!!.place)
+        // The system can end the app any time after this.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        assertTrue(record(LONG_ID)!!.place!!.position.block > 1)
+    }
+
+    @Test
+    fun finishesTheWorkBehindItsLastPage() {
+        openLong()
+        showControls()
+        val slider = compose.onNode(
+            hasContentDescription("ページ") and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)
+        )
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
+        waitFor("第120段落")
+        assertEquals(false, record(LONG_ID)!!.isFinished)
+        compose.waitForIdle()
+        tap(0.05f)
+        waitFor("読み終えました")
+        waitUntil { record(LONG_ID)!!.isFinished }
     }
 
     @Test
@@ -369,7 +418,7 @@ class ReaderScreenTest {
         click("読む")
         waitFor("オフラインです")
         application.aozora.isOnline = true
-        click("本文を取得し直す")
+        click("本文を再読み込み")
         waitFor("第1段落")
         application.aozora.isOnline = false
         back()
@@ -401,6 +450,20 @@ class ReaderScreenTest {
         showControls()
         click("表示")
         click("黒")
+        // The text is not made for the next mode while the app fetches another work.
+        val isAnswered = CountDownLatch(1)
+        application.aozora.respond = {
+            isAnswered.await()
+            answer(404)
+        }
+        val catalog = application.catalogs.catalog!!
+        val other = WorkInfo(catalog.works.first { it.id == SECOND_ID }, catalog)
+        val books = application.books
+        val fetch =
+            CoroutineScope(Dispatchers.Default).launch {
+                assertProblem(Problem.Unusable) { books.open(other, isContinuous = false, 1f) }
+            }
+        waitUntil { application.aozora.arrivals.any { "/${SECOND_ID}_ruby" in it.path } }
         click("横書き")
         compose.onNodeWithContentDescription("文字を大きくする").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -410,5 +473,7 @@ class ReaderScreenTest {
         assertEquals(PageColor.Black, settings.pageColor)
         val preferences = application.getSharedPreferences("settings", Context.MODE_PRIVATE)
         assertEquals(settings, Settings(preferences).reader)
+        isAnswered.countDown()
+        runBlocking { fetch.join() }
     }
 }
