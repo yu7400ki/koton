@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 plugins {
     id("com.android.library")
     id("koton.api-check")
+    id("koton.kdoc-jar")
     id("koton.ktlint")
     `maven-publish`
 }
@@ -40,7 +41,6 @@ android {
     publishing {
         singleVariant("release") {
             withSourcesJar()
-            withJavadocJar()
         }
     }
 }

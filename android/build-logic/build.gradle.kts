@@ -6,6 +6,7 @@ plugins {
 dependencies {
     implementation(libs.android.gradlePlugin)
     implementation(libs.binaryCompatibilityValidator.gradlePlugin)
+    implementation(libs.dokka.gradlePlugin)
     implementation(libs.kotlin.composeGradlePlugin)
     implementation(libs.kotlin.gradlePlugin)
     implementation(libs.ktlint.gradlePlugin)

@@ -5,6 +5,7 @@ androidxTest = "1.7.0"
 androidxTestJunit = "1.3.0"
 asm = "9.11.1"
 binaryCompatibilityValidator = "0.18.2"
+dokka = "2.3.1"
 junit = "4.13.2"
 kotlin = "2.3.21"
 ktlint = "1.8.0"
@@ -36,6 +37,7 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 
 binaryCompatibilityValidator-gradlePlugin = { module = "org.jetbrains.kotlinx:binary-compatibility-validator", version.ref = "binaryCompatibilityValidator" }
 android-gradlePlugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
+dokka-gradlePlugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", version.ref = "dokka" }
 kotlin-composeGradlePlugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }
 kotlin-gradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 ktlint-gradlePlugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", version.ref = "ktlintPlugin" }
