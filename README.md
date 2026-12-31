@@ -133,6 +133,52 @@ fun NovelScreen(text: String) {
 }
 ```
 
+`buildDocument` makes a text with headings, ruby, notes, images, and tables. A heading has the size of the body, unless its format has another `scale`. This composable starts at the saved position, reports each position where the reader rests, and stays at its place in the text when the font size changes:
+
+```kotlin
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.TextUnit
+import kotlinx.coroutines.flow.filterNotNull
+import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.ParagraphFormat
+import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.buildDocument
+import me.yu7400ki.koton.compose.DocumentReader
+import me.yu7400ki.koton.compose.ReaderStyle
+import me.yu7400ki.koton.compose.rememberDocumentReaderState
+
+val firstChapter = buildDocument {
+    heading(1, "第一章", ParagraphFormat(scale = 1.4f, linesAfter = 1))
+    val note = note("夏目漱石「吾輩は猫である」の書き出し。")
+    paragraph {
+        text("　")
+        ruby("吾輩", "わがはい")
+        text("は猫である。")
+        noteMark("＊", note)
+        text("名前はまだ無い。")
+    }
+}
+
+@Composable
+fun FirstChapterScreen(saved: TextPosition, onSave: (TextPosition) -> Unit, fontSize: TextUnit) {
+    val state = rememberDocumentReaderState(key = "first", initialPosition = saved)
+    LaunchedEffect(state) {
+        snapshotFlow { state.settled }.filterNotNull().collect { onSave(it.position) }
+    }
+    DocumentReader(
+        document = firstChapter,
+        font = FontSource.asset(LocalContext.current, "NotoSerifJP-Regular.otf"),
+        state = state,
+        style = ReaderStyle(fontSize = fontSize),
+    )
+}
+```
+
+A `TextPosition` belongs to one document, and consists of the numbers `block`, `offset`, and `note`, which is null in the body. Save it with the id of the chapter, and give that id to `rememberDocumentReaderState`. `rememberSaveable` can hold a `TextPosition` too. While a text is loading, show a document without blocks: the state waits for the text, and reports no position.
+
 This one shows the pages of a comic, from the right to the left:
 
 ```kotlin
@@ -152,7 +198,7 @@ fun ComicScreen(episodeId: String, pages: List<Painter>) {
 }
 ```
 
-The [examples](https://github.com/yu7400ki/koton/tree/main/android/sample/src/main/kotlin/samples) of the sample app have settings, bookmarks, search results, chapters, and a view that draws the pages without Compose.
+The [examples](https://github.com/yu7400ki/koton/tree/main/android/sample/src/main/kotlin/samples) of the sample app have settings, bookmarks, search results, chapters, pages that a pinch enlarges, and a view that draws the pages without Compose.
 
 `koton-android` brings [JNA](https://github.com/java-native-access/jna) into the app, and rules for R8. Its public API is the package `me.yu7400ki.koton` without `me.yu7400ki.koton.ffi`, which has the generated bindings of the Rust code and changes with every version. The licenses of the crates in the native library are in `META-INF/koton-android/THIRD-PARTY-LICENSES.txt`.
 
