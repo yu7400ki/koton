@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use crate::document::{ImageInText, NoteMark, Paragraph};
+use crate::document::{EndAlignment, ImageInText, NoteMark, Paragraph};
 
 /// The character that has the rules of an image.
 pub(super) const STAND_IN: &str = "漢";
@@ -58,6 +58,13 @@ impl<'a> StandIns<'a> {
             paragraph = paragraph.with_note_mark(NoteMark {
                 offset,
                 ..mark.clone()
+            });
+        }
+        for alignment in original.end_alignments() {
+            let offset = transfer(alignment.offset, original.images(), paragraph.images());
+            paragraph = paragraph.with_end_alignment(EndAlignment {
+                offset,
+                ..*alignment
             });
         }
         Self {

@@ -197,6 +197,46 @@ fn document_with_cut_ins() -> Document {
     document
 }
 
+/// Returns a document with parts at the ends of lines, which are after text, alone, before others, and
+/// longer than a line, in a table, and in a note.
+fn document_with_end_alignments() -> Document {
+    let underline = Decoration::new().with_underline(Underline::Solid);
+    let centered = ParagraphFormat::new()
+        .with_alignment(TextAlignment::Center)
+        .with_end_indent(1.0);
+    let mut document = Document::from_iter([
+        Paragraph::from("山𠮷川")
+            .note_mark("1", 0)
+            .align_end(1.0)
+            .ruby("川山", "かわ")
+            .decorated("𠮷", underline)
+            .image("川", image(0, 30.0, 20.0))
+            .into(),
+        Paragraph::from("山川か\n")
+            .align_end(0.0)
+            .text("山川\r\n川")
+            .align_end(4.0)
+            .text("𠮷")
+            .align_end(0.5)
+            .text("か")
+            .with_format(centered)
+            .into(),
+        Paragraph::from("川")
+            .align_end(0.0)
+            .text("山川か山川か山川か山川か山川か")
+            .into(),
+        Table::new()
+            .row([
+                Paragraph::from("山").align_end(1.0).text("𠮷川"),
+                "か".into(),
+            ])
+            .into(),
+    ]);
+    let note = Paragraph::from("か𠮷").align_end(0.0).text("川");
+    document.push_note(Note::from_iter([note.into()]));
+    document
+}
+
 /// Returns a document with a table whose columns are in two parts with other lines in the column that names
 /// the rows, one whose rows go on for several pages, one with a row that is higher than a page, one without
 /// cells, and one in a note.
@@ -580,6 +620,16 @@ fn block_text(block: &Block) -> String {
                 serde_json::json!([offset, &*mark.text, mark.note])
             });
             let note_marks: serde_json::Value = note_marks.collect();
+            let end_alignments = paragraph.end_alignments().iter().map(|alignment| {
+                let before = &paragraph.as_str()[..alignment.offset];
+                serde_json::json!([before.encode_utf16().count(), alignment.indent])
+            });
+            let end_alignments: Vec<serde_json::Value> = end_alignments.collect();
+            let end_alignments = if end_alignments.is_empty() {
+                String::new()
+            } else {
+                format!("\"endAlignments\": {}, ", serde_json::json!(end_alignments))
+            };
             let ParagraphFormat {
                 ref font,
                 scale,
@@ -618,7 +668,7 @@ fn block_text(block: &Block) -> String {
             });
             let heading = serde_json::json!(heading);
             format!(
-                "{{ \"runs\": [{runs}], \"noteMarks\": {note_marks}, \"heading\": {heading}, \"caption\": {caption}, \"format\": {format} }}"
+                "{{ \"runs\": [{runs}], \"noteMarks\": {note_marks}, {end_alignments}\"heading\": {heading}, \"caption\": {caption}, \"format\": {format} }}"
             )
         }
         Block::Image(image) => format!("{{ \"image\": {} }}", image_text(image)),
@@ -1008,6 +1058,7 @@ fn settings_text(font: &Font) -> String {
         (base().with_hanging_punctuation(false), None),
         (base(), Some(TextOrientation::Upright)),
         (base(), Some(TextOrientation::Sideways)),
+        (base(), Some(TextOrientation::Combined)),
     ];
     let mut results: Vec<String> = Vec::new();
     let cases = cases.map(|(options, orientation)| {
@@ -1061,7 +1112,7 @@ fn the_places_are_the_recorded_ones() {
         format!("{{\n\"frame\": [\"{kind}\", {characters}, {lines}],\n{layout}\n}}")
     });
     let text = format!(
-        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {},\n\"withWarichu\": {},\n\"withPageNotes\": {},\n\"withCutIns\": {},\n\"withTables\": {},\n\"withColumns\": {}\n}}\n",
+        "{{\n{},\n\"layouts\": [\n{}\n],\n\"settings\": {},\n\"formats\": {},\n\"fonts\": {},\n\"withNotes\": {},\n\"withWarichu\": {},\n\"withPageNotes\": {},\n\"withCutIns\": {},\n\"withTables\": {},\n\"withColumns\": {},\n\"withEndAlignments\": {}\n}}\n",
         document_text(&document),
         layouts.join(",\n"),
         settings_text(&font),
@@ -1082,7 +1133,13 @@ fn the_places_are_the_recorded_ones() {
             NotePlacement::PageEnd
         ),
         tables_text(&font),
-        columns_text(&font)
+        columns_text(&font),
+        placed_text(
+            &document_with_end_alignments(),
+            &font,
+            WIDE_FRAMES,
+            NotePlacement::PageEnd
+        )
     );
     if std::env::var_os("KOTON_RECORD").is_some() {
         std::fs::write(PATH, text).expect("the file is writable");

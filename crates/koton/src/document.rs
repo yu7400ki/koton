@@ -1,5 +1,6 @@
 mod table;
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::Arc;
@@ -7,7 +8,7 @@ use std::sync::Arc;
 pub use self::table::{Table, TableCell, TableRules};
 use crate::geometry::Size;
 use crate::options::TextAlignment;
-use crate::options::is_positive;
+use crate::options::{is_positive, is_space};
 use crate::position::{PositionRange, TextPosition};
 
 /// A text as a sequence of blocks. The index of a block is its place in the sequence.
@@ -279,6 +280,8 @@ pub struct Paragraph {
     note_marks: Vec<NoteMark>,
     /// The images in the place of characters, in the order of the text.
     images: Vec<ImageInText>,
+    /// The places from which the text is at the end of its line, in the order of their offsets.
+    end_alignments: Vec<EndAlignment>,
     format: ParagraphFormat,
     role: ParagraphRole,
 }
@@ -367,6 +370,33 @@ impl Paragraph {
 
     pub(crate) fn with_image_in_text(mut self, image: ImageInText) -> Self {
         self.images.push(image);
+        self
+    }
+
+    /// Moves the text that is appended later to the end of its line, up to the next line end or the next
+    /// call. The text ends `indent` ems of the body before the end of the line. When it does not fit
+    /// after the text before it, it is at the end of the next line. In a paragraph with
+    /// [`with_cut_in`](ParagraphFormat::with_cut_in), it follows the text before it as if it were one text.
+    #[must_use]
+    pub fn align_end(self, indent: f32) -> Self {
+        let offset = self.text.len();
+        self.with_end_alignment(EndAlignment { offset, indent })
+    }
+
+    /// Returns the paragraph without places from which the text is at the end of its line.
+    pub(crate) fn without_end_alignments(&self) -> Cow<'_, Self> {
+        if self.end_alignments.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        Cow::Owned(Self {
+            end_alignments: Vec::new(),
+            ..self.clone()
+        })
+    }
+
+    /// Adds `alignment`, whose offset is in the text and not less than those of the others.
+    pub(crate) fn with_end_alignment(mut self, alignment: EndAlignment) -> Self {
+        self.end_alignments.push(alignment);
         self
     }
 
@@ -528,6 +558,12 @@ impl Paragraph {
         &self.note_marks
     }
 
+    /// Returns the places from which the text is at the end of its line, in the order of the text.
+    #[must_use]
+    pub fn end_alignments(&self) -> &[EndAlignment] {
+        &self.end_alignments
+    }
+
     /// Returns the images in the place of characters in the order of the text.
     pub(crate) fn images(&self) -> &[ImageInText] {
         &self.images
@@ -547,7 +583,11 @@ impl Paragraph {
                 let (name, value) = image.image.invalid_field()?;
                 Some((image.bytes.start, name, value))
             });
-            let values = of_runs.into_iter().chain(of_images);
+            let mut of_alignments = self.end_alignments.iter();
+            let of_alignments = of_alignments.find_map(|&EndAlignment { offset, indent }| {
+                (!is_space(indent)).then_some((offset, "indent", indent))
+            });
+            let values = of_runs.into_iter().chain(of_images).chain(of_alignments);
             values.min_by_key(|&(offset, _, _)| offset)
         })
     }
@@ -750,9 +790,8 @@ impl ParagraphFormat {
             ("first_indent", self.first_indent),
             ("rest_indent", self.rest_indent),
         ];
-        let is_indent = |value: f32| value.is_finite() && value >= 0.0;
         let invalid_scale = scales.into_iter().find(|&(_, value)| !is_positive(value));
-        invalid_scale.or_else(|| indents.into_iter().find(|&(_, value)| !is_indent(value)))
+        invalid_scale.or_else(|| indents.into_iter().find(|&(_, value)| !is_space(value)))
     }
 }
 
@@ -788,6 +827,16 @@ pub struct Heading {
     pub level: u8,
     /// The bytes of [`Paragraph::as_str`] that are the title.
     pub bytes: Range<usize>,
+}
+
+/// A place in a [`Paragraph`] from which the text is at the end of its line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct EndAlignment {
+    /// The number of bytes of [`Paragraph::as_str`] before the place.
+    pub offset: usize,
+    /// The space between the text and the end of its line in ems of the body.
+    pub indent: f32,
 }
 
 /// A mark in a [`Paragraph`] that refers to a note.
@@ -925,7 +974,7 @@ impl Decoration {
         self
     }
 
-    /// Sets how letters, digits, and signs of half the width stand in vertical lines.
+    /// Sets how the characters stand in vertical lines.
     #[must_use]
     pub fn with_orientation(mut self, orientation: TextOrientation) -> Self {
         self.orientation = Some(orientation);
@@ -1133,14 +1182,21 @@ pub enum Underline {
     Solid,
 }
 
-/// How letters, digits, and signs of half the width stand in a vertical line.
+/// How characters stand in a vertical line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TextOrientation {
-    /// Upright, one below another.
+    /// Letters, digits, and signs of half the width upright, one below another.
     Upright,
-    /// Turned clockwise by 90 degrees.
+    /// Letters, digits, and signs of half the width turned clockwise by 90 degrees.
     Sideways,
+    /// All characters of the run upright side by side in one em, like one character of the text. Letters,
+    /// digits, and signs of full width have their forms of half the width, and brackets have no blank half.
+    /// Wider characters shrink together to one em. Each of two adjacent runs has an em, and so has each
+    /// part of a run with a ruby beside each part. An image in the run stands between two groups of
+    /// characters. The brackets around the whole text of a warichu enclose both lines as in other runs. It
+    /// has no effect on the superscripts and the subscripts of Western characters.
+    Combined,
 }
 
 /// An image between two paragraphs, or in the place of characters.

@@ -897,7 +897,11 @@ fn a_document_with_too_many_bytes_lines_or_glyphs_is_an_error() {
     let options = LayoutOptions::new(TEST_FONT_SIZE);
     let layout = |document: Document, limit: usize| {
         let frame = Frame::continuous(TEST_FONT_SIZE * 10.0);
-        Layout::with_count_limit(&document, &fonts, &options, frame, limit)
+        let limits = Limits {
+            count: limit,
+            ..Limits::default()
+        };
+        Layout::with_limits(&document, &fonts, &options, frame, limits)
     };
     let one = |paragraph: Paragraph| Document::from_iter([paragraph.into()]);
     for (name, document, count) in [

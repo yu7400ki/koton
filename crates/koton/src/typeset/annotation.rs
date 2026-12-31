@@ -157,11 +157,23 @@ fn emphasis_bounds(kind: ClusterKind, text: &str) -> Vec<usize> {
     }
 }
 
+/// Returns whether `text`, a part of a cluster of `kind` that takes one emphasis mark at most, takes it.
+fn takes_mark(kind: ClusterKind, text: &str) -> bool {
+    match kind {
+        ClusterKind::UprightGroup => {
+            let characters = emphasis_bounds(ClusterKind::Plain, text);
+            let mut characters = characters.windows(2);
+            characters.any(|bounds| is_emphasis_target(&text[bounds[0]..bounds[1]]))
+        }
+        _ => is_emphasis_target(text),
+    }
+}
+
 /// Returns whether a cluster of `kind` with the characters of `text` takes emphasis marks.
 pub(super) fn takes_emphasis(kind: ClusterKind, text: &str) -> bool {
     let bounds = emphasis_bounds(kind, text);
     let mut parts = bounds.windows(2);
-    parts.any(|bounds| is_emphasis_target(&text[bounds[0]..bounds[1]]))
+    parts.any(|bounds| takes_mark(kind, &text[bounds[0]..bounds[1]]))
 }
 
 /// Adds `mark` to `line` at the center of each character of `cluster`, which
@@ -181,7 +193,7 @@ pub(super) fn place_emphasis(
     let (band_x, band_y) = band;
     let step = cluster.extent / (boundaries.len() - 1) as f32;
     for (index, bounds) in boundaries.windows(2).enumerate() {
-        if !is_emphasis_target(&text[bounds[0]..bounds[1]]) {
+        if !takes_mark(cluster.kind, &text[bounds[0]..bounds[1]]) {
             continue;
         }
         let (dx, dy) = style.mode.advance(position + step * (index as f32 + 0.5));

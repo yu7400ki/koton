@@ -40,8 +40,12 @@ class PlacesTest {
     /** The same of a document in pages with columns, with blocks across them, and of a note and a table of it. */
     private val withColumns by lazy { layoutsOf(table.getJSONObject("withColumns")) }
 
+    /** The same of a document with parts at the ends of lines. */
+    private val withEndAlignments by lazy { layoutsOf(table.getJSONObject("withEndAlignments")) }
+
     /** The layouts for which the answers to all questions are recorded. */
-    private val placed get() = recorded + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns
+    private val placed
+        get() = recorded + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns + withEndAlignments
 
     private val table get() = JSONObject(testTable("places.json"))
 
@@ -117,7 +121,7 @@ class PlacesTest {
 
     @Test
     fun theTextFromEachPositionIsThatOfRust() {
-        for (table in listOf(table) + listOf("withNotes", "withWarichu", "withPageNotes", "withCutIns", "withTables", "withColumns").map(table::getJSONObject)) {
+        for (table in listOf(table) + listOf("withNotes", "withWarichu", "withPageNotes", "withCutIns", "withTables", "withColumns", "withEndAlignments").map(table::getJSONObject)) {
             val document = documentOf(table)
             for (row in table.getJSONArray("texts").arrays()) {
                 val position = position(List(3) { row.getInt(it) })
@@ -146,7 +150,7 @@ class PlacesTest {
                 layout.images.map { listOf(it.image.key.toInt()) + it.position.numbers() + it.line + it.rect.numbers() }
             assertSameNumbers(places.rows("images"), images)
         }
-        for ((layout, places) in noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns) {
+        for ((layout, places) in noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns + withEndAlignments) {
             val marks =
                 layout.noteMarks.map {
                     val paragraph =
@@ -290,7 +294,7 @@ class PlacesTest {
         val text = settings.getString("text")
         val cases = settings.getJSONArray("cases").objects()
 
-        assertEquals(6, cases.size)
+        assertEquals(7, cases.size)
         for (case in cases) {
             val values = case.getJSONArray("settings")
             val options =
@@ -318,12 +322,12 @@ class PlacesTest {
 
             assertSameNumbers(places.rows("lines"), lines)
         }
-        for ((layout, places) in formatted + inFonts + withWarichu + withPageNotes + withCutIns + withTables + withColumns) {
+        for ((layout, places) in formatted + inFonts + withWarichu + withPageNotes + withCutIns + withTables + withColumns + withEndAlignments) {
             val shapes = layout.drawing.shapes.map { listOf<Number>(it.line) + it.rect.numbers() }
 
             assertSameNumbers(places.rows("shapes"), shapes)
         }
-        for ((layout, places) in formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns) {
+        for ((layout, places) in formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns + withEndAlignments) {
             assertSameNumbers(places.rows("glyphs"), layout.origins())
         }
     }
@@ -552,7 +556,7 @@ class PlacesTest {
 
     @Test
     fun linesBetweenHaveAPartThere() {
-        for (layout in (recorded + formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns).map { it.first }.filter { it.frame.isContinuous }) {
+        for (layout in (recorded + formatted + inFonts + noted + withWarichu + withPageNotes + withCutIns + withTables + withColumns + withEndAlignments).map { it.first }.filter { it.frame.isContinuous }) {
             // The recorded image takes the place of a line without annotations.
             val topsOfText =
                 layout.lines.map {
@@ -747,7 +751,11 @@ class PlacesTest {
         val heading = block.optJSONArray("heading")
         val runs = block.getJSONArray("runs").arrays()
         val isWholeHeading = block.isWholeHeading()
-        val marks = ArrayDeque(block.getJSONArray("noteMarks").arrays())
+        // Marks and places of parts, of which only the marks have three values.
+        val marks = block.getJSONArray("noteMarks").arrays() + block.optJSONArray("endAlignments")?.arrays().orEmpty()
+        val insertions = ArrayDeque(marks.sortedBy { it.getInt(0) })
+        fun ParagraphBuilder.insert(values: JSONArray) =
+            if (values.length() == 3) noteMark(values.getString(1), values.getInt(2)) else alignEnd(checkNotNull(values.float(1)))
         return {
             var units = 0
             for (run in runs) {
@@ -755,11 +763,11 @@ class PlacesTest {
                 val end = units + text.length
                 var start = units
                 // Rust joins the texts around a mark when they have no decoration.
-                while (marks.isNotEmpty() && marks.first().getInt(0).let { it <= start || run.isPlain() && it < end }) {
-                    val mark = marks.removeFirst()
-                    text(text.substring(start - units, mark.getInt(0) - units))
-                    noteMark(mark.getString(1), mark.getInt(2))
-                    start = mark.getInt(0)
+                while (insertions.isNotEmpty() && insertions.first().getInt(0).let { it <= start || run.isPlain() && it < end }) {
+                    val insertion = insertions.removeFirst()
+                    text(text.substring(start - units, insertion.getInt(0) - units))
+                    insert(insertion)
+                    start = insertion.getInt(0)
                 }
                 append(run, text.substring(start - units))
                 units = end
@@ -767,7 +775,7 @@ class PlacesTest {
                     runInHeading(heading.getInt(0))
                 }
             }
-            marks.forEach { noteMark(it.getString(1), it.getInt(2)) }
+            insertions.forEach { insert(it) }
         }
     }
 

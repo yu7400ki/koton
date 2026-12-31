@@ -17,7 +17,7 @@ use super::line_format::{Alignment, LineArea};
 use super::spacing::Gap;
 use super::stand_in::STAND_IN;
 use super::style::TextStyle;
-use crate::document::{Decoration, ImageInText, NoteMark, Paragraph, Run};
+use crate::document::{Decoration, ImageInText, NoteMark, Paragraph, Run, TextOrientation};
 use crate::drawing::Role;
 use crate::options::WritingMode;
 
@@ -117,11 +117,13 @@ impl<'a> NotesApart<'a> {
                 paragraph = paragraph.with_run(&text[run.bytes.clone()], run.decoration.clone());
                 continue;
             }
+            let orientation = run.decoration.orientation;
             let bracket = Decoration {
                 scale: run.decoration.scale * SCALE * BRACKET_SCALE,
                 script_position: None,
                 ruby: None,
                 images: Vec::new(),
+                orientation: orientation.filter(|&value| value != TextOrientation::Combined),
                 ..run.decoration.clone()
             };
             let mut start = run.bytes.start;
@@ -603,6 +605,15 @@ impl ClusteredParagraph {
         warichu.rest = Some(end).filter(|&end| end < count);
         self.clusters[start].extent = warichu.extent();
         Some(self.unadjusted_line(start, start + 1, measure, alignment))
+    }
+
+    /// Returns whether a line follows one that ends before `end`.
+    pub(super) fn has_more_after(&self, end: usize) -> bool {
+        let has_rest = match self.clusters[end - 1].kind {
+            ClusterKind::Warichu(index) => self.warichu[index].rest.is_some(),
+            _ => false,
+        };
+        has_rest || end < self.clusters.len()
     }
 
     /// Returns the first cluster of the line after one that ends before `end`. It is the last cluster

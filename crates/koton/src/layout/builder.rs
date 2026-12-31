@@ -13,7 +13,7 @@ use super::strands::StrandsBuilder;
 use super::table::{RowPlaces, RowToPlace, TablePlaces, TableToPlace};
 use super::{
     AreaLines, ColumnLines, ImageOnLine, LayoutError, LayoutInner, MarkOnLine, MissingCharacter,
-    PlacedCharacter, PlacedLine, RowOnLine,
+    PlacedCharacter, PlacedLine, RowOnLine, SpaceOnLine,
 };
 use crate::document::{Document, Image};
 use crate::drawing::{Role, Shape, ShapeKind};
@@ -79,6 +79,7 @@ pub(super) struct LayoutBuilder<'a> {
     images: Vec<ImageOnLine>,
     note_marks: Vec<MarkOnLine>,
     rows: Vec<RowOnLine>,
+    spaces: Vec<SpaceOnLine>,
     annotation_text: String,
     missing_characters: Vec<MissingCharacter>,
     /// A heading and the blocks after it, up to the one whose page it shares.
@@ -121,6 +122,7 @@ impl<'a> LayoutBuilder<'a> {
             images: Vec::new(),
             note_marks: Vec::new(),
             rows: Vec::new(),
+            spaces: Vec::new(),
             annotation_text: String::new(),
             missing_characters: Vec::new(),
             held: Vec::new(),
@@ -433,6 +435,12 @@ impl<'a> LayoutBuilder<'a> {
             let rows: Vec<RowOnLine> = rows.collect();
             self.rows.extend(rows);
             let rows = &self.rows[first_row..];
+            let spaces = line.spaces.iter().map(|space| SpaceOnLine {
+                line: self.lines.len(),
+                next: first_character + space.next,
+                start: line_start + space.start,
+            });
+            self.spaces.extend(spaces);
             let marks = line.note_marks.iter().map(|mark| MarkOnLine {
                 line: self.lines.len(),
                 position: position_at(note_marks[mark.mark].offset),
@@ -524,6 +532,7 @@ impl<'a> LayoutBuilder<'a> {
             images: self.images,
             note_marks: self.note_marks,
             rows: self.rows,
+            spaces: self.spaces,
             annotation_text: self.annotation_text,
             missing_characters: self.missing_characters,
         }

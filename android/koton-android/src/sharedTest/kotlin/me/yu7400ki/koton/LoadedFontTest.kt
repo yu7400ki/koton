@@ -286,6 +286,15 @@ class LoadedFontTest {
                 }
             }
         }
+        for (indent in listOf(-1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            position(1, 2) {
+                paragraph {
+                    text("𠮷")
+                    alignEnd(indent)
+                    text("山")
+                }
+            }
+        }
         for (format in listOf(
             ParagraphFormat(lineHeightRatio = 0f),
             ParagraphFormat(indent = -1f),

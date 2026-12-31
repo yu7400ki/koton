@@ -722,11 +722,16 @@ pub(crate) fn validate_length(name: &'static str, value: f32) -> Result<(), Layo
 }
 
 fn validate_space(name: &'static str, value: f32) -> Result<(), LayoutError> {
-    if value.is_finite() && value >= 0.0 {
+    if is_space(value) {
         Ok(())
     } else {
         Err(LayoutError::InvalidOption { name, value })
     }
+}
+
+/// Returns whether `value` is the length of a space.
+pub(crate) fn is_space(value: f32) -> bool {
+    value.is_finite() && value >= 0.0
 }
 
 /// Returns whether `value` is a length or a scale of something that has an extent.

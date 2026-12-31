@@ -6,6 +6,7 @@ import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiCaption
 import me.yu7400ki.koton.ffi.FfiDocument
 import me.yu7400ki.koton.ffi.FfiEmphasis
+import me.yu7400ki.koton.ffi.FfiEndAlignment
 import me.yu7400ki.koton.ffi.FfiHeading
 import me.yu7400ki.koton.ffi.FfiImage
 import me.yu7400ki.koton.ffi.FfiLineAdjustment
@@ -98,7 +99,8 @@ private fun Block.Paragraph.toFfi(start: TextPosition, images: MutableList<Block
         noteMarks.map {
             val note = it.note.toCount("note", TextPosition(start.block, start.offset + it.offset, start.note))
             FfiNoteMark(it.offset.toUInt(), it.text.replaceLoneSurrogates(), note)
-        }
+        },
+    endAlignments = endAlignments.map { FfiEndAlignment(it.offset.toUInt(), it.indent) }
 )
 
 private fun ParagraphFormat.toFfi(position: TextPosition): FfiParagraphFormat = FfiParagraphFormat(
@@ -178,6 +180,7 @@ internal fun Underline.toFfi(): FfiUnderline = when (this) {
 internal fun TextOrientation.toFfi(): FfiTextOrientation = when (this) {
     TextOrientation.Upright -> FfiTextOrientation.UPRIGHT
     TextOrientation.Sideways -> FfiTextOrientation.SIDEWAYS
+    TextOrientation.Combined -> FfiTextOrientation.COMBINED
 }
 
 /** Replaces each surrogate without its counterpart by U+FFFD, which has the same length. */

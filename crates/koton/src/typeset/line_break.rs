@@ -11,7 +11,8 @@ use super::character_class::{
     CharacterClass, is_dash_character, is_ellipsis, is_japanese_width, is_western,
 };
 use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
-use super::line::{FittedLine, Justification, Measure, Method};
+use super::combined::RuleText;
+use super::line::{FittedLine, Justification, Measure, Method, TOLERANCE};
 use super::line_format::{Alignment, LineFormat};
 use super::script_position::{script_groups, with_letters};
 use super::style::TextStyle;
@@ -98,9 +99,14 @@ pub(crate) struct TextLine {
     pub(crate) images: Vec<PlacedImageInText>,
     /// The rows of the notes in two small lines, in the order of the text.
     pub(crate) rows: Vec<LineRow>,
+    /// The spaces before the parts at the end of the line.
+    pub(crate) spaces: Vec<LineSpace>,
     /// The distance to the end of the last character, without the spaces that the line
     /// ends with.
     pub(crate) extent: f32,
+    /// The lengths of the rubies before the start of the line and after `extent`.
+    pub(super) ruby_before: f32,
+    pub(super) ruby_after: f32,
     pub(crate) reach: LineReach,
 }
 
@@ -119,9 +125,71 @@ impl TextLine {
             note_marks: Vec::new(),
             images: Vec::new(),
             rows: Vec::new(),
+            spaces: Vec::new(),
             extent: 0.0,
+            ruby_before: 0.0,
+            ruby_after: 0.0,
             reach: LineReach::of_characters(characters),
         }
+    }
+
+    /// Returns whether `part` is one line that starts `space` after the end of this one at least.
+    pub(super) fn has_room_for(&self, part: &[Self], space: f32) -> bool {
+        let [part] = part else {
+            return false;
+        };
+        let end = self.start + self.extent + self.ruby_after;
+        part.start - part.ruby_before >= end + space - TOLERANCE * space
+    }
+
+    /// Adds `part`, whose text follows that of this line, in its place.
+    pub(super) fn join(&mut self, part: Self, mode: WritingMode) {
+        let distance = part.start - self.start;
+        let (dx, dy) = mode.advance(distance);
+        self.has_text |= part.has_text;
+        self.glyphs
+            .extend(part.glyphs.into_iter().map(|glyph| LineGlyph {
+                placement: glyph.placement.shifted(dx, dy),
+                ..glyph
+            }));
+        self.shapes
+            .extend(part.shapes.into_iter().map(|shape| LineShape {
+                rect: shape.rect.shifted((dx, dy)),
+                ..shape
+            }));
+        let images = part.images.into_iter();
+        self.images.extend(images.map(|image| PlacedImageInText {
+            rect: image.rect.shifted((dx, dy)),
+            ..image
+        }));
+        let row_count = self.rows.len();
+        self.note_marks
+            .extend(part.note_marks.into_iter().map(|mark| LineNoteMark {
+                start: mark.start + distance,
+                end: mark.end + distance,
+                row: mark.row.map(|row| row_count + row),
+                ..mark
+            }));
+        let character_count = self.characters.len();
+        self.rows.extend(part.rows.into_iter().map(|row| LineRow {
+            characters: character_count + row.characters.start
+                ..character_count + row.characters.end,
+            end: row.end + distance,
+            area_end: row.area_end + distance,
+            ..row
+        }));
+        self.spaces.push(LineSpace {
+            next: character_count,
+            start: self.extent,
+        });
+        self.characters
+            .extend(part.characters.into_iter().map(|character| LineCharacter {
+                start: character.start + distance,
+                ..character
+            }));
+        self.extent = part.extent + distance;
+        self.ruby_after = part.ruby_after;
+        self.reach = self.reach.union(part.reach);
     }
 }
 
@@ -242,6 +310,15 @@ impl LineReach {
 pub(crate) struct LineCharacter {
     /// The offset in the text of the paragraph.
     pub(crate) start_byte: usize,
+    /// The distance from the start of the line.
+    pub(crate) start: f32,
+}
+
+/// The space before a part at the end of a line. No character has it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineSpace {
+    /// The index of the first character after it in those of the line.
+    pub(crate) next: usize,
     /// The distance from the start of the line.
     pub(crate) start: f32,
 }
@@ -483,19 +560,20 @@ fn break_ranks(
         clusters,
         grapheme_boundaries,
         heading_end,
+        combined,
         ..
     }: &ClusteredParagraph,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> Vec<BreakRank> {
-    let text = paragraph.as_str();
-    let groups = script_groups(paragraph);
-    let text = &*with_letters(text, &groups);
+    let groups = script_groups(paragraph, combined);
+    let rule_text = RuleText::new(with_letters(paragraph.as_str(), &groups), combined);
+    let text = &*rule_text.text;
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
     rule_breaks.extend(japanese_breaks(text));
     let ends_of_japanese: Vec<usize> = groups
         .iter()
         .filter(|group| group.ends_like_japanese())
-        .map(|group| group.bytes.end)
+        .map(|group| rule_text.offset(group.bytes.end))
         .collect();
     rule_breaks.retain(|offset| ends_of_japanese.binary_search(offset).is_err());
     rule_breaks.extend(ends_of_japanese.iter().filter(|&&offset| {
@@ -506,7 +584,7 @@ fn break_ranks(
     let size_changes: Vec<usize> = clusters
         .windows(2)
         .filter(|pair| pair[0].font_size != pair[1].font_size)
-        .map(|pair| pair[1].start)
+        .map(|pair| rule_text.offset(pair[1].start))
         .collect();
     let run_breaks = run_breaks(text, &size_changes, &ends_of_japanese);
     // The last cluster of the text before the current one.
@@ -515,7 +593,7 @@ fn break_ranks(
         .iter()
         .enumerate()
         .map(|(index, cluster)| {
-            let offset = cluster.start;
+            let offset = rule_text.offset(cluster.start);
             let is_mark = cluster.note_mark().is_some();
             let previous = last_of_text;
             if !is_mark {
@@ -545,14 +623,15 @@ fn break_ranks(
                 && cluster.class == CharacterClass::FullWidthWestern;
             let is_upright_digit = |cluster: &Cluster| {
                 cluster.class == CharacterClass::UprightWestern
-                    && text[cluster.start..].starts_with(|first: char| first.is_ascii_digit())
+                    && text[rule_text.offset(cluster.start)..]
+                        .starts_with(|first: char| first.is_ascii_digit())
             };
             let in_upright_number = is_upright_digit(previous) && is_upright_digit(cluster);
             let in_dash = cluster.is_dash() && previous.kind == cluster.kind;
             let run_break = run_breaks.get(&offset).copied();
             let starts_text_of_heading =
-                Some(offset) == *heading_end && !misplaces_character(text, offset);
-            if grapheme_boundaries.binary_search(&offset).is_err() {
+                Some(cluster.start) == *heading_end && !misplaces_character(text, offset);
+            if grapheme_boundaries.binary_search(&cluster.start).is_err() {
                 BreakRank::Never
             } else if starts_text_of_heading
                 || (run_break == Some(true) || in_upright_number)
@@ -822,8 +901,16 @@ pub(super) fn break_paragraph(
                     .unwrap_or(clustered.clusters.len());
                 clustered.unadjusted_line(start, end, measure, alignment)
             });
-        let line = clustered.with_aligned_ruby(line, alignment, measure);
         let end = line.end();
+        let is_at_start = format.is_last_at_start && !clustered.has_more_after(end);
+        let (line, alignment) = if is_at_start {
+            let alignment = Alignment::Start;
+            let line = clustered.unadjusted_line(start, end, measure, alignment);
+            (line, alignment)
+        } else {
+            let line = clustered.with_aligned_ruby(line, alignment, measure);
+            (line, alignment)
+        };
         let is_continued = !lines.is_empty();
         lines.push(TextLine {
             is_continued,

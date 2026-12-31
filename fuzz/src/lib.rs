@@ -231,6 +231,9 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
         if u.ratio(1, 4)? {
             paragraph = paragraph.note_mark(&text(u)?, u.int_in_range(0..=4)?);
         }
+        if u.ratio(1, 6)? {
+            paragraph = paragraph.align_end(indent(u)?);
+        }
         let mut decoration = Decoration::new();
         if u.arbitrary()? {
             decoration = decoration.with_ruby(&text(u)?);
@@ -263,6 +266,7 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             None,
             Some(TextOrientation::Upright),
             Some(TextOrientation::Sideways),
+            Some(TextOrientation::Combined),
         ])?;
         decoration.script_position = *u.choose(&[
             None,

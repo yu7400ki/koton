@@ -42,6 +42,35 @@ impl Alignment {
     }
 }
 
+/// The indents of the lines of a paragraph.
+#[derive(Debug, Clone, Copy)]
+struct Indents {
+    /// The spaces before and after all lines in ems of the body.
+    start: f32,
+    end: f32,
+    /// The spaces before the first line and the others in ems of the paragraph.
+    first: f32,
+    rest: f32,
+}
+
+impl Indents {
+    const NONE: Self = Self {
+        start: 0.0,
+        end: 0.0,
+        first: 0.0,
+        rest: 0.0,
+    };
+
+    fn of(format: &ParagraphFormat) -> Self {
+        Self {
+            start: format.indent,
+            end: format.end_indent,
+            first: format.first_indent,
+            rest: format.rest_indent,
+        }
+    }
+}
+
 /// The part of the length of a line that its characters have to fit in.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LineArea {
@@ -52,20 +81,20 @@ pub(super) struct LineArea {
 
 impl LineArea {
     /// Returns the area of the lines with the indent `own_indent` in addition to those of all lines
-    /// of `format`.
+    /// of `indents`.
     ///
     /// The area holds one character at least, if the line does. The end indent gets shorter for it
     /// before the others do. The part of an em that justified lines cannot fill is at their end, or at
     /// the start of characters that are smaller than those of the body.
     fn new(
-        format: &ParagraphFormat,
+        indents: Indents,
         own_indent: f32,
         measure: Measure,
         em: f32,
         alignment: Alignment,
     ) -> Self {
         let body = measure.font_size;
-        let whole_room = measure.length - format.indent * body - format.end_indent * body;
+        let whole_room = measure.length - indents.start * body - indents.end * body;
         let ems = whole_ems(whole_room, em);
         let room = match alignment {
             Alignment::Justify(_) if ems >= 1.0 && ems.is_finite() => ems * em,
@@ -76,7 +105,7 @@ impl LineArea {
         } else {
             0.0
         };
-        let start = format.indent * body + rest + own_indent * em;
+        let start = indents.start * body + rest + own_indent * em;
         let length = room - own_indent * em;
         let (start, length) = if whole_ems(length, em) < 1.0 {
             let least = em.min(measure.length);
@@ -116,24 +145,24 @@ struct ParagraphAreas {
 }
 
 impl ParagraphAreas {
-    /// Returns the areas of the lines of a paragraph with `format` that have `measure` after `start`.
+    /// Returns the areas of the lines of a paragraph with `indents` that have `measure` after `start`.
     fn new(
         start: f32,
-        format: &ParagraphFormat,
+        indents: Indents,
         measure: Measure,
         font_size: f32,
         alignment: Alignment,
     ) -> Self {
         let area = |own_indent| {
-            let area = LineArea::new(format, own_indent, measure, font_size, alignment);
+            let area = LineArea::new(indents, own_indent, measure, font_size, alignment);
             LineArea {
                 start: area.start + start,
                 ..area
             }
         };
         Self {
-            first: area(format.first_indent),
-            rest: area(format.rest_indent),
+            first: area(indents.first),
+            rest: area(indents.rest),
         }
     }
 
@@ -151,15 +180,29 @@ pub(crate) struct SpaceBeside {
     pub(crate) line_count: usize,
 }
 
+/// What the places of the lines of a paragraph depend on.
+#[derive(Debug, Clone, Copy)]
+struct Room {
+    /// The start of the lines without indents.
+    start: f32,
+    indents: Indents,
+    measure: Measure,
+    font_size: f32,
+    beside: Option<SpaceBeside>,
+}
+
 /// The places of the lines of a paragraph.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LineFormat {
+    room: Room,
     areas: ParagraphAreas,
     /// The number of lines beside something, and their areas.
     beside: Option<(usize, ParagraphAreas)>,
     /// The index in the paragraph of the next line.
     next: usize,
     pub(super) alignment: Alignment,
+    /// Whether the last line starts at the start of its place, whatever `alignment` is.
+    pub(super) is_last_at_start: bool,
 }
 
 impl LineFormat {
@@ -172,18 +215,33 @@ impl LineFormat {
         alignment: Alignment,
         beside: Option<SpaceBeside>,
     ) -> Self {
+        let room = Room {
+            start: 0.0,
+            indents: Indents::of(format),
+            measure,
+            font_size,
+            beside,
+        };
+        Self::in_room(room, alignment)
+    }
+
+    fn in_room(room: Room, alignment: Alignment) -> Self {
         let areas_after = |space: f32| {
             let measure = Measure {
-                length: measure.length - space,
-                ..measure
+                length: room.measure.length - space,
+                ..room.measure
             };
-            ParagraphAreas::new(space, format, measure, font_size, alignment)
+            let start = room.start + space;
+            ParagraphAreas::new(start, room.indents, measure, room.font_size, alignment)
         };
+        let beside = room.beside;
         Self {
+            room,
             areas: areas_after(0.0),
             beside: beside.map(|space| (space.line_count, areas_after(space.length))),
             next: 0,
             alignment,
+            is_last_at_start: false,
         }
     }
 
@@ -196,12 +254,14 @@ impl LineFormat {
         font_size: f32,
         alignment: Alignment,
     ) -> Self {
-        Self {
-            areas: ParagraphAreas::new(start, format, measure, font_size, alignment),
+        let room = Room {
+            start,
+            indents: Indents::of(format),
+            measure,
+            font_size,
             beside: None,
-            next: 0,
-            alignment,
-        }
+        };
+        Self::in_room(room, alignment)
     }
 
     /// Returns the format of lines that have `length` for characters of `font_size` after `start`.
@@ -209,6 +269,13 @@ impl LineFormat {
         let measure = Measure { length, font_size };
         let area = LineArea { start, measure };
         Self {
+            room: Room {
+                start,
+                indents: Indents::NONE,
+                measure,
+                font_size,
+                beside: None,
+            },
             areas: ParagraphAreas {
                 first: area,
                 rest: area,
@@ -216,6 +283,26 @@ impl LineFormat {
             beside: None,
             next: 0,
             alignment,
+            is_last_at_start: false,
+        }
+    }
+
+    /// Returns the format of the same lines with the last one at the start of its place, or `None` when all
+    /// lines are there.
+    pub(super) fn with_last_at_start(self) -> Option<Self> {
+        (self.alignment.room_before() > 0.0).then_some(Self {
+            is_last_at_start: true,
+            ..self
+        })
+    }
+
+    /// Returns the format of the same lines with text that ends `indent` ems of the body before their ends.
+    pub(super) fn aligned_to_end(self, indent: f32) -> Self {
+        let mut room = self.room;
+        room.indents.end += indent;
+        Self {
+            next: self.next,
+            ..Self::in_room(room, Alignment::End)
         }
     }
 

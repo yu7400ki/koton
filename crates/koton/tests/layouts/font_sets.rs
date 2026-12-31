@@ -2,8 +2,8 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Font, FontSet, Frame, GlyphOrientation, Layout,
-    LayoutError, LayoutOptions, Paragraph, ParagraphFormat, Role, ShapeKind, TextPosition,
-    WritingMode,
+    LayoutError, LayoutOptions, Paragraph, ParagraphFormat, Role, ShapeKind, TextOrientation,
+    TextPosition, WritingMode,
 };
 
 use crate::fixtures::{minimal_font, serif};
@@ -813,7 +813,11 @@ fn a_font_without_the_glyph_draws_only_what_the_others_lack() {
         let document = Document::from_iter(blocks.into_iter().map(|block| match block {
             Block::Paragraph(paragraph) => {
                 let mut is_named = false;
-                let decorate = |decoration: Decoration| {
+                let decorate = |mut decoration: Decoration| {
+                    // The characters in one em have other glyphs than those of the text.
+                    if decoration.orientation == Some(TextOrientation::Combined) {
+                        decoration.orientation = None;
+                    }
                     is_named = !is_named;
                     if is_named {
                         decoration.with_font("other")
