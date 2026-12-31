@@ -100,6 +100,49 @@ class ServerTest {
     }
 
     @Test
+    fun anotherNetworkEndsOnlyTheStopAfterAFailedConnection() = runBlocking {
+        val refused: HttpExchange.() -> Unit = { answer(403) }
+        val failed: HttpExchange.() -> Unit = { answerHalf(ByteArray(1000)) }
+        for ((failures, isOver) in listOf(
+            listOf(failed) to true,
+            listOf(refused) to false,
+            listOf(refused, failed) to false,
+            listOf(failed, refused) to false
+        )) {
+            for (isNextStart in listOf(false, true)) {
+                aozora.time += 10 * MINUTE
+                var server = aozora.client()
+                for (respond in failures) {
+                    aozora.respond = { respond() }
+                    assertProblem(Problem.Unreachable) { server.get(url("/1.zip"), isUrgent = true) }
+                }
+                if (isNextStart) server = aozora.client()
+                aozora.arrivals.clear()
+                aozora.respond = { answer(200, byteArrayOf(1)) }
+                assertProblem(Problem.Unreachable) { server.get(url("/2.zip"), isUrgent = false) }
+                server.onNetworkAvailable()
+                if (isOver) {
+                    server.get(url("/3.zip"), isUrgent = false)
+                } else {
+                    assertProblem(Problem.Unreachable) { server.get(url("/3.zip"), isUrgent = false) }
+                }
+                assertEquals(if (isOver) listOf("/3.zip") else emptyList(), aozora.arrivals.map { it.path })
+            }
+        }
+    }
+
+    @Test
+    fun stopsAgainWhenTheConnectionAlsoFailsInAnotherNetwork() = runBlocking {
+        aozora.respond = { answerHalf(ByteArray(1000)) }
+        val server = aozora.client()
+        repeat(3) {
+            repeat(3) { assertProblem(Problem.Unreachable) { server.get(url("/1.zip"), isUrgent = false) } }
+            server.onNetworkAvailable()
+        }
+        assertEquals(3, aozora.arrivals.size)
+    }
+
+    @Test
     fun goesOnAfterAFileThatTheServerLacksAndWithoutANetwork() = runBlocking {
         val server = aozora.client()
         assertProblem(Problem.Unusable) { server.get(url("/1.zip"), isUrgent = false) }
@@ -166,10 +209,12 @@ class ServerTest {
     fun forgetsATimeOfAWrongClock() = runBlocking {
         aozora.respond = { answer(429, headers = arrayOf("Retry-After" to "3600")) }
         assertProblem(Problem.Unreachable) { aozora.client().get(url("/1.zip"), isUrgent = true) }
-        aozora.time -= 365L * 24 * 60 * 60 * 1000
+        // Even a time less than a day ahead is wrong when the server asked for an hour.
+        aozora.time -= 2 * 60 * MINUTE
         aozora.respond = { answer(200, byteArrayOf(1)) }
         aozora.client().get(url("/1.zip"), isUrgent = true)
-        assertEquals(2, aozora.arrivals.size)
+        aozora.client().get(url("/1.zip"), isUrgent = false)
+        assertEquals(3, aozora.arrivals.size)
     }
 
     @Test

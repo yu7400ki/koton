@@ -2,6 +2,8 @@ package me.yu7400ki.koton.aozora.network
 
 import com.sun.net.httpserver.HttpExchange
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -264,7 +266,53 @@ class TextStoreTest {
                 waitUntil { downloads.problem == Problem.OutOfSpace }
             }
         }
+        // Another store stands for the next start of the app.
+        val server = aozora.client()
+        server.onNetworkAvailable()
+        val next = TextStore(server, Folder(texts))
+        withShelf(next, { listOf("1", "2") }) { downloads ->
+            downloads.resume()
+            waitUntil { downloads.problem != null }
+            assertEquals(Problem.OutOfSpace, downloads.problem)
+        }
         assertEquals(1, aozora.arrivals.size)
+    }
+
+    @Test
+    fun goesOnWithAnotherNetwork() = runBlocking {
+        for (isDuringRequest in listOf(true, false)) {
+            aozora.time += TEN_MINUTES
+            aozora.arrivals.clear()
+            texts.deleteRecursively()
+            val canFail = CountDownLatch(1)
+            aozora.respond = {
+                if (aozora.arrivals.size == 1) {
+                    canFail.await(20, TimeUnit.SECONDS)
+                    answerHalf(ByteArray(1000))
+                } else {
+                    answer(200, textZip("本文"))
+                }
+            }
+            val server = aozora.client()
+            val store = TextStore(server, Folder(texts))
+            withShelf(store, { listOf("1", "2") }) { downloads ->
+                val switch = {
+                    server.onNetworkAvailable()
+                    downloads.resume()
+                }
+                downloads.resume()
+                waitUntil { aozora.arrivals.size == 1 }
+                if (isDuringRequest) switch()
+                canFail.countDown()
+                if (!isDuringRequest) {
+                    waitUntil { downloads.problem == Problem.Unreachable }
+                    switch()
+                }
+                waitUntil { store.saved.size == 2 }
+                assertNull(downloads.problem)
+            }
+            assertEquals(listOf("/1.zip", "/1.zip", "/2.zip"), aozora.arrivals.map { it.path })
+        }
     }
 
     @Test

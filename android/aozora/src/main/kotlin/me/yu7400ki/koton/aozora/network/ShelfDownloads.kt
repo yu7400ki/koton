@@ -19,6 +19,9 @@ class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, privat
     /** The texts that the server lacks, or that cannot be read. They are not tried again until the app ends. */
     private val unusable = HashSet<String>()
 
+    /** The number of calls of [resume]. */
+    private var resumes = 0
+
     /** Why the downloads have stopped, or null when they have not. */
     var problem: Problem? by mutableStateOf(null)
         private set
@@ -33,10 +36,11 @@ class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, privat
     }
 
     /**
-     * Saves the works that are not saved, also after a stop. The [Server] sends no requests for them in the first minutes
-     * after a failure.
+     * Saves the works that are not saved, also after a stop. The [Server] can still refuse to send the requests for some
+     * minutes after a failure.
      */
     fun resume() {
+        resumes++
         problem = null
         requests.trySend(Unit)
     }
@@ -45,10 +49,18 @@ class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, privat
         val tried = HashSet(unusable)
         while (problem == null) {
             val source = shelf().firstOrNull { it.workId !in texts.saved && tried.add(it.fileName) } ?: return
+            val lastResume = resumes
             try {
                 texts.save(source)
             } catch (e: FetchException) {
-                if (e.problem == Problem.Unusable) unusable += source.fileName else problem = e.problem
+                when {
+                    e.problem == Problem.Unusable -> unusable += source.fileName
+
+                    // The failure can be that of the network before, and the call has requested the next run.
+                    resumes != lastResume -> return
+
+                    else -> problem = e.problem
+                }
             }
         }
     }

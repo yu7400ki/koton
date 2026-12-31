@@ -12,6 +12,7 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,13 +82,13 @@ class Server(
     private var lastEnd: Long? = null
 
     /** The server asked for no request before this time. */
-    private val closed = Pause(folder, "closed-until", MAX_WAIT, now)
+    private val closed = Pause(folder, "closed-until", now)
 
     /** Only the requests that the user waits for are sent before this time. */
-    private val stopped = Pause(folder, "stopped-until", STOP, now)
+    private val stopped = Pause(folder, "stopped-until", now)
 
-    @Volatile
-    private var stopReason = Problem.Unreachable
+    /** The number of calls of [onNetworkAvailable]. */
+    private val networks = AtomicInteger()
 
     /**
      * Returns the file at [url], or null when it is still the one with [etag] and [lastModified], or is not needed.
@@ -113,13 +114,32 @@ class Server(
     }
 
     /**
-     * Stops the requests that are not urgent for 10 minutes, during which they fail with [reason]. An app that comes to
-     * the front again and again would otherwise send as many requests.
+     * Ends the stop of the requests after a failed connection, for a call each time the device gets a network. The
+     * stops after an answer of the server and after a text that could not be saved stay.
      */
-    internal fun stopOthers(reason: Problem) {
-        stopReason = reason
-        stopped.start()
+    fun onNetworkAvailable() {
+        networks.incrementAndGet()
     }
+
+    /** Stops the requests that are not urgent, because a text could not be saved. */
+    internal fun stopOthers(problem: Problem) =
+        stopOthers(if (problem == Problem.OutOfSpace) Reason.OutOfSpace else Reason.NotSaved)
+
+    /**
+     * Stops the requests that are not urgent for 10 minutes. An app that comes to the front again and again would
+     * otherwise send as many requests.
+     */
+    @Synchronized
+    private fun stopOthers(reason: Reason, networks: Int = 0) {
+        // Another network must not end a stop that has another reason too.
+        val last = stopped.current()?.reason?.takeIf { reason == Reason.Connection }
+        stopped.start(STOP, last ?: reason, networks)
+    }
+
+    /** Returns why only urgent requests are sent now, or null when all are. */
+    private fun stopReason(): Reason? = stopped.current()?.takeIf {
+        it.reason != Reason.Connection || it.networks == networks.get()
+    }?.reason
 
     private suspend fun <T> inTurn(isUrgent: Boolean, request: suspend () -> T): T {
         if (isUrgent) return slot.withLock { request() }
@@ -136,9 +156,10 @@ class Server(
 
     private suspend fun send(url: ServerUrl, isUrgent: Boolean, etag: String, lastModified: String): Response? =
         withContext(Dispatchers.IO) {
-            if (closed.isOn()) throw FetchException(Problem.Unreachable, "The server asked to wait.")
-            if (!isUrgent && stopped.isOn()) throw FetchException(stopReason, "A request failed a short time ago.")
+            if (closed.current() != null) throw FetchException(Problem.Unreachable, "The server asked to wait.")
+            stopReason()?.takeIf { !isUrgent }?.let { throw FetchException(it.problem, "A request failed recently.") }
             if (!isOnline()) throw FetchException(Problem.Offline, "The device has no network.")
+            val networks = networks.get()
             val connection = URL(origin + url.path).openConnection() as HttpURLConnection
             try {
                 connection.instanceFollowRedirects = false
@@ -162,14 +183,15 @@ class Server(
                         throw FetchException(Problem.Unusable, "The server has no such file.")
 
                     else -> {
-                        connection.getHeaderField("Retry-After")?.let(::waitTime)?.let(closed::start)
-                        stopOthers(Problem.Unreachable)
+                        val wait = connection.getHeaderField("Retry-After")?.let(::waitTime)
+                        if (wait != null) closed.start(wait, Reason.Answer)
+                        stopOthers(Reason.Answer)
                         throw FetchException(Problem.Unreachable, "The server answered $status.")
                     }
                 }
             } catch (e: IOException) {
                 val problem = if (isOnline()) Problem.Unreachable else Problem.Offline
-                if (problem == Problem.Unreachable) stopOthers(problem)
+                if (problem == Problem.Unreachable) stopOthers(Reason.Connection, networks)
                 throw FetchException(problem, "The connection failed.", e)
             } finally {
                 connection.disconnect()
@@ -201,33 +223,52 @@ class Server(
     }
 }
 
+/** Why requests are not sent. The names are in the files of the pauses. */
+private enum class Reason(val problem: Problem) {
+    /** The connection failed. */
+    Connection(Problem.Unreachable),
+
+    /** The server answered, but not with the file. */
+    Answer(Problem.Unreachable),
+    OutOfSpace(Problem.OutOfSpace),
+    NotSaved(Problem.NotSaved)
+}
+
 private const val MAX_WAIT = 24 * 60 * 60 * 1000L
 
-/** A time without requests of at most [longest] ms, which the file [name] keeps for the next start of the app. */
-private class Pause(
-    private val folder: Folder,
-    private val name: String,
-    private val longest: Long,
-    private val now: () -> Long
-) {
-    /** The end of the pause, or null until the file with it is read. */
-    @Volatile
-    private var end: Long? = null
+/** A time without requests, which the file [name] keeps for the next start of the app. */
+private class Pause(private val folder: Folder, private val name: String, private val now: () -> Long) {
+    /** @property networks the number of networks before the request that failed. */
+    class Stop(val start: Long, val end: Long, val reason: Reason, val networks: Int)
 
-    fun isOn(): Boolean {
-        val end = end ?: (folder.readNumber(name) ?: 0).also { end = it }
-        // A time further ahead was set while the clock of the device was wrong.
-        return end - now() in 1..longest
+    private var last: Stop? = null
+    private var isRead = false
+
+    /** Returns the stop that lasts now, or null when there is none. */
+    @Synchronized
+    fun current(): Stop? {
+        if (!isRead) last = read()
+        isRead = true
+        // The start is in the future when the clock of the device was wrong.
+        return last?.takeIf { now() in it.start until it.end }
     }
 
-    fun start(duration: Long = longest) {
-        val end = now() + duration
-        this.end = end
+    @Synchronized
+    fun start(duration: Long, reason: Reason, networks: Int = 0) {
+        val stop = Stop(now(), now() + duration, reason, networks)
+        last = stop
+        isRead = true
         try {
-            folder.writeNumber(name, end)
+            folder.write(name, "${stop.start} ${stop.end} $reason".toByteArray())
         } catch (_: FetchException) {
-            // The time still holds until the app ends.
+            // The stop still holds until the app ends.
         }
+    }
+
+    private fun read(): Stop? {
+        val (start, end, name) = folder.readText(name)?.split(' ')?.takeIf { it.size == 3 } ?: return null
+        val reason = Reason.entries.find { it.name == name }
+        return Stop(start.toLongOrNull() ?: return null, end.toLongOrNull() ?: return null, reason ?: return null, 0)
     }
 }
 
