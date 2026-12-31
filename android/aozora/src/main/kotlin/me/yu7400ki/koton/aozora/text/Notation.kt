@@ -172,6 +172,9 @@ internal class NotationReader(private val characters: CharacterTables) {
 /** What stands in the place of a character that Unicode does not have. */
 internal const val UNKNOWN_CHARACTER = "〓"
 
+/** Returns the text of the note for a character that the document cannot have. */
+internal fun describeUnknown(description: String): String = "$UNKNOWN_CHARACTER　$description"
+
 private const val KANJI_DIGITS = "〇一二三四五六七八九"
 
 /** Reads a number in digits of either width or in kanji. */

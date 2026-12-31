@@ -23,7 +23,8 @@ class Book(val document: Document, val colophon: List<String>)
  * in the middle of a page then stands where it comes.
  * @param imageSize returns the size of the image with a file name, or null when there is no such image. The document
  * has the description of the image then.
- * @param onUnknownAnnotation receives the text of each annotation that is left out because it is not known.
+ * @param onUnknownAnnotation receives the text of each annotation that is left out because it is not known, and of each
+ * one that the file does not end, such as `ここから罫囲み`.
  */
 fun readBook(
     bytes: ByteArray,

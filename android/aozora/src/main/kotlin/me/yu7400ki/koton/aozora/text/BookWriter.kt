@@ -36,8 +36,9 @@ internal class BookWriter(
         }
     }
 
-    fun paragraph(paragraph: Paragraph) = tailApart(paragraph).forEach { part ->
-        val format = formatOf(part)
+    /** Appends the paragraph, which takes the place of [lineSpan] lines, or of those for its kind with null. */
+    fun paragraph(paragraph: Paragraph, lineSpan: Int? = null) = tailApart(paragraph).forEach { part ->
+        val format = formatOf(part, lineSpan)
         val heading = part.heading
         val scale = part.line.scale()
         when {
@@ -58,9 +59,12 @@ internal class BookWriter(
 
     /**
      * Appends the paragraphs in the middle of a page. They are one paragraph as high as a page, whose lines koton sets
-     * in the middle of its height.
+     * in the middle of its height. Several paragraphs with different formats stand at the start of the page.
      */
     fun middleOfPage(paragraphs: List<Paragraph>) {
+        val lineSpan = if (isContinuous) null else WHOLE_PAGE
+        val only = paragraphs.singleOrNull()?.takeIf { !it.line.isCaption && tailApart(it).size == 1 }
+        if (only != null) return paragraph(Paragraph(only.line, only.style, 0, only.heading), lineSpan)
         val style = paragraphs.first().style
         val haveOneFormat =
             paragraphs.all {
@@ -72,7 +76,7 @@ internal class BookWriter(
             ParagraphFormat(
                 font = if (style.isBold) BOLD_FONT else null,
                 scale = style.scale,
-                lineSpan = if (isContinuous) null else WHOLE_PAGE,
+                lineSpan = lineSpan,
                 indent = minOf(paragraphs.minOf { it.style.indent }, MAX_INDENT)
             )
         document.paragraph(format) { lines(paragraphs) }
@@ -99,7 +103,7 @@ internal class BookWriter(
         )
     }
 
-    private fun formatOf(paragraph: Paragraph): ParagraphFormat {
+    private fun formatOf(paragraph: Paragraph, lineSpan: Int?): ParagraphFormat {
         val style = paragraph.style
         val shape = paragraph.heading?.shape
         if (shape == HeadingShape.CutIn) return ParagraphFormat(font = BOLD_FONT, isCutIn = true)
@@ -112,7 +116,7 @@ internal class BookWriter(
             ParagraphFormat(
                 font = font,
                 scale = scale,
-                lineSpan = heading?.second,
+                lineSpan = lineSpan ?: heading?.second,
                 endIndent = minOf(style.endIndent, MAX_INDENT),
                 alignment = TextAlignment.End,
                 linesBefore = linesBefore
@@ -121,7 +125,7 @@ internal class BookWriter(
             ParagraphFormat(
                 font = font,
                 scale = scale,
-                lineSpan = heading?.second,
+                lineSpan = lineSpan ?: heading?.second,
                 indent = minOf(style.indent, MAX_INDENT),
                 endIndent = minOf(style.endIndent, MAX_INDENT),
                 firstIndent = style.firstIndent,
@@ -161,9 +165,7 @@ internal class BookWriter(
             val end = if (ruby == null) line.endOfRun(start, limit) else ruby.first.last + 1
             val cells = line.cells.subList(start, end)
             styled(cells, scale) { text -> if (ruby == null) text(text) else ruby(text, ruby.second) }
-            for (description in cells.mapNotNull(::descriptionOf)) {
-                noteMark(NOTE_MARK, document.note("$UNKNOWN_CHARACTER　$description"))
-            }
+            for (note in cells.mapNotNull(::noteOf)) noteMark(NOTE_MARK, document.note(note))
             start = end
         }
     }
@@ -176,8 +178,8 @@ internal class BookWriter(
         return (start until limit).firstOrNull { cells[it].style != first.style || isAlone(cells[it]) } ?: limit
     }
 
-    private fun descriptionOf(cell: Cell): String? =
-        cell.note ?: cell.image?.takeIf { images.find(it) == null }?.description
+    private fun noteOf(cell: Cell): String? =
+        cell.note ?: cell.image?.takeIf { images.find(it) == null }?.let { describeUnknown(it.description) }
 
     /** Appends the text of [cells] by [append], with the look of the first one. */
     private fun ParagraphBuilder.styled(cells: List<Cell>, scale: Float, append: ParagraphBuilder.(String) -> Unit) {

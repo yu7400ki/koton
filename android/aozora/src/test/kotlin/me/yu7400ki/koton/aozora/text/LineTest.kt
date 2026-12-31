@@ -101,6 +101,26 @@ class LineTest {
     }
 
     @Test
+    fun putsALongTextInANote() {
+        val long = "〔${"い".repeat(15)}〕"
+        val short = "い".repeat(16)
+        for ((line, place) in listOf(
+            "甲乙丙［＃「甲乙」に「$long」の注記］丁" to 2,
+            "甲［＃注記付き］乙［＃「$long」の注記付き終わり］丙" to 2,
+            "甲乙｜丙《へい》［＃「甲」に「$long」の注記］" to 1,
+            "甲乙《おつ》丙［＃「甲乙」に「$long」の注記］" to 2
+        )) {
+            val document = read(line).document
+            val paragraph = document.blocks.single() as Block.Paragraph
+            assertEquals(line, listOf(place to "＊"), paragraph.noteMarks.map { it.offset to it.text })
+            assertEquals(long, (document.notes.single().blocks.single() as Block.Paragraph).text)
+        }
+        assertEquals("甲乙《$short》丙", textOf("甲乙［＃「甲乙」に「$short」の注記］丙"))
+        assertEquals("甲乙《$long》丙", textOf("甲乙［＃「甲乙」に「$long」のルビ］丙"))
+        assertEquals("甲乙《$long》丙", textOf("甲乙《$long》丙"))
+    }
+
+    @Test
     fun putsATextBesideCharacters() {
         assertEquals("未定《みてい》", textOf("未定［＃「未定」に「みてい」のルビ］"))
         assertEquals("奥附《ママ》", textOf("奥附［＃「奥附」に「ママ」の注記］"))

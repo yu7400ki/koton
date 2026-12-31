@@ -49,12 +49,16 @@ internal class LineReader(private val notations: NotationReader, private val onU
     private fun read(notation: Notation) {
         when (notation) {
             is Notation.Character -> line.cells += Cell(notation.text, style)
-            is Notation.UnknownCharacter -> line.cells += Cell(UNKNOWN_CHARACTER, style, note = notation.description)
+            is Notation.UnknownCharacter -> addUnknown(notation.description)
             is Notation.ImageCharacter -> line.cells += Cell(UNKNOWN_CHARACTER, style, image = notation.image)
             is Notation.RubyBase -> startOfRuby = startOfRuby ?: line.cells.size
             is Notation.Ruby -> addRuby(notation.text)
             is Notation.Annotation -> annotate(notation.text)
         }
+    }
+
+    private fun addUnknown(description: String) {
+        line.cells += Cell(UNKNOWN_CHARACTER, style, note = describeUnknown(description))
     }
 
     private fun addRuby(text: String) {
@@ -104,7 +108,7 @@ internal class LineReader(private val notations: NotationReader, private val onU
         when {
             beside != null -> {
                 val text = beside.groupValues[1].removeSurrounding("「", "」")
-                putBeside(range, notations.plain(text), annotation.isOnLeft)
+                putBeside(range, notations.plain(text), annotation.isOnLeft, isReading = name.endsWith("ルビ"))
             }
 
             heading != null -> line.heading = range to heading
@@ -129,7 +133,10 @@ internal class LineReader(private val notations: NotationReader, private val onU
         when {
             isEnd && beside != null -> {
                 val text = notations.plain(beside.groupValues[1])
-                startOfAnnotated?.let { putBeside(it..line.cells.lastIndex, text, annotation.startsWith("左に")) }
+                val isOnLeft = annotation.startsWith("左に")
+                startOfAnnotated?.let {
+                    putBeside(it..line.cells.lastIndex, text, isOnLeft, isReading = name.endsWith("ルビ付き"))
+                }
                 startOfAnnotated = null
             }
 
@@ -177,10 +184,15 @@ internal class LineReader(private val notations: NotationReader, private val onU
         if (text.isNotEmpty()) line.insert(index, Cell(text, Style(script = position), isInserted = true))
     }
 
-    /** Puts [text] beside characters as their ruby, or after them when they have one already. */
-    private fun putBeside(range: IntRange, text: String, isOnLeft: Boolean) {
+    /**
+     * Puts [text] beside characters as their ruby, or after them when they have one already. A long text that is not
+     * how they are read becomes a note.
+     */
+    private fun putBeside(range: IntRange, text: String, isOnLeft: Boolean, isReading: Boolean) {
         if (range.isEmpty()) return
-        if (line.rubies.none { (other, _) -> other.first <= range.last && range.first <= other.last }) {
+        if (!isReading && text.length > MAX_LENGTH_BESIDE) {
+            line.insert(range.last + 1, Cell("", isInserted = true, note = text))
+        } else if (line.rubies.none { (other, _) -> other.first <= range.last && range.first <= other.last }) {
             line.rubies += range to text
             line.rubies.sortBy { it.first.first }
         } else {
@@ -217,6 +229,9 @@ internal class LineReader(private val notations: NotationReader, private val onU
 
     private companion object {
         const val END = "終わり"
+
+        /** koton does not divide a ruby, and 8 characters, which this is as long as, fit on a line of large ones. */
+        const val MAX_LENGTH_BESIDE = 16
         val acrossLine = setOf("縦中横", "横一列")
         val brackets = setOf("（）", "〔〕", "［］")
         val textBeside = Regex("^(「.*」|ママ)の(?:ルビ|注記|傍記)$")
