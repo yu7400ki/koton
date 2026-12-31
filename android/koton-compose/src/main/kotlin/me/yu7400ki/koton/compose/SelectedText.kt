@@ -6,8 +6,8 @@ import android.content.Context
 import android.os.TransactionTooLargeException
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Rect
-import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
 
@@ -19,8 +19,8 @@ public class SelectedText internal constructor(
     private val document: Document,
     internal val control: SelectionControl
 ) {
-    /** The characters without ruby and the marks of notes. `\n` stands between two paragraphs. */
-    public val text: String by lazy(LazyThreadSafetyMode.NONE) { document.text(range) }
+    /** The characters in the form of [Document.textForCopy]. */
+    public val text: String by lazy(LazyThreadSafetyMode.NONE) { document.textForCopy(range) }
 
     /** The smallest rectangle on the reader around the selected characters that are shown. */
     public val bounds: Rect
@@ -28,7 +28,7 @@ public class SelectedText internal constructor(
 
     /** The body, or the note that [range] is in. */
     private val whole: PositionRange
-        get() = document.wholeOf(range.start.note)
+        get() = control.wholeOf(range.start.note) ?: document.wholeOf(range.start.note)
 
     internal val isWhole: Boolean get() = range == whole
 
@@ -55,11 +55,9 @@ public class SelectedText internal constructor(
 internal fun Document.wholeOf(note: Int?) =
     PositionRange(nearest(TextPosition(0, 0, note)), nearest(TextPosition(Int.MAX_VALUE, 0, note)))
 
-/** Returns the range of the paragraph that [position] is in, or null when it is in no paragraph. */
-internal fun Document.paragraphOf(position: TextPosition): PositionRange? {
-    val length = (blockAt(position) as? Block.Paragraph ?: return null).text.length
-    return position.run { PositionRange(TextPosition(block, 0, note), TextPosition(block, length, note)) }
-}
+/** Returns the text of the body or of [note], or only that of the block that is laid out alone. */
+internal fun DocumentLayout.wholeOf(note: Int?): PositionRange =
+    rangeOf(lines.indices)?.takeIf { it.start.note == note } ?: document.wholeOf(note)
 
 /** Puts [text] on the clipboard, and returns false when it is too long for that. */
 internal fun Context.copyText(text: String): Boolean = try {

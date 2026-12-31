@@ -91,6 +91,27 @@ class SubstituteTextTest : ReaderTest() {
     }
 
     @Test
+    fun aPreviewShowsTheCellsOfTables() {
+        isPreview = true
+        document = buildDocument {
+            table(headerColumns = 1) {
+                headerRow("月", "朝")
+                row("1月", "霧")
+            }
+            paragraph("船が来た。")
+        }
+        show()
+        fun bounds(text: String) = composeRule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+        val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        for (text in listOf("月", "朝", "1月")) composeRule.onNodeWithText(text).assert(isHeading)
+        composeRule.onNodeWithText("霧").assert(!isHeading)
+        assertEquals(bounds("月").top, bounds("朝").top)
+        assertEquals(bounds("朝").left, bounds("霧").left)
+        assertTrue(bounds("霧").left > bounds("1月").left && bounds("霧").top >= bounds("朝").bottom)
+        assertTrue(bounds("船が来た。").top >= bounds("霧").bottom)
+    }
+
+    @Test
     fun theFirstFrameHasTheText() {
         isPreview = true
         document = Document.fromPlainText("港の朝は早い。")

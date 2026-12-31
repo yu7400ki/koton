@@ -4,7 +4,7 @@ public final class me/yu7400ki/koton/compose/DocumentNoteKt {
 
 public final class me/yu7400ki/koton/compose/DocumentReaderKt {
 	public static final fun DocumentReader (Ljava/lang/String;Lme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Landroidx/compose/runtime/Composer;II)V
-	public static final fun DocumentReader (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/DocumentReaderState;Lme/yu7400ki/koton/compose/ReaderSelection;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Landroidx/compose/foundation/layout/WindowInsets;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/pager/TapZones;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lme/yu7400ki/koton/compose/ReaderContentLabels;Lme/yu7400ki/koton/compose/ReaderNoteLabels;Lme/yu7400ki/koton/compose/ReaderSelectionLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;IIII)V
+	public static final fun DocumentReader (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/DocumentReaderState;Lme/yu7400ki/koton/compose/ReaderSelection;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Landroidx/compose/foundation/layout/WindowInsets;Lkotlin/jvm/functions/Function0;Lme/yu7400ki/koton/pager/TapZones;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lme/yu7400ki/koton/compose/ReaderContentLabels;Lme/yu7400ki/koton/compose/ReaderNoteLabels;Lme/yu7400ki/koton/compose/ReaderSelectionLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function4;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;IIII)V
 }
 
 public final class me/yu7400ki/koton/compose/DocumentReaderState {
@@ -48,6 +48,10 @@ public final class me/yu7400ki/koton/compose/DocumentSampleKt {
 	public static final fun DocumentSample (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderFramePolicy;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;II)V
 }
 
+public final class me/yu7400ki/koton/compose/DocumentTableKt {
+	public static final fun DocumentTable (Lme/yu7400ki/koton/Document;Lme/yu7400ki/koton/TextPosition;Lme/yu7400ki/koton/FontSpec;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/compose/ReaderSelection;Lme/yu7400ki/koton/compose/ReaderStyle;Lme/yu7400ki/koton/compose/ReaderColors;Lme/yu7400ki/koton/compose/ReaderNoteLabels;Lme/yu7400ki/koton/compose/ReaderSelectionLabels;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;III)V
+}
+
 public final class me/yu7400ki/koton/compose/EdgeBar {
 	public static final field $stable I
 	public static final field Companion Lme/yu7400ki/koton/compose/EdgeBar$Companion;
@@ -89,8 +93,11 @@ public final class me/yu7400ki/koton/compose/ObscuredEdges$Companion {
 
 public final class me/yu7400ki/koton/compose/PageFrame {
 	public static final field $stable I
-	public fun <init> (IIFF)V
+	public fun <init> (IIFFIF)V
+	public synthetic fun <init> (IIFFIFILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCharacters ()I
+	public final fun getColumnGap ()F
+	public final fun getColumns ()I
 	public final fun getLeft ()F
 	public final fun getLines ()I
 	public final fun getTop ()F

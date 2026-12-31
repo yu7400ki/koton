@@ -14,6 +14,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.TextHit
+import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.pager.ReaderPageScope
 import me.yu7400ki.koton.pager.ReaderPagerLabels
 import me.yu7400ki.koton.pager.TapZones
@@ -33,9 +35,9 @@ import me.yu7400ki.koton.pager.TapZones
  * It fills the space that it is given. The place in the text stays the same when the size, [font], or [style] changes.
  * Equal arguments do not lay the text out again.
  *
- * Screen readers read each paragraph of a page without its ruby, and each image that has a description. When they go on
- * from the last one, the page turns or the text scrolls. A page or a screen with nothing else to read has a name, which
- * [contentLabels] gives.
+ * Screen readers read each paragraph and each cell of a table on a page without its ruby, and each image that has a
+ * description. When they go on from the last one, the page turns or the text scrolls. A page or a screen with nothing
+ * else to read has a name, which [contentLabels] gives.
  *
  * In a preview, and in a test on the JVM without the native library, plain text stands in for the layout.
  *
@@ -62,6 +64,8 @@ import me.yu7400ki.koton.pager.TapZones
  * these taps alone.
  * @param onTextLongPress called for a long press on a character. Null, the default, leaves long presses alone. With a
  * [selection], long presses select text instead.
+ * @param onTableTap called with the nearest position in the table for a tap on it, in the middle of a page or anywhere on
+ * scrolled text. Null, the default, treats these taps like others.
  * @param drawBehindText draws below the characters of a page or of the lines on the screen. The default draws nothing.
  * @param image shows an image in its area. The default is [ReaderDefaults.Image].
  * @param imageHasControls whether [image] has parts that take taps. Screen readers find the parts of other images only
@@ -100,6 +104,7 @@ public fun DocumentReader(
     selectionLabels: ReaderSelectionLabels = ReaderSelectionLabels.Default,
     onCenterTap: (() -> Unit)? = null,
     onTextLongPress: ((TextHit) -> Unit)? = null,
+    onTableTap: ((position: TextPosition) -> Unit)? = null,
     drawBehindText: DrawScope.(VisibleText) -> Unit = {},
     image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
     imageHasControls: (Block.Image) -> Boolean = { false },
@@ -126,11 +131,31 @@ public fun DocumentReader(
     pageOverlay: @Composable BoxScope.(page: Int) -> Unit = {},
     end: (@Composable EndScope.() -> Unit)? = null
 ) {
-    val control = selection?.let { rememberSelectionControl(state, it, selectionLabels.names(), obscuredEdges) }
+    val control =
+        selection?.let {
+            rememberSelectionControl(state, it, selectionLabels.names(), across = null, obscuredEdges)
+        }
     var openNote by rememberSaveable(document.contentKey) { mutableStateOf<Int?>(null) }
     val notes = rememberNoteControl(state, noteLabels.names(), if (note != null) ({ openNote = it }) else null)
+    val currentOnTableTap by rememberUpdatedState(onTableTap)
+    val tables =
+        if (onTableTap == null) {
+            null
+        } else {
+            remember(state) { TableTaps(state) { currentOnTableTap?.invoke(it) } }
+        }
     val look =
-        TextLook(colors, obscuredEdges, drawBehindText, contentLabels.names(), image, imageHasControls, control, notes)
+        TextLook(
+            colors,
+            obscuredEdges,
+            drawBehindText,
+            contentLabels.names(),
+            image,
+            imageHasControls,
+            control,
+            notes,
+            tables
+        )
     if (selection != null) {
         LaunchedEffect(selection) { selection.forgetRequests() }
         SideEffect { selection.moveTo(document) }

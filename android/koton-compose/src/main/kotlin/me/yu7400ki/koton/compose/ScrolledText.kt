@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
+import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -579,8 +580,8 @@ private class LaidOutLines(val layout: DocumentLayout) {
     /** The number of lines up to the last one that shows something. */
     val count: Int = if (layout.isBlank) 0 else layout.lineCountWithoutEmptyEnd()
 
-    /** The lines of the layout that make up each line of [strip], which are several only beside a heading. */
-    private val groups: List<IntRange> = if (layout.isBlank) emptyList() else layout.groupsBesideHeadings(count)
+    /** The lines of the layout that make up each line of [strip], which are several beside a heading and in a table. */
+    private val groups: List<IntRange> = if (layout.isBlank) emptyList() else layout.groupsBelowEachOther(count)
 
     /** The distance from the top of the layout to the characters of the first line. */
     val start: Float = groups.firstOrNull()?.minOf { layout.lines[it].rect.top } ?: 0f
@@ -601,7 +602,10 @@ private class LaidOutLines(val layout: DocumentLayout) {
         val eachOf = { value: (IntRange) -> Double -> DoubleArray(groups.size) { value(groups[it]) } }
         return StripLines(
             count = groups.size,
-            startOf = { lines[groups[it].first].range.start },
+            startOf = { group ->
+                val line = groups[group].firstOrNull { !lines[it].isRepeated } ?: groups[group].first
+                lines[line].range.start
+            },
             lineOf = { position ->
                 val line = minOf(layout.lineOf(position) ?: 0, count - 1)
                 groups.binarySearch { if (line in it) 0 else it.first.compareTo(line) }
@@ -627,13 +631,14 @@ private class LaidOutLines(val layout: DocumentLayout) {
 
 /**
  * Returns the first [count] lines in groups that start below each other. The lines of a heading are in one group with
- * the first line beside it, and each other line is alone.
+ * the first line beside it, those of a row of a table are in one, and each other line is alone.
  */
-private fun DocumentLayout.groupsBesideHeadings(count: Int): List<IntRange> = buildList {
+private fun DocumentLayout.groupsBelowEachOther(count: Int): List<IntRange> = buildList {
     var end = count - 1
     var topBelow = Float.POSITIVE_INFINITY
     for (line in count - 1 downTo 0) {
-        val isBesideNext = isOfCutIn(line) && topBelow < lines[line].rect.bottom
+        val isBesideNext =
+            (line < end && isInRowOfNext(line)) || (isOfCutIn(line) && topBelow < lines[line].rect.bottom)
         if (!isBesideNext && line < end) {
             add(line + 1..end)
             end = line
@@ -647,6 +652,19 @@ private fun DocumentLayout.groupsBesideHeadings(count: Int): List<IntRange> = bu
 private fun DocumentLayout.isOfCutIn(line: Int): Boolean =
     (document.blockAt(lines[line].range.start) as? Block.Paragraph)?.format?.isCutIn == true
 
+/**
+ * Returns whether [line] and the next one are in the same row of a table. When the columns do not fit beside each other,
+ * the next ones start below the lines of the row before them.
+ */
+private fun DocumentLayout.isInRowOfNext(line: Int): Boolean {
+    val next = lines[line + 1]
+    if (next.block != lines[line].block || next.note != lines[line].note) return false
+    val cell = partOf(line)?.cell ?: return false
+    val nextCell = partOf(line + 1)?.cell ?: return false
+    val isBeside = cell.start == nextCell.start || next.rect.top < lines[line].rect.bottom
+    return cell.row == nextCell.row && isBeside
+}
+
 /** The height of the space for an underline below a line, in relation to that of its characters. */
 internal const val UNDERLINE_SPACE = 0.1
 
@@ -656,20 +674,18 @@ private fun DocumentLayout.lineCountWithoutEmptyEnd(): Int {
     return last + 1
 }
 
-private fun DocumentLayout.showsSomething(line: Int): Boolean {
-    val (start, end) = lines[line].range.run { start to end }
-    return when (val block = document.blockAt(start)) {
+private fun DocumentLayout.showsSomething(line: Int): Boolean =
+    when (val block = document.blockAt(lines[line].range.start)) {
         is Block.PageBreak -> false
 
         is Block.Paragraph -> {
-            val textEnd = if (end.block == start.block && end.note == start.note) end.offset else block.text.length
-            block.showsSomething(start.offset, textEnd) || images.any { it.line == line } ||
+            val text = textOn(line)
+            block.showsSomething(text.first, text.last + 1) || images.any { it.line == line } ||
                 noteMarks.any { it.line == line && it.mark.text.isNotBlank() }
         }
 
         else -> true
     }
-}
 
 /** Returns whether the characters from [start] to [end] or their decorations are visible. */
 private fun Block.Paragraph.showsSomething(start: Int, end: Int): Boolean =
@@ -687,17 +703,18 @@ private fun DocumentLayout.annotationBandOf(line: LayoutLine): Double = when {
 }
 
 /** Returns the lines with a character of a run that [matches]. A ruby with an emphasis mark fills the band of its line. */
-private fun DocumentLayout.linesWith(matches: (TextRun) -> Boolean): Set<Int> = buildSet {
-    for (note in listOf(null) + document.notes.indices) {
-        document.blocksIn(note).orEmpty().forEachIndexed { block, content ->
-            if (content !is Block.Paragraph) return@forEachIndexed
-            for (run in content.runs) {
-                if (!matches(run) || run.start == run.end) continue
-                val first = lineOf(TextPosition(block, run.start, note)) ?: continue
-                val last = lineOf(TextPosition(block, run.end - 1, note)) ?: continue
-                // The lines between two of a paragraph can be those of notes, and a hidden note has none.
-                addAll((first..last).filter { lines[it].note == note })
-            }
-        }
+private fun DocumentLayout.linesWith(matches: (TextRun) -> Boolean): Set<Int> {
+    val runsOf = IdentityHashMap<Block.Paragraph, List<TextRun>>()
+    return lines.indices.filterTo(mutableSetOf()) { line ->
+        val paragraph = partOf(line)?.paragraph ?: return@filterTo false
+        val runs = runsOf.getOrPut(paragraph) { paragraph.runs.filter { it.start < it.end && matches(it) } }
+        runs.isNotEmpty() && textOn(line).let { text -> runs.any { it.start <= text.last && it.end > text.first } }
     }
+}
+
+/** Returns the offsets of the characters on [line] in its paragraph or its cell. */
+private fun DocumentLayout.textOn(line: Int): IntRange {
+    val whole = checkNotNull(partOf(line)).range
+    val text = lines[line].range
+    return text.start.offset - whole.start.offset until minOf(text.end, whole.end).offset - whole.start.offset
 }

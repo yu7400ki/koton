@@ -47,8 +47,20 @@ public class ReaderSpace(
  * A page of [lines] lines of [characters] full-width characters. [left] and [top] are the distances in pixels
  * from the reader to the characters of the leftmost and the uppermost place, without annotations. A comma or a full
  * stop can stand beyond the end of a line, by at most half of an em.
+ *
+ * @param columns the number of columns that [characters] and [lines] are repeated in. The default is 1.
+ * @param columnGap the space between two columns as a multiple of the font size. The default is 2.
  */
-public class PageFrame(public val characters: Int, public val lines: Int, public val left: Float, public val top: Float)
+public class PageFrame(
+    public val characters: Int,
+    public val lines: Int,
+    public val left: Float,
+    public val top: Float,
+    /** The number of columns that [characters] and [lines] are repeated in. */
+    public val columns: Int = 1,
+    /** The space between two columns as a multiple of the font size. */
+    public val columnGap: Float = 2f
+)
 
 /**
  * Scrolled text with lines of [characters] full-width characters, which stand in the middle. A comma or a full stop

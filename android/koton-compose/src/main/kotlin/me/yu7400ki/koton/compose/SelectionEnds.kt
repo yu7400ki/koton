@@ -14,12 +14,37 @@ internal val DocumentLayout.isVertical: Boolean get() = frame.writingMode == Wri
 
 /** Returns the ends of [range], or null when no character of it has a rectangle. */
 internal fun DocumentLayout.endsOf(range: PositionRange): SelectionEnds? {
-    val firstLine = lineOf(range.start) ?: return null
-    val lastLine = lineOf(range.end) ?: return null
-    val first = (firstLine..lastLine).firstNotNullOfOrNull { rectsOn(it, range).firstOrNull() } ?: return null
-    val last = (lastLine downTo firstLine).firstNotNullOf { rectsOn(it, range).lastOrNull() }
-    return SelectionEnds(first, last)
+    val first =
+        linesFrom(range.start)
+            .takeWhile { lines[it].range.start < range.end }
+            .firstNotNullOfOrNull { rectsOn(it, range).firstOrNull() }
+    val last =
+        linesBefore(range.end)
+            .takeWhile { lines[it].range.end > range.start }
+            .firstNotNullOfOrNull { rectsOn(it, range).lastOrNull() }
+    return if (first == null || last == null) null else SelectionEnds(first, last)
 }
+
+/**
+ * Returns the lines of the body or the note of [position] in the order of the text, from the one with [position] on.
+ * The cells of a table can be on the lines in another order, and a line that is repeated is none of them.
+ */
+internal fun DocumentLayout.linesFrom(position: TextPosition): Sequence<Int> =
+    generateSequence(lineOf(position)) { line ->
+        val range = lines[line].range
+        lineOf(range.end)?.takeIf { lines[it].range.start > range.start }
+    }.takeWhile { lines[it].note == position.note }
+
+/** Returns the lines of [linesFrom] in the opposite order, from the one with [position] on. */
+internal fun DocumentLayout.linesBefore(position: TextPosition): Sequence<Int> =
+    generateSequence(lineOf(position)) { line ->
+        val start = lines[line].range.start
+        val end = start.run { if (offset > 0) TextPosition(block, offset - 1, note) else endOfBlockBefore(this) }
+        end?.let(::lineOf)?.takeIf { lines[it].range.start < start }
+    }.takeWhile { lines[it].note == position.note }
+
+private fun endOfBlockBefore(position: TextPosition): TextPosition? =
+    position.run { if (block > 0) TextPosition(block - 1, Int.MAX_VALUE, note) else null }
 
 /**
  * Returns the characters from [kept] to [position]. Without a visible character between them, it is the next one after
@@ -36,30 +61,26 @@ internal fun DocumentLayout.extend(kept: PositionRange, position: TextPosition, 
 /** Returns the first visible character after [position], or null without one. */
 internal fun DocumentLayout.characterAfter(position: TextPosition): PositionRange? {
     val rest = PositionRange(position, TextPosition(Int.MAX_VALUE, 0, position.note))
-    val line = lineOf(position) ?: return null
-    val found = (line..lines.lastIndex).firstNotNullOfOrNull { rectsOn(it, rest).firstOrNull() } ?: return null
+    val found = linesFrom(position).firstNotNullOfOrNull { rectsOn(it, rest).firstOrNull() } ?: return null
     return characterAt(found) { start, _ -> start }
 }
 
 /** Returns the last visible character before [position], or null without one. */
 internal fun DocumentLayout.characterBefore(position: TextPosition): PositionRange? {
     val rest = PositionRange(TextPosition(0, 0, position.note), position)
-    val line = lineOf(position) ?: return null
-    val found = (line downTo 0).firstNotNullOfOrNull { rectsOn(it, rest).lastOrNull() } ?: return null
+    val found = linesBefore(position).firstNotNullOfOrNull { rectsOn(it, rest).lastOrNull() } ?: return null
     // The place between two characters belongs to the one after it.
     return characterAt(found) { start, end -> maxOf(end - INSIDE, (start + end) / 2) }
 }
 
 /**
  * Returns the place behind the first visible character on [page] in the body or in [note], or before the last one when
- * the page is not reached [forward].
+ * the page is not reached [forward]. It is null on a page without a line of them that is not repeated.
  */
-internal fun DocumentLayout.firstPlaceOn(page: Int, forward: Boolean, note: Int?): TextPosition {
-    val onPage = linesOf(page)
-    val own = onPage.filter { lines[it].note == note }
-    if (own.isEmpty()) return lines[onPage.first].range.start
-    val start = lines[own.first()].range.start
-    val end = lines[own.last()].range.end
+internal fun DocumentLayout.firstPlaceOn(page: Int, forward: Boolean, note: Int?): TextPosition? {
+    val own = linesOf(page).map { lines[it] }.filter { it.note == note && !it.isRepeated }.map { it.range }
+    val start = own.minOfOrNull { it.start } ?: return null
+    val end = own.maxOf { it.end }
     return if (forward) {
         characterAfter(start)?.end?.takeIf { it <= end } ?: start
     } else {

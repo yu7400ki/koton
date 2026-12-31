@@ -5,9 +5,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.res.stringResource
 
 /**
- * The names of the actions that screen readers offer on a paragraph, and the message about a failed copy. A null label is
- * that of koton in the language of the device, which is Japanese or English. Devices in other languages use the English
- * one.
+ * The names of the actions that screen readers offer on a paragraph or a cell of a table, and the message about a failed
+ * copy. A null label is that of koton in the language of the device, which is Japanese or English. Devices in other
+ * languages use the English one.
  *
  * Labels with the same values are equal.
  *

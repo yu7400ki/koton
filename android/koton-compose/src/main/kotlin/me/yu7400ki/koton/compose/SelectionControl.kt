@@ -1,6 +1,8 @@
 package me.yu7400ki.koton.compose
 
 import android.widget.Toast
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -32,9 +34,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.TextPosition
 
-private fun Rect.expandedTo(other: Rect) =
+internal fun Rect.expandedTo(other: Rect) =
     Rect(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))
 
 private fun Rect.widenedBy(x: Float, y: Float) = Rect(left - x, top - y, right + x, bottom + y)
@@ -58,6 +61,7 @@ internal fun rememberSelectionControl(
     state: DocumentReaderState,
     selection: ReaderSelection,
     names: SelectionNames,
+    across: ScrollState? = null,
     obscuredEdges: () -> ObscuredEdges
 ): SelectionControl {
     val context = LocalContext.current
@@ -67,8 +71,8 @@ internal fun rememberSelectionControl(
     val haptics = LocalHapticFeedback.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val control =
-        remember(state, selection, density, haptics, touchSlop, context) {
-            SelectionControl(state, selection, density, haptics, touchSlop, {
+        remember(state, selection, across, density, haptics, touchSlop, context) {
+            SelectionControl(state, selection, across, density, haptics, touchSlop, {
                 currentEdges()
             }, { currentNames }) { text ->
                 val isCopied = context.copyText(text)
@@ -85,6 +89,8 @@ internal fun rememberSelectionControl(
 internal class SelectionControl(
     private val state: DocumentReaderState,
     val selection: ReaderSelection,
+    /** What scrolls a text that is wider than the screen, or null when none is. */
+    private val across: ScrollState?,
     private val density: Density,
     private val haptics: HapticFeedback,
     private val touchSlop: Float,
@@ -170,7 +176,7 @@ internal class SelectionControl(
 
     /** Returns the area of the characters of [range] that nothing covers at rest, or null when there is none. */
     fun boundsOf(range: PositionRange): Rect? {
-        val area = state.clearArea ?: return null
+        val area = visibleArea ?: return null
         return state.rects(range).filter(area::overlaps).map(area::intersect).reduceOrNull(Rect::expandedTo)
     }
 
@@ -181,16 +187,27 @@ internal class SelectionControl(
     fun menuAnchor(fitsBeside: (Rect) -> Boolean): Rect {
         val range = selection.range ?: return Rect.Zero
         val bounds = boundsOf(range) ?: return Rect.Zero
-        val shown = shownHandles()
+        val shown = shownHandles().filter { visibleArea?.overlaps(touchAreaOf(it)) == true }
         val all = shown.fold(bounds) { area, handle -> area.expandedTo(touchAreaOf(handle)) }
         if (shown.isEmpty() || fitsBeside(all)) return all
         return touchAreaOf(shown.find { it.isStart == (range === movedAtStart) } ?: shown.first())
     }
 
+    /** The part of the reader that nothing covers at rest and that is not scrolled away. */
+    private val visibleArea: Rect?
+        get() {
+            val area = state.clearArea ?: return null
+            val across = across ?: return area
+            return area.copy(left = across.value.toFloat(), right = (across.value + across.viewportSize).toFloat())
+        }
+
     /** Closes the menu for [text] until the user opens it again. */
     fun closeMenu(text: SelectedText) {
         withoutMenu = text.range
     }
+
+    /** Returns the text of the body or of [note] that is laid out, or null before that. */
+    fun wholeOf(note: Int?): PositionRange? = layout?.wholeOf(note)
 
     fun selectAll(range: PositionRange) {
         withoutMenu = null
@@ -269,8 +286,7 @@ internal class SelectionControl(
     fun pressText(point: Offset): Boolean {
         if (state.isMoving) return false
         val layout = layout ?: return false
-        val hit = state.hitTest(point)?.takeIf { it.isInside && !it.character.isEmpty } ?: return false
-        val word = layout.document.wordOf(hit.character)
+        val word = layout.document.wordOf(characterAt(point) ?: return false)
         withoutMenu = null
         movedAtStart = null
         selection.selectByUser(word)
@@ -330,7 +346,11 @@ internal class SelectionControl(
     fun isCharacter(point: Offset): Boolean = characterAt(point) != null
 
     private fun characterAt(point: Offset): PositionRange? =
-        state.hitTest(point)?.takeIf { it.isInside && !it.character.isEmpty }?.character
+        hitAt(point)?.takeIf { it.isInside && !it.character.isEmpty }?.character
+
+    /** Returns the hit at [point], or null on a repeated line, whose characters are selected where they are first. */
+    private fun hitAt(point: Offset): TextHit? =
+        state.hitTest(point)?.takeUnless { layout?.lines?.getOrNull(it.line)?.isRepeated == true }
 
     fun requestFocus() {
         state.requestFocus()
@@ -338,7 +358,7 @@ internal class SelectionControl(
 
     /** Lets a mouse that went down at [point] select the characters from there on, in place of those selected before. */
     fun dragFrom(point: Offset) {
-        val position = state.hitTest(point)?.position ?: return
+        val position = hitAt(point)?.position ?: return
         selection.clear()
         dragByMouse(PositionRange(position, position), point, movesStart = false)
     }
@@ -354,14 +374,14 @@ internal class SelectionControl(
     }
 
     /**
-     * Selects the word at [point] for two [clicks] of a mouse and its paragraph for three, and lets the mouse extend it.
-     * Returns false when there is no character.
+     * Selects the word at [point] for two [clicks] of a mouse and its paragraph or cell for three, and lets the mouse
+     * extend it. Returns false when there is no character.
      */
     fun selectByClicks(point: Offset, clicks: Int): Boolean {
         val document = layout?.document ?: return false
         val character = characterAt(point) ?: return false
         val range =
-            if (clicks == 2) document.wordOf(character) else document.paragraphOf(character.start) ?: return false
+            if (clicks == 2) document.wordOf(character) else document.partAt(character.start)?.range ?: return false
         withoutMenu = null
         movedAtStart = null
         selection.selectByUser(range)
@@ -431,12 +451,18 @@ internal class SelectionControl(
         val range = selection.range
         val spot = spotOfKeys(range) ?: ends?.let { layout.spotOf(it, isStart = range === movedAtStart) } ?: return
         state.bringIntoView(spot.line)
+        val x = spot.along + (state.layoutOrigin ?: return).x
+        val space = layout.metrics.fontSize
+        across?.run {
+            val distance = minOf(x - space - value, 0f) + maxOf(x + space - value - viewportSize, 0f)
+            animateScrollBy(distance)
+        }
     }
 
     /** Selects the whole body, or the whole note that the selection or the text on the reader is in. */
     fun selectAll(): Boolean {
         val layout = layout ?: return false
-        selectAll(layout.document.wholeOf((selection.range ?: layout.lines.first().range).start.note))
+        selectAll(layout.wholeOf((selection.range ?: layout.lines.first().range).start.note))
         return true
     }
 
@@ -461,9 +487,9 @@ internal class SelectionControl(
         return layout != null && range.start < own.end && own.start < range.end
     }
 
-    /** Returns what a screen reader can do with the paragraph of [part] and the selection. */
+    /** Returns what a screen reader can do with the paragraph or the cell of [part] and the selection. */
     fun actionsOf(part: SpokenPart): List<CustomAccessibilityAction> {
-        val paragraph = part.range?.let { layout?.document?.paragraphOf(it.start) } ?: return emptyList()
+        val paragraph = part.range?.let { layout?.document?.partAt(it.start)?.range } ?: return emptyList()
         val names = names()
         val range = selection.range
 
@@ -491,7 +517,7 @@ internal class SelectionControl(
     private fun follow(drag: Drag) {
         val area = state.clearArea ?: return
         val target = drag.finger + drag.grip
-        val hit = state.hitTest(target.copy(y = target.y.coerceIn(area.top, area.bottom))) ?: return
+        val hit = hitAt(target.copy(y = target.y.coerceIn(area.top, area.bottom))) ?: return
         select(drag, hit.position)
     }
 
@@ -533,7 +559,7 @@ internal class SelectionControl(
             val page = state.shownPage ?: break
             drag.turnedAt = drag.finger
             // The place of the finger would select most of the page.
-            select(drag, drag.layout.firstPlaceOn(page, forward, drag.kept.start.note))
+            drag.layout.firstPlaceOn(page, forward, drag.kept.start.note)?.let { select(drag, it) }
             delay(NEXT_TURN_MILLIS)
         }
     }

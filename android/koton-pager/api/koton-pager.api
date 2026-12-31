@@ -21,6 +21,7 @@ public final class me/yu7400ki/koton/pager/PageDirection : java/lang/Enum {
 
 public final class me/yu7400ki/koton/pager/PagerLayerKt {
 	public static final fun LayeredReaderPager (Lme/yu7400ki/koton/pager/ReaderPagerState;Landroidx/compose/ui/Modifier;Lme/yu7400ki/koton/pager/PageDirection;Lme/yu7400ki/koton/pager/TapZones;Landroidx/compose/foundation/layout/WindowInsets;Lme/yu7400ki/koton/pager/ReaderPagerLabels;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function4;Landroidx/compose/runtime/Composer;II)V
+	public static final fun isCenter (Lme/yu7400ki/koton/pager/TapZones;FLkotlin/ranges/ClosedFloatingPointRange;)Z
 	public static final fun tap (Lme/yu7400ki/koton/pager/ReaderPagerState;FLkotlin/ranges/ClosedFloatingPointRange;Lme/yu7400ki/koton/pager/TapZones;Lme/yu7400ki/koton/pager/PageDirection;Lkotlin/jvm/functions/Function0;)V
 }
 

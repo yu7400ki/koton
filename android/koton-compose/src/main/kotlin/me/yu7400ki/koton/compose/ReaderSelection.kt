@@ -10,12 +10,14 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TextPosition
 
-/** Remembers a selection that is restored with the activity. One reader at a time can use it. */
+/**
+ * Remembers a selection that is restored with the activity. One reader, note, or table at a time
+ * can use it.
+ */
 @Composable
 public fun rememberReaderSelection(): ReaderSelection =
     rememberSaveable(saver = ReaderSelection.Saver) { ReaderSelection() }
@@ -41,7 +43,7 @@ public class ReaderSelection {
 
     /** The characters of [range], or null while nothing is selected or no reader shows the document. */
     internal val text: String?
-        get() = range?.let { document?.text(it) }
+        get() = range?.let { document?.textForCopy(it) }
 
     /**
      * Selects the characters of [range]. An empty [range] ends the selection. Before a reader shows a document, the
@@ -105,15 +107,20 @@ public class ReaderSelection {
 
 private fun PositionRange.within(document: Document) = PositionRange(document.nearest(start), document.nearest(end))
 
-/** Returns the word that [character] of a paragraph is in, or [character] when it is a space or a punctuation mark. */
+/**
+ * Returns the word that [character] of a paragraph or a cell is in, or [character] when it is a space or a punctuation
+ * mark.
+ */
 internal fun Document.wordOf(character: PositionRange): PositionRange {
     val start = character.start
+    val part = checkNotNull(partAt(start))
+    val partStart = part.range.start.offset
     val words = BreakIterator.getWordInstance(ULocale.JAPANESE)
-    words.setText((blockAt(start) as Block.Paragraph).text)
-    val end = words.following(start.offset)
+    words.setText(part.paragraph.text)
+    val end = words.following(start.offset - partStart)
     if (words.ruleStatus < BreakIterator.WORD_NONE_LIMIT) return character
     return PositionRange(
-        TextPosition(start.block, words.previous(), start.note),
-        TextPosition(start.block, maxOf(end, character.end.offset), start.note)
+        TextPosition(start.block, partStart + words.previous(), start.note),
+        TextPosition(start.block, maxOf(partStart + end, character.end.offset), start.note)
     )
 }

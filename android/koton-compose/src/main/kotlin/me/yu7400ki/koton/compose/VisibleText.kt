@@ -39,9 +39,10 @@ public class VisibleText internal constructor(
 
     /** The text of [lines], in a range for each group of lines whose texts follow each other. */
     private val textOfLines: List<PositionRange> by lazy(LazyThreadSafetyMode.NONE) {
+        // The rectangles of a repeated line are those of the first one, which can be on another page.
+        val texts = lines.map { layout.lines[it] }.filterNot { it.isRepeated }.map { it.range }.sortedBy { it.start }
         buildList {
-            for (line in lines) {
-                val text = layout.lines[line].range
+            for (text in texts) {
                 val before = lastOrNull()
                 if (before?.end == text.start) this[lastIndex] = PositionRange(before.start, text.end) else add(text)
             }
@@ -74,7 +75,7 @@ internal fun PlacedImage.placedFrom(origin: Offset, layout: DocumentLayout): Ima
     position,
     line,
     rect.toRect().translate(origin).roundToIntRect(),
-    isInText = layout.document.blockAt(position) is Block.Paragraph
+    isInText = layout.document.blockAt(position) !is Block.Image
 )
 
 /**

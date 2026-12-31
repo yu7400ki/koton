@@ -1,7 +1,10 @@
 package me.yu7400ki.koton.compose
 
+import kotlin.math.abs
+import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TableCell
 import me.yu7400ki.koton.TextPosition
 
 /** How far a key moves an end of a selection. */
@@ -70,19 +73,58 @@ internal fun DocumentLayout.spotAfter(position: TextPosition): LineSpot? =
  * it is the end of the text, and before the first one its start.
  */
 private fun DocumentLayout.stepToLine(spot: LineSpot, note: Int?, direction: Int): SteppedEnd? {
-    var line = spot.line + direction
-    while (line in lines.indices) {
-        val range = lines[line].range
-        if (range.start.note == note && endsOf(range) != null) {
-            placeOn(line, spot.along)?.let { return SteppedEnd(it, LineSpot(line, spot.along)) }
-        }
-        line += direction
+    var beside = linesBeside(spot.line, direction)
+    while (beside.isNotEmpty()) {
+        val line = beside.filter { endsOf(lines[it].range) != null }.minByOrNull { distanceTo(it, spot.along) }
+        val place = line?.let { placeOn(it, spot.along) }
+        if (place != null) return SteppedEnd(place, LineSpot(line, spot.along))
+        beside = linesBeside(beside.first(), direction)
     }
-    return if (direction > 0) {
-        characterBefore(TextPosition(Int.MAX_VALUE, 0, note))?.end?.let { SteppedEnd(it) }
-    } else {
-        characterAfter(TextPosition(0, 0, note))?.start?.let { SteppedEnd(it) }
+    val text = wholeOf(note)
+    val end = if (direction > 0) characterBefore(text.end)?.end else characterAfter(text.start)?.start
+    return end?.let { SteppedEnd(it) }
+}
+
+/**
+ * Returns the lines that a step from [line] can lead to. In a table, that is the line of the next row in the same column,
+ * and from outside of a table, those of all cells in the row that comes first.
+ */
+private fun DocumentLayout.linesBeside(line: Int, direction: Int): List<Int> {
+    val start = lines[line].range.start
+    val next = nextLine(line, direction)
+    val table = document.blockAt(start) as? Block.Table ?: return next?.let { rowOf(it, direction) }.orEmpty()
+    val cell = checkNotNull(table.cellAt(start.offset))
+    if (next != null && lines[next].block == start.block && partOf(next)?.cell?.start == cell.start) return listOf(next)
+    table.cell(cell.row + direction, cell.column)?.let { return listOfNotNull(edgeOf(it, start, direction)) }
+    val end = TextPosition(start.block, if (direction > 0) table.text.length else 0, start.note)
+    return lineOf(end)?.let { nextLine(it, direction) }?.let { rowOf(it, direction) }.orEmpty()
+}
+
+/** Returns the line of the same text after [line], or before it when [direction] is negative. */
+private fun DocumentLayout.nextLine(line: Int, direction: Int): Int? {
+    val start = lines[line].range.start
+    return (if (direction > 0) linesFrom(start) else linesBefore(start)).firstOrNull { it != line }
+}
+
+/** Returns [line], or one line of each cell in its row of a table. */
+private fun DocumentLayout.rowOf(line: Int, direction: Int): List<Int> {
+    val start = lines[line].range.start
+    val table = document.blockAt(start) as? Block.Table ?: return listOf(line)
+    val row = checkNotNull(table.cellAt(start.offset)).row
+    return (0 until table.columnCount).mapNotNull { column ->
+        table.cell(row, column)?.let { edgeOf(it, start, direction) }
     }
+}
+
+/** Returns the first line of [cell] in the table at [place], or the last one when [direction] is negative. */
+private fun DocumentLayout.edgeOf(cell: TableCell, place: TextPosition, direction: Int): Int? =
+    lineOf(TextPosition(place.block, if (direction > 0) cell.start else cell.end, place.note))
+
+/** Returns how far [along] is from [line] in its direction. */
+private fun DocumentLayout.distanceTo(line: Int, along: Float): Float {
+    val rect = lines[line].rect
+    val (start, end) = if (isVertical) rect.top to rect.bottom else rect.left to rect.right
+    return abs(along - along.coerceIn(start, end))
 }
 
 /** Returns the place on [line] that is nearest to [along]. */

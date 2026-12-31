@@ -2,6 +2,7 @@ package me.yu7400ki.koton.compose
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
@@ -43,18 +44,18 @@ internal val hasOnlySubstitute: Boolean by lazy {
 /** Returns the index of the block of the body with [position], or with the first mark of the note that it is in. */
 internal fun Document.blockInBody(position: TextPosition): Int {
     val note = position.note ?: return position.block
-    val block = blocks.indexOfFirst { (it as? Block.Paragraph)?.noteMarks?.any { mark -> mark.note == note } == true }
+    val block = blocks.indexOfFirst { it.paragraphs.any { text -> text.noteMarks.any { mark -> mark.note == note } } }
     return maxOf(block, 0)
 }
 
 /**
- * The blocks of the body or the note of [request] from [firstBlock] on as plain text in horizontal lines, in the area that a layout would have.
- * [modifier] is applied to that area.
+ * The blocks of [request] from [firstBlock] on as plain text in horizontal lines, in the area that a layout would
+ * have. [modifier] is applied to that area.
  */
 @Composable
 internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextLook, modifier: Modifier = Modifier) {
     val document = request.conditions.document
-    val note = request.conditions.note
+    val alone = request.conditions.alone
     val options = request.conditions.options
     val density = LocalDensity.current
     val style =
@@ -66,11 +67,9 @@ internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextL
             )
         }
     val blocks =
-        remember(document, note, firstBlock, request.size.height, options.lineHeight) {
+        remember(document, alone, firstBlock, request.size.height, options.lineHeight) {
             // Each paragraph takes a line at least.
-            document.blocksIn(
-                note
-            ).orEmpty().drop(firstBlock).take(ceil(request.size.height / options.lineHeight).toInt() + 1)
+            document.blocksOf(alone).drop(firstBlock).take(ceil(request.size.height / options.lineHeight).toInt() + 1)
         }
     val area = Rect(Offset(request.left, request.top), request.size).roundToIntRect()
     Column(
@@ -90,6 +89,21 @@ internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextL
                     )
                 }
 
+                is Block.Table ->
+                    for (row in 0 until block.rowCount) {
+                        Row(Modifier.fillMaxWidth()) {
+                            for (column in 0 until block.columnCount) {
+                                val cell = checkNotNull(block.cell(row, column))
+                                val isHeading = row < block.headerRows || column < block.headerColumns
+                                BasicText(
+                                    remember(cell.paragraph) { cell.paragraph.textWithRuby() },
+                                    if (isHeading) Modifier.weight(1f).semantics { heading() } else Modifier.weight(1f),
+                                    style
+                                )
+                            }
+                        }
+                    }
+
                 is Block.Image ->
                     Box(Modifier.aspectRatio(block.aspectRatio)) {
                         VisibleImage(block, block.description, look, order = 0f, Modifier)
@@ -97,6 +111,12 @@ internal fun SubstituteText(request: LayoutRequest, firstBlock: Int, look: TextL
             }
         }
     }
+}
+
+private fun Document.blocksOf(alone: Alone?): List<Block> = when (alone) {
+    null -> blocks
+    is Alone.Note -> blocksIn(alone.index).orEmpty()
+    is Alone.Block -> listOfNotNull(blockAt(alone.start))
 }
 
 private fun TextAlignment.toTextAlign(): TextAlign = when (this) {

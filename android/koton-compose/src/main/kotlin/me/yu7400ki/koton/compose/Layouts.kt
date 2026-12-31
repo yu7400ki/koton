@@ -24,7 +24,11 @@ internal class Layouts(
     override suspend fun layOut(conditions: Conditions): DocumentLayout = withContext(dispatcher) {
         val font = fontOf(conditions.font)
         with(conditions) {
-            if (note == null) font.layOut(document, options, frame) else font.layOutNote(document, note, options, frame)
+            when (alone) {
+                null -> font.layOut(document, options, frame)
+                is Alone.Note -> font.layOutNote(document, alone.index, options, frame)
+                is Alone.Block -> font.layOutBlock(document, alone.start, options, frame)
+            }
         }
     }
 

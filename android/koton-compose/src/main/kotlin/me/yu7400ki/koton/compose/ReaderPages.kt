@@ -37,15 +37,20 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.selected
@@ -69,6 +74,7 @@ import me.yu7400ki.koton.pager.PagerLayerScope
 import me.yu7400ki.koton.pager.ReaderPageScope
 import me.yu7400ki.koton.pager.ReaderPagerLabels
 import me.yu7400ki.koton.pager.TapZones
+import me.yu7400ki.koton.pager.isCenter
 import me.yu7400ki.koton.pager.tap
 
 /** What a reader shows of a text apart from its characters. */
@@ -83,16 +89,16 @@ internal class TextLook(
     /** What the user selects, or null when the text cannot be selected. */
     val selection: SelectionControl? = null,
     /** What the marks of notes do, or null when they are nothing but characters. */
-    val notes: NoteControl? = null
+    val notes: NoteControl? = null,
+    /** What a tap on a table does, or null when it is like others. */
+    val tables: TableTaps? = null
 ) {
-    /** Takes a tap at a place that is for the selection or for a mark. It is null when none is. */
-    val takesTap: ((Offset) -> Boolean)?
-        get() =
-            if (selection == null && notes == null) {
-                null
-            } else {
-                { point -> selection?.takesTap(point) == true || notes?.takesTap(point) == true }
-            }
+    /**
+     * Takes a tap at a place that is for the selection, for a mark, or for a table, which takes only those that
+     * [isForTables]. Returns false for another tap.
+     */
+    fun takesTap(point: Offset, isForTables: Boolean = true): Boolean = selection?.takesTap(point) == true ||
+        notes?.takesTap(point) == true || (isForTables && tables?.takesTap(point) == true)
 
     fun painter() = DocumentPainter(colors.text.toArgb(), colors.noteMark.toArgb())
 }
@@ -118,12 +124,12 @@ internal fun ReaderPages(
 ) {
     var pager: LayoutCoordinates? by remember { mutableStateOf(null) }
     val direction = if (pages.isVertical) PageDirection.RightToLeft else PageDirection.LeftToRight
+    val tapWidth = state.area.run { insetLeft.toFloat()..(width - insetRight).toFloat() }
+    val takesTap = { point: Offset -> look.takesTap(point, isForTables = tapZones.isCenter(point.x, tapWidth)) }
     val selects =
         look.selection?.let { control ->
             Modifier.selectsTextByKeys(control).selectsTextByMouse(control) { point ->
-                if (look.takesTap?.invoke(point) == true) return@selectsTextByMouse
-                val width = state.area.run { insetLeft.toFloat()..(width - insetRight).toFloat() }
-                pages.pager.tap(point.x, width, tapZones, direction, onCenterTap)
+                if (!takesTap(point)) pages.pager.tap(point.x, tapWidth, tapZones, direction, onCenterTap)
             }
         }
     LayeredReaderPager(
@@ -134,7 +140,7 @@ internal fun ReaderPages(
         tapInsets = insets,
         labels = labels,
         onCenterTap = onCenterTap,
-        takesTap = look.takesTap,
+        takesTap = takesTap,
         layer = { if (state.substituted == null) PagesParts(state, pages, look, hasEnd = end != null, overlay) },
         end = end?.let { content ->
             {
@@ -368,7 +374,7 @@ private fun PartsArea(parts: PageParts, modifier: Modifier = Modifier, content: 
 private fun SpokenParts(parts: PageParts, look: TextLook) {
     for (part in parts.reading.parts) {
         // A screen reader that finds the part that it has read on another page would go on after it.
-        key(part.key) { SpokenText(part, parts.orderOf(part.firstLine), look, parts.placeOf(part.bounds)) }
+        key(part.key) { SpokenText(part, parts::orderOf, look, parts.placeOf(part.bounds)) }
     }
 }
 
@@ -399,14 +405,31 @@ internal fun rememberSpokenParts(text: VisibleText?, look: TextLook): List<Spoke
     return remember(text, names) { text?.spokenParts(names).orEmpty() }
 }
 
-/** What screen readers read of [part] and can do with it. Its line has the place [order]. */
+/** What screen readers read of [part] and can do with it. [orderOf] returns the place of a line. */
 @Composable
-internal fun SpokenText(part: SpokenPart, order: Float, look: TextLook, modifier: Modifier = Modifier) {
+internal fun SpokenText(
+    part: SpokenPart,
+    orderOf: (line: Int) -> Float,
+    look: TextLook,
+    modifier: Modifier = Modifier
+) {
+    val order = orderOf(part.firstLine) + part.orderOnLine
+    if (part.table != null) return SpokenTable(part, part.table, order, orderOf, look, modifier)
     Spacer(
         modifier.semantics {
             if (part.isName) contentDescription = part.text else text = AnnotatedString(part.text)
             if (part.isHeading) heading()
-            traversalIndex = order + part.orderOnLine
+            traversalIndex = order
+            part.cell?.let { cell ->
+                collectionItemInfo =
+                    CollectionItemInfo(rowIndex = cell.row, rowSpan = 1, columnIndex = cell.column, columnSpan = 1)
+                look.tables?.let { tables ->
+                    onClick {
+                        part.range?.let { tables.onTap(it.start) }
+                        true
+                    }
+                }
+            }
             val actions = look.notes?.actionsOf(part).orEmpty() + look.selection?.actionsOf(part).orEmpty()
             if (actions.isNotEmpty()) customActions = actions
             if (look.selection?.isSelected(part) == true) selected = true
@@ -414,6 +437,31 @@ internal fun SpokenText(part: SpokenPart, order: Float, look: TextLook, modifier
             if (look.notes?.leadsTo(part) == true) focused = true
         }
     )
+}
+
+/** The cells of [table] in the area of [part], which has the place [order]. */
+@Composable
+private fun SpokenTable(
+    part: SpokenPart,
+    table: Block.Table,
+    order: Float,
+    orderOf: (line: Int) -> Float,
+    look: TextLook,
+    modifier: Modifier
+) {
+    val group =
+        Modifier.semantics {
+            isTraversalGroup = true
+            traversalIndex = order
+            collectionInfo = CollectionInfo(rowCount = table.rowCount, columnCount = table.columnCount)
+        }
+    Box(modifier.then(group)) {
+        for (cell in part.cells) {
+            key(cell.key) {
+                SpokenText(cell, orderOf, look, Modifier.placedAt(cell.bounds.translate(-part.bounds.topLeft)))
+            }
+        }
+    }
 }
 
 /**
