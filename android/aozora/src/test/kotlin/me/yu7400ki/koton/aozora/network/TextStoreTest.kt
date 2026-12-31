@@ -1,0 +1,250 @@
+package me.yu7400ki.koton.aozora.network
+
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class TextStoreTest {
+    @get:Rule
+    val directory = TemporaryFolder()
+
+    private val aozora by lazy { FakeAozora(directory.root) }
+    private val texts by lazy { File(directory.root, "texts") }
+
+    @After
+    fun close() = aozora.close()
+
+    private fun store(folder: Folder = Folder(texts)) = TextStore(aozora.client(), folder)
+
+    private fun source(workId: String, updated: String = "2020-01-01") =
+        TextSource.of(workId, updated, "https://www.aozora.gr.jp/$workId.zip")!!
+
+    private fun OpenedText.text() = String(files.text)
+
+    @Test
+    fun readsASavedTextWithoutANetwork() = runBlocking {
+        aozora.respond = { answer(200, textZip("本文")) }
+        assertNull(store().open(source("1")).problem)
+        assertEquals(listOf("1-2020-01-01.zip"), texts.list()!!.toList())
+        aozora.isOnline = false
+        assertEquals("本文", store().open(source("1")).text())
+        assertEquals(1, aozora.arrivals.size)
+    }
+
+    @Test
+    fun readsTheLargestTextAndTheImages() = runBlocking {
+        val image = byteArrayOf(1, 2, 3)
+        aozora.respond = {
+            answer(
+                200,
+                zipOf("a.txt" to "短い".toByteArray(), "b/c.TXT" to "長い本文".toByteArray(), "b/fig1.png" to image)
+            )
+        }
+        val opened = store().open(source("1"))
+        assertEquals("長い本文", opened.text())
+        assertArrayEquals(image, opened.files.image("fig1.png"))
+        assertNull(opened.files.image("fig2.png"))
+    }
+
+    @Test
+    fun namesOfAnArchiveDoNotLeaveTheFolder() = runBlocking {
+        aozora.respond = { answer(200, zipOf("../../out.txt" to byteArrayOf(1), "../fig.png" to byteArrayOf(2))) }
+        store().open(source("1"))
+        assertEquals(
+            listOf("1-2020-01-01.zip"),
+            directory.root.walk().filter { it.isFile }.map { it.name }.toList()
+        )
+    }
+
+    @Test
+    fun takesOnlySourcesWhoseNamesAreSafe() {
+        val url = "https://www.aozora.gr.jp/1.zip"
+        assertNull(TextSource.of("../1", "2020-01-01", url))
+        assertNull(TextSource.of("1", "2020-01-01/..", url))
+        assertNull(TextSource.of("1", "2020-01-01", "https://example.com/1.zip"))
+        assertNull(TextSource.of("1", "", null))
+    }
+
+    @Test
+    fun keepsTheSavedTextWhenANewerOneFails() = runBlocking {
+        aozora.respond = { answer(200, textZip("前の本文")) }
+        store().save(source("1"))
+        val newer = source("1", "2021-01-01")
+        val whole = textZip("新しい本文".repeat(100))
+        // A byte in the middle of the compressed content differs.
+        val damaged = whole.copyOf().also { it[60] = (it[60] + 1).toByte() }
+        for (respond in listOf<com.sun.net.httpserver.HttpExchange.() -> Unit>(
+            { answerHalf(whole) },
+            { answer(200, whole.copyOf(whole.size / 2)) },
+            { answer(200, damaged) },
+            { answer(200, "<html>".toByteArray()) },
+            { answer(404) }
+        )) {
+            aozora.respond = { respond() }
+            assertFails { store().save(newer) }
+            assertEquals("前の本文", store().open(newer).text())
+        }
+        aozora.respond = { answer(200, whole) }
+        assertProblem(Problem.OutOfSpace) { store(Folder(texts, ::fullDisk)).save(newer) }
+        assertEquals("前の本文", store().open(newer).text())
+        assertEquals(listOf("1-2020-01-01.zip"), texts.list()!!.toList())
+    }
+
+    @Test
+    fun aNewerTextTakesThePlaceOfTheOlderOne() = runBlocking {
+        aozora.respond = { answer(200, textZip("${aozora.arrivals.size}")) }
+        val store = store()
+        store.save(source("1"))
+        store.save(source("11"))
+        val newer = source("1", "2021-01-01")
+        assertEquals("1", store.open(newer).text())
+        store.save(newer)
+        assertEquals("3", store.open(newer).text())
+        assertEquals(mapOf("1" to "2021-01-01", "11" to "2020-01-01"), store.saved)
+        assertEquals(setOf("1-2021-01-01.zip", "11-2020-01-01.zip"), texts.list()!!.toSet())
+    }
+
+    @Test
+    fun showsAnOpenedTextThatCannotBeSaved() = runBlocking {
+        aozora.respond = { answer(200, textZip("本文")) }
+        val store = store(Folder(texts, ::fullDisk))
+        val opened = store.open(source("1"))
+        assertEquals("本文", opened.text())
+        assertEquals(Problem.OutOfSpace, opened.problem)
+        assertEquals(emptyMap<String, String>(), store.saved)
+    }
+
+    @Test
+    fun fetchesADamagedFileAgain() = runBlocking {
+        texts.mkdirs()
+        File(texts, "1-2020-01-01.zip").writeText("damaged")
+        aozora.respond = { answer(200, textZip("本文")) }
+        assertEquals("本文", store().open(source("1")).text())
+        assertEquals(mapOf("1" to "2020-01-01"), store().saved)
+    }
+
+    @Test
+    fun deletesTheTextsOfOtherWorksAndUnfinishedFiles() = runBlocking {
+        aozora.respond = { answer(200, textZip("本文")) }
+        val store = store()
+        for (id in listOf("1", "2", "12")) store.save(source(id))
+        File(texts, "1-2020-01-01.zip.part").writeText("unfinished")
+        store.deleteExcept(setOf("1"))
+        assertEquals(listOf("1-2020-01-01.zip"), texts.list()!!.toList())
+        assertEquals(setOf("1"), store.saved.keys)
+    }
+
+    @Test
+    fun refusesAnArchiveWithTooMuchContent() = runBlocking {
+        aozora.respond = {
+            answer(200, zipOf("a.txt" to ByteArray(MAX_CONTENT / 2), "b.txt" to ByteArray(MAX_CONTENT / 2 + 1)))
+        }
+        assertProblem(Problem.Unusable) { store().open(source("1")) }
+    }
+
+    /** Runs the downloads of the shelf with the works that [ids] returns. */
+    private suspend fun withShelf(store: TextStore, ids: () -> List<String>, block: suspend (ShelfDownloads) -> Unit) {
+        val job = Job()
+        try {
+            withTimeout(20_000) {
+                block(ShelfDownloads(CoroutineScope(job + Dispatchers.Unconfined), store) { ids().map(::source) })
+            }
+        } finally {
+            job.cancel()
+        }
+    }
+
+    private suspend fun waitUntil(condition: () -> Boolean) {
+        while (!condition()) delay(10)
+    }
+
+    @Test
+    fun savesTheShelfAndSkipsWhatIsDamaged() = runBlocking {
+        aozora.respond = { if (it.path == "/2.zip") answer(404) else answer(200, textZip("本文")) }
+        val store = store()
+        store.save(source("1"))
+        withShelf(store, { listOf("1", "2", "3") }) { downloads ->
+            downloads.resume()
+            waitUntil { store.saved.size == 2 }
+            delay(100)
+            assertNull(downloads.problem)
+        }
+        assertEquals(listOf("/1.zip", "/2.zip", "/3.zip"), aozora.arrivals.map { it.path })
+    }
+
+    @Test
+    fun stopsWhenTheServerIsBusyUntilItIsResumed() = runBlocking {
+        for (status in listOf(429, 503)) {
+            aozora.arrivals.clear()
+            aozora.respond = { answer(status) }
+            val store = store()
+            val ids = mutableListOf("$status", "${status}1")
+            withShelf(store, { ids }) { downloads ->
+                downloads.resume()
+                waitUntil { downloads.problem == Problem.Unreachable }
+                ids += "${status}2"
+                downloads.saveAdded()
+                delay(100)
+                assertEquals(1, aozora.arrivals.size)
+                aozora.respond = { answer(200, textZip("本文")) }
+                downloads.resume()
+                waitUntil { store.saved.keys.containsAll(ids) }
+            }
+        }
+    }
+
+    @Test
+    fun savesWorksThatAreAddedDuringADownload() = runBlocking {
+        val store = store()
+        val ids = java.util.concurrent.CopyOnWriteArrayList(listOf("1"))
+        aozora.respond = {
+            Thread.sleep(200)
+            answer(200, textZip("本文"))
+        }
+        withShelf(store, { ids }) { downloads ->
+            downloads.saveAdded()
+            waitUntil { aozora.arrivals.size == 1 }
+            ids += "2"
+            downloads.saveAdded()
+            waitUntil { store.saved.size == 2 }
+        }
+        assertEquals(2, aozora.arrivals.size)
+    }
+
+    @Test
+    fun doesNotFetchATextThatWasOpenedInTheMeantime() = runBlocking {
+        aozora.respond = { answer(200, textZip("本文")) }
+        lateinit var store: TextStore
+        store =
+            TextStore(
+                aozora.client(sleep = { store.open(source("1")) }),
+                Folder(texts)
+            )
+        store.save(source("2"))
+        store.save(source("1"))
+        assertEquals(listOf("/2.zip", "/1.zip"), aozora.arrivals.map { it.path })
+    }
+
+    private inline fun assertFails(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: FetchException) {
+            return
+        }
+        throw AssertionError("Expected a failure.")
+    }
+}

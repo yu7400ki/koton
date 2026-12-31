@@ -1,0 +1,50 @@
+package me.yu7400ki.koton.aozora.network
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+
+/**
+ * Saves the texts of the works on the shelf one after another. All functions are for the main thread, which is that of
+ * [scope].
+ *
+ * @param shelf returns the works on the shelf, with the first one to save first.
+ */
+class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, private val shelf: () -> List<TextSource>) {
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+
+    /** Why the downloads have stopped, or null when they have not. */
+    var problem: Problem? by mutableStateOf(null)
+        private set
+
+    init {
+        scope.launch { for (request in requests) saveMissing() }
+    }
+
+    /** Saves the works that were added to the shelf, unless the downloads have stopped. */
+    fun saveAdded() {
+        requests.trySend(Unit)
+    }
+
+    /** Saves all works that are not saved, also after a stop. */
+    fun resume() {
+        problem = null
+        requests.trySend(Unit)
+    }
+
+    private suspend fun saveMissing() {
+        val tried = HashSet<String>()
+        while (problem == null) {
+            val source = shelf().firstOrNull { it.workId !in texts.saved && tried.add(it.workId) } ?: return
+            try {
+                texts.save(source)
+            } catch (e: FetchException) {
+                // The other works can still have texts that are not damaged.
+                if (e.problem != Problem.Unusable) problem = e.problem
+            }
+        }
+    }
+}
