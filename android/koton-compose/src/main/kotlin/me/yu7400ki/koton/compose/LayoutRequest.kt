@@ -20,6 +20,8 @@ internal data class Conditions(
     val font: FontSpec,
     val mode: ReaderMode,
     val options: LayoutOptions,
+    /** The [ReaderStyle.lineHeightRatio] that the line height of [options] comes from. */
+    val lineHeightRatio: Float,
     val frame: LayoutFrame,
     /** What is laid out alone, or null for the whole document. */
     val alone: Alone? = null
@@ -104,8 +106,13 @@ internal class ReaderInput(
                 lineHeight = options.lineHeight
             )
 
-        fun request(frame: LayoutFrame, left: Float, top: Float, size: Size) =
-            LayoutRequest(Conditions(document, font, style.mode, options, frame, alone), fontSize, left, top, size)
+        fun request(frame: LayoutFrame, left: Float, top: Float, size: Size) = LayoutRequest(
+            Conditions(document, font, style.mode, options, style.lineHeightRatio, frame, alone),
+            fontSize,
+            left,
+            top,
+            size
+        )
 
         return with(policy) {
             if (style.mode == ReaderMode.HorizontalScroll) {

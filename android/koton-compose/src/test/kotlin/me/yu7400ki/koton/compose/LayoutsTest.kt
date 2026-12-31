@@ -37,7 +37,8 @@ class LayoutsTest {
         TestFont(name),
         ReaderMode.VerticalPages,
         LayoutOptions(fontSize, fontSize * 1.7f),
-        LayoutFrame.grid(WritingMode.VerticalRl, 10, 5)
+        lineHeightRatio = 1.7f,
+        frame = LayoutFrame.grid(WritingMode.VerticalRl, 10, 5)
     )
 
     @Test

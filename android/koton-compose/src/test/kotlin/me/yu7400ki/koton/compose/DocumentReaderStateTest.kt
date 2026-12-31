@@ -903,6 +903,22 @@ class DocumentReaderStateTest : ReaderTest() {
     }
 
     @Test
+    fun linesThatAreLowerThanTheirCharactersFail() {
+        val state = showReady()
+        for (mode in ReaderMode.entries) {
+            for (ratio in listOf(0.99f, 0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+                change { style = ReaderStyle(mode = mode, lineHeightRatio = ratio) }
+                assertEquals("$mode $ratio", ReaderStatus.Failed, state.status)
+                assertEquals(KotonException.Reason.InvalidOption, state.failure?.reason)
+                val message = state.failure?.message.orEmpty()
+                assertTrue("$mode $message", message.startsWith("lineHeightRatio is $ratio."))
+            }
+            change { style = ReaderStyle(mode = mode, lineHeightRatio = 1f) }
+            assertEquals("$mode", ReaderStatus.Ready, state.status)
+        }
+    }
+
+    @Test
     fun aFontSizeInAnotherUnitFailsAsOneOfZero() {
         val state = showReady()
         for (size in listOf(0.sp, 1.em, TextUnit.Unspecified)) {

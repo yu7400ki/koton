@@ -7,6 +7,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.FontSpec
+import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.LoadedFont
 
 /**
@@ -22,6 +23,14 @@ internal class Layouts(
     private val fonts = mutableMapOf<FontSpec, WeakReference<LoadedFont>>()
 
     override suspend fun layOut(conditions: Conditions): DocumentLayout = withContext(dispatcher) {
+        // The library knows only the line height that comes from the ratio.
+        val ratio = conditions.lineHeightRatio
+        if (!ratio.isFinite() || ratio < 1) {
+            throw KotonException(
+                KotonException.Reason.InvalidOption,
+                "lineHeightRatio is $ratio. It has to be a finite number of 1 or more."
+            )
+        }
         val font = fontOf(conditions.font)
         with(conditions) {
             when (alone) {
