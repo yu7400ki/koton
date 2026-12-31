@@ -89,6 +89,7 @@ class CatalogTest {
         assertEquals(setOf(Genre.Fiction, Genre.Foreign), Genre.of("NDC 923"))
         assertEquals(setOf(Genre.Essays), Genre.of("NDC 914"))
         assertEquals(setOf(Genre.Essays), Genre.of("NDC 910"))
+        for (form in 0..9) assertEquals(setOf(Genre.Essays), Genre.of("NDC 90$form"))
         assertEquals(setOf(Genre.Drama, Genre.Foreign), Genre.of("NDC 932"))
         assertEquals(setOf(Genre.Diaries), Genre.of("NDC 916"))
         assertEquals(setOf(Genre.Poetry, Genre.Society), Genre.of("NDC 911 380"))
