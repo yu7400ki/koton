@@ -1,5 +1,7 @@
 package me.yu7400ki.koton
 
+import android.os.Bundle
+import android.os.Parcel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
@@ -383,6 +385,31 @@ class DocumentTest {
         assertEquals("", text(TextPosition(1, 0), TextPosition(1, 0)))
         assertEquals("", text(TextPosition(4, 2), TextPosition(4, 2)))
         assertEquals("", Document(emptyList()).text(PositionRange(TextPosition.Start, TextPosition(3, 3))))
+    }
+
+    @Test
+    @Suppress("DEPRECATION") // The functions with a class are those of API level 33.
+    fun aBundleKeepsPositionsAndRanges() {
+        val positions = listOf(TextPosition.Start, TextPosition(3, 7), TextPosition(1, 2, note = 0), TextPosition(4, -1, 5))
+        val ranges = positions.flatMap { start -> positions.map { PositionRange(start, it) } }
+        val saved = Bundle()
+        saved.putParcelableArrayList("positions", ArrayList(positions))
+        saved.putParcelableArrayList("ranges", ArrayList(ranges))
+        saved.putInt("after", 9)
+
+        val bytes = Parcel.obtain().run {
+            writeBundle(saved)
+            marshall().also { recycle() }
+        }
+        val restored = Parcel.obtain().run {
+            unmarshall(bytes, 0, bytes.size)
+            setDataPosition(0)
+            checkNotNull(readBundle(TextPosition::class.java.classLoader)).also { it.size() }.also { recycle() }
+        }
+
+        assertEquals(positions, restored.getParcelableArrayList<TextPosition>("positions"))
+        assertEquals(ranges, restored.getParcelableArrayList<PositionRange>("ranges"))
+        assertEquals(9, restored.getInt("after"))
     }
 
     @Test
