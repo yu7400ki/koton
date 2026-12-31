@@ -170,12 +170,17 @@ fun readCatalog(input: InputStream): Catalog = GZIPInputStream(input).bufferedRe
         if (version.toInt() != CATALOG_VERSION) throw IOException("The catalog has the version $version.")
         val people = List(personCount.toInt()) { readPerson(reader.readLine().split('\t')) }
         val peopleById = people.associateBy { it.id }
-        val works = List(workCount.toInt()) { readWork(reader.readLine().split('\t'), peopleById) }
+        val works =
+            List(workCount.toInt()) { readWork(reader.readLine().split('\t'), peopleById) }.sortedWith(READING_ORDER)
         Catalog(etag, lastModified, people, works)
     } catch (error: RuntimeException) {
         throw IOException("The catalog is damaged.", error)
     }
 }
+
+/** The order of the readings, in which the editions of a work in modern characters and kana are first. */
+private val READING_ORDER =
+    compareBy<Work>({ it.sortReading }, { it.number ?: 0 }, { it.subtitleReading }, { !it.isModern }, { it.id })
 
 private fun readPerson(fields: List<String>) = Person(
     id = fields[0],

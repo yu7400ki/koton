@@ -41,15 +41,8 @@ fun convertCatalog(zip: InputStream, etag: String, lastModified: String, output:
         }
         writeLine(listOf(CATALOG_VERSION.toString(), etag, lastModified, "${people.size}", "${works.size}"))
         people.values.sortedWith(compareBy({ it[5] }, { it[0] })).forEach(::writeLine)
-        val order =
-            compareBy<List<String>>(
-                { it[5] },
-                { leadingNumber(it[3]) ?: 0 },
-                { it[4] },
-                { it[9] != "新字新仮名" },
-                { it[0] }
-            )
-        for (work in works.values.sortedWith(order)) {
+        // The works of a person have many values in common, so the file is smaller with them next to each other.
+        for (work in works.values.sortedWith(compareBy({ contributions.getValue(it[0]).first() }, { it[0] }))) {
             val keys = listOf(searchKeys(work[1], work[2]), searchKeys(work[3], work[4]))
             writeLine(work + contributions.getValue(work[0]).joinToString(",") + keys)
         }
