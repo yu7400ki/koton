@@ -578,6 +578,9 @@ pub struct ParagraphFormat {
     /// [`FontSet::with_named`]: crate::FontSet::with_named
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the body.
+    ///
+    /// The first line starts where a line of the body would. A heading that is only larger is thus nearer to
+    /// the text before it than to that after it. With a `line_span`, both are at the same distance.
     pub scale: f32,
     /// The distance between the starts of two lines as a multiple of the font size of the paragraph.
     /// With `None`, it is that of the body for a `scale` of 1 without a `line_span`, and leaves half
@@ -645,7 +648,8 @@ impl ParagraphFormat {
         self
     }
 
-    /// Sets the font size as a multiple of that of the body.
+    /// Sets the font size as a multiple of that of the body. For a heading, [`Self::with_line_span`] makes the
+    /// spaces before and after it equal.
     #[must_use]
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.scale = scale;
