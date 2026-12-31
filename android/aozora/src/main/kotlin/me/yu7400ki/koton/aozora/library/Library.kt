@@ -1,0 +1,139 @@
+package me.yu7400ki.koton.aozora.library
+
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.database.sqlite.transaction
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The shelf, the history, the places, and the bookmarks. All functions are for the main thread.
+ *
+ * A change is visible at once and written in the background. Works that leave the shelf and the history keep their
+ * records and bookmarks. The functions that remove something return a function that brings it back.
+ */
+class Library private constructor(
+    private val database: LibraryDatabase,
+    private val scope: CoroutineScope,
+    private val writer: CoroutineDispatcher,
+    private val now: () -> Long,
+    records: List<Record>,
+    bookmarks: List<Bookmark>
+) {
+    /** The records of all works, by the IDs of the works. */
+    var records: Map<String, Record> by mutableStateOf(records.associateBy { it.work.id })
+        private set
+
+    private var bookmarks: Map<Long, Bookmark> by mutableStateOf(bookmarks.associateBy { it.id })
+    private var lastBookmark = bookmarks.maxOfOrNull { it.id } ?: 0
+
+    /** The rows to write, by their names. Those that could not be written wait for the next change. */
+    private val unwritten = LinkedHashMap<String, SQLiteDatabase.() -> Unit>()
+
+    /** The works on the shelf, with the last added one first. */
+    val shelf: List<Record> get() = records.values.filter { it.shelvedAt != null }.sortedByDescending { it.shelvedAt }
+
+    /** The opened works, with the last opened one first. */
+    val history: List<Record> get() = records.values.filter { it.isInHistory }.sortedByDescending { it.openedAt }
+
+    fun addToShelf(work: WorkInfo) = change(recordOf(work).copy(shelvedAt = now()))
+
+    fun removeFromShelf(workId: String): () -> Unit {
+        val time = records[workId]?.shelvedAt
+        update(workId) { it.copy(shelvedAt = null) }
+        return { update(workId) { it.copy(shelvedAt = time) } }
+    }
+
+    /** Puts a work at the start of the history. */
+    fun open(work: WorkInfo) = change(recordOf(work).copy(openedAt = now(), isInHistory = true))
+
+    fun removeFromHistory(workIds: Set<String>): () -> Unit {
+        val removed = workIds.filter { records[it]?.isInHistory == true }
+        removed.forEach { id -> update(id) { it.copy(isInHistory = false) } }
+        return { removed.forEach { id -> update(id) { it.copy(isInHistory = true) } } }
+    }
+
+    fun saveProgress(workId: String, place: Place, length: Int) =
+        update(workId) { it.copy(place = place, length = length) }
+
+    fun finish(workId: String) = update(workId) { it.copy(finishedAt = now()) }
+
+    /** Returns the bookmarks of a work in the order of the text. */
+    fun bookmarksOf(workId: String): List<Bookmark> =
+        bookmarks.values.filter { it.workId == workId }.sortedBy { it.place.position }
+
+    fun addBookmark(workId: String, place: Place, excerpt: String): Bookmark =
+        Bookmark(++lastBookmark, workId, place, excerpt, now()).also(::change)
+
+    fun removeBookmarks(removed: List<Bookmark>): () -> Unit {
+        for (bookmark in removed) {
+            bookmarks -= bookmark.id
+            write("bookmark ${bookmark.id}") { deleteBookmark(bookmark.id) }
+        }
+        return { removed.forEach(::change) }
+    }
+
+    /** Moves the place and the bookmarks of a work to their positions in [text], which is the version now shown. */
+    suspend fun moveTo(workId: String, text: BookText) {
+        val places = listOfNotNull(records[workId]?.place) + bookmarksOf(workId).map { it.place }
+        val found = withContext(Dispatchers.Default) { places.associateWith(text::find) }
+        // The user can have changed something in the meantime.
+        records[workId]?.let { record ->
+            found[record.place]?.takeIf { it != record.place }?.let { change(record.copy(place = it)) }
+        }
+        for (bookmark in bookmarksOf(workId)) {
+            found[bookmark.place]?.takeIf { it != bookmark.place }?.let { change(bookmark.copy(place = it)) }
+        }
+    }
+
+    private fun recordOf(work: WorkInfo) = records[work.id]?.copy(work = work) ?: Record(work)
+
+    private fun update(workId: String, transform: (Record) -> Record) {
+        records[workId]?.let { change(transform(it)) }
+    }
+
+    private fun change(record: Record) {
+        records += record.work.id to record
+        write("record ${record.work.id}") { save(record) }
+    }
+
+    private fun change(bookmark: Bookmark) {
+        bookmarks += bookmark.id to bookmark
+        write("bookmark ${bookmark.id}") { save(bookmark) }
+    }
+
+    private fun write(row: String, change: SQLiteDatabase.() -> Unit) {
+        scope.launch(writer) {
+            unwritten[row] = change
+            try {
+                database.writableDatabase.transaction { unwritten.values.forEach { it() } }
+                unwritten.clear()
+            } catch (_: SQLiteException) {
+                // The device has no free space, for example. The work can still be read.
+            }
+        }
+    }
+
+    companion object {
+        /**
+         * Reads the library. The first change can come only after that, so it cannot replace a record that is not read
+         * yet.
+         *
+         * @param writer runs one change after another.
+         */
+        suspend fun read(
+            database: LibraryDatabase,
+            scope: CoroutineScope,
+            writer: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+            now: () -> Long = System::currentTimeMillis
+        ): Library = withContext(writer) {
+            Library(database, scope, writer, now, database.records(), database.bookmarks())
+        }
+    }
+}
