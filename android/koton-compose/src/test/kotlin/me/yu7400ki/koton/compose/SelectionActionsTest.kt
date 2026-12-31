@@ -89,7 +89,7 @@ class SelectionActionsTest : ReaderTest() {
             assertEquals(listOf("注※を開く", "この段落を選択"), labelsOf("最初の段落"))
             act("段落1。", "この段落を選択")
             assertEquals("$mode", state.whole(1), selection?.range)
-            val offered = listOf("この段落まで選択", "選択した文字列をコピー", "選択を解除")
+            val offered = listOf("この段落まで選択", "選択範囲をコピー", "選択を解除")
             assertEquals(offered, labelsOf("段落1。"))
             assertEquals(true, partWith("段落1。").config.getOrNull(SemanticsProperties.Selected))
             assertNull(partWith("最初の段落").config.getOrNull(SemanticsProperties.Selected))
@@ -98,7 +98,7 @@ class SelectionActionsTest : ReaderTest() {
             act("最初の段落", "選択を解除")
             assertNull(selection?.range)
             act("最初の段落", "この段落を選択")
-            act("段落1。", "選択した文字列をコピー")
+            act("段落1。", "選択範囲をコピー")
             assertNull("The copy ends the selection", selection?.range)
         }
     }
@@ -123,7 +123,7 @@ class SelectionActionsTest : ReaderTest() {
         val state = showReady()
         change { selection?.select(state.whole(20)) }
         change { state.requestScrollTo(TextPosition(0, 0, 0)) }
-        val offered = listOf("注※の本文に戻る", "この段落を選択", "選択した文字列をコピー", "選択を解除")
+        val offered = listOf("注※の本文に戻る", "この段落を選択", "選択範囲をコピー", "選択を解除")
         assertEquals(offered, labelsOf("注の本文。"))
         act("注の本文。", "この段落を選択")
         assertEquals(paragraph(0, 5, note = 0), selection?.range)

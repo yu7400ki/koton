@@ -21,6 +21,6 @@
     <string name="koton_compose_close_note">注を閉じる</string>
     <string name="koton_compose_select_paragraph">この段落を選択</string>
     <string name="koton_compose_extend_selection">この段落まで選択</string>
-    <string name="koton_compose_copy_selection">選択した文字列をコピー</string>
+    <string name="koton_compose_copy_selection">選択範囲をコピー</string>
     <string name="koton_compose_clear_selection">選択を解除</string>
 </resources>
