@@ -138,8 +138,8 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
     private var takenRest: Rest? = null
     private var topOfRest = 0.0
 
-    /** What would have been a stop while the text was not on the screen, which is one as soon as the text is there. */
-    private var waitingCause: MoveCause? = null
+    /** Whether the text is or was on the screen. Before that, it has no stop, and [hasEnd] is not known. */
+    private val wasShown: Boolean get() = scope != null || rest != null
 
     /** Whether the text was scrolled since it came to rest. */
     private var hasMoved by mutableStateOf(false)
@@ -288,7 +288,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         this.obscuredEdges = obscuredEdges
         jumpCover = JumpCover()
         update(hasEnd)
-        (waitingCause ?: MoveCause.Restore.takeIf { rest == null })?.let(::settle)
+        if (rest == null) settle(MoveCause.Restore)
     }
 
     fun detach() {
@@ -336,7 +336,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
 
     override fun show(place: Place) {
         stopMotion()
-        jumpTo(if (place.isAtEnd && scope != null && !hasEnd) lastStop() else place)
+        jumpTo(if (place.isAtEnd && wasShown && !hasEnd) lastStop() else place)
         settle(MoveCause.Jump)
     }
 
@@ -376,7 +376,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
         val scope = scope
         if (scope == null) {
             moveTo(target)
-            hasMoved = false
+            settle(MoveCause.User)
         } else {
             scope.launch(start = CoroutineStart.UNDISPATCHED) { animateTo(target) }.join()
         }
@@ -570,8 +570,7 @@ internal class ScrolledText(initialLayout: DocumentLayout, initialPlace: Place, 
 
     private fun settle(cause: MoveCause) {
         hasMoved = false
-        waitingCause = cause.takeIf { scope == null }
-        if (scope == null) return
+        if (!wasShown) return
         rest = Rest(place, cause, isForward = top > topOfRest, percent, isTextEndShown)
         topOfRest = top
     }

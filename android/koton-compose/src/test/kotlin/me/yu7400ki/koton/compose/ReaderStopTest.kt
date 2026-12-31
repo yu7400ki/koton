@@ -222,6 +222,76 @@ class ReaderStopTest : ReaderTest() {
     }
 
     @Test
+    fun aMoveWhileTheReaderIsAwayIsAStopOfTheUser() {
+        for (mode in ReaderMode.entries) {
+            style = ReaderStyle(mode = mode)
+            val state = newState(middle)
+            shown = state
+            if (mode == ReaderMode.entries.first()) composeRule.setContent { shown?.let { key(it) { Reader(it) } } }
+            composeRule.waitForIdle()
+            change { shown = null }
+
+            assertEquals("$mode", true, move { state.moveForward() })
+            val forward = state.settled
+            assertTrue("$mode", state.position > middle)
+            assertStop(state.position, MoveCause.User, isForward = true, stop = forward)
+            assertEquals("$mode", true, move { state.moveBackward() })
+            assertTrue("$mode", state.position < forward!!.position)
+            assertStop(state.position, MoveCause.User, stop = state.settled)
+
+            // A move after a request does not take the place of its stop.
+            change {
+                state.requestScrollTo(middle)
+                assertStop(middle, MoveCause.Jump, isForward = true, stop = state.settled)
+            }
+            assertEquals("$mode", true, move { state.moveForward() })
+            val last = state.settled
+            assertStop(state.position, MoveCause.User, isForward = true, stop = last)
+            change { shown = state }
+            assertSame("$mode", last, state.settled)
+        }
+    }
+
+    @Test
+    fun aMoveBeforeTheTextIsOnTheScreenChangesThePlaceToRestore() {
+        for (mode in ReaderMode.entries) {
+            style = ReaderStyle(mode = mode)
+            typesetter.waits = true
+            val state = newState(middle)
+            shown = state
+            if (mode == ReaderMode.entries.first()) composeRule.setContent { shown?.let { key(it) { Reader(it) } } }
+            composeRule.waitForIdle()
+            typesetter.finish {
+                scope.launch { state.moveForward() }
+                assertNull("$mode", state.settled)
+            }
+            assertTrue("$mode", state.position > middle)
+            assertStop(state.position, MoveCause.Restore, stop = state.settled)
+        }
+    }
+
+    @Test
+    fun aRequestWhileTheReaderIsAwayHasAStopInEachDocument() {
+        val place = TextPosition(50, 3)
+        for (mode in ReaderMode.entries) {
+            style = ReaderStyle(mode = mode)
+            document = document()
+            val state = newState()
+            shown = state
+            if (mode == ReaderMode.entries.first()) composeRule.setContent { shown?.let { key(it) { Reader(it) } } }
+            composeRule.waitForIdle()
+            change { shown = null }
+            change {
+                state.requestScrollTo(place)
+                assertStop(document.end, MoveCause.Jump, isForward = true, stop = state.settled)
+            }
+            change { document = document("い", paragraphs = 80) }
+            change { shown = state }
+            assertStop(place, MoveCause.Jump, stop = state.settled)
+        }
+    }
+
+    @Test
     fun anotherStopOfTheSliderIsAMoveToItsStart() {
         val state = showReady(newState(middle))
         val stop = state.pageOfPosition() + 2
