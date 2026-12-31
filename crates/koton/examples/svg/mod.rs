@@ -2,46 +2,57 @@
 
 use std::fmt::Write;
 
-use koton::{GlyphRun, Painter, PlacedImage, Shape};
+use koton::{GlyphRun, Layout, Painter, PlacedImage, Shape};
+use read_fonts::model::Font;
 use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
 use read_fonts::types::GlyphId;
 
 /// Collects the elements of an SVG image.
-#[derive(Default)]
-pub struct Svg(pub String);
+pub struct Svg {
+    pub elements: String,
+    /// The fonts of the layout, which are read once and not for every run.
+    fonts: Vec<Font>,
+}
+
+impl Svg {
+    /// Makes an image without elements for the pages of `layout`, or `None` when one of its fonts cannot be
+    /// read.
+    pub fn new(layout: &Layout) -> Option<Self> {
+        let fonts = layout.fonts().iter();
+        let fonts = fonts.map(|font| Font::new(font.data().to_vec(), font.index()));
+        Some(Self {
+            elements: String::new(),
+            fonts: fonts.collect::<Option<_>>()?,
+        })
+    }
+}
 
 impl Painter for Svg {
     fn glyphs(&mut self, run: GlyphRun<'_>) {
-        let font = run.font();
-        let Some(font) = read_fonts::model::Font::new(font.data().to_vec(), font.index()) else {
-            return;
-        };
-        let outlines = font.outline_glyphs();
+        let outlines = self.fonts[run.font_index()].outline_glyphs();
         let options = DrawOptions::new().with_ppem(Some(run.size()));
         for glyph in run.glyphs() {
-            // A space has no outline.
-            let Some(outline) = outlines.get(GlyphId::new(glyph.id())) else {
-                continue;
-            };
             let mut path = Path::default();
-            if outline
-                .draw(&options, DrawMemory::Scratch, &mut path)
-                .is_ok()
-            {
-                let transform = glyph
-                    .transform()
-                    .map(|value| round(value).to_string())
-                    .join(" ");
-                let path = path.0;
-                self.0 += &format!("<path transform=\"matrix({transform})\" d=\"{path}\"/>\n");
+            let is_drawn = outlines
+                .get(GlyphId::new(glyph.id()))
+                .is_some_and(|outline| {
+                    let drawn = outline.draw(&options, DrawMemory::Scratch, &mut path);
+                    drawn.is_ok()
+                });
+            // The outline of a space is empty.
+            if !is_drawn || path.0.is_empty() {
+                continue;
             }
+            let transform = glyph.transform().map(|value| round(value).to_string());
+            let (transform, path) = (transform.join(" "), path.0);
+            self.elements += &format!("<path transform=\"matrix({transform})\" d=\"{path}\"/>\n");
         }
     }
 
     fn rectangle(&mut self, shape: Shape) {
         let rect = shape.rect;
         let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
-        self.0 += &format!(
+        self.elements += &format!(
             "<rect x=\"{}\" y=\"{}\" width=\"{width}\" height=\"{height}\"/>\n",
             rect.left, rect.top
         );
@@ -49,7 +60,7 @@ impl Painter for Svg {
 
     fn ellipse(&mut self, shape: Shape) {
         let rect = shape.rect;
-        self.0 += &format!(
+        self.elements += &format!(
             "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\"/>\n",
             (rect.left + rect.right) / 2.0,
             (rect.top + rect.bottom) / 2.0,
@@ -62,7 +73,7 @@ impl Painter for Svg {
     fn image(&mut self, image: PlacedImage<'_>) {
         let (key, rect) = (&image.image.key, image.rect);
         let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
-        self.0 += &format!(
+        self.elements += &format!(
             "<use href=\"#{key}\" x=\"{}\" y=\"{}\" width=\"{width}\" height=\"{height}\"/>\n",
             rect.left, rect.top
         );

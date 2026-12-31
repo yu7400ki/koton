@@ -63,9 +63,9 @@ The [documentation](https://docs.rs/koton) describes the types, and has examples
 
 ## Typesetting
 
-The rules are those of [JLREQ](https://www.w3.org/TR/jlreq/), the requirements for Japanese text layout of the W3C. Where JLREQ gives several methods or none, koton chooses from those of JLREQ and of the draft [JLREQ-D](https://github.com/w3c/jlreq-d), which is for digital text.
+The rules are those of [JLREQ](https://www.w3.org/TR/jlreq/), the requirements for Japanese text layout of the W3C. Where JLREQ gives several methods, koton chooses from those of JLREQ and of the draft [JLREQ-D](https://github.com/w3c/jlreq-d), which is for digital text. Where neither gives one, as for the width of an underline, koton has its own.
 
-A few rules differ by default, because lines on a screen can be short and nobody corrects the result by hand. For example, JLREQ prefers to shrink the spaces of a line, and koton shrinks or widens them, whichever changes them less. `LineAdjustment::ShrinkFirst` selects the order of JLREQ.
+About thirty rules differ from what JLREQ prefers, or are in neither document. The reasons are that lines on a screen can be short, that readers change the font size, and that nobody corrects the result by hand. For example, JLREQ prefers to shrink the spaces of a line, and koton shrinks or widens them, whichever changes them less. `LineAdjustment::ShrinkFirst` selects the order of JLREQ.
 
 koton sets:
 
@@ -78,10 +78,13 @@ koton sets:
 
 koton does not have:
 
+- text that flows around images
 - a continuous surface of vertical lines
+- ruby on both sides of the text
 - merged cells in tables
 - notes beside the lines of horizontal text, or below those of vertical text
 - colors for a part of a paragraph
+- text spread over a given length (字取り), several short lines within a line (振分け) other than notes, and tab stops
 - text from right to left, hyphens where a Latin word is divided, and formulas
 - a parser for HTML or other formats, and a renderer for glyphs
 
