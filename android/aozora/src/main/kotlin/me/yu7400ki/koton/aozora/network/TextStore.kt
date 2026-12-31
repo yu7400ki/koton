@@ -4,7 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.yu7400ki.koton.aozora.library.Library
 import me.yu7400ki.koton.aozora.library.Record
@@ -36,6 +39,9 @@ class OpenedText(val files: WorkFiles, val updated: String, val problem: Problem
 
 /** Fetches the texts of the works, and keeps them in [folder]. */
 class TextStore(private val server: Server, private val folder: Folder) {
+    /** The locks of the works, each of which one caller has from its request until the text is saved. */
+    private val fetching = ConcurrentHashMap<String, Mutex>()
+
     /** The day of the last change to each saved text, by the ID of the work. */
     var saved: Map<String, String> by mutableStateOf(savedTexts())
         private set
@@ -51,7 +57,7 @@ class TextStore(private val server: Server, private val folder: Folder) {
      */
     suspend fun open(source: TextSource): OpenedText = withContext(Dispatchers.IO) {
         read(source.workId)
-            ?: fetch(source, isUrgent = true)?.let { archive ->
+            ?: fetch(source, isUrgent = true) { archive ->
                 val files = readable { WorkFiles.read(archive.inputStream()) }
                 OpenedText(files, source.updated, problem = write(source, archive))
             }
@@ -67,10 +73,12 @@ class TextStore(private val server: Server, private val folder: Folder) {
      *
      * @throws FetchException if the text cannot be fetched or saved.
      */
-    suspend fun save(source: TextSource) = withContext(Dispatchers.IO) {
-        fetch(source, isUrgent = false)?.let { archive ->
-            readable { WorkFiles.check(archive.inputStream()) }
-            write(source, archive)?.let { throw FetchException(it, "The text was not saved.") }
+    suspend fun save(source: TextSource) {
+        withContext(Dispatchers.IO) {
+            fetch<Unit>(source, isUrgent = false) { archive ->
+                readable { WorkFiles.check(archive.inputStream()) }
+                write(source, archive)?.let { throw FetchException(it, "The text was not saved.") }
+            }
         }
     }
 
@@ -102,9 +110,28 @@ class TextStore(private val server: Server, private val folder: Folder) {
         }
     }
 
-    /** Returns the archive, or null when the text was saved before the request had its turn. */
-    private suspend fun fetch(source: TextSource, isUrgent: Boolean): ByteArray? =
-        server.get(source.url, isUrgent, isNeeded = { savedTexts()[source.workId].orEmpty() < source.updated })?.bytes
+    /**
+     * Returns what [save] makes of the archive, or null when the text was saved before the request had its turn. When
+     * another caller fetches the same work, this one waits, and sends its own request only if the text was not saved.
+     */
+    private suspend fun <T : Any> fetch(source: TextSource, isUrgent: Boolean, save: (ByteArray) -> T?): T? {
+        val lock = fetching.getOrPut(source.workId, ::Mutex)
+        val isNeeded = { savedTexts()[source.workId].orEmpty() < source.updated }
+        while (true) {
+            lock.withLock {}
+            if (!isNeeded()) return null
+            var isLocked = false
+            try {
+                val response =
+                    server.get(source.url, isUrgent, isNeeded = {
+                        isNeeded() && lock.tryLock().also { isLocked = it }
+                    })
+                if (response != null) return save(response.bytes)
+            } finally {
+                if (isLocked) lock.unlock()
+            }
+        }
+    }
 
     private inline fun <T> readable(read: () -> T): T = try {
         read()

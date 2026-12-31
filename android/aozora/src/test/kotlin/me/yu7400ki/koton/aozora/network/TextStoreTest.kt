@@ -2,11 +2,16 @@ package me.yu7400ki.koton.aozora.network
 
 import com.sun.net.httpserver.HttpExchange
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -365,6 +370,108 @@ class TextStoreTest {
         store.save(source("2"))
         store.save(source("1"))
         assertEquals(listOf("/2.zip", "/1.zip"), aozora.arrivals.map { it.path })
+    }
+
+    /** Opens the work `1` while its download for the shelf waits for the server, and [end]s this download. */
+    private suspend fun CoroutineScope.openDuringADownload(
+        store: TextStore,
+        download: HttpExchange.() -> Unit,
+        end: suspend (Job) -> Unit = {}
+    ): OpenedText {
+        val canAnswer = CountDownLatch(1)
+        aozora.respond = {
+            if (aozora.arrivals.size == 1) {
+                canAnswer.await(20, TimeUnit.SECONDS)
+                download()
+            } else {
+                answer(200, textZip("開いた本文"))
+            }
+        }
+        val saving =
+            launch {
+                try {
+                    store.save(source("1"))
+                } catch (_: FetchException) {
+                    // The opening fetches the text.
+                }
+            }
+        waitUntil { aozora.arrivals.size == 1 }
+        val opening = async { store.open(source("1")) }
+        delay(100)
+        end(saving)
+        canAnswer.countDown()
+        return withTimeout(10_000) { opening.await() }
+    }
+
+    @Test
+    fun usesTheTextOfADownloadThatHasNotEnded() = runBlocking {
+        // The check of the large file takes some time between the answer and the saved text.
+        val archive = zipOf("a.txt" to "保存した本文".toByteArray(), "b.png" to ByteArray(MAX_CONTENT - 100))
+        val opened = openDuringADownload(store(), { answer(200, archive) })
+        assertEquals("保存した本文", opened.text())
+        assertEquals(1, aozora.arrivals.size)
+    }
+
+    @Test
+    fun fetchesATextWhoseDownloadFails() = runBlocking {
+        val isFull = AtomicBoolean(true)
+        val folder = Folder(texts) { if (isFull.getAndSet(false)) fullDisk(it) else FileOutputStream(it) }
+        val text = textZip("保存した本文")
+        for ((store, download) in listOf<Pair<TextStore, HttpExchange.() -> Unit>>(
+            store() to { answer(404) },
+            store() to { answer(200, "<html>".toByteArray()) },
+            store(folder) to { answer(200, text) }
+        )) {
+            val opened = openDuringADownload(store, download)
+            assertEquals("開いた本文", opened.text())
+            assertNull(opened.problem)
+            assertEquals(2, aozora.arrivals.size)
+            aozora.arrivals.clear()
+            texts.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fetchesATextWhoseDownloadIsCancelled() = runBlocking {
+        val opened = openDuringADownload(store(), { answer(404) }, end = { it.cancelAndJoin() })
+        assertEquals("開いた本文", opened.text())
+        assertEquals(2, aozora.arrivals.size)
+    }
+
+    @Test
+    fun fetchesATextThatARequestBeforeInTheQueueDidNotSave() = runBlocking {
+        val canAnswer = CountDownLatch(1)
+        val archive = zipOf("a.txt" to "本文".toByteArray(), "b.png" to ByteArray(MAX_CONTENT - 100))
+        aozora.respond = {
+            if (it.path == "/2.zip") canAnswer.await(20, TimeUnit.SECONDS)
+            answer(200, archive)
+        }
+        val isFull = AtomicBoolean(true)
+        val store = store(
+            Folder(texts) {
+                if (it.name.startsWith("1-") && isFull.getAndSet(false)) fullDisk(it) else FileOutputStream(it)
+            }
+        )
+        val other = async { store.open(source("2")) }
+        waitUntil { aozora.arrivals.size == 1 }
+        val openings = List(2) { async { store.open(source("1")) } }
+        delay(100)
+        canAnswer.countDown()
+        other.await()
+        assertEquals(setOf(Problem.OutOfSpace, null), openings.awaitAll().map { it.problem }.toSet())
+        assertEquals(listOf("/2.zip", "/1.zip", "/1.zip"), aozora.arrivals.map { it.path })
+    }
+
+    @Test
+    fun opensAnotherWorkWhileOneIsFetched() = runBlocking {
+        val store = store()
+        aozora.respond = { answer(200, textZip("別の本文")) }
+        store.save(source("2"))
+        aozora.arrivals.clear()
+        openDuringADownload(store, { answer(200, textZip("保存した本文")) }, end = {
+            assertEquals("別の本文", withTimeout(5_000) { store.open(source("2")) }.text())
+        })
+        assertEquals(1, aozora.arrivals.size)
     }
 
     private inline fun assertFails(block: () -> Unit) {
