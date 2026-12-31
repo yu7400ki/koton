@@ -84,6 +84,22 @@ tasks.withType<Test>().configureEach {
     finalizedBy(deleteTestFiles)
 }
 
+// The list is not in the repository. These commands in `android` renew the catalog that comes with the app:
+//
+//     curl -D headers.txt -o list.zip https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip
+//     ./gradlew :aozora:bundleCatalog -Plist=list.zip -Pheaders=headers.txt
+tasks.register<JavaExec>("bundleCatalog") {
+    description = "Converts the list of the works of Aozora Bunko to the catalog that comes with the app."
+    val unitTest = { tasks.named<Test>("testDebugUnitTest").get() }
+    dependsOn(provider { unitTest().taskDependencies })
+    classpath = files({ unitTest().classpath })
+    mainClass.set("me.yu7400ki.koton.aozora.catalog.BundleCatalogKt")
+    argumentProviders.add {
+        listOf("list", "headers").map { rootProject.file(providers.gradleProperty(it).get()).path } +
+            file("src/main/assets/catalog.tsv.gzip").path
+    }
+}
+
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         val checkApkAlignment =

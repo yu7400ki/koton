@@ -1,0 +1,106 @@
+package me.yu7400ki.koton.aozora.catalog
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class CatalogSearchTest {
+    private val hearn = ListPerson("000258", "小泉", "八雲", "こいずみ", "やくも")
+    private val translator = ListPerson("000001", "森田", "草平", "もりた", "そうへい")
+
+    @Test
+    fun findsTitlesBeforeOtherMatches() {
+        val catalog =
+            catalogOf(
+                ListRow("1", "『こころ』予告", "『こころ』よこく", SOSEKI),
+                ListRow("2", "こころ", "こころ", SOSEKI),
+                ListRow("3", "こころの旅", "こころのたび", SOSEKI),
+                ListRow("4", "心持ち", "こころもち", SOSEKI),
+                ListRow("5", "あのこころ", "あのこころ", SOSEKI),
+                ListRow("6", "無関係", "むかんけい", SOSEKI)
+            )
+        assertEquals(listOf("こころ", "こころの旅", "『こころ』予告", "心持ち", "あのこころ"), catalog.titles("こころ"))
+    }
+
+    @Test
+    fun putsTheModernEditionFirst() {
+        val catalog =
+            catalogOf(
+                ListRow("1", "こころ", "こころ", SOSEKI, orthography = "旧字旧仮名"),
+                ListRow("2", "こころ", "こころ", SOSEKI)
+            )
+        assertEquals(listOf("2", "1"), catalog.search("こころ").works.map { it.id })
+    }
+
+    @Test
+    fun needsAllTerms() {
+        val catalog =
+            catalogOf(
+                ListRow("1", "こころ", "こころ", SOSEKI),
+                ListRow("2", "こころ", "こころ", RYUNOSUKE),
+                ListRow("3", "坊っちゃん", "ぼっちゃん", SOSEKI)
+            )
+        assertEquals(listOf("1"), catalog.search("漱石　こころ").works.map { it.id })
+        assertEquals(emptyList<String>(), catalog.titles("漱石 蜘蛛"))
+    }
+
+    @Test
+    fun findsWorksByTranslators() {
+        val catalog =
+            catalogOf(
+                ListRow("1", "怪談", "かいだん", hearn),
+                ListRow("1", "怪談", "かいだん", translator, role = TRANSLATOR)
+            )
+        assertEquals(listOf("怪談"), catalog.titles("草平 怪談"))
+    }
+
+    @Test
+    fun leavesTheWorksOfAPersonToThePerson() {
+        val catalog =
+            catalogOf(
+                ListRow("1", "羅生門", "らしょうもん", RYUNOSUKE),
+                ListRow("2", "芥川の印象", "あくたがわのいんしょう", SOSEKI)
+            )
+        val result = catalog.search("芥川")
+        assertEquals(listOf("芥川竜之介"), result.people.map { it.name })
+        assertEquals(listOf("芥川の印象"), result.works.map { it.title })
+    }
+
+    @Test
+    fun findsPeopleByTheStartsOfTheirNames() {
+        val natsume = ListPerson("2", "夏目", "成美", "なつめ", "せいび")
+        val catalog =
+            catalogOf(
+                ListRow("1", "こころ", "こころ", SOSEKI),
+                ListRow("2", "坊っちゃん", "ぼっちゃん", SOSEKI),
+                ListRow("3", "句集", "くしゅう", natsume)
+            )
+        assertEquals(listOf("夏目漱石", "夏目成美"), catalog.names("夏目"))
+        assertEquals(listOf("夏目漱石"), catalog.names("漱"))
+        assertEquals(listOf("夏目漱石"), catalog.names("ソウセキ"))
+        assertEquals(listOf("夏目漱石"), catalog.names("なつめそうせき"))
+        assertEquals(emptyList<String>(), catalog.names("目"))
+    }
+
+    @Test
+    fun forgivesSmallTsuAndLongVowelsOnlyWithoutAResult() {
+        val catalog =
+            catalogOf(
+                ListRow("1", "坊っちゃん", "ぼっちゃん", SOSEKI),
+                ListRow("2", "ミツ", "みつ", RYUNOSUKE),
+                ListRow("3", "ミー", "みー", RYUNOSUKE)
+            )
+        assertEquals(listOf("坊っちゃん"), catalog.titles("坊ちゃん"))
+        assertEquals(listOf("ミツ"), catalog.titles("ミツ"))
+    }
+
+    @Test
+    fun findsNothingWithoutLetters() {
+        val catalog = catalogOf(ListRow("1", "こころ", "こころ", SOSEKI))
+        assertEquals(emptyList<String>(), catalog.titles("  "))
+        assertEquals(emptyList<String>(), catalog.titles("「」"))
+    }
+
+    private fun Catalog.titles(query: String) = search(query).works.map { it.title }
+
+    private fun Catalog.names(query: String) = search(query).people.map { it.name }
+}
