@@ -44,7 +44,7 @@ private const val NEW_WORKS = 10
 
 /** The ways to the works: a search, the people, the genres, and the works that Aozora Bunko published last. */
 @Composable
-fun DiscoverScreen(catalog: Catalog?, settings: Settings, onOpen: (Screen) -> Unit) {
+fun DiscoverScreen(catalog: Catalog?, settings: Settings, actions: LibraryActions, onOpen: (Screen) -> Unit) {
     val modernOnly = settings.modernOnly
     val newWorks =
         rememberComputed(catalog, modernOnly) {
@@ -67,7 +67,7 @@ fun DiscoverScreen(catalog: Catalog?, settings: Settings, onOpen: (Screen) -> Un
             item { LoadingRows(NEW_WORKS) }
         } else {
             items(newWorks, key = { it.id }) {
-                WorkRowItem(SingleRow(it), catalog, RowStyle(showsDate = true), onOpen = onOpen)
+                WorkRowItem(SingleRow(it), catalog, actions, onOpen, RowStyle(showsDate = true))
             }
         }
     }

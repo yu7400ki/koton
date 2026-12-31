@@ -1,16 +1,20 @@
 package me.yu7400ki.koton.aozora.ui
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -26,8 +30,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -58,21 +65,25 @@ import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.aozora.reader.BookmarkSheet
 
 /**
- * The work with [id] and its bibliography.
+ * The work with [id] and its bibliography. A work that has left the catalog has what the [library] keeps of it.
  *
- * @param library the library, or null while it is read.
+ * @param colophonOf returns the end of the saved text of a work, or null if there is none.
  * @param onRead opens the reader, at the bookmark with the ID if there is one.
  */
 @Composable
 fun WorkScreen(
     catalog: Catalog?,
     id: String,
-    library: Library?,
+    library: Library,
+    actions: LibraryActions,
+    colophonOf: suspend (workId: String) -> List<String>?,
     onOpen: (Screen) -> Unit,
     onRead: (WorkInfo, bookmarkId: Long?) -> Unit,
     onBack: () -> Unit
 ) {
     val work = catalog?.work(id)
+    val record = library.records[id]
+    val info = remember(work, record) { if (work != null) WorkInfo(work, catalog) else record?.work }
     val uris = LocalUriHandler.current
     val state = rememberLazyListState()
     val isScrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
@@ -80,65 +91,75 @@ fun WorkScreen(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        ScreenBar(work?.title.orEmpty(), isScrolled, onBack) {
-            if (work != null) {
-                TextButton(onClick = { uris.openUri(work.cardUrl) }) {
+        ScreenBar(info?.title.orEmpty(), isScrolled, onBack) {
+            if (info != null) {
+                TextButton(onClick = { uris.openUri(info.cardUrl) }) {
                     Text("図書カード")
                     BrowserIcon()
                 }
             }
         }
-        if (catalog == null) LoadingRows()
-        if (catalog == null || work == null) return@Column
-        val bookmarks = library?.bookmarksOf(id).orEmpty()
+        if (info == null) {
+            if (catalog == null) LoadingRows()
+            return@Column
+        }
+        val bookmarks = library.bookmarksOf(id)
         var showsBookmarks by rememberSaveable { mutableStateOf(false) }
-        val sameTitle = remember(work) { catalog.sameTitle(work) }
-        LazyColumn(
-            Modifier.weight(1f).widthIn(max = 720.dp).fillMaxWidth(),
-            state
-        ) {
-            item { WorkTitle(work) }
-            people(work, catalog, onOpen)
-            item { WorkTags(work) }
-            if (bookmarks.isNotEmpty()) {
-                item {
-                    ListRow(
-                        "しおり",
-                        onClick = { showsBookmarks = true },
-                        details = { Detail("${bookmarks.size} 件") },
-                        trailing = { RowIcon(R.drawable.icon_bookmarks) }
-                    )
+        val sameTitle = remember(work) { work?.let(catalog::sameTitle).orEmpty() }
+        val isSaved = id in actions.saved
+        val terms by produceState<List<String>?>(null, work, isSaved) {
+            value = if (work?.isCopyrighted == true && isSaved) colophonOf(id) else null
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), state) {
+                item { WorkTitle(info, work?.originalTitle.orEmpty()) }
+                if (work != null) {
+                    people(work, catalog, onOpen)
+                } else {
+                    item {
+                        Text(info.authors, Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                if (bookmarks.isNotEmpty()) item { BookmarksRow(bookmarks.size) { showsBookmarks = true } }
+                item { WorkTags(work, record?.length) }
+                if (work != null) {
+                    if (work.firstAppearance.isNotEmpty()) {
+                        item { WorkHeading("初出") }
+                        item { FirstAppearance(work.firstAppearance) }
+                    }
+                    item { WorkHeading("底本") }
+                    item { Bibliography(work) }
+                }
+                terms?.let { lines ->
+                    item { WorkHeading("利用条件") }
+                    item {
+                        Text(
+                            lines.joinToString("\n"),
+                            Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+                if (sameTitle.isNotEmpty() && catalog != null) {
+                    item { WorkHeading("同じ題名の作品") }
+                    items(sameTitle, key = { it.id }) { SameTitleRow(it, catalog, onOpen) }
                 }
             }
-            if (work.firstAppearance.isNotEmpty()) {
-                item { WorkHeading("初出") }
-                item { FirstAppearance(work.firstAppearance) }
-            }
-            item { WorkHeading("底本") }
-            item { Bibliography(work) }
-            if (sameTitle.isNotEmpty()) {
-                item { WorkHeading("同じ題名の作品") }
-                items(sameTitle, key = { it.id }) { SameTitleRow(it, catalog, onOpen) }
+            SnackbarHost(actions.messages, Modifier.align(Alignment.BottomCenter))
+        }
+        BottomBar(info.title, record?.shelvedAt != null, onToggleShelf = { actions.toggleShelf(info) }) { modifier ->
+            if (info.textUrl == null) {
+                CardButton(modifier) { uris.openUri(info.cardUrl) }
+            } else {
+                ReadButton(record, modifier, StartShape) { onRead(info, null) }
             }
         }
-        if (work.textUrl == null) {
-            BottomButton("図書カードを開く", R.drawable.icon_browser) { uris.openUri(work.cardUrl) }
-        } else {
-            val record = library?.records?.get(id)
-            val label =
-                when {
-                    record?.place != null -> "続きを読む（${percentOf(record.place)}）"
-                    record?.isFinished == true -> "最初から読む"
-                    else -> "読む"
-                }
-            BottomButton(label, R.drawable.icon_read, library != null) { onRead(WorkInfo(work, catalog), null) }
-        }
-        if (showsBookmarks && library != null) {
+        if (showsBookmarks) {
             BookmarkSheet(
                 bookmarks,
                 onOpen = {
                     showsBookmarks = false
-                    onRead(WorkInfo(work, catalog), it.id)
+                    onRead(info, it.id)
                 },
                 onRemove = { library.removeBookmarks(listOf(it)) },
                 onClose = { showsBookmarks = false }
@@ -154,11 +175,25 @@ private fun BrowserIcon() {
 }
 
 @Composable
-private fun WorkTitle(work: Work) {
+private fun WorkTitle(work: WorkInfo, originalTitle: String) {
     Column(Modifier.padding(16.dp, 8.dp)) {
         ScreenTitle(work.title)
         if (work.subtitle.isNotEmpty()) Text(work.subtitle, style = MaterialTheme.typography.titleLarge)
-        if (work.originalTitle.isNotEmpty()) Detail(work.originalTitle)
+        Detail(originalTitle)
+    }
+}
+
+@Composable
+private fun BookmarksRow(count: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(painterResource(R.drawable.icon_bookmarks), contentDescription = null)
+        Text("しおり", Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
+        Detail("$count 件")
+        RowIcon(R.drawable.icon_chevron)
     }
 }
 
@@ -182,16 +217,32 @@ private fun LazyListScope.people(work: Work, catalog: Catalog, onOpen: (Screen) 
 }
 
 @Composable
-private fun WorkTags(work: Work) {
+private fun WorkTags(work: Work?, length: Int?) {
     FlowRow(
         Modifier.padding(16.dp, 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        Detail((listOf(work.orthographyLabel) + (work.genres - Genre.None).map { it.label }).joinToString("・"))
-        if (work.isCopyrighted) Tag("著作権あり")
+        val genres = work?.genres.orEmpty() - Genre.None
+        val parts = listOf(work?.orthographyLabel) + genres.map { it.label } + length?.let(::lengthLabel)
+        Detail(parts.filterNotNull().joinToString("・"))
+        if (work?.isCopyrighted == true) Tag("著作権あり")
     }
+}
+
+/** Returns the number of characters with one or two digits that count, such as 約 1.2 万字. */
+internal fun lengthLabel(length: Int): String {
+    val unit = if (length < 1_000) {
+        10
+    } else if (length < 100_000) {
+        1_000
+    } else {
+        10_000
+    }
+    val rounded = ((length + unit / 2) / unit * unit).coerceAtLeast(unit)
+    val number = if (rounded < 10_000) "$rounded " else "${"${rounded / 10_000.0}".removeSuffix(".0")} 万"
+    return "約 ${number}字"
 }
 
 @Composable
@@ -252,26 +303,43 @@ private fun SameTitleRow(work: Work, catalog: Catalog, onOpen: (Screen) -> Unit)
     )
 }
 
-/** The button at the bottom for what most users do with the work. */
+private val StartShape = RoundedCornerShape(topStart = 28.dp, topEnd = 8.dp, bottomEnd = 8.dp, bottomStart = 28.dp)
+private val EndShape = RoundedCornerShape(topStart = 8.dp, topEnd = 28.dp, bottomEnd = 28.dp, bottomStart = 8.dp)
+
+/** What most users do with the work with [title]: the [mainButton], and the button for the shelf beside it. */
 @Composable
-private fun BottomButton(label: String, @DrawableRes icon: Int, isEnabled: Boolean = true, onClick: () -> Unit) {
+private fun BottomBar(
+    title: String,
+    isOnShelf: Boolean,
+    onToggleShelf: () -> Unit,
+    mainButton: @Composable (Modifier) -> Unit
+) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Button(
-            onClick = onClick,
-            modifier =
-                Modifier
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                    .padding(16.dp)
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
-            enabled = isEnabled
+        Row(
+            Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(16.dp)
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(label, style = MaterialTheme.typography.titleMediumEmphasized)
+            mainButton(Modifier.weight(1f).fillMaxHeight())
+            FilledTonalButton(
+                onToggleShelf,
+                Modifier.width(64.dp).fillMaxHeight(),
+                shape = EndShape,
+                contentPadding = PaddingValues()
+            ) { ShelfIcon(title, isOnShelf) }
         }
+    }
+}
+
+@Composable
+private fun CardButton(modifier: Modifier, onClick: () -> Unit) {
+    Button(onClick, modifier.heightIn(min = 56.dp), shape = StartShape) {
+        Text("図書カードを開く", style = MaterialTheme.typography.titleMediumEmphasized)
+        BrowserIcon()
     }
 }

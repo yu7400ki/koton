@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import me.yu7400ki.koton.aozora.R
 
 /** The kinds of the screens. The comments say what the [Screen.id] of each is. */
-enum class ScreenKind {
+enum class ScreenKind(val hasTabs: Boolean = true) {
     Shelf,
     History,
     Discover,
@@ -31,10 +31,16 @@ enum class ScreenKind {
     Series,
 
     /** The ID of the work. */
-    Work,
+    Work(hasTabs = false),
 
     /** The ID of the work, and that of a bookmark after a `/` if the reader starts there. */
-    Reader
+    Reader(hasTabs = false),
+    Settings(hasTabs = false),
+    ReaderSettings(hasTabs = false),
+    About(hasTabs = false),
+
+    /** The name of the [License]. */
+    License(hasTabs = false)
 }
 
 /** A screen of the [kind] that shows what [id] stands for. */
@@ -47,7 +53,7 @@ enum class Tab(val label: String, @param:DrawableRes val icon: Int, val root: Sc
 }
 
 /** The selected tab, and the screens that are open in each tab. */
-class Navigator(tab: Tab = Tab.Discover, stacks: List<List<Screen>> = Tab.entries.map { listOf(it.root) }) {
+class Navigator(tab: Tab, stacks: List<List<Screen>> = Tab.entries.map { listOf(it.root) }) {
     var tab by mutableStateOf(tab)
         private set
     private val stacks = stacks.map { mutableStateListOf<Screen>().apply { addAll(it) } }
@@ -107,5 +113,6 @@ class Navigator(tab: Tab = Tab.Discover, stacks: List<List<Screen>> = Tab.entrie
     }
 }
 
+/** Returns the saved navigator, or a new one that starts at [tab]. */
 @Composable
-fun rememberNavigator(): Navigator = rememberSaveable(saver = Navigator.Saver) { Navigator() }
+fun rememberNavigator(tab: Tab): Navigator = rememberSaveable(saver = Navigator.Saver) { Navigator(tab) }

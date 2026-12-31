@@ -7,16 +7,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.yu7400ki.koton.aozora.catalog.BUNDLED_CATALOG
 import me.yu7400ki.koton.aozora.catalog.CatalogStore
 import me.yu7400ki.koton.aozora.library.Library
 import me.yu7400ki.koton.aozora.library.LibraryDatabase
 import me.yu7400ki.koton.aozora.library.Settings
 import me.yu7400ki.koton.aozora.network.CatalogUpdater
+import me.yu7400ki.koton.aozora.network.CatalogUpdates
 import me.yu7400ki.koton.aozora.network.Connectivity
-import me.yu7400ki.koton.aozora.network.FetchException
 import me.yu7400ki.koton.aozora.network.Folder
 import me.yu7400ki.koton.aozora.network.ORIGIN
 import me.yu7400ki.koton.aozora.network.Server
@@ -24,6 +26,8 @@ import me.yu7400ki.koton.aozora.network.ShelfDownloads
 import me.yu7400ki.koton.aozora.network.TextSource
 import me.yu7400ki.koton.aozora.network.TextStore
 import me.yu7400ki.koton.aozora.reader.Books
+import me.yu7400ki.koton.aozora.text.CharacterTables
+import me.yu7400ki.koton.aozora.text.readBook
 
 /** The app with the server of Aozora Bunko. */
 class MainApplication : AozoraApplication() {
@@ -41,6 +45,7 @@ abstract class AozoraApplication : Application() {
     private val server by lazy { server(connectivity::isOnline) }
     private val updater by lazy { CatalogUpdater(server, folder("catalog"), ::openCatalog) }
     val catalogs by lazy { CatalogStore(scope, updater::read) }
+    val catalogUpdates by lazy { CatalogUpdates(scope, updater, catalogs::replace) }
 
     /** The shelf, the places, and the bookmarks, or null until they are read. */
     var library: Library? by mutableStateOf(null)
@@ -69,13 +74,12 @@ abstract class AozoraApplication : Application() {
     /** Fetches what is new, when the user comes to the app. */
     fun refresh() {
         downloads.resume()
-        scope.launch {
-            try {
-                updater.update(isRequested = false)?.let(catalogs::replace)
-            } catch (_: FetchException) {
-                // The next visit tries again.
-            }
-        }
+        catalogUpdates.check(isRequested = false)
+    }
+
+    /** Returns the end of the saved text of a work, which names its sources, or null when there is no saved text. */
+    suspend fun colophonOf(workId: String): List<String>? = texts.openSaved(workId)?.let { opened ->
+        withContext(Dispatchers.Default) { readBook(opened.files.text, CharacterTables.load(assets)).colophon }
     }
 
     protected fun folder(name: String) = Folder(File(noBackupFilesDir, name))

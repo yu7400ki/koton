@@ -18,7 +18,8 @@ class ListRow(
     val orthography: String = "新字新仮名",
     val published: String = "2020-01-02",
     val firstAppearance: String = "",
-    val textUrl: String = "https://www.aozora.gr.jp/cards/${person.id}/files/${id}_ruby_1.zip"
+    val textUrl: String = "https://www.aozora.gr.jp/cards/${person.id}/files/${id}_ruby_1.zip",
+    val isCopyrighted: Boolean = false
 ) {
     val values =
         mapOf(
@@ -32,7 +33,7 @@ class ListRow(
             "初出" to firstAppearance,
             "分類番号" to classification,
             "文字遣い種別" to orthography,
-            "作品著作権フラグ" to "なし",
+            "作品著作権フラグ" to if (isCopyrighted) "あり" else "なし",
             "公開日" to published,
             "図書カードURL" to "https://www.aozora.gr.jp/cards/${person.id}/card$id.html",
             "人物ID" to person.id,

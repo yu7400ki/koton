@@ -36,7 +36,14 @@ import me.yu7400ki.koton.aozora.library.Settings
 
 /** The works of the person with [id]. */
 @Composable
-fun PersonScreen(catalog: Catalog?, id: String, settings: Settings, onOpen: (Screen) -> Unit, onBack: () -> Unit) {
+fun PersonScreen(
+    catalog: Catalog?,
+    id: String,
+    settings: Settings,
+    actions: LibraryActions,
+    onOpen: (Screen) -> Unit,
+    onBack: () -> Unit
+) {
     val person = catalog?.person(id)
     var genre by rememberSaveable { mutableStateOf<Genre?>(null) }
     var role by rememberSaveable { mutableStateOf(AUTHOR) }
@@ -45,6 +52,7 @@ fun PersonScreen(catalog: Catalog?, id: String, settings: Settings, onOpen: (Scr
         title = person?.name.orEmpty(),
         catalog = catalog,
         settings = settings,
+        actions = actions,
         works = roles[role] ?: roles.values.firstOrNull().orEmpty(),
         genre = genre,
         onGenre = { genre = it },
@@ -85,11 +93,19 @@ private fun RoleButtons(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
-fun GenreScreen(catalog: Catalog?, genre: Genre, settings: Settings, onOpen: (Screen) -> Unit, onBack: () -> Unit) {
+fun GenreScreen(
+    catalog: Catalog?,
+    genre: Genre,
+    settings: Settings,
+    actions: LibraryActions,
+    onOpen: (Screen) -> Unit,
+    onBack: () -> Unit
+) {
     WorkListScreen(
         title = genre.label,
         catalog = catalog,
         settings = settings,
+        actions = actions,
         works = catalog?.works.orEmpty(),
         genre = genre,
         isInReadingOrder = true,
@@ -99,11 +115,18 @@ fun GenreScreen(catalog: Catalog?, genre: Genre, settings: Settings, onOpen: (Sc
 }
 
 @Composable
-fun NewWorksScreen(catalog: Catalog?, settings: Settings, onOpen: (Screen) -> Unit, onBack: () -> Unit) {
+fun NewWorksScreen(
+    catalog: Catalog?,
+    settings: Settings,
+    actions: LibraryActions,
+    onOpen: (Screen) -> Unit,
+    onBack: () -> Unit
+) {
     WorkListScreen(
         title = "新着",
         catalog = catalog,
         settings = settings,
+        actions = actions,
         works = remember(catalog) { catalog?.works.orEmpty().sortedByDescending { it.published } },
         style = RowStyle(showsDate = true),
         standsAlone = { true },
@@ -114,12 +137,20 @@ fun NewWorksScreen(catalog: Catalog?, settings: Settings, onOpen: (Screen) -> Un
 
 /** The works of the series with the [title], in the order of their numbers. */
 @Composable
-fun SeriesScreen(catalog: Catalog?, title: String, settings: Settings, onOpen: (Screen) -> Unit, onBack: () -> Unit) {
+fun SeriesScreen(
+    catalog: Catalog?,
+    title: String,
+    settings: Settings,
+    actions: LibraryActions,
+    onOpen: (Screen) -> Unit,
+    onBack: () -> Unit
+) {
     val series = catalog?.series(title)
     WorkListScreen(
         title = title,
         catalog = catalog,
         settings = settings,
+        actions = actions,
         works = series?.installments.orEmpty(),
         style = RowStyle(person = series?.author, inSeries = true),
         standsAlone = { true },
@@ -134,6 +165,7 @@ private fun WorkListScreen(
     title: String,
     catalog: Catalog?,
     settings: Settings,
+    actions: LibraryActions,
     works: List<Work>,
     onOpen: (Screen) -> Unit,
     onBack: () -> Unit,
@@ -146,9 +178,11 @@ private fun WorkListScreen(
 ) {
     val state = rememberLazyListState()
     val isScrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
+    var savedOnly by rememberSaveable { mutableStateOf(false) }
+    val saved = if (savedOnly) actions.saved else null
     val list =
-        rememberComputed(catalog, works, settings.modernOnly, genre) {
-            catalog?.filter(works, settings.modernOnly, genre, standsAlone)
+        rememberComputed(catalog, works, settings.modernOnly, saved, genre) {
+            catalog?.filter(works.filter { saved == null || it.id in saved }, settings.modernOnly, genre, standsAlone)
         }
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         ScreenBar(title, isScrolled, onBack)
@@ -156,7 +190,7 @@ private fun WorkListScreen(
             Column(Modifier.padding(horizontal = 16.dp)) {
                 ScreenTitle(title)
                 details()
-                WorkFilters(settings, genre, onGenre, Modifier.padding(top = 8.dp))
+                WorkFilters(settings, savedOnly, { savedOnly = it }, genre, onGenre, Modifier.padding(top = 8.dp))
             }
         }
         if (catalog == null || list == null) {
@@ -166,6 +200,7 @@ private fun WorkListScreen(
             WorkList(
                 list,
                 catalog,
+                actions,
                 onOpen,
                 state,
                 style,

@@ -59,5 +59,5 @@ internal fun SharedPreferences.Editor.put(settings: ReaderSettings) {
     putString("pageColor", settings.pageColor.name)
 }
 
-private inline fun <reified T : Enum<T>> SharedPreferences.choice(key: String, standard: T): T =
+internal inline fun <reified T : Enum<T>> SharedPreferences.choice(key: String, standard: T): T =
     enumValues<T>().find { it.name == getString(key, null) } ?: standard

@@ -21,6 +21,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,7 +58,9 @@ import me.yu7400ki.koton.aozora.catalog.TRANSLATOR
 import me.yu7400ki.koton.aozora.catalog.Work
 import me.yu7400ki.koton.aozora.catalog.WorkRow
 import me.yu7400ki.koton.aozora.catalog.workCount
+import me.yu7400ki.koton.aozora.library.Record
 import me.yu7400ki.koton.aozora.library.Settings
+import me.yu7400ki.koton.aozora.library.WorkInfo
 
 /** What the rows of a list leave out, because the list as a whole shows it, and what they add. */
 class RowStyle(
@@ -73,6 +76,7 @@ class RowStyle(
 fun WorkList(
     list: FilteredWorks,
     catalog: Catalog,
+    actions: LibraryActions,
     onOpen: (Screen) -> Unit,
     state: LazyListState = rememberLazyListState(),
     style: RowStyle = RowStyle(),
@@ -93,7 +97,9 @@ fun WorkList(
             items(items, key = { it.key }, contentType = { it::class }) { item ->
                 when (item) {
                     is HeadingItem -> KanaHeading(item.kana)
-                    is RowItem -> WorkRowItem(item.row, catalog, style, Modifier.padding(end = endPadding), onOpen)
+
+                    is RowItem ->
+                        WorkRowItem(item.row, catalog, actions, onOpen, style, Modifier.padding(end = endPadding))
                 }
             }
 
@@ -106,7 +112,7 @@ fun WorkList(
                 } else {
                     item(name) { Heading(name, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)) }
                     items(rows, key = { "$name/${it.id}" }, contentType = { RowItem::class }) { row ->
-                        WorkRowItem(row, catalog, style, Modifier.padding(end = endPadding), onOpen)
+                        WorkRowItem(row, catalog, actions, onOpen, style, Modifier.padding(end = endPadding))
                     }
                 }
             }
@@ -168,9 +174,10 @@ fun KanaHeading(kana: String) {
 fun WorkRowItem(
     row: WorkRow,
     catalog: Catalog,
-    style: RowStyle,
-    modifier: Modifier = Modifier,
-    onOpen: (Screen) -> Unit
+    actions: LibraryActions,
+    onOpen: (Screen) -> Unit,
+    style: RowStyle = RowStyle(),
+    modifier: Modifier = Modifier
 ) {
     when (row) {
         is SeriesRow ->
@@ -195,17 +202,51 @@ fun WorkRowItem(
                 details = {
                     val people =
                         catalog.creditsOf(work).filter { it.person != style.person }.mapNotNull { it.label }
-                    Detail(people.joinToString("・"), if (style.showsDate) shortDate(work.published) else "")
+                    Detail(
+                        people.joinToString("・"),
+                        if (style.showsDate) shortDate(LocalDate.parse(work.published)) else ""
+                    )
                     if (!work.isModern) Tag(work.orthographyLabel)
                     if (work.isCopyrighted) Tag("著作権あり")
                 },
-                trailing = { if (work.textUrl == null) RowIcon(R.drawable.icon_browser, "本文をブラウザで開く") }
-            )
+                trailing = {
+                    actions.recordOf(work.id)?.let { ReadingState(it) }
+                    if (work.textUrl == null) RowIcon(R.drawable.icon_browser, "本文をブラウザで開く")
+                }
+            ) {
+                IconButton({ actions.toggleShelf(WorkInfo(work, catalog)) }) {
+                    ShelfIcon(work.title, actions.isOnShelf(work.id))
+                }
+            }
         }
     }
 }
 
-/** A row that opens a screen, with a [title] and smaller [details] below it. */
+/** How much of a work the user has read. A work that was not opened shows nothing. */
+@Composable
+fun ReadingState(record: Record) {
+    val place = record.place
+    if (place != null) {
+        Text(percentOf(place), style = MaterialTheme.typography.labelLarge)
+    } else if (record.isFinished) {
+        RowIcon(R.drawable.icon_check, "読み終えた作品")
+    }
+}
+
+/** The icon of the button that puts the work with [title] on the shelf, or takes it from there. */
+@Composable
+fun ShelfIcon(title: String, isOnShelf: Boolean, modifier: Modifier = Modifier) {
+    Icon(
+        painterResource(if (isOnShelf) R.drawable.icon_shelved else R.drawable.icon_shelve),
+        contentDescription = if (isOnShelf) "${title}を本棚から削除" else "${title}を本棚に追加",
+        modifier = modifier
+    )
+}
+
+/**
+ * A row that opens a screen, with a [title] and smaller [details] below it. An [action] is a button of its own at the
+ * end.
+ */
 @Composable
 fun ListRow(
     title: String,
@@ -213,14 +254,20 @@ fun ListRow(
     subtitle: String = "",
     onClick: () -> Unit,
     details: @Composable () -> Unit = {},
-    trailing: @Composable () -> Unit = {}
+    trailing: @Composable () -> Unit = {},
+    action: (@Composable () -> Unit)? = null
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).then(modifier).heightIn(min = 56.dp).padding(16.dp, 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .then(modifier)
+            .heightIn(min = 56.dp)
+            // The icon of a button stands inside of its 48 dp.
+            .padding(start = 16.dp, end = if (action == null) 16.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(top = 8.dp, end = 12.dp, bottom = 8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
             if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium)
             FlowRow(
@@ -230,6 +277,7 @@ fun ListRow(
             ) { details() }
         }
         trailing()
+        action?.invoke()
     }
 }
 
@@ -262,11 +310,8 @@ val Contribution.label: String?
 
 val Work.orthographyLabel get() = if (orthography == "その他") "その他の文字遣い" else orthography
 
-/** Returns the [date] without the year if it is the present one. */
-private fun shortDate(date: String): String {
-    val day = LocalDate.parse(date)
-    return formatDate(day, if (day.year == LocalDate.now().year) "M月d日" else "y年M月d日")
-}
+/** Returns the date without the year if it is the present one. */
+fun shortDate(day: LocalDate): String = formatDate(day, if (day.year == LocalDate.now().year) "M月d日" else "y年M月d日")
 
 fun formatDate(day: LocalDate, pattern: String = "y年M月d日"): String =
     day.format(DateTimeFormatter.ofPattern(pattern, Locale.JAPAN))
@@ -275,6 +320,8 @@ fun formatDate(day: LocalDate, pattern: String = "y年M月d日"): String =
 @Composable
 fun WorkFilters(
     settings: Settings,
+    savedOnly: Boolean,
+    onSavedOnly: (Boolean) -> Unit,
     genre: Genre? = null,
     onGenre: ((Genre?) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -285,6 +332,12 @@ fun WorkFilters(
             onClick = { settings.modernOnly = !settings.modernOnly },
             label = { Text("新字新仮名") },
             leadingIcon = checkIcon(settings.modernOnly)
+        )
+        FilterChip(
+            selected = savedOnly,
+            onClick = { onSavedOnly(!savedOnly) },
+            label = { Text("保存済み") },
+            leadingIcon = checkIcon(savedOnly)
         )
         if (onGenre != null) GenreFilter(genre, onGenre)
     }

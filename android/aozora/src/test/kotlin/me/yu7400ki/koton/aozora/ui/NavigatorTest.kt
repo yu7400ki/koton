@@ -7,7 +7,7 @@ import org.junit.Test
 class NavigatorTest {
     private val person = Screen(ScreenKind.Person, "000148")
     private val work = Screen(ScreenKind.Work, "000773")
-    private val navigator = Navigator()
+    private val navigator = Navigator(Tab.Discover)
 
     @Test
     fun restoresTheScreensOfAllTabs() {

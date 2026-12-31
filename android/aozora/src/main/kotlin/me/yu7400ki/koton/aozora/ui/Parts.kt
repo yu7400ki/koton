@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.yu7400ki.koton.aozora.R
 import me.yu7400ki.koton.aozora.library.Place
+import me.yu7400ki.koton.aozora.library.Record
 
 /** Returns the result of [compute], which runs in the background after each change of [keys], or null before the first. */
 @Composable
@@ -83,6 +88,18 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** The [ScreenTitle] of a tab, which is at the same height on all of them, with an [action] at the end. */
+@Composable
+fun TabTitle(text: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+    Row(
+        modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ScreenTitle(text, Modifier.weight(1f))
+        action()
+    }
+}
+
 @Composable
 fun Heading(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier.semantics { heading() }, style = MaterialTheme.typography.titleMediumEmphasized)
@@ -98,6 +115,29 @@ fun Tag(text: String) {
 
 /** The read part before [place]. A work that is opened and not finished has neither 0% nor 100%. */
 fun percentOf(place: Place): String = "${(place.fraction * 100).toInt().coerceIn(1, 99)}%"
+
+/** The button that opens the reader for the work of [record], which is null for a work that was never opened. */
+@Composable
+fun ReadButton(
+    record: Record?,
+    modifier: Modifier = Modifier,
+    shape: Shape = ButtonDefaults.shape,
+    onClick: () -> Unit
+) {
+    Button(onClick, modifier.heightIn(min = 56.dp), shape = shape) {
+        Column(Modifier.weight(1f)) {
+            val label =
+                when {
+                    record?.place != null -> "続きを読む"
+                    record?.isFinished == true -> "最初から読む"
+                    else -> "読む"
+                }
+            Text(label, style = MaterialTheme.typography.titleMediumEmphasized)
+            record?.place?.let { Text(percentOf(it), style = MaterialTheme.typography.bodyMedium) }
+        }
+        Icon(painterResource(R.drawable.icon_read), contentDescription = null)
+    }
+}
 
 /** The space at the end of a list, where the bars of the system are above the content. */
 @Composable

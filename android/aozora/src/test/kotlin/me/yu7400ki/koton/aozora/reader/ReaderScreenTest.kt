@@ -209,7 +209,8 @@ class ReaderScreenTest {
         assertEquals(place, record(LONG_ID)!!.place)
 
         back()
-        click("続きを読む（${(place.fraction * 100).toInt()}%）")
+        waitFor("${(place.fraction * 100).toInt()}%")
+        click("続きを読む")
         waitFor("段落")
         compose.waitForIdle()
         assertEquals(place, record(LONG_ID)!!.place)

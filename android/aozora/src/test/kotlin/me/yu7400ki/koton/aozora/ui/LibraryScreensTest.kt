@@ -1,0 +1,309 @@
+package me.yu7400ki.koton.aozora.ui
+
+import android.content.Context
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ActivityScenario
+import java.io.InputStream
+import java.nio.charset.Charset
+import java.nio.file.Files
+import me.yu7400ki.koton.TextPosition
+import me.yu7400ki.koton.aozora.AozoraApplication
+import me.yu7400ki.koton.aozora.MainActivity
+import me.yu7400ki.koton.aozora.catalog.ListRow
+import me.yu7400ki.koton.aozora.catalog.RYUNOSUKE
+import me.yu7400ki.koton.aozora.catalog.SOSEKI
+import me.yu7400ki.koton.aozora.catalog.convertedList
+import me.yu7400ki.koton.aozora.catalog.listZip
+import me.yu7400ki.koton.aozora.library.Appearance
+import me.yu7400ki.koton.aozora.library.Library
+import me.yu7400ki.koton.aozora.library.Place
+import me.yu7400ki.koton.aozora.library.Settings
+import me.yu7400ki.koton.aozora.library.TextVersion
+import me.yu7400ki.koton.aozora.library.WorkInfo
+import me.yu7400ki.koton.aozora.network.FakeAozora
+import me.yu7400ki.koton.aozora.network.answer
+import me.yu7400ki.koton.aozora.network.zipOf
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+
+private const val TERMS = "この作品は、自作のライセンスで公開されています。"
+
+private val TEXT =
+    "作品\r\n作者\r\n\r\n　一つ目の段落である。\r\n　二つ目の段落である。\r\n\r\n底本：「底本」\r\n入力：入力者\r\n\r\n$TERMS\r\n"
+
+private val KOKORO = ListRow("000001", "こころ", "こころ", SOSEKI)
+private val CASES =
+    listOf("一の話", "二の話").mapIndexed { index, name ->
+        ListRow("00001$index", "捕物", "とりもの", RYUNOSUKE, subtitle = "0${index + 1} $name")
+    }
+private val LICENSED = ListRow("000020", "新しい話", "あたらしいはなし", RYUNOSUKE, isCopyrighted = true)
+private val ELSEWHERE = ListRow("000030", "外の話", "そとのはなし", RYUNOSUKE, textUrl = "")
+
+class LibraryApplication : AozoraApplication() {
+    /** The answer to the requests for the list. There is no newer one unless a test says otherwise. */
+    var listStatus = 304
+    val aozora = FakeAozora(Files.createTempDirectory("library").toFile())
+
+    override fun openCatalog(): InputStream =
+        convertedList(listZip(listOf(KOKORO) + CASES + LICENSED + ELSEWHERE)).inputStream()
+
+    override fun server(isOnline: () -> Boolean) = aozora.client().also {
+        aozora.respond = { arrival ->
+            if ("_ruby" in arrival.path) {
+                answer(200, zipOf("text.txt" to TEXT.toByteArray(Charset.forName("windows-31j"))))
+            } else {
+                answer(listStatus)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = LibraryApplication::class)
+class LibraryScreensTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val application = RuntimeEnvironment.getApplication() as LibraryApplication
+    private lateinit var scenario: ActivityScenario<MainActivity>
+    private val library: Library get() = application.library!!
+
+    /** Starts the app with what [build] adds to the library. */
+    private fun start(build: Library.() -> Unit = {}) {
+        val end = System.currentTimeMillis() + 10_000
+        while (application.library == null || application.catalogs.catalog == null) {
+            check(System.currentTimeMillis() < end) { "The app reads its files for too long." }
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+        library.build()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    @After
+    fun close() {
+        scenario.close()
+        application.aozora.close()
+    }
+
+    private fun info(row: ListRow): WorkInfo {
+        val catalog = application.catalogs.catalog!!
+        return WorkInfo(catalog.work(row.id)!!, catalog)
+    }
+
+    private fun Library.read(row: ListRow) {
+        open(info(row))
+        saveProgress(row.id, PLACE, length = 12_345)
+    }
+
+    private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 10_000)
+
+    private fun waitWithout(text: String) = compose.waitUntilDoesNotExist(hasText(text, substring = true), 10_000)
+
+    private fun waitForTheTextOf(row: ListRow) = compose.waitUntil(10_000) {
+        // The app continues on the main thread after each request.
+        compose.waitForIdle()
+        row.id in application.texts.saved
+    }
+
+    private fun click(text: String) {
+        compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
+        compose.onNodeWithText(text).performClick()
+    }
+
+    private fun clickIcon(name: String) {
+        compose.waitUntilAtLeastOneExists(hasContentDescription(name), 10_000)
+        compose.onNodeWithContentDescription(name).performClick()
+    }
+
+    private fun back() = scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+    private fun search(query: String) {
+        if (application.library?.records?.isNotEmpty() == true) click("さがす")
+        click(SEARCH_HINT)
+        compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
+        compose.onNode(hasSetTextAction()).performTextReplacement(query)
+    }
+
+    private fun openSettings(row: String) {
+        clickIcon("設定")
+        waitFor("外観")
+        compose.onNodeWithText(row).performScrollTo()
+    }
+
+    @Test
+    fun startsAtTheShelfOnceSomethingIsThere() {
+        start { read(KOKORO) }
+        waitFor("続きを読む")
+        compose.onNodeWithText(SEARCH_HINT).assertDoesNotExist()
+    }
+
+    @Test
+    fun putsAWorkOnTheShelfAndSavesItsText() {
+        start()
+        search("こころ")
+        clickIcon("こころを本棚に追加")
+        waitForTheTextOf(KOKORO)
+        back()
+        click("本棚")
+        waitFor("未読")
+        compose.onNodeWithContentDescription("こころ、夏目漱石").assertExists()
+        compose.onNodeWithContentDescription("本文未保存").assertDoesNotExist()
+    }
+
+    @Test
+    fun marksTheWorksThatStillHaveToBeSaved() {
+        application.aozora.isOnline = false
+        start {
+            addToShelf(info(KOKORO))
+            addToShelf(info(ELSEWHERE))
+        }
+        compose.waitUntilExactlyOneExists(hasContentDescription("本文未保存"), 10_000)
+        application.aozora.isOnline = true
+        scenario.onActivity { application.refresh() }
+        compose.waitUntilDoesNotExist(hasContentDescription("本文未保存"), 10_000)
+    }
+
+    @Test
+    fun bringsAWorkBackToTheShelf() {
+        start { addToShelf(info(KOKORO)) }
+        val before = library.records
+        compose.onNodeWithContentDescription("こころ、夏目漱石").performClick()
+        clickIcon("こころを本棚から削除")
+        assertTrue(library.shelf.isEmpty())
+        click("元に戻す")
+        assertEquals(before, library.records)
+    }
+
+    @Test
+    fun goesOnWithTheNextWorkOfASeries() {
+        start { read(CASES[0]) }
+        waitFor("01 一の話")
+        compose.runOnUiThread { library.finish(CASES[0].id) }
+        waitFor("02 二の話")
+        compose.onNodeWithText("読む").assertExists()
+        waitWithout("01 一の話")
+    }
+
+    @Test
+    fun listsOnlyTheSavedWorks() {
+        start { addToShelf(info(KOKORO)) }
+        waitForTheTextOf(KOKORO)
+        search("話 芥川")
+        waitFor("新しい話")
+        click("保存済み")
+        waitWithout("新しい話")
+        compose.onNode(hasSetTextAction()).performTextReplacement("こころ")
+        waitFor("夏目漱石")
+    }
+
+    @Test
+    fun removesFromTheHistoryAndBringsBack() {
+        start {
+            read(KOKORO)
+            read(CASES[0])
+        }
+        click("履歴")
+        waitFor("今日")
+        clickIcon("こころの操作")
+        compose.onNode(hasText("履歴から削除") and hasAnyAncestor(isPopup())).performClick()
+        waitWithout("こころ")
+        click("元に戻す")
+        waitFor("こころ")
+        assertEquals(PLACE, library.records[KOKORO.id]?.place)
+
+        click("本棚")
+        openSettings("すべて削除")
+        click("すべて削除")
+        assertTrue(library.history.isEmpty())
+        click("元に戻す")
+        assertEquals(2, library.history.size)
+    }
+
+    @Test
+    fun opensAWorkThatLeftTheCatalog() {
+        start {
+            val gone = info(KOKORO).copy(id = "999999", title = "消えた話")
+            addToShelf(gone)
+            open(gone)
+        }
+        compose.onNode(hasContentDescription("消えた話、夏目漱石") or hasText("消えた話")).performClick()
+        waitFor("図書カード")
+        waitFor("夏目漱石")
+        click("読む")
+        waitFor("一つ目の段落")
+    }
+
+    @Test
+    fun opensABookmarkOfAWorkWhoseTextWasDeleted() {
+        start {
+            read(KOKORO)
+            addBookmark(KOKORO.id, PLACE, "二つ目の段落である。")
+        }
+        search("こころ")
+        compose.onNode(hasText("夏目漱石") and !hasSetTextAction()).performClick()
+        click("しおり")
+        click("二つ目の段落である。")
+        waitFor("二つ目の段落")
+    }
+
+    @Test
+    fun showsTheTermsOfAWorkOnceItsTextIsSaved() {
+        start()
+        search("新しい話")
+        compose.onNode(hasText("芥川竜之介") and !hasSetTextAction()).performClick()
+        waitFor("著作権あり")
+        compose.onNodeWithText("利用条件").assertDoesNotExist()
+        clickIcon("新しい話を本棚に追加")
+        waitFor("利用条件")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(TERMS, substring = true))
+    }
+
+    @Test
+    fun showsTheFailureOfARequestedUpdate() {
+        start { addToShelf(info(KOKORO)) }
+        openSettings("更新を確認")
+        waitFor("2026年8月22日")
+        compose.onNodeWithText("作品一覧を更新できませんでした").assertDoesNotExist()
+        application.listStatus = 503
+        click("更新を確認")
+        waitFor("作品一覧を更新できませんでした")
+    }
+
+    @Test
+    fun keepsTheAppearance() {
+        start { addToShelf(info(KOKORO)) }
+        openSettings("ダーク")
+        click("ダーク")
+        compose.onNodeWithText("ダーク").assertIsSelected()
+        val preferences = application.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        assertEquals(Appearance.Dark, Settings(preferences).appearance)
+    }
+
+    private companion object {
+        val PLACE = Place(TextPosition(1, 0), TextVersion("2020-01-01", 1), "　二つ目の段落である。", 0.5)
+    }
+}

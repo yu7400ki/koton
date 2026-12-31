@@ -58,7 +58,13 @@ const val SEARCH_HINT = "作品名・作家名"
 
 /** Shows the results for the text in the field after each change of it. */
 @Composable
-fun SearchScreen(catalog: Catalog?, settings: Settings, onOpen: (Screen) -> Unit, onBack: () -> Unit) {
+fun SearchScreen(
+    catalog: Catalog?,
+    settings: Settings,
+    actions: LibraryActions,
+    onOpen: (Screen) -> Unit,
+    onBack: () -> Unit
+) {
     val field = rememberTextFieldState()
     val query = field.text.toString()
     val result = rememberComputed(catalog, query) { catalog?.search(query) }
@@ -74,7 +80,7 @@ fun SearchScreen(catalog: Catalog?, settings: Settings, onOpen: (Screen) -> Unit
             catalog == null || result == null -> LoadingRows()
 
             else ->
-                SearchResults(result, catalog, settings) {
+                SearchResults(result, catalog, settings, actions) {
                     settings.addSearch(query)
                     onOpen(it)
                 }
@@ -140,19 +146,28 @@ private fun RecentSearches(searches: List<String>, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun SearchResults(result: SearchResult, catalog: Catalog, settings: Settings, onOpen: (Screen) -> Unit) {
+private fun SearchResults(
+    result: SearchResult,
+    catalog: Catalog,
+    settings: Settings,
+    actions: LibraryActions,
+    onOpen: (Screen) -> Unit
+) {
     var genre by rememberSaveable { mutableStateOf<Genre?>(null) }
     var showsAllPeople by rememberSaveable(result) { mutableStateOf(false) }
+    var savedOnly by rememberSaveable { mutableStateOf(false) }
+    val saved = if (savedOnly) actions.saved else null
     val list =
-        remember(result, settings.modernOnly, genre) {
-            catalog.filter(result.works, settings.modernOnly, genre, result.standsAlone)
+        remember(result, settings.modernOnly, saved, genre) {
+            val works = result.works.filter { saved == null || it.id in saved }
+            catalog.filter(works, settings.modernOnly, genre, result.standsAlone)
         }
     // Other results start at the top, wherever the previous ones were.
     val state = rememberSaveable(list, saver = LazyListState.Saver) { LazyListState() }
     val people = if (showsAllPeople) result.people else result.people.take(3)
 
-    WorkFilters(settings, genre, { genre = it }, Modifier.padding(horizontal = 16.dp))
-    WorkList(list, catalog, onOpen, state) {
+    WorkFilters(settings, savedOnly, { savedOnly = it }, genre, { genre = it }, Modifier.padding(horizontal = 16.dp))
+    WorkList(list, catalog, actions, onOpen, state) {
         items(people, key = { "person/${it.id}" }) { PersonRow(it, catalog, onOpen) }
         if (people.size < result.people.size) {
             item {

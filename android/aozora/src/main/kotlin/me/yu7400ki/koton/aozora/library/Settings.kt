@@ -6,6 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 
+/** The colors of the screens around the reader. */
+enum class Appearance(val label: String) {
+    System("端末に合わせる"),
+    Light("ライト"),
+    Dark("ダーク")
+}
+
 /** The choices of the user, which stay after the app ends. */
 class Settings(private val preferences: SharedPreferences) {
     private var modernOnlyState by mutableStateOf(preferences.getBoolean("modernOnly", false))
@@ -15,7 +22,15 @@ class Settings(private val preferences: SharedPreferences) {
         }
     )
 
+    private var appearanceState by mutableStateOf(preferences.choice("appearance", Appearance.System))
     private var readerState by mutableStateOf(preferences.readerSettings())
+
+    var appearance: Appearance
+        get() = appearanceState
+        set(value) {
+            appearanceState = value
+            preferences.edit { putString("appearance", value.name) }
+        }
 
     var reader: ReaderSettings
         get() = readerState
