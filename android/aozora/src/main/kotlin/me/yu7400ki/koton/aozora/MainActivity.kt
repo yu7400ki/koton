@@ -21,4 +21,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { AozoraApp(application as AozoraApplication) }
     }
+
+    override fun onStart() {
+        super.onStart()
+        (application as AozoraApplication).refresh()
+    }
 }

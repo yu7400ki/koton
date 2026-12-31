@@ -24,17 +24,19 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import me.yu7400ki.koton.aozora.AozoraApplication
 import me.yu7400ki.koton.aozora.MainActivity
-import me.yu7400ki.koton.aozora.catalog.Catalog
 import me.yu7400ki.koton.aozora.catalog.ListPerson
 import me.yu7400ki.koton.aozora.catalog.ListRow
 import me.yu7400ki.koton.aozora.catalog.RYUNOSUKE
 import me.yu7400ki.koton.aozora.catalog.SOSEKI
 import me.yu7400ki.koton.aozora.catalog.TRANSLATOR
-import me.yu7400ki.koton.aozora.catalog.catalogOf
+import me.yu7400ki.koton.aozora.catalog.convertedList
+import me.yu7400ki.koton.aozora.catalog.listZip
 import me.yu7400ki.koton.aozora.library.Settings
+import me.yu7400ki.koton.aozora.network.Server
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -81,10 +83,12 @@ private val ROWS =
 class TestApplication : AozoraApplication() {
     val isReadable = CountDownLatch(1)
 
-    override fun readCatalog(): Catalog {
+    override fun openCatalog(): InputStream {
         isReadable.await()
-        return catalogOf(*ROWS.toTypedArray())
+        return convertedList(listZip(ROWS)).inputStream()
     }
+
+    override fun server(isOnline: () -> Boolean) = Server("", folder("server"), { false }, "http://127.0.0.1")
 }
 
 @OptIn(ExperimentalTestApi::class)

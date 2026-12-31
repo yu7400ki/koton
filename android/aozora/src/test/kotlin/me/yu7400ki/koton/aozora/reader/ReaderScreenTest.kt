@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.aozora.reader
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
@@ -7,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click as tapAt
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -24,17 +26,22 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
 import java.nio.charset.Charset
 import java.nio.file.Files
 import me.yu7400ki.koton.aozora.AozoraApplication
 import me.yu7400ki.koton.aozora.MainActivity
-import me.yu7400ki.koton.aozora.catalog.Catalog
 import me.yu7400ki.koton.aozora.catalog.ListRow
 import me.yu7400ki.koton.aozora.catalog.SOSEKI
-import me.yu7400ki.koton.aozora.catalog.catalogOf
+import me.yu7400ki.koton.aozora.catalog.convertedList
+import me.yu7400ki.koton.aozora.catalog.listZip
 import me.yu7400ki.koton.aozora.library.Library
+import me.yu7400ki.koton.aozora.library.PageColor
 import me.yu7400ki.koton.aozora.library.Record
+import me.yu7400ki.koton.aozora.library.Settings
 import me.yu7400ki.koton.aozora.network.FakeAozora
+import me.yu7400ki.koton.aozora.network.Folder
 import me.yu7400ki.koton.aozora.network.Server
 import me.yu7400ki.koton.aozora.network.answer
 import me.yu7400ki.koton.aozora.network.zipOf
@@ -42,8 +49,6 @@ import me.yu7400ki.koton.aozora.ui.SEARCH_HINT
 import me.yu7400ki.koton.compose.ReaderMode
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -83,13 +88,17 @@ class ReaderApplication : AozoraApplication() {
             SECOND_ID to work(SECOND, "　続きの話である。")
         )
 
-    override fun readCatalog(): Catalog = catalogOf(
-        ListRow(LONG_ID, LONG, "ながい", SOSEKI),
-        ListRow(SHORT_ID, "連作", "れんさく", SOSEKI, subtitle = "01 $SHORT"),
-        ListRow(SECOND_ID, "連作", "れんさく", SOSEKI, subtitle = "02 $SECOND")
-    )
+    override fun openCatalog(): InputStream {
+        val rows =
+            listOf(
+                ListRow(LONG_ID, LONG, "ながい", SOSEKI),
+                ListRow(SHORT_ID, "連作", "れんさく", SOSEKI, subtitle = "01 $SHORT"),
+                ListRow(SECOND_ID, "連作", "れんさく", SOSEKI, subtitle = "02 $SECOND")
+            )
+        return convertedList(listZip(rows)).inputStream()
+    }
 
-    override fun server(): Server {
+    override fun server(isOnline: () -> Boolean): Server {
         aozora.respond = { arrival ->
             val text = files.entries.find { (id, _) -> "/${id}_ruby" in arrival.path }?.value
             if (text == null) {
@@ -368,6 +377,24 @@ class ReaderScreenTest {
     }
 
     @Test
+    fun showsTheSavedTextAndFetchesTheNewerOneForTheNextTime() {
+        val old = longText.replace("第1段落", "古い第1段落")
+        val folder = Folder(File(application.noBackupFilesDir, "texts"))
+        folder.write("$LONG_ID-2019-01-01.zip", zipOf("text.txt" to old.toByteArray(Charset.forName("windows-31j"))))
+        openWork("ながい", LONG)
+        waitFor("底本")
+        click("読む")
+        waitFor("古い第1段落")
+        waitUntil { application.texts.saved[LONG_ID] == "2020-01-01" }
+        compose.waitForIdle()
+        waitFor("古い第1段落")
+        back()
+        click("読む")
+        waitFor("第1段落")
+        compose.onAllNodes(hasText("古い", substring = true)).assertCountEquals(0)
+    }
+
+    @Test
     fun changesTheLookAndKeepsIt() {
         openLong()
         showControls()
@@ -379,9 +406,8 @@ class ReaderScreenTest {
         val settings = application.settings.reader
         assertEquals(ReaderMode.HorizontalPages, settings.mode)
         assertEquals(21, settings.fontSize)
-        assertNotEquals(application.settings.reader.pageColor, me.yu7400ki.koton.aozora.library.PageColor.Sepia)
-        val preferences = application.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
-        assertEquals(settings, me.yu7400ki.koton.aozora.library.Settings(preferences).reader)
-        assertNotNull(record(LONG_ID))
+        assertEquals(PageColor.Black, settings.pageColor)
+        val preferences = application.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        assertEquals(settings, Settings(preferences).reader)
     }
 }

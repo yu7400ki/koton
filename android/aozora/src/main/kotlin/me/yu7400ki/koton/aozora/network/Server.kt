@@ -21,7 +21,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-private const val ORIGIN = "https://www.aozora.gr.jp"
+/** The server of Aozora Bunko. */
+internal const val ORIGIN = "https://www.aozora.gr.jp"
 
 /** An address on the server of Aozora Bunko. */
 @JvmInline
@@ -64,13 +65,13 @@ class Response(val bytes: ByteArray, val etag: String, val lastModified: String)
  *
  * @param version the version of the app, which is all that the server learns about the app and the device.
  * @param folder keeps the time until which the server asked to wait.
- * @param origin the server, which is another one only in the tests.
+ * @param origin the start of the addresses of the server, such as [ORIGIN].
  */
 class Server(
     private val version: String,
     private val folder: Folder,
     private val isOnline: () -> Boolean,
-    private val origin: String = ORIGIN,
+    private val origin: String,
     private val now: () -> Long = System::currentTimeMillis,
     private val sleep: suspend (Long) -> Unit = ::delay
 ) {

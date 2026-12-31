@@ -14,7 +14,16 @@ class CatalogStore(scope: CoroutineScope, read: () -> Catalog) {
     var catalog by mutableStateOf<Catalog?>(null)
         private set
 
+    /** Shows a newer catalog on all screens. */
+    fun replace(new: Catalog) {
+        catalog = new
+    }
+
     init {
-        scope.launch { catalog = withContext(Dispatchers.IO) { read() } }
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { read() }
+            // An update can be faster.
+            catalog = catalog ?: saved
+        }
     }
 }

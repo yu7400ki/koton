@@ -6,45 +6,91 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.io.InputStream
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import me.yu7400ki.koton.aozora.catalog.BUNDLED_CATALOG
-import me.yu7400ki.koton.aozora.catalog.Catalog
 import me.yu7400ki.koton.aozora.catalog.CatalogStore
-import me.yu7400ki.koton.aozora.catalog.readCatalog
 import me.yu7400ki.koton.aozora.library.Library
 import me.yu7400ki.koton.aozora.library.LibraryDatabase
 import me.yu7400ki.koton.aozora.library.Settings
+import me.yu7400ki.koton.aozora.network.CatalogUpdater
 import me.yu7400ki.koton.aozora.network.Connectivity
+import me.yu7400ki.koton.aozora.network.FetchException
 import me.yu7400ki.koton.aozora.network.Folder
+import me.yu7400ki.koton.aozora.network.ORIGIN
 import me.yu7400ki.koton.aozora.network.Server
+import me.yu7400ki.koton.aozora.network.ShelfDownloads
+import me.yu7400ki.koton.aozora.network.TextSource
 import me.yu7400ki.koton.aozora.network.TextStore
 import me.yu7400ki.koton.aozora.reader.Books
 
-/** Holds what the screens share. It outlives the activity, so a rotation of the device does not read it again. */
-open class AozoraApplication : Application() {
-    private val scope = MainScope()
-    lateinit var catalogs: CatalogStore
-        private set
+/** The app with the server of Aozora Bunko. */
+class MainApplication : AozoraApplication() {
+    override fun server(isOnline: () -> Boolean) =
+        Server(packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(), folder("server"), isOnline, ORIGIN)
+}
 
-    /** The records and the bookmarks, or null until they are read. */
+/**
+ * Holds what the screens share. It outlives the activity, so a rotation of the device does not read it again. Each
+ * subclass says which server it takes the list and the texts from.
+ */
+abstract class AozoraApplication : Application() {
+    private val scope = MainScope()
+    private val connectivity by lazy { Connectivity(this) }
+    private val server by lazy { server(connectivity::isOnline) }
+    private val updater by lazy { CatalogUpdater(server, folder("catalog"), ::openCatalog) }
+    val catalogs by lazy { CatalogStore(scope, updater::read) }
+
+    /** The shelf, the places, and the bookmarks, or null until they are read. */
     var library: Library? by mutableStateOf(null)
         private set
     val settings by lazy { Settings(getSharedPreferences("settings", Context.MODE_PRIVATE)) }
-    val texts by lazy { TextStore(server(), Folder(File(noBackupFilesDir, "texts"))) }
+    val texts by lazy { TextStore(server, folder("texts")) }
     val books by lazy { Books(this, texts, scope) }
+
+    /** Saves the texts of the works on the shelf. */
+    val downloads by lazy {
+        ShelfDownloads(scope, texts) {
+            library?.shelf.orEmpty().map { it.work }.mapNotNull { TextSource.of(it.id, it.textUpdated, it.textUrl) }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
-        catalogs = CatalogStore(scope, ::readCatalog)
-        scope.launch { library = Library.read(LibraryDatabase(this@AozoraApplication), scope) }
+        catalogs
+        scope.launch {
+            library = readLibrary(texts) { Library.read(LibraryDatabase(this@AozoraApplication), scope) }
+            downloads.resume()
+            connectivity.onAvailable(downloads::resume)
+        }
     }
 
-    protected open fun readCatalog(): Catalog = assets.open(BUNDLED_CATALOG).use(::readCatalog)
+    /** Fetches what is new, when the user comes to the app. */
+    fun refresh() {
+        downloads.resume()
+        scope.launch {
+            try {
+                updater.update(isRequested = false)?.let(catalogs::replace)
+            } catch (_: FetchException) {
+                // The next visit tries again.
+            }
+        }
+    }
 
-    protected open fun server(): Server = Server(
-        packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
-        Folder(File(noBackupFilesDir, "server")),
-        Connectivity(this)::isOnline
-    )
+    protected fun folder(name: String) = Folder(File(noBackupFilesDir, name))
+
+    protected open fun openCatalog(): InputStream = assets.open(BUNDLED_CATALOG)
+
+    protected abstract fun server(isOnline: () -> Boolean): Server
+}
+
+/**
+ * Returns the library that [read] reads, after deleting the saved [texts] of the works that are neither on the shelf
+ * nor in the history. When [read] fails, all texts stay.
+ */
+internal suspend fun readLibrary(texts: TextStore, read: suspend () -> Library): Library {
+    val library = read()
+    texts.deleteExcept((library.shelf + library.history).map { it.work.id }.toSet())
+    return library
 }
