@@ -25,7 +25,10 @@ internal data class Conditions(
     val frame: LayoutFrame,
     /** What is laid out alone, or null for the whole document. */
     val alone: Alone? = null
-)
+) {
+    /** Whether there is a text to show a place of. A document without blocks stands for one that is not there yet. */
+    val hasText: Boolean get() = alone != null || document.blocks.isNotEmpty()
+}
 
 /** A part of a document that is laid out alone. */
 internal sealed interface Alone {

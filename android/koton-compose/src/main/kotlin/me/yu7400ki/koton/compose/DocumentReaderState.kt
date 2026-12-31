@@ -32,6 +32,24 @@ import me.yu7400ki.koton.pager.MoveCause
  *
  * A state that was saved with another [key] is not restored.
  *
+ * The text can come later. While the document of the reader has no blocks, the state waits with [initialPosition] and
+ * reports no stop. Take [key] and the document from the same value, because a [key] that changes before the document
+ * makes [initialPosition] a place in the document before:
+ *
+ * ```
+ * // The chapter has an id, a document, and the position that the app saved for it.
+ * val state = rememberDocumentReaderState(chapter.id, chapter.position)
+ * DocumentReader(chapter.document, font, state = state)
+ * ```
+ *
+ * [DocumentReaderState.settled] gives the position to save for the next start of the app. An app that keeps a position
+ * itself, such as the one to go back to after a jump, can put it into `rememberSaveable`. With the id of the chapter as
+ * an input, it belongs to that chapter:
+ *
+ * ```
+ * var before by rememberSaveable(chapter.id) { mutableStateOf<TextPosition?>(null) }
+ * ```
+ *
  * @param key what tells the document from other documents, such as the id of the chapter.
  * @param initialPosition the place to show first. The default is the start of the text.
  * @param isInitiallyAtEnd whether to show the content after the text first instead. The default is false.
@@ -50,6 +68,9 @@ public fun rememberDocumentReaderState(
  *
  * One state belongs to the document of one [key] and to one reader at a time. Call its functions on the main thread.
  *
+ * A document without blocks stands for a text that is not there yet. While the reader shows it, [position] and [isAtEnd]
+ * are the place to show in the text, and [settled] does not change.
+ *
  * @param key what tells the document from other documents, such as the id of the chapter.
  * @param initialPosition the place to show first. The default is the start of the text.
  * @param isInitiallyAtEnd whether to show the content after the text first instead. The default is false.
@@ -61,9 +82,14 @@ public class DocumentReaderState(
     isInitiallyAtEnd: Boolean = false
 ) {
     /** A layout on the reader, or the text without a layout, at the place of [request]. */
-    private class Shown(val request: LayoutRequest, val layout: DocumentLayout?, val text: MovableText)
+    private class Shown(val request: LayoutRequest, val layout: DocumentLayout?, val text: MovableText) {
+        val hasText: Boolean get() = request.conditions.hasText
+    }
 
-    /** The place that was known last. The user can have moved the text since. */
+    /**
+     * The place that was known last. The user can have moved the text since. While the document has no blocks, it is the
+     * place to show in the one with the text, which nothing on the reader changes.
+     */
     private var lastPlace by mutableStateOf(Place(initialPosition, isInitiallyAtEnd))
 
     /** The position that was last asked for, as it was before the shown document corrected it, for a short time. */
@@ -77,7 +103,7 @@ public class DocumentReaderState(
     private var shown: Shown? by mutableStateOf(null)
 
     private val place: Place
-        get() = shown?.text?.placeAfter(lastPlace) ?: lastPlace
+        get() = shown?.takeIf { it.hasText }?.text?.placeAfter(lastPlace) ?: lastPlace
 
     /** What tells the document of this state from other documents. It is saved with the state. */
     public val key: String = key
@@ -158,7 +184,7 @@ public class DocumentReaderState(
      * stops becomes the nearest one. Before the text is laid out, it does nothing.
      */
     public fun requestScrollToStop(stop: Int) {
-        val text = shown?.text ?: return
+        val text = shown?.takeIf { it.hasText }?.text ?: return
         follow()
         requested = null
         // The pages report a move while they make it.
@@ -292,14 +318,14 @@ public class DocumentReaderState(
     private fun moveTo(place: Place) {
         follow()
         requested = null
-        lastPlace = shown?.request?.run { place.within(conditions.document) } ?: place
-        shown?.text?.show(lastPlace)
+        lastPlace = shown?.run { place.within(request.conditions) } ?: place
+        shown?.run { text.show(lastPlace.within(request.conditions.document)) }
         follow()
     }
 
     /** Takes over the moves of the user, and reports where the text rests. */
     private fun follow() {
-        val text = shown?.text ?: return
+        val text = shown?.takeIf { it.hasText }?.text ?: return
         val place = text.placeAfter(lastPlace)
         if (place != lastPlace) requested = null
         lastPlace = place
@@ -330,7 +356,7 @@ public class DocumentReaderState(
         val hasSameContent = before?.document?.hasSameContentAs(input.document) ?: true
         if (!hasSameContent) {
             settleNow()
-            lastPlace = (requested?.let(::Place) ?: lastPlace).within(input.document)
+            lastPlace = (requested?.let(::Place) ?: lastPlace).within(conditions)
         }
         when (changeOf(before?.request?.conditions, conditions, hasSameContent, hasFailed = failure != null)) {
             Change.StartOver -> {
@@ -348,8 +374,9 @@ public class DocumentReaderState(
             }
         }
         if (input.isSubstituted) {
-            lastPlace = lastPlace.within(input.document)
-            val text = shown?.text ?: PagedText(key, null, lastPlace, input.request.on(input))
+            lastPlace = lastPlace.within(conditions)
+            val text =
+                shown?.text ?: PagedText(key, null, lastPlace.within(input.document), input.request.on(input))
             shown = Shown(input.request, null, text)
         }
     }
@@ -389,7 +416,7 @@ public class DocumentReaderState(
         settleNow()
         result
             .onSuccess {
-                lastPlace = lastPlace.within(finished.conditions.document)
+                lastPlace = lastPlace.within(finished.conditions)
                 shown = Shown(latestInFinishedSize, it, textOf(it, latestInFinishedSize, input))
             }.onFailure {
                 shown = null
@@ -400,8 +427,9 @@ public class DocumentReaderState(
     /** Returns the text that shows [layout]. Scrolled text stays the same one, so that a scroll goes on. */
     private fun textOf(layout: DocumentLayout, request: LayoutRequest, input: ReaderInput): MovableText {
         val screen = request.on(input)
-        if (request.conditions.mode != ReaderMode.HorizontalScroll) return PagedText(key, layout, lastPlace, screen)
-        val before = shown?.text as? ScrolledText ?: return ScrolledText(layout, lastPlace, screen)
+        val place = lastPlace.within(request.conditions.document)
+        if (request.conditions.mode != ReaderMode.HorizontalScroll) return PagedText(key, layout, place, screen)
+        val before = shown?.text as? ScrolledText ?: return ScrolledText(layout, place, screen)
         before.placeOn(screen)
         before.replaceLayout(layout)
         return before
@@ -467,6 +495,9 @@ public enum class ReaderStatus {
 }
 
 private fun Document.hasSameContentAs(other: Document): Boolean = this === other || contentKey == other.contentKey
+
+/** Returns this place with a position that the document of [conditions] has, or this place while that has no text. */
+private fun Place.within(conditions: Conditions): Place = if (conditions.hasText) within(conditions.document) else this
 
 /** Returns this place with a position that [document] has. */
 private fun Place.within(document: Document): Place = copy(position = document.nearest(position))

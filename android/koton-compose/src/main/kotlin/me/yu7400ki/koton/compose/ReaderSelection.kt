@@ -73,7 +73,8 @@ public class ReaderSelection {
 
     /** Follows a change of the document on the reader. */
     internal fun moveTo(document: Document) {
-        if (document === this.document) return
+        // A document without blocks stands for a text that is not there yet, which can have the selected characters.
+        if (document === this.document || document.blocks.isEmpty()) return
         val hasSameContent = contentKey == null || contentKey == document.contentKey
         this.document = document
         contentKey = document.contentKey

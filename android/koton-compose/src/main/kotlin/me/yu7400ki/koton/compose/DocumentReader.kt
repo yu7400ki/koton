@@ -44,7 +44,8 @@ import me.yu7400ki.koton.pager.TapZones
  * @param document the text and its images.
  * @param font the font of all characters.
  * @param modifier applied to the whole reader.
- * @param state the place in the text. By default, the reader keeps one for the contents of [document].
+ * @param state the place in the text. By default, the reader keeps one for the contents of [document]. When the text
+ * comes after the first frame, a state for the id of the text is what restores the place in it.
  * @param selection what the user selects. With null, the default, the text cannot be selected. The back gesture ends the
  * selection in an activity that is an [OnBackPressedDispatcherOwner], such as a `ComponentActivity`.
  * @param style the direction, the size, and the distances of the text. The default is [ReaderStyle.Default].
@@ -136,8 +137,12 @@ public fun DocumentReader(
         selection?.let {
             rememberSelectionControl(state, it, selectionLabels.names(), across = null, obscuredEdges)
         }
-    var openNote by rememberSaveable(document.contentKey) { mutableStateOf<Int?>(null) }
-    val notes = rememberNoteControl(state, noteLabels.names(), if (note != null) ({ openNote = it }) else null)
+    val contentKey = document.contentKey
+    // The note that is open, and the content that has it.
+    var opened by rememberSaveable { mutableStateOf<Pair<String, Int>?>(null) }
+    if (opened != null && opened?.first != contentKey && document.blocks.isNotEmpty()) SideEffect { opened = null }
+    val open = { note: Int -> opened = contentKey to note }
+    val notes = rememberNoteControl(state, noteLabels.names(), if (note != null) open else null)
     val currentOnTableTap by rememberUpdatedState(onTableTap)
     val tables =
         if (onTableTap == null) {
@@ -205,10 +210,10 @@ public fun DocumentReader(
         }
         // The menu is beside the text and not in it, so that the gestures of the text do not take its touches.
         control?.openMenu?.let { Box(Modifier.fillMaxSize()) { selectionMenu(it) } }
-        val index = openNote
+        val index = opened?.takeIf { it.first == contentKey }?.second
         if (note != null && index != null) {
             val close = {
-                openNote = null
+                opened = null
                 notes.onClosed()
             }
             if (LocalOnBackPressedDispatcherOwner.current != null) BackHandler(onBack = close)

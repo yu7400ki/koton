@@ -595,7 +595,7 @@ class ReaderScrollTest : ReaderTest() {
     }
 
     @Test
-    fun aBlankTextIsFollowedByItsEnd() {
+    fun anEmptyTextIsFollowedByItsEndAndHasNoPlace() {
         document = Document.fromPlainText("")
         endContent = { Box(Modifier.fillMaxWidth().height(800.dp)) }
         val state = show()
@@ -603,12 +603,16 @@ class ReaderScrollTest : ReaderTest() {
         assertNull(state.hitTest(Offset(200f, 100f)))
         assertTrue(state.isEndVisible)
         drag(700f)
-        assertTrue(state.isAtEnd)
-        assertStop(TextPosition.Start, MoveCause.User, isForward = true, isAtEnd = true)
+        assertTrue(state.isEndVisible)
+        assertEquals(TextPosition.Start, state.position)
+        assertFalse(state.isAtEnd)
+        assertNull(state.settled)
         change { document = Document(emptyList()) }
         assertEquals(ReaderStatus.Blank, state.status)
         change { document = lines(100) }
         assertEquals(ReaderStatus.Ready, state.status)
+        assertEquals(TextPosition.Start, state.position)
+        assertFalse(state.isAtEnd)
     }
 
     @Test

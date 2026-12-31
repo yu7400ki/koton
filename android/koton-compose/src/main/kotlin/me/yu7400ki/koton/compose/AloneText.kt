@@ -71,10 +71,10 @@ internal fun AloneText(
 ) {
     val state = rememberDocumentReaderState(document.contentKey, document.rowStart(position))
     val across = if (alone is Alone.Block) rememberScrollState() else null
-    var shown by rememberSaveable(document.contentKey) { mutableStateOf(position.toSaved()) }
-    if (shown != position.toSaved()) {
+    var shown by rememberSaveable(document.contentKey) { mutableStateOf(position) }
+    if (shown != position) {
         SideEffect {
-            shown = position.toSaved()
+            shown = position
             state.requestScrollTo(document.rowStart(position))
             across?.run { dispatchRawDelta(-value.toFloat()) }
         }

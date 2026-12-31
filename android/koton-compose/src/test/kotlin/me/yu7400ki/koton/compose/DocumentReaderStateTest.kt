@@ -441,12 +441,12 @@ class DocumentReaderStateTest : ReaderTest() {
             state = newState(middle)
         }
         assertEquals(ReaderStatus.Blank, state.status)
-        assertPlace(state, document.end)
+        assertPlace(state, middle)
 
         isSubstituted = true
         change { state = newState(middle) }
         assertEquals(ReaderStatus.Substituted, state.status)
-        assertPlace(state, document.end)
+        assertPlace(state, middle)
     }
 
     @Test
