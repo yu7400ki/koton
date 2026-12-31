@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library. For apps on Android, there are [libraries in Kotlin](#android) with a reader for Compose.
+koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library. For apps on Android, there are [libraries in Kotlin](https://github.com/yu7400ki/koton#android) with a reader for Compose.
 
 <img src="https://raw.githubusercontent.com/yu7400ki/koton/main/assets/sample/sample.svg" alt="Two pages of vertical Japanese text with a heading, ruby, emphasis marks, upright numbers, turned Latin letters, an illustration, and a note">
 
