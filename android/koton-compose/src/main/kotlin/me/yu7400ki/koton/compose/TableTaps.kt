@@ -13,19 +13,22 @@ internal class TableTaps(private val state: DocumentReaderState, val onTap: (Tex
         val hit = state.hitTest(point) ?: return false
         val text = state.shownText?.visibleText() ?: return false
         val table = text.layout.document.blockAt(hit.position) as? Block.Table ?: return false
-        if (point !in text.areaOf(table, hit.position)) return false
+        if (text.areaOf(table, hit.position)?.contains(point) != true) return false
         onTap(hit.position)
         return true
     }
 
-    /** Returns the area of the lines of [table] at [position] with the spaces around its cells. */
-    private fun VisibleText.areaOf(table: Block.Table, position: TextPosition): Rect {
+    /**
+     * Returns the area of the visible lines of [table] at [position] with the spaces around its cells, or null when the
+     * whole table is beyond the edge of the screen.
+     */
+    private fun VisibleText.areaOf(table: Block.Table, position: TextPosition): Rect? {
         val space = layout.metrics.fontSize * table.scale / 2
         return lines.map { layout.lines[it] }
             .filter { it.block == position.block && it.note == position.note }
             .map { it.rect.toRect() }
-            .reduce(Rect::expandedTo)
-            .inflate(space)
-            .translate(origin)
+            .reduceOrNull(Rect::expandedTo)
+            ?.inflate(space)
+            ?.translate(origin)
     }
 }

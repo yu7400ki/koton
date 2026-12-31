@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.compose
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -7,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -294,6 +296,76 @@ class TableTest : ReaderTest() {
             tap(inside.copy(x = 200f))
             assertEquals("$mode", if (isPage) 2 else 3, centerTaps)
             change { takesTableTaps = true }
+        }
+    }
+
+    /** Taps [point], and returns whether a line of the table [block] of [note] is there with the space around its cells. */
+    private fun DocumentReaderState.tapNearTable(point: Offset, block: Int, note: Int?): Boolean {
+        val text = checkNotNull(shownText?.visibleText())
+        val space = (document.blocksIn(note)!![block] as Block.Table).scale * text.layout.metrics.fontSize / 2
+        val lines = text.lines.map { text.layout.lines[it] }.filter { it.block == block && it.note == note }
+        val area = lines.map { it.rect.toRect() }.reduceOrNull(Rect::expandedTo)?.inflate(space)?.translate(text.origin)
+        tap(point)
+        return area?.contains(point) == true
+    }
+
+    @Test
+    fun aTapBesideATableBeyondTheEdgeOfTheScreenIsNotForIt() {
+        document =
+            buildDocument {
+                val note =
+                    note {
+                        table { repeat(3) { row("注$it", "表") } }
+                        paragraph("注の後の段落。")
+                    }
+                paragraph("表の前の段落。".repeat(80))
+                table { repeat(3) { row("左$it", "右") } }
+                paragraph {
+                    text("表の後の段落。")
+                    noteMark("※", note)
+                }
+                paragraph("最後の段落。".repeat(120))
+            }
+        style = style.copy(mode = ReaderMode.HorizontalScroll)
+        contentInsets = WindowInsets(0)
+        val state = showReady()
+        val layout = checkNotNull(state.layout)
+        val height = size.height.value
+        for ((block, note) in listOf(1 to null, 0 to 0)) {
+            val lines = layout.lines.filter { it.block == block && it.note == note }
+            assertTrue("$block $note", lines.isNotEmpty())
+            var hidden = 0
+            for (atTop in listOf(true, false)) {
+                val edge = if (atTop) 1f else height - 1f
+                val place = if (atTop) lines.last().rect.bottom else lines.first().rect.top
+                for (distance in 0..12 step 2) {
+                    // The nearest line of the table is this far beyond the edge.
+                    val beyond = if (atTop) -distance.toFloat() else height + distance
+                    composeRule.runOnIdle {
+                        val move = place + checkNotNull(state.layoutOrigin).y - beyond
+                        (state.shownText as ScrolledText).jumpBy(move)
+                    }
+                    composeRule.waitForIdle()
+                    tableTaps.clear()
+                    centerTaps = 0
+                    val point = Offset(200f, edge)
+                    val hit = state.hitTest(point)?.position
+                    val isOnTable = state.tapNearTable(point, block, note)
+                    val name = "$block $note $atTop $distance"
+                    assertEquals(name, if (isOnTable) 1 else 0, tableTaps.size)
+                    assertEquals(name, if (isOnTable) 0 else 1, centerTaps)
+                    if (!isOnTable && hit?.block == block && hit.note == note) hidden += 1
+                    // Nothing on the lines beyond the edge is selected.
+                    reader.performTouchInput { longClick(point) }
+                    composeRule.waitForIdle()
+                    val pressed = state.hitTest(point)?.takeIf { it.isInside }
+                    val isOnScreen =
+                        pressed != null && pressed.line in checkNotNull(state.shownText?.visibleText()).lines
+                    assertEquals(name, isOnScreen, selection.range != null)
+                    change { selection.clear() }
+                }
+            }
+            assertTrue("$block $note: The nearest line is beyond the edge", hidden > 0)
         }
     }
 
