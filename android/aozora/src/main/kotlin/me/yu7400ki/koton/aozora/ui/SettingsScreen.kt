@@ -184,14 +184,14 @@ private fun SettingsRow(title: String, detail: String, problem: String? = null, 
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        RowTexts(title, detail, problem = problem)
+        RowTexts(title, detail, Modifier.semantics(mergeDescendants = true) {}, problem)
         trailing()
     }
 }
 
 @Composable
 private fun RowTexts(title: String, detail: String, modifier: Modifier = Modifier, problem: String? = null) {
-    Column(modifier.semantics(mergeDescendants = true) {}) {
+    Column(modifier) {
         Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
         if (detail.isNotEmpty()) Detail(detail)
         if (problem != null) {
