@@ -1,14 +1,20 @@
 package me.yu7400ki.koton.aozora.reader
 
-import android.view.WindowInsets
+import android.view.WindowInsets.Type
 import android.view.WindowInsetsController
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -16,20 +22,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import me.yu7400ki.koton.NotePlacement
 import me.yu7400ki.koton.TextPosition
@@ -56,6 +60,7 @@ private enum class Sheet { Contents, Bookmarks, Search, Display }
  * Shows the text of [book] from [start] on, and keeps the place of the user in the [library].
  *
  * @param mode the mode that [book] is made for. That of [chosen] can already be the next one.
+ * @param isSlow whether the user already waits for the text for longer than most works take.
  */
 @Composable
 internal fun BookReader(
@@ -66,6 +71,7 @@ internal fun BookReader(
     chosen: ReaderSettings,
     onChange: (ReaderSettings) -> Unit,
     hasScreenReader: Boolean,
+    isSlow: Boolean,
     next: WorkInfo?,
     onReadNext: () -> Unit,
     onBack: () -> Unit
@@ -90,9 +96,9 @@ internal fun BookReader(
     // A work that is shown at once is at its end from the start, and has no other place for the controls.
     val isAtEnd = state.isAtEnd && state.progress?.stopCount != 1
     val areControlsShown = sheet == null && (showsControls || hasScreenReader)
-    val showsTopBar = areControlsShown || (!hasText && isSlow())
+    val showsTopBar = areControlsShown || (!hasText && isSlow)
     val showsPanel = areControlsShown && hasText && !isAtEnd
-    SystemBars(settings.pageColor, hidesStatusBar = hasText && !isAtEnd && !showsTopBar && sheet == null)
+    SystemBars(settings.pageColor, hidesStatusBar = hasText && !isAtEnd && !showsTopBar)
     LaunchedEffect(state, areControlsShown) {
         // The keys go back to the text from a control that is gone.
         if (!areControlsShown) state.requestFocus()
@@ -131,6 +137,7 @@ internal fun BookReader(
             end = { EndPage(book.book.colophon, next, colors.text, onReadNext, onBack) }
         )
         if (settings.mode == ReaderMode.HorizontalScroll) ScrollFoot(reading, foot, colors)
+        StatusBarBackground(colors.background)
         ReaderTopBar(
             showsTopBar,
             book.work,
@@ -169,10 +176,10 @@ internal fun BookReader(
             }, close)
 
         Sheet.Bookmarks ->
-            BookmarkSheet(reading.bookmarks, onOpen = {
+            BookmarkSheet(library, book.work.id, hidesStatusBar = true, onOpen = {
                 reading.show(it)
                 closeAll()
-            }, reading::remove, close)
+            }, close)
 
         Sheet.Search ->
             TextSearch(document, query, onOpen = { place, found ->
@@ -221,12 +228,11 @@ private fun DocumentReaderState.isMovingAway(isScrolled: Boolean): Boolean {
     return isMoving && (isScrolled || position != rest?.position || isAtEnd != rest.isAtEnd)
 }
 
-/** Whether this is in the composition for longer than the layout of most works takes. */
+/** Keeps the status bar readable over text that goes on behind it. */
 @Composable
-private fun isSlow(): Boolean = produceState(false) {
-    delay(SLOW_LOAD_MILLIS)
-    value = true
-}.value
+private fun StatusBarBackground(color: Color) {
+    Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(color))
+}
 
 /** Makes the bars of the system fit [page] while the reader is open. */
 @Composable
@@ -238,11 +244,9 @@ private fun SystemBars(page: PageColor, hidesStatusBar: Boolean) {
         controller.setSystemBarsAppearance(if (page == PageColor.Black) 0 else lightBars, lightBars)
         onPauseOrDispose { activity.enableEdgeToEdge() }
     }
-    // A dialog, such as that of a note, brings the bar back with its own window.
-    val isHidden = hidesStatusBar && LocalWindowInfo.current.isWindowFocused
-    LifecycleResumeEffect(controller, isHidden) {
+    LifecycleResumeEffect(controller, hidesStatusBar) {
         controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (isHidden) controller.hide(WindowInsets.Type.statusBars())
-        onPauseOrDispose { controller.show(WindowInsets.Type.statusBars()) }
+        if (hidesStatusBar) controller.hide(Type.statusBars())
+        onPauseOrDispose { controller.show(Type.statusBars()) }
     }
 }

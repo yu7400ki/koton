@@ -108,8 +108,6 @@ internal class Reading(val state: DocumentReaderState, private val library: Libr
         }
     }
 
-    fun remove(bookmark: Bookmark): () -> Unit = library.removeBookmarks(listOf(bookmark))
-
     private fun addBookmark() {
         val position = state.position
         library.addBookmark(workId, book.text.placeAt(position), book.book.document.excerptAt(position))

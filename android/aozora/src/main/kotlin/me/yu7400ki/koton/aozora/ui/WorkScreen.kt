@@ -135,12 +135,13 @@ fun WorkScreen(
         }
         if (showsBookmarks && library != null) {
             BookmarkSheet(
-                bookmarks,
+                library,
+                id,
+                hidesStatusBar = false,
                 onOpen = {
                     showsBookmarks = false
                     onRead(WorkInfo(work, catalog), it.id)
                 },
-                onRemove = { library.removeBookmarks(listOf(it)) },
                 onClose = { showsBookmarks = false }
             )
         }
