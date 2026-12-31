@@ -17,7 +17,8 @@ import me.yu7400ki.koton.TextPosition
  * another one.
  *
  * It fills the width that it is given, and is as high as the table. It needs a limit of its height, which a parent that
- * scrolls vertically does not give.
+ * scrolls vertically does not give. It has almost no height until the text is laid out. [DocumentNote] describes what that
+ * means for a `Dialog`.
  *
  * @param document the text that has the table.
  * @param position a place in the table, such as the one that `onTableTap` of [DocumentReader] gives. Its row is shown

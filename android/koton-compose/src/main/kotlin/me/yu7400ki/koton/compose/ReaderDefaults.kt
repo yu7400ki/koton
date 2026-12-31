@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -33,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -40,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -53,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSpec
@@ -118,9 +124,9 @@ public object ReaderDefaults {
     }
 
     /**
-     * A window over the text with [DocumentNote] and a button that calls [close].
+     * A panel over the text with [DocumentNote] and a button that calls [close], in a window of its own.
      *
-     * The back gesture and a tap beside the window call it as well.
+     * The back gesture and a tap beside the panel call it as well. [modifier] is applied to the panel.
      */
     @Composable
     public fun Note(
@@ -137,29 +143,43 @@ public object ReaderDefaults {
         image: @Composable (Block.Image) -> Unit = { ReaderDefaults.Image(it, colors) },
         selectionMenu: @Composable (SelectedText) -> Unit = { ReaderDefaults.SelectionMenu(it) }
     ) {
-        Dialog(onDismissRequest = close) {
-            Column(
+        val currentClose by rememberUpdatedState(close)
+        // Android can go on to show a window that changes its size just after its first frame cut at the first size.
+        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(
                 modifier =
-                    modifier
-                        .background(colors.background, RoundedCornerShape(16.dp))
-                        .padding(start = 24.dp, top = 16.dp, end = 24.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.End
+                    Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) { detectTapGestures { currentClose() } }
+                        .safeDrawingPadding()
+                        .padding(24.dp),
+                contentAlignment = Alignment.Center
             ) {
-                DocumentNote(
-                    document,
-                    note,
-                    font,
-                    Modifier.weight(1f, fill = false),
-                    selection,
-                    style,
-                    colors,
-                    noteLabels,
-                    selectionLabels,
-                    image = image,
-                    selectionMenu = selectionMenu
-                )
-                LabelButton(stringResource(R.string.koton_compose_close_note), colors, close)
+                Column(
+                    modifier =
+                        modifier
+                            .widthIn(max = 560.dp)
+                            .pointerInput(Unit) { detectTapGestures {} }
+                            .background(colors.background, RoundedCornerShape(16.dp))
+                            .padding(start = 24.dp, top = 16.dp, end = 24.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    DocumentNote(
+                        document,
+                        note,
+                        font,
+                        Modifier.weight(1f, fill = false),
+                        selection,
+                        style,
+                        colors,
+                        noteLabels,
+                        selectionLabels,
+                        image = image,
+                        selectionMenu = selectionMenu
+                    )
+                    LabelButton(stringResource(R.string.koton_compose_close_note), colors, close)
+                }
             }
         }
     }

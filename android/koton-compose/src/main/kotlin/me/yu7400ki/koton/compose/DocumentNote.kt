@@ -15,6 +15,9 @@ import me.yu7400ki.koton.TextPosition
  * It fills the width that it is given, and is as high as the note. It needs a limit of its height, which a parent that
  * scrolls vertically does not give.
  *
+ * It has almost no height until the text is laid out. Android can go on to show a window that grows just after its first
+ * frame cut at the first size, so make the content of a `Dialog` around it fill the window, as [ReaderDefaults.Note] does.
+ *
  * @param document the text that has the note.
  * @param note the index of the note in [Document.notes].
  * @param font the font of all characters.

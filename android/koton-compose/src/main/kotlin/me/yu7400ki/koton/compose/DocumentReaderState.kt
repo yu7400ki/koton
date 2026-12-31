@@ -12,9 +12,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
@@ -365,7 +367,8 @@ public class DocumentReaderState(
                 } catch (e: KotonException) {
                     Result.failure(e)
                 }
-            finish(request, result)
+            // The composition of a test can go on in the thread of the layout.
+            withContext(Dispatchers.Main.immediate) { finish(request, result) }
         }
     }
 
