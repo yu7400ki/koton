@@ -18,6 +18,9 @@ import me.yu7400ki.koton.KotonException
  * It fills the space that it is given, with the first page of the pages of [style] or the first whole lines of its
  * scrolled text. The lines stay until those for other arguments are ready.
  *
+ * When these lines fit in the space, the parts of Latin letters below a line, as in "g", can stand out of it. Lines that
+ * are longer or higher than the space are cut at its edges.
+ *
  * @param document the text and its images, each of which is a frame with the description.
  * @param font the font of all characters.
  * @param modifier applied to the whole sample.
