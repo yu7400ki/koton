@@ -78,7 +78,7 @@ koton does not have:
 - merged cells in tables
 - notes beside the lines of horizontal text, or below those of vertical text
 - colors for a part of a paragraph
-- text from right to left, hyphenation, and formulas
+- text from right to left, hyphens where a Latin word is divided, and formulas
 - a parser for HTML or other formats, and a renderer for glyphs
 
 Headers and page numbers are for the application to draw.
@@ -97,7 +97,7 @@ koton needs Rust 1.88 or later.
 
 The commands of this section run in a clone of the [repository](https://github.com/yu7400ki/koton), and not in the published package.
 
-`cargo xtask check` runs the checks of the workspace, and needs the Rust toolchains `stable` and `1.88.0`. `cargo test` alone leaves out the unit tests of the library, which `cargo test --lib` runs.
+`cargo xtask check` runs the checks of the workspace, and needs the Rust toolchains `stable` and `1.88.0`. `cargo test` alone leaves out the unit tests of the library and the examples of its documentation, which `cargo test --lib` and `cargo test --doc` run.
 
 `fuzz` has targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), which need a C++ compiler. `cargo xtask check-fuzz` checks them. These commands run them, with the small fonts of the tests as the start of the first one:
 
