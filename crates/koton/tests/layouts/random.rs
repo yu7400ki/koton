@@ -6,8 +6,6 @@ use koton::{
     TextOrientation, Underline, WritingMode,
 };
 
-use crate::support::{rebuilt, with_decorations};
-
 /// A sequence of numbers that depends only on its seed.
 pub struct Random(u64);
 
@@ -164,6 +162,39 @@ const EMPHASIS: &[Emphasis] = &[
     Emphasis::BlackTriangle,
     Emphasis::WhiteTriangle,
 ];
+
+/// Returns `paragraph` with other decorations.
+pub fn rebuilt(
+    paragraph: &Paragraph,
+    mut decorate: impl FnMut(Decoration) -> Decoration,
+) -> Paragraph {
+    with_decorations(paragraph, |copy, text, decoration| {
+        copy.decorated(text, decorate(decoration))
+    })
+}
+
+/// Returns `paragraph` whose runs are appended by `append`, which gets the text and the decoration.
+pub fn with_decorations(
+    paragraph: &Paragraph,
+    mut append: impl FnMut(Paragraph, &str, Decoration) -> Paragraph,
+) -> Paragraph {
+    let text = paragraph.as_str();
+    let mut copy = Paragraph::new().with_format(paragraph.format().clone());
+    if let Some(caption) = paragraph.caption() {
+        copy = copy.with_caption(caption);
+    }
+    let heading = paragraph.heading();
+    for run in paragraph.runs() {
+        copy = append(copy, &text[run.bytes.clone()], run.decoration.clone());
+        if let Some(heading) = heading
+            .as_ref()
+            .filter(|title| title.bytes.end == run.bytes.end)
+        {
+            copy = copy.with_run_in_heading(heading.level);
+        }
+    }
+    copy
+}
 
 impl Random {
     pub fn new(seed: u64) -> Self {

@@ -10,8 +10,10 @@ use super::composer::{Composers, Figure, IndexedBlock, figures};
 use super::notes::{NotesOfMark, Part};
 use super::pages::FlowingBlock;
 use super::places::Places;
+use super::threads::Threads;
 use crate::document::{Block, Document};
 use crate::position::TextPosition;
+use crate::typeset::ComposedParagraph;
 
 /// The number of empty lines between the parts of a table whose columns do not fit beside each other.
 const LINES_BETWEEN_TABLES: usize = 1;
@@ -163,6 +165,7 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         // The composed blocks before the next one.
         let mut composed = VecDeque::new();
         let mut is_composed_span = false;
+        let mut ahead = LinesAhead::new(self.note, self.blocks, composers);
         iter::from_fn(move || {
             while composed.is_empty() {
                 let &(index, block) = self.blocks.get(next)?;
@@ -187,7 +190,10 @@ impl<'a, 'd> BlockRun<'a, 'd> {
                     composed.push_back(BlockToPlace::CutIn(cut_in));
                 } else if let Block::Paragraph(paragraph) = block {
                     let start = TextPosition::start_of_block(self.note, index);
-                    let paragraph = composer.paragraph(start, paragraph, false);
+                    let paragraph = match ahead.take(next) {
+                        Some(lines) => composer.paragraph_with_lines(start, paragraph, lines),
+                        None => composer.paragraph(start, paragraph, false),
+                    };
                     composed.push_back(BlockToPlace::Paragraph(paragraph));
                 }
                 is_composed_span = has_span;
@@ -260,6 +266,77 @@ impl<'a, 'd> BlockRun<'a, 'd> {
         }
         blocks
     }
+}
+
+/// The lines of the paragraphs of a long text, which several threads compose before their turn.
+struct LinesAhead<'a, 'c, 'd> {
+    note: Option<usize>,
+    blocks: &'a [IndexedBlock<'d>],
+    composers: &'c Composers<'c>,
+    /// It is `None` for a text that is composed in one thread.
+    threads: Option<Threads>,
+    /// The place in the blocks of the first one of `lines`.
+    start: usize,
+    lines: Vec<Option<ComposedParagraph>>,
+}
+
+impl<'a, 'c, 'd> LinesAhead<'a, 'c, 'd> {
+    fn new(
+        note: Option<usize>,
+        blocks: &'a [IndexedBlock<'d>],
+        composers: &'c Composers<'c>,
+    ) -> Self {
+        let threads = composers.threads();
+        let is_long = batch_end(blocks, 0, threads.batch_size) < blocks.len();
+        let threads = is_long.then(|| threads.available());
+        Self {
+            note,
+            blocks,
+            composers,
+            threads: threads.filter(|threads| threads.count > 1),
+            start: 0,
+            lines: Vec::new(),
+        }
+    }
+
+    /// Returns the lines of the paragraph at `index` of the blocks, or `None` when they are not composed
+    /// ahead. The indexes of the calls increase.
+    fn take(&mut self, index: usize) -> Option<ComposedParagraph> {
+        let threads = self.threads?;
+        if index >= self.start + self.lines.len() {
+            let end = batch_end(self.blocks, index, threads.batch_size);
+            self.start = index;
+            self.lines = threads.map(&self.blocks[index..end], |block| self.compose(block));
+        }
+        self.lines.get_mut(index - self.start)?.take()
+    }
+
+    /// Returns the lines of `block`, or `None` for one that is composed in another way.
+    fn compose(&self, &(index, block): &IndexedBlock<'d>) -> Option<ComposedParagraph> {
+        let Block::Paragraph(paragraph) = block else {
+            return None;
+        };
+        let is_alone = paragraph.caption().is_none() && !paragraph.format().is_cut_in;
+        is_alone.then(|| {
+            let composer = self.composers.composer(self.composers.is_span(block));
+            let start = TextPosition::start_of_block(self.note, index);
+            composer.lines_of_paragraph(start, paragraph)
+        })
+    }
+}
+
+/// Returns the end of the first of `blocks` from `start` on whose paragraphs have `size` bytes, or that of
+/// all of them.
+fn batch_end(blocks: &[IndexedBlock<'_>], start: usize, size: usize) -> usize {
+    let mut rest = size;
+    let count = blocks[start..].iter().take_while(|(_, block)| {
+        let is_in_batch = rest > 0;
+        if let Block::Paragraph(paragraph) = block {
+            rest = rest.saturating_sub(paragraph.as_str().len());
+        }
+        is_in_batch
+    });
+    start + count.count()
 }
 
 /// Composes those of `page_notes` whose marks are in `block`, and adds them to its paragraphs.

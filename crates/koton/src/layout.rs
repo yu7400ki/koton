@@ -11,6 +11,7 @@ mod query;
 mod reading_order;
 mod strands;
 mod table;
+mod threads;
 
 use std::fmt;
 use std::ops::Range;
@@ -26,6 +27,7 @@ pub use self::query::{Hit, LineRect};
 use self::reading_order::ReadingOrder;
 pub(crate) use self::strands::Strand;
 use self::strands::Strands;
+use self::threads::Threads;
 use crate::document::{Block, Document, Image, NoteMark, Paragraph};
 use crate::drawing::{GlyphRun, Item, Painter, PlacedImage, Shape, ShapeKind};
 use crate::font::Font;
@@ -39,6 +41,7 @@ use crate::typeset::LayoutFonts;
 #[derive(Clone)]
 pub struct Layout(Arc<LayoutInner>);
 
+#[cfg_attr(test, derive(Debug))]
 struct LayoutInner {
     document: Document,
     /// The text of the note or the block that is laid out alone, if it is one.
@@ -175,6 +178,23 @@ pub struct MissingCharacter {
     pub position: TextPosition,
 }
 
+/// What a layout uses at most.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    /// The number of bytes, of lines, and of glyphs.
+    count: usize,
+    threads: Threads,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            count: COUNT_LIMIT,
+            threads: Threads::DEFAULT,
+        }
+    }
+}
+
 /// Returns the first error in the values of `paragraph`, which starts at `start`, and in its names of
 /// `fonts`.
 fn check_paragraph(
@@ -259,6 +279,10 @@ impl fmt::Debug for Layout {
 impl Layout {
     /// Lays `document` out in `frame`.
     ///
+    /// The paragraphs of a document with more than 64 KiB of text are laid out in up to 4 threads, but not
+    /// in more than [`available_parallelism`] returns. The result and the error do not depend on the
+    /// number of threads.
+    ///
     /// Returns an error when a length of `options`, `frame`, or an image, a `scale`, a `line_height_ratio`,
     /// or the scale of a Latin font is not a finite positive number, when the line height of `options` is
     /// less than their font size, when the scale of a Latin font makes its characters too large for finite
@@ -267,13 +291,14 @@ impl Layout {
     /// of a font in the document, or when the text or the result is [too large](LayoutError::TooLarge).
     ///
     /// [`ParagraphFormat`]: crate::ParagraphFormat
+    /// [`available_parallelism`]: std::thread::available_parallelism
     pub fn new(
         document: &Document,
         fonts: impl Into<FontSet>,
         options: &LayoutOptions,
         frame: Frame,
     ) -> Result<Self, LayoutError> {
-        Self::with_count_limit(document, &fonts.into(), options, frame, COUNT_LIMIT)
+        Self::with_limits(document, &fonts.into(), options, frame, Limits::default())
     }
 
     /// Lays the note at `note` out alone in `frame`, with the font size of `options` as the size of its
@@ -296,7 +321,7 @@ impl Layout {
             &fonts.into(),
             options,
             frame,
-            COUNT_LIMIT,
+            Limits::default(),
         )
     }
 
@@ -319,17 +344,17 @@ impl Layout {
             &fonts.into(),
             options,
             frame,
-            COUNT_LIMIT,
+            Limits::default(),
         )
     }
 
-    /// Lays `document` out unless it has more than `count_limit` bytes, lines, or glyphs.
-    fn with_count_limit(
+    /// Lays `document` out within `limits`.
+    fn with_limits(
         document: &Document,
         fonts: &FontSet,
         options: &LayoutOptions,
         frame: Frame,
-        count_limit: usize,
+        limits: Limits,
     ) -> Result<Self, LayoutError> {
         let note_style = NoteStyle {
             scale: options.note_scale(),
@@ -341,15 +366,7 @@ impl Layout {
             placement => placement,
         };
         let parts = parts(document, placement);
-        Self::of_parts(
-            document,
-            &parts,
-            note_style,
-            fonts,
-            options,
-            frame,
-            count_limit,
-        )
+        Self::of_parts(document, &parts, note_style, fonts, options, frame, limits)
     }
 
     /// Lays `parts` of `document` out.
@@ -360,7 +377,10 @@ impl Layout {
         fonts: &FontSet,
         options: &LayoutOptions,
         frame: Frame,
-        count_limit: usize,
+        Limits {
+            count: count_limit,
+            threads,
+        }: Limits,
     ) -> Result<Self, LayoutError> {
         let metrics = Metrics::of_body(fonts.body(), options)?;
         options.validate_notes()?;
@@ -379,7 +399,7 @@ impl Layout {
             columns.line,
             note_style,
         );
-        let composers = Composers::new(composer, columns);
+        let composers = Composers::new(composer, columns, threads);
         let has_page_notes = parts.iter().any(Part::has_page_notes);
         let note_size = has_page_notes.then_some(note_style.scale * metrics.font_size);
         let mut builder = LayoutBuilder::new(frame, metrics, columns, note_size);
@@ -809,3 +829,5 @@ impl fmt::Display for Place {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod thread_tests;

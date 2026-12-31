@@ -7,6 +7,7 @@ use icu_segmenter::LineSegmenterBorrowed;
 
 use super::blocks::{CutInToPlace, ParagraphToPlace, SidesAlong};
 use super::places::Places;
+use super::threads::Threads;
 use crate::document::{Block, Caption, Paragraph, ParagraphFormat};
 use crate::font::Font;
 use crate::options::{ColumnRoom, Frame, LayoutOptions, LineRoom, Metrics};
@@ -82,15 +83,17 @@ pub(super) struct Composers<'a> {
     column: Composer<'a>,
     /// It is `None` when a page has only one column.
     page: Option<Composer<'a>>,
+    threads: Threads,
 }
 
 impl<'a> Composers<'a> {
     /// Returns the composers for the columns that `composer` is for, on pages with `columns`.
-    pub(super) fn new(composer: Composer<'a>, columns: ColumnRoom) -> Self {
+    pub(super) fn new(composer: Composer<'a>, columns: ColumnRoom, threads: Threads) -> Self {
         let has_columns = columns.count > 1;
         Self {
             page: has_columns.then(|| composer.for_room(columns.page)),
             column: composer,
+            threads,
         }
     }
 
@@ -99,7 +102,13 @@ impl<'a> Composers<'a> {
         Self {
             column: self.column.clone(),
             page: None,
+            threads: self.threads,
         }
+    }
+
+    /// Returns the threads that compose the text.
+    pub(super) fn threads(&self) -> Threads {
+        self.threads
     }
 
     /// Returns whether `block` stands across all columns.
@@ -208,20 +217,57 @@ impl<'a> Composer<'a> {
         is_caption: bool,
         beside: Option<SpaceBeside>,
     ) -> ParagraphToPlace<'d> {
-        let mut format = paragraph.format().clone();
+        let mut format = self.format_at(start, paragraph);
         if is_caption {
             format.line_span = None;
         }
+        let composed = self.lines_of(start, paragraph, &format, beside);
+        let font_size = self.style_of(&format, self.scale_at(start)).font_size;
+        self.to_place(start, paragraph, format, font_size, composed)
+    }
+
+    /// Returns the lines that [`Composer::paragraph`] makes of `paragraph`, which starts at `start`.
+    pub(super) fn lines_of_paragraph(
+        &self,
+        start: TextPosition,
+        paragraph: &Paragraph,
+    ) -> ComposedParagraph {
+        self.lines_of(start, paragraph, &self.format_at(start, paragraph), None)
+    }
+
+    /// Returns what [`Composer::paragraph`] does for a paragraph with the lines of `composed`.
+    pub(super) fn paragraph_with_lines<'d>(
+        &self,
+        start: TextPosition,
+        paragraph: &'d Paragraph,
+        composed: ComposedParagraph,
+    ) -> ParagraphToPlace<'d> {
+        let format = self.format_at(start, paragraph);
+        let font_size = self.style_of(&format, self.scale_at(start)).font_size;
+        self.to_place(start, paragraph, format, font_size, composed)
+    }
+
+    /// Returns the format of `paragraph`, which starts at `start`, with the indent of the notes.
+    fn format_at(&self, start: TextPosition, paragraph: &Paragraph) -> ParagraphFormat {
+        let mut format = paragraph.format().clone();
         if start.note.is_some() {
             format.indent += self.note_style.indent;
         }
+        format
+    }
+
+    /// Divides `paragraph` with `format`, which starts at `start`, into lines.
+    fn lines_of(
+        &self,
+        start: TextPosition,
+        paragraph: &Paragraph,
+        format: &ParagraphFormat,
+        beside: Option<SpaceBeside>,
+    ) -> ComposedParagraph {
         let alignment = self.options.line_alignment(format.alignment, self.room);
-        let style = self.style_of(&format, self.scale_at(start));
-        let line_format =
-            LineFormat::new(&format, self.measure, style.font_size, alignment, beside);
-        let composed = compose_paragraph(style, paragraph, line_format, self.segmenter);
-        let font_size = style.font_size;
-        self.to_place(start, paragraph, format, font_size, composed)
+        let style = self.style_of(format, self.scale_at(start));
+        let line_format = LineFormat::new(format, self.measure, style.font_size, alignment, beside);
+        compose_paragraph(style, paragraph, line_format, self.segmenter)
     }
 
     /// Returns the font size of the text at `position` as a multiple of that of the body.

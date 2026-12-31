@@ -9,6 +9,7 @@ The first version of the crate `koton` and of the libraries for Android, `koton-
 - Pages of vertical or horizontal lines, by their size or by the characters and lines they hold, and one continuous surface of horizontal lines.
 - Columns of the same length, with paragraphs, images, and tables across them.
 - The line breaking and spacing rules of JLREQ, with punctuation that hangs at the ends of the lines, and two orders of the adjustment of the spaces.
+- Up to four threads for the layout of a long document.
 
 ### Text
 

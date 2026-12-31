@@ -8,6 +8,7 @@ use koton::{
 };
 
 use crate::fixtures::serif;
+pub use crate::random::{rebuilt, with_decorations};
 
 pub const EM: f32 = 16.0;
 pub const LINE_HEIGHT: f32 = 1.7;
@@ -104,39 +105,6 @@ pub fn figure_of(blocks: &[Block], index: usize) -> Option<Range<usize>> {
         figure.end += 1;
     }
     figure.contains(&index).then_some(figure)
-}
-
-/// Returns `paragraph` with other decorations.
-pub fn rebuilt(
-    paragraph: &Paragraph,
-    mut decorate: impl FnMut(Decoration) -> Decoration,
-) -> Paragraph {
-    with_decorations(paragraph, |copy, text, decoration| {
-        copy.decorated(text, decorate(decoration))
-    })
-}
-
-/// Returns `paragraph` whose runs are appended by `append`, which gets the text and the decoration.
-pub fn with_decorations(
-    paragraph: &Paragraph,
-    mut append: impl FnMut(Paragraph, &str, Decoration) -> Paragraph,
-) -> Paragraph {
-    let text = paragraph.as_str();
-    let mut copy = Paragraph::new().with_format(paragraph.format().clone());
-    if let Some(caption) = paragraph.caption() {
-        copy = copy.with_caption(caption);
-    }
-    let heading = paragraph.heading();
-    for run in paragraph.runs() {
-        copy = append(copy, &text[run.bytes.clone()], run.decoration.clone());
-        if let Some(heading) = heading
-            .as_ref()
-            .filter(|title| title.bytes.end == run.bytes.end)
-        {
-            copy = copy.with_run_in_heading(heading.level);
-        }
-    }
-    copy
 }
 
 pub fn scale(scale: f32) -> Decoration {

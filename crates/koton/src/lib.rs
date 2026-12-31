@@ -171,6 +171,14 @@ pub use options::{
 };
 pub use position::{PositionRange, TextPosition};
 
+// The random documents of `tests/layouts`, which use the name of the crate.
+#[cfg(test)]
+extern crate self as koton;
+#[cfg(test)]
+#[path = "../tests/layouts/random.rs"]
+#[allow(dead_code, reason = "the other tests use the rest")]
+mod random;
+
 /// Compiles the example of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../../../README.md")]
