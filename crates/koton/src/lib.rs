@@ -171,6 +171,11 @@ pub use options::{
 };
 pub use position::{PositionRange, TextPosition};
 
+/// Compiles the example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct Readme;
+
 #[cfg(test)]
 mod tests {
     use super::*;
