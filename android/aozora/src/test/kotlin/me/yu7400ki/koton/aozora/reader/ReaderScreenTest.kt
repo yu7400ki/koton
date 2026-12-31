@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.provider.Settings.System
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -266,18 +267,20 @@ class ReaderScreenTest {
     }
 
     @Test
-    fun keepsThePlaceOfAScrollThatANewSizeEnds() {
+    fun keepsThePlaceOfAScrollThatIsLaidOutAgain() {
         application.settings.reader = application.settings.reader.copy(mode = ReaderMode.HorizontalScroll)
         openLong()
         compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
-        compose.onRoot().performTouchInput { swipeUp(durationMillis = 100) }
-        compose.mainClock.advanceTimeBy(50)
-        application.settings.reader = application.settings.reader.copy(fontSize = 30)
-        waitUntil {
-            compose.mainClock.advanceTimeByFrame()
-            record(LONG_ID)!!.place != null
+        // The finger stays on the screen, so the scroll does not end before the new layout.
+        compose.onRoot().performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -height * 0.4f))
         }
+        compose.waitForIdle()
+        assertNull(record(LONG_ID)!!.place)
+        application.settings.reader = application.settings.reader.copy(fontSize = 30)
+        waitUntil { record(LONG_ID)!!.place != null }
+        assertTrue(record(LONG_ID)!!.place!!.position.block > 1)
     }
 
     @Test
