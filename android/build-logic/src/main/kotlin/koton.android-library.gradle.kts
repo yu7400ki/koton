@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 plugins {
     id("com.android.library")
     id("koton.api-check")
+    id("koton.central")
     id("koton.kdoc-jar")
     id("koton.ktlint")
     `maven-publish`
@@ -79,10 +80,13 @@ publishing {
                 scm {
                     url = "https://github.com/yu7400ki/koton"
                     connection = "scm:git:https://github.com/yu7400ki/koton.git"
+                    developerConnection = "scm:git:ssh://git@github.com/yu7400ki/koton.git"
                 }
                 developers {
                     developer {
                         id = "yu7400ki"
+                        name = "yu7400ki"
+                        url = "https://github.com/yu7400ki"
                     }
                 }
             }
