@@ -41,7 +41,7 @@ enum class ScreenKind(val hasTabs: Boolean = true) {
 
     Licenses(hasTabs = false),
 
-    /** The name of the [License]. */
+    /** The ID of the [License]. */
     License(hasTabs = false)
 }
 

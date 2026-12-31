@@ -1,6 +1,7 @@
 package me.yu7400ki.koton.aozora.ui
 
 import android.content.res.AssetManager
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.aozora.R
 import org.json.JSONArray
@@ -61,12 +64,15 @@ private fun Link(label: String, url: String) {
 }
 
 /**
- * A part of the app by others, or koton. The build collects them.
+ * The license of a part of the app by others, or of koton. The build collects them.
  *
- * @property parts the libraries or the crates with the [name].
+ * @property parts the libraries or the crates with the [name] under the [license].
  * @property file the asset with the text of the license.
  */
-class License(val name: String, val license: String, val parts: List<String>, val file: String)
+class License(val name: String, val license: String, val parts: List<String>, val file: String) {
+    /** Is unlike those of all other licenses, some of which can have the same name. */
+    val id get() = "$name $license"
+}
 
 /** Returns all parts of the app in the order of their names. */
 fun readLicenses(assets: AssetManager): List<License> {
@@ -88,10 +94,10 @@ fun LicensesScreen(onOpen: (Screen) -> Unit, onBack: () -> Unit) {
     val assets = LocalContext.current.assets
     val licenses = rememberComputed(assets) { readLicenses(assets) }
     TitledList("オープンソースライセンス", onBack) {
-        items(licenses.orEmpty(), key = { it.name }) { license ->
+        items(licenses.orEmpty(), key = { it.id }) { license ->
             ListRow(
                 license.name,
-                onClick = { onOpen(Screen(ScreenKind.License, license.name)) },
+                onClick = { onOpen(Screen(ScreenKind.License, license.id)) },
                 details = { Detail(license.license) },
                 trailing = { RowIcon(R.drawable.icon_chevron) }
             )
@@ -99,20 +105,34 @@ fun LicensesScreen(onOpen: (Screen) -> Unit, onBack: () -> Unit) {
     }
 }
 
-/** The license of the part with [name]. */
+/** The text of the [License] with [id]. */
 @Composable
-fun LicenseScreen(name: String, onBack: () -> Unit) {
+fun LicenseScreen(id: String, onBack: () -> Unit) {
     val assets = LocalContext.current.assets
+    val license = rememberComputed(assets, id) { readLicenses(assets).find { it.id == id } }
     // An item for each paragraph, because some texts are too long for one.
     val paragraphs =
-        rememberComputed(assets, name) {
-            val file = readLicenses(assets).find { it.name == name }?.file
-            file?.let(assets::open)?.use { it.readBytes().decodeToString() }?.split("\n\n").orEmpty()
+        rememberComputed(assets, license) {
+            license?.let { licenseParagraphs(assets.open(it.file).use { file -> file.readBytes().decodeToString() }) }
         }
-    TitledList(name, onBack) {
-        items(paragraphs.orEmpty()) {
-            Text(it, Modifier.padding(16.dp, 6.dp), style = MaterialTheme.typography.bodySmall)
-        }
+    TitledList(license?.name.orEmpty(), onBack) {
+        items(paragraphs.orEmpty()) { Paragraph(it) }
+    }
+}
+
+@Composable
+private fun Paragraph(text: String) {
+    val style = MaterialTheme.typography.bodySmall
+    if (isBox(text)) {
+        val scrolled = Modifier.horizontalScroll(rememberScrollState())
+        Text(
+            text,
+            scrolled.padding(16.dp, 6.dp),
+            softWrap = false,
+            style = style.copy(fontFamily = FontFamily.Monospace)
+        )
+    } else {
+        Text(text, Modifier.padding(16.dp, 6.dp), style = style)
     }
 }
 

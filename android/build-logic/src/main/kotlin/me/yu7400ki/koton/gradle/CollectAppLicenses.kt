@@ -20,8 +20,8 @@ import org.w3c.dom.Element
 /**
  * Collects the licenses of everything that an app with koton consists of.
  *
- * The file `licenses/index.json` of [outputDirectory] has an object for each name, with the license, the parts that have
- * this name, and the name of the file next to it with the text of the license.
+ * The file `licenses/index.json` of [outputDirectory] has an object for each name with each of its licenses. The object
+ * has the parts with this name and this license, and the name of the file next to it with the text of the license.
  */
 abstract class CollectAppLicenses : CrateTask() {
     /** The `group:name:version` of the libraries for Android and Java. */
@@ -52,20 +52,22 @@ abstract class CollectAppLicenses : CrateTask() {
     @TaskAction
     fun collect() {
         val parts = others.get().map { Part(it.name, it.license, it.files.map(File::readText), it.name) }
-        val all = (parts + partsOfModules() + cratesOfLibrary().map { it.toPart() }).groupBy { it.name }.toSortedMap(
-            String.CASE_INSENSITIVE_ORDER.thenComparing(naturalOrder())
-        )
+        val all =
+            (parts + partsOfModules() + cratesOfLibrary().map { it.toPart() })
+                .groupBy { it.name to it.license }
+                .toSortedMap(compareBy(String.CASE_INSENSITIVE_ORDER) { (name, license) -> "$name $license" })
         val directory = outputDirectory.dir("licenses").get().asFile
         directory.deleteRecursively()
         directory.mkdirs()
         val files = LinkedHashMap<String, String>()
-        val index = all.map { (name, parts) ->
+        val index = all.map { (key, parts) ->
+            val (name, license) = key
             val texts = parts.flatMap { it.texts }.map { it.replace("\r\n", "\n").trim('\n') }.distinct()
             check(texts.isNotEmpty() && texts.all { it.isNotBlank() }) { "$name has no license text." }
             val text = texts.joinToString("\n\n${"-".repeat(40)}\n\n")
             mapOf(
                 "name" to name,
-                "license" to parts.map { it.license }.distinct().joinToString(),
+                "license" to license,
                 "parts" to parts.map { it.id },
                 "file" to files.getOrPut(text) { "${files.size}.txt" }
             )
@@ -87,8 +89,18 @@ abstract class CollectAppLicenses : CrateTask() {
             checkNotNull(licenses) { "The POM of $id names no license." }
             // A library under one of several licenses is used under the Apache License.
             check(APACHE in licenses) { "There is no text of $licenses, the license of $id." }
-            Part(pom.name, licenses.joinToString(" OR "), listOf(apacheLicense.get().asFile.readText()), id)
+            Part(nameOf(pom), licenses.joinToString(" OR "), listOf(apacheLicense.get().asFile.readText()), id)
         }
+    }
+
+    /** Returns one name for all libraries of a group of AndroidX, whose own names say little without the group. */
+    private fun nameOf(pom: Pom): String {
+        val words = pom.id.substringBefore(':').split('.')
+        if (words.first() != "androidx") return pom.name
+        return "AndroidX " +
+            words.drop(1).joinToString(" ") { word ->
+                if (word.length < 3) word.uppercase() else word.replaceFirstChar(Char::uppercase)
+            }
     }
 
     private companion object {

@@ -333,7 +333,7 @@ class LibraryScreensTest {
         openSettings(APP_NAME)
         click(APP_NAME)
         click("オープンソースライセンス")
-        waitFor("Activity Compose")
+        waitFor("AndroidX Compose Foundation")
         // The address is only on the screen with the license.
         compose.onNodeWithText("earthian", substring = true).assertDoesNotExist()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("JIS X 0213 の表"))
