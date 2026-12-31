@@ -98,7 +98,7 @@ tasks.named("check") {
 }
 
 dependencies {
-    implementation(libs.androidx.annotation)
+    api(libs.androidx.annotation)
     implementation(libs.jna) {
         artifact {
             type = "aar"

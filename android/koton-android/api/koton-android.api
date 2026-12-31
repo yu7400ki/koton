@@ -414,14 +414,21 @@ public final class me/yu7400ki/koton/PlacedNoteMark {
 	public final fun getRect ()Landroid/graphics/RectF;
 }
 
-public final class me/yu7400ki/koton/PositionRange {
+public final class me/yu7400ki/koton/PositionRange : android/os/Parcelable {
+	public static final field CREATOR Landroid/os/Parcelable$Creator;
+	public static final field Companion Lme/yu7400ki/koton/PositionRange$Companion;
 	public fun <init> (Lme/yu7400ki/koton/TextPosition;Lme/yu7400ki/koton/TextPosition;)V
+	public fun describeContents ()I
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEnd ()Lme/yu7400ki/koton/TextPosition;
 	public final fun getStart ()Lme/yu7400ki/koton/TextPosition;
 	public fun hashCode ()I
 	public final fun isEmpty ()Z
 	public fun toString ()Ljava/lang/String;
+	public fun writeToParcel (Landroid/os/Parcel;I)V
+}
+
+public final class me/yu7400ki/koton/PositionRange$Companion {
 }
 
 public final class me/yu7400ki/koton/RowBuilder {
@@ -518,18 +525,21 @@ public final class me/yu7400ki/koton/TextParts : java/lang/Enum {
 	public static fun values ()[Lme/yu7400ki/koton/TextParts;
 }
 
-public final class me/yu7400ki/koton/TextPosition : java/lang/Comparable {
+public final class me/yu7400ki/koton/TextPosition : android/os/Parcelable, java/lang/Comparable {
+	public static final field CREATOR Landroid/os/Parcelable$Creator;
 	public static final field Companion Lme/yu7400ki/koton/TextPosition$Companion;
 	public fun <init> (IILjava/lang/Integer;)V
 	public synthetic fun <init> (IILjava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun compareTo (Ljava/lang/Object;)I
 	public fun compareTo (Lme/yu7400ki/koton/TextPosition;)I
+	public fun describeContents ()I
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBlock ()I
 	public final fun getNote ()Ljava/lang/Integer;
 	public final fun getOffset ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+	public fun writeToParcel (Landroid/os/Parcel;I)V
 }
 
 public final class me/yu7400ki/koton/TextPosition$Companion {

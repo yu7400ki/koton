@@ -241,4 +241,4 @@ internal fun FfiPosition.toPublic(): TextPosition = TextPosition(block.toInt(), 
 
 internal fun FfiRect.toPublic(): RectF = RectF(left, top, right, bottom)
 
-internal fun FfiLineRect.toPublic(): LineRect = LineRect(page.toInt(), line.toInt(), rect.toPublic())
+internal fun FfiLineRect.toPublic(): LineRect = LineRect(page.toInt(), line.toInt(), rect)

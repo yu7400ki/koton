@@ -1,0 +1,35 @@
+# Releasing
+
+A release has one version for the crate `koton` on crates.io and the libraries for Android on Maven Central. Neither place lets a published version change or go away. The commands run in the root of the repository.
+
+## Before the first release
+
+- crates.io: log in with GitHub, verify the email address, create an API token, and give it to `cargo login`.
+- Maven Central: create an account on the [Central Portal](https://central.sonatype.com), and [verify the namespace](https://central.sonatype.org/register/namespace/) `me.yu7400ki` with a TXT record of the domain `yu7400ki.me`.
+- Create a [PGP key](https://central.sonatype.org/publish/requirements/gpg/) whose primary key signs, and send its public key to a key server that Maven Central reads, such as `keyserver.ubuntu.com`.
+
+## Prepare
+
+1. Set the version in `Cargo.toml`, in the dependency on `koton` in `crates/koton-ffi/Cargo.toml`, and in `android/gradle.properties`. `cargo check` updates `Cargo.lock`.
+2. Describe the changes in `CHANGELOG.md`.
+3. Run the checks under "Development" in the README, with the tests on a device for the release build.
+4. Commit, and wait for the checks on GitHub.
+
+## Build the bundle for Maven Central
+
+The build signs the libraries when it has the properties `signingKey`, which is the secret key in the ASCII format, and `signingPassword`. They come from the environment, or from `gradle.properties` in the directory `.gradle` of the user, where `\n` stands for the ends of the lines of the key. Other builds need no key.
+
+```sh
+export ORG_GRADLE_PROJECT_signingKey="$(gpg --armor --export-secret-keys <id of the key>)"
+read -rs ORG_GRADLE_PROJECT_signingPassword && export ORG_GRADLE_PROJECT_signingPassword
+cd android
+./gradlew centralBundle
+```
+
+The bundle is `android/build/central/koton-central-<version>.zip`. The task fails when a file has no signature.
+
+## Publish
+
+1. Check the package of the crate with `cargo package -p koton`, and publish it with `cargo publish -p koton`.
+2. Upload the bundle under "Publish Component" on the Central Portal. When the validation has passed, look at the files, and publish the deployment there.
+3. Tag the commit with `v<version>`, and push the tag.
