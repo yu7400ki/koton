@@ -12,11 +12,15 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -60,7 +64,7 @@ class FetchException(val problem: Problem, message: String, cause: Throwable? = 
 class Response(val bytes: ByteArray, val etag: String, val lastModified: String)
 
 /**
- * Sends the requests to Aozora Bunko, one at a time. It sends each only once.
+ * Sends the requests to Aozora Bunko, one at a time. It sends each only once. A cancelled one ends at once.
  *
  * @param version the version of the app, which is all that the server learns about the app and the device.
  * @param folder keeps the times until which no requests are sent.
@@ -140,6 +144,15 @@ class Server(
             if (!isUrgent && stopped.isOn()) throw FetchException(stopReason, "A request failed a short time ago.")
             if (!isOnline()) throw FetchException(Problem.Offline, "The device has no network.")
             val connection = URL(origin + url.path).openConnection() as HttpURLConnection
+            // The calls of the connection block, and end only when it is closed.
+            val closer =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
             try {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = TIMEOUT
@@ -168,11 +181,12 @@ class Server(
                     }
                 }
             } catch (e: IOException) {
+                ensureActive()
                 val problem = if (isOnline()) Problem.Unreachable else Problem.Offline
                 if (problem == Problem.Unreachable) stopOthers(problem)
                 throw FetchException(problem, "The connection failed.", e)
             } finally {
-                connection.disconnect()
+                closer.cancel()
                 lastEnd = System.nanoTime()
             }
         }

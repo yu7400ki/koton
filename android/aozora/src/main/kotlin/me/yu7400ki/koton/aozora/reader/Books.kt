@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,35 +56,61 @@ class Books(private val context: Context, private val texts: TextStore, private 
     private val characters by lazy { CharacterTables.load(context.assets) }
     private val isDebuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val mutex = Mutex()
+
+    @Volatile
     private var last: OpenedBook? = null
+    private var opening: Opening? = null
+
+    /** The text of a work that is read or fetched. */
+    private class Opening(val workId: String, val text: Deferred<OpenedText>)
 
     /**
      * Returns the saved text of [work], or fetches it. A newer text is fetched in the background for the next time.
      *
+     * The fetch goes on when the caller is cancelled, and the next call for [work] waits for it. A call for another work
+     * ends it.
+     *
      * @param density the number of pixels of the screen for one pixel of an image.
      * @throws FetchException if there is no saved text and it cannot be fetched.
      */
-    suspend fun open(work: WorkInfo, isContinuous: Boolean, density: Float): OpenedBook = mutex.withLock {
-        val last = last?.takeIf { it.belongsTo(work) }
-        if (last != null && last.isContinuous == isContinuous && last.density == density) return last
-        val opened = last?.source() ?: open(work)
-        withContext(Dispatchers.Default) {
-            val book =
-                readBook(
-                    opened.files.text,
-                    characters,
-                    density,
-                    isContinuous,
-                    imageSize = { name -> opened.files.image(name)?.let { ImageSize.read(it.inputStream()) } },
-                    onUnknownAnnotation = { if (isDebuggable) Log.d("Aozora", "${work.id}: $it") }
-                )
-            OpenedBook(work, book, isContinuous, opened, density).also { this@Books.last = it }
+    suspend fun open(work: WorkInfo, isContinuous: Boolean, density: Float): OpenedBook {
+        val opened = last?.takeIf { it.belongsTo(work) }?.source() ?: textOf(work)
+        return mutex.withLock {
+            last?.takeIf { it.belongsTo(work) && it.isContinuous == isContinuous && it.density == density }
+                ?: withContext(Dispatchers.Default) {
+                    OpenedBook(work, read(work, opened, isContinuous, density), isContinuous, opened, density)
+                        .also { last = it }
+                }
         }
     }
 
     /** Lets the next call of [open] read the text again, which can have changed. */
     fun close() {
         last = null
+    }
+
+    private fun read(work: WorkInfo, opened: OpenedText, isContinuous: Boolean, density: Float): Book = readBook(
+        opened.files.text,
+        characters,
+        density,
+        isContinuous,
+        imageSize = { name -> opened.files.image(name)?.let { ImageSize.read(it.inputStream()) } },
+        onUnknownAnnotation = { if (isDebuggable) Log.d("Aozora", "${work.id}: $it") }
+    )
+
+    private suspend fun textOf(work: WorkInfo): OpenedText {
+        val opening =
+            synchronized(this) {
+                opening?.takeIf { it.workId == work.id } ?: run {
+                    opening?.text?.cancel()
+                    Opening(work.id, scope.async(Dispatchers.Default) { open(work) }).also { opening = it }
+                }
+            }
+        // A text that nobody waits for is read again from the device.
+        opening.text.invokeOnCompletion {
+            synchronized(this) { if (this.opening === opening) this.opening = null }
+        }
+        return opening.text.await()
     }
 
     private suspend fun open(work: WorkInfo): OpenedText {
