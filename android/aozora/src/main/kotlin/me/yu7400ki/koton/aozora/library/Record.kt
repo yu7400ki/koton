@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.aozora.library
 
+import me.yu7400ki.koton.aozora.catalog.AUTHOR
 import me.yu7400ki.koton.aozora.catalog.Catalog
 import me.yu7400ki.koton.aozora.catalog.Work
 
@@ -17,7 +18,7 @@ data class WorkInfo(
         work.id,
         work.title,
         work.subtitle,
-        catalog.authorsOf(work).joinToString("、") { it.name },
+        catalog.creditsOf(work).filter { it.role == AUTHOR }.joinToString("、") { it.person.name },
         work.cardUrl,
         work.textUrl,
         work.textUpdated
