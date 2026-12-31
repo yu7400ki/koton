@@ -175,7 +175,7 @@ impl Places {
     /// lines. Their annotations reach over `overhang` before them.
     fn start_after(&self, space: f32, overhang: f32) -> f32 {
         match &self.previous {
-            Some(line) => self.region_start().max(line.end(&self.metrics) + space),
+            Some(line) => self.region_start(0.0).max(line.end(&self.metrics) + space),
             None => {
                 let band = self.metrics.annotation_band.max(overhang);
                 self.taken as f32 * self.metrics.line_height + band

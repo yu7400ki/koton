@@ -657,7 +657,10 @@ impl Places {
         let mode = self.frame.writing_mode();
         let line_length = self.line_length;
         let limit = match self.places_of_page() {
-            Some(count) => self.region_end_on(self.per_whole_page, count, is_last),
+            Some(count) => {
+                self.region_end_on(self.per_whole_page, count, is_last)
+                    - self.first_region_start(0.0)
+            }
             None => CONTINUOUS_IMAGE_LIMIT * line_length,
         };
         match size {
@@ -683,26 +686,33 @@ impl Places {
     ///
     /// The spaces before and after it are equal as far as the places have room. The first
     /// `space_before` of the extent is a part of the space before it, and the annotation band of the
-    /// place that follows on the page is a part of the space after it. `space_before` is `None` before
-    /// another image, which can start in the annotation band. The extent is then in the middle of its
-    /// places.
-    fn take_region(&mut self, across: f32, space_before: Option<f32>, is_last: bool) -> f32 {
-        let count = self.places_for(across, is_last).unwrap_or_else(|| {
-            self.end_page();
-            let whole_page = self.per_page.unwrap_or(1);
-            self.places_for(across, is_last).unwrap_or(whole_page)
-        });
-        let start = self.region_start();
+    /// place that follows on the page is a part of the space after it. Before another image, which can
+    /// start in the annotation band, the extent is in the middle of its places.
+    fn take_region(
+        &mut self,
+        across: f32,
+        space_before: f32,
+        is_before_image: bool,
+        is_last: bool,
+    ) -> f32 {
+        let count = self
+            .places_for(across, space_before, is_last)
+            .unwrap_or_else(|| {
+                self.end_page();
+                let whole_page = self.per_page.unwrap_or(1);
+                self.places_for(across, space_before, is_last)
+                    .unwrap_or(whole_page)
+            });
+        let start = self.region_start(space_before);
         self.taken = self.taken.saturating_add(count);
         self.previous = None;
         self.table = None;
         let room = (self.region_end(self.taken, is_last) - start - across).max(0.0);
-        let shift = match space_before {
-            Some(space_before) if !self.ends_with_characters(self.taken, is_last) => {
-                let between_characters = room + self.metrics.annotation_band - space_before;
-                (between_characters / 2.0).min(room).max(0.0)
-            }
-            _ => room / 2.0,
+        let shift = if is_before_image || self.ends_with_characters(self.taken, is_last) {
+            room / 2.0
+        } else {
+            let between_characters = room + self.metrics.annotation_band - space_before;
+            (between_characters / 2.0).min(room).max(0.0)
         };
         self.start_content(ContentStart {
             distance: start + shift,
@@ -733,11 +743,11 @@ impl Places {
         Rect::from_sides(mode, along, sides)
     }
 
-    /// Returns the least number of places from the next one that hold an image with the extent
-    /// `across`, or `None` when the rest of the page does not hold it.
-    fn places_for(&self, across: f32, is_last: bool) -> Option<usize> {
+    /// Returns the least number of places from the next one that hold something with the extent
+    /// `across`, which starts with `space_before`, or `None` when the rest of the page does not hold it.
+    fn places_for(&self, across: f32, space_before: f32, is_last: bool) -> Option<usize> {
         let first = self.taken;
-        let start = self.region_start();
+        let start = self.region_start(space_before);
         let holds = |count: &usize| {
             let end = self.region_end(first.saturating_add(*count), is_last);
             across <= end - start
@@ -770,15 +780,32 @@ impl Places {
         }
     }
 
-    /// Returns where an image at the next place can start, across the lines.
-    fn region_start(&self) -> f32 {
+    /// Returns where something with an image that starts with `space_before` can start at the next place,
+    /// across the lines.
+    fn region_start(&self, space_before: f32) -> f32 {
         match &self.previous {
             Some(line) => {
                 let end_of_underline = line.center(&self.metrics) + line.reach.underline;
                 line.end(&self.metrics).max(end_of_underline)
             }
-            None => self.taken as f32 * self.metrics.line_height,
+            None => {
+                let start = self.taken as f32 * self.metrics.line_height;
+                start.max(self.first_region_start(space_before))
+            }
         }
+    }
+
+    /// Returns [`Places::region_start`] at the start of a page. What follows the space starts where the
+    /// characters of the first line do, or before that on a page that is smaller than a line. In the
+    /// notes of a page, it starts with the annotation band, whose place is that of the space after the
+    /// line before them.
+    fn first_region_start(&self, space_before: f32) -> f32 {
+        if self.note_room.is_some() {
+            return 0.0;
+        }
+        let page_extent = self.frame.extent_across(&self.metrics, f32::INFINITY);
+        let band = self.metrics.annotation_band;
+        (band.min(page_extent - self.metrics.character_band) - space_before).max(0.0)
     }
 
     /// Returns whether the region of an image before the place at `next` ends with the characters of its

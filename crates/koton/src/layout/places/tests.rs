@@ -101,15 +101,16 @@ fn take_size(places: &mut Places, size: Option<Size>, is_last: bool) -> (usize, 
 fn an_image_takes_the_least_number_of_places_that_hold_it() {
     for mode in MODES {
         for (extent, count, across) in [
-            // The annotations of the next place start at 24, 48, and so on, and its characters start 16
-            // after them.
-            (10.0, 1, (14.0, 24.0)),
-            (24.0, 1, (0.0, 24.0)),
-            (25.0, 2, (19.5, 44.5)),
-            (96.0, 4, (0.0, 96.0)),
+            // The image starts at 16 or after it. The annotations of the next place start at 24, 48, and
+            // so on, and its characters start 16 after them.
+            (6.0, 1, (18.0, 24.0)),
+            (8.0, 1, (16.0, 24.0)),
+            (9.0, 2, (35.5, 44.5)),
+            (25.0, 2, (23.0, 48.0)),
+            (80.0, 4, (16.0, 96.0)),
             // The characters of the last place end at 128.
-            (97.0, 5, (15.5, 112.5)),
-            (128.0, 5, (0.0, 128.0)),
+            (81.0, 5, (31.5, 112.5)),
+            (112.0, 5, (16.0, 128.0)),
         ] {
             let mut places = five_places(mode);
             assert_eq!(take(&mut places, (10.0, extent), false), (0, count, across));
@@ -134,7 +135,7 @@ fn an_image_is_between_the_characters_and_the_annotations_beside_it() {
         }
         // An image after an image starts at a place.
         let mut places = five_places(mode);
-        take(&mut places, (10.0, 24.0), false);
+        take(&mut places, (10.0, 8.0), false);
         assert_eq!(take(&mut places, (10.0, 24.0), false), (1, 1, (24.0, 48.0)));
     }
 }
@@ -155,7 +156,7 @@ fn an_image_that_the_rest_of_the_page_does_not_hold_starts_the_next_page() {
         for line in 1..4 {
             assert_eq!(take_line(&mut places), line);
         }
-        assert_eq!(take(&mut places, (10.0, 25.0), false), (0, 2, (19.5, 44.5)));
+        assert_eq!(take(&mut places, (10.0, 25.0), false), (0, 2, (23.0, 48.0)));
     }
 }
 
@@ -172,14 +173,14 @@ fn rounding_does_not_add_a_place() {
                         take_line(&mut places);
                     }
                     let first = places.taken;
-                    let extent = places.region_end(first + count, false) - places.region_start();
+                    let extent = places.region_end(first + count, false) - places.region_start(0.0);
                     assert_eq!(
-                        places.places_for(extent, false),
+                        places.places_for(extent, 0.0, false),
                         Some(count),
                         "{line_height}"
                     );
                     let longer = extent.next_up();
-                    assert_eq!(places.places_for(longer, false), Some(count + 1));
+                    assert_eq!(places.places_for(longer, 0.0, false), Some(count + 1));
                 }
             }
         }
@@ -190,10 +191,10 @@ fn rounding_does_not_add_a_place() {
 fn a_large_image_is_scaled_down_to_the_page() {
     for mode in MODES {
         for (size, along, count, across) in [
-            ((100.0, 256.0), 50.0, 5, (0.0, 128.0)),
-            ((320.0, 20.0), 160.0, 1, (14.0, 24.0)),
-            ((1600.0, 1280.0), 160.0, 5, (0.0, 128.0)),
-            ((1e30, 1.0), 160.0, 1, (20.0, 20.0)),
+            ((100.0, 224.0), 50.0, 5, (16.0, 128.0)),
+            ((320.0, 12.0), 160.0, 1, (18.0, 24.0)),
+            ((1600.0, 1120.0), 160.0, 5, (16.0, 128.0)),
+            ((1e30, 1.0), 160.0, 1, (24.0, 24.0)),
         ] {
             let mut places = five_places(mode);
             assert_eq!(take(&mut places, size, false), (0, count, across));
@@ -217,10 +218,10 @@ fn an_image_without_a_known_size_fills_a_page_or_a_square() {
     for mode in MODES {
         let mut places = five_places(mode);
         assert_eq!(take_line(&mut places), 0);
-        assert_eq!(take_size(&mut places, None, false), (0, 5, (0.0, 128.0)));
+        assert_eq!(take_size(&mut places, None, false), (0, 5, (16.0, 128.0)));
     }
     let mut places = places(Frame::continuous(LENGTH), metrics(TEST_LINE_HEIGHT));
-    assert_eq!(take_size(&mut places, None, false), (0, 7, (8.0, 168.0)));
+    assert_eq!(take_size(&mut places, None, false), (0, 8, (32.0, 192.0)));
 }
 
 #[test]
@@ -229,13 +230,13 @@ fn a_continuous_surface_ends_with_the_characters_of_its_last_place() {
     // Up to three times the length of the lines.
     assert_eq!(
         take(&mut continuous(), (320.0, 1200.0), false).2,
-        (0.0, 480.0)
+        (24.0, 504.0)
     );
     // The surface is 32 high with one place, and 56 with two.
     let mut places = continuous();
-    assert_eq!(take(&mut places, (10.0, 32.0), true), (0, 1, (0.0, 32.0)));
+    assert_eq!(take(&mut places, (10.0, 16.0), true), (0, 1, (16.0, 32.0)));
     let mut places = continuous();
-    assert_eq!(take(&mut places, (10.0, 33.0), true), (0, 2, (11.5, 44.5)));
+    assert_eq!(take(&mut places, (10.0, 17.0), true), (0, 2, (27.5, 44.5)));
     let mut places = continuous();
     take_line(&mut places);
     assert_eq!(take(&mut places, (10.0, 24.0), true), (1, 1, (32.0, 56.0)));
@@ -260,19 +261,45 @@ fn an_image_does_not_cover_the_line_before_it_in_narrow_spacing() {
 }
 
 #[test]
+fn an_image_after_a_space_is_not_in_the_first_annotation_band_in_narrow_spacing() {
+    for mode in MODES {
+        // The third place starts at 14, in the band that ends at 16.
+        let metrics = Metrics {
+            line_height: 7.0,
+            ..metrics(TEST_LINE_HEIGHT)
+        };
+        let mut places = places(Frame::grid(mode, 10, 8), metrics);
+        take_paragraph(&mut places, 0, 1, 1);
+        assert_eq!(take(&mut places, (10.0, 5.0), false), (1, 2, (16.0, 21.0)));
+    }
+}
+
+#[test]
 fn an_image_stays_on_a_page_that_is_smaller_than_a_line() {
     for mode in MODES {
-        let frame = Frame::page(mode, 20.0, 20.0);
-        let mut places = Places::new(frame, metrics(TEST_LINE_HEIGHT), 20.0);
-        let size = Size {
-            width: 100.0,
-            height: 100.0,
-        };
-        let rect = take_image(&mut places, Some(size), false);
-        assert_eq!(
-            [rect.left, rect.top, rect.right, rect.bottom],
-            [0.0, 0.0, 20.0, 20.0]
-        );
+        // The annotation band and the characters of a line have 16 each. The band becomes narrower.
+        for (page, start) in [
+            (33.0, 16.0),
+            (32.0, 16.0),
+            (20.0, 4.0),
+            (16.0, 0.0),
+            (5.0, 0.0),
+        ] {
+            let frame = Frame::page(mode, page, page);
+            let mut places = Places::new(frame, metrics(TEST_LINE_HEIGHT), page);
+            let size = Size {
+                width: 100.0,
+                height: 100.0,
+            };
+            let rect = take_image(&mut places, Some(size), false);
+            let (from, to) = rect.across(mode);
+            let across = match mode {
+                WritingMode::HorizontalTb => (from, to),
+                WritingMode::VerticalRl => (page - to, page - from),
+            };
+            assert_eq!(across, (start, page.min(32.0)), "{mode:?}");
+            assert_eq!(rect.right - rect.left, rect.bottom - rect.top);
+        }
     }
 }
 
@@ -369,7 +396,7 @@ fn an_image_after_a_space_starts_at_a_place() {
         assert_eq!(take(&mut places, (10.0, 24.0), false), (1, 2, (48.0, 72.0)));
         // The space leaves no place for the image.
         take_paragraph(&mut places, 0, 1, 1);
-        assert_eq!(take(&mut places, (10.0, 24.0), false), (0, 1, (0.0, 24.0)));
+        assert_eq!(take(&mut places, (10.0, 24.0), false), (0, 2, (24.0, 48.0)));
         assert_eq!(places.page(), 1);
     }
 }
