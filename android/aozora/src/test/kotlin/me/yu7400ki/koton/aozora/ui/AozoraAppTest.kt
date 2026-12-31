@@ -208,7 +208,7 @@ class AozoraAppTest {
         back()
         compose.waitUntilAtLeastOneExists(hasSetTextAction(), 10_000)
         compose.onNodeWithContentDescription("検索語を消去").performClick()
-        waitFor("最近の検索")
+        waitFor("検索履歴")
         click("夏目漱石")
         waitFor("なつめ そうせき\u30001867–1916\u30002 作品")
     }
@@ -218,9 +218,9 @@ class AozoraAppTest {
         application.settings.modernOnly = true
         readCatalog()
         openPerson("国木田独歩")
-        waitFor("ほかの文字遣いの 1 作品を表示")
+        waitFor("その他の文字遣いの 1 作品を表示")
         compose.onNodeWithText("武蔵野").assertDoesNotExist()
-        click("ほかの文字遣いの 1 作品を表示")
+        click("その他の文字遣いの 1 作品を表示")
         waitFor("武蔵野")
         assertTrue(application.settings.modernOnly)
     }
@@ -244,7 +244,7 @@ class AozoraAppTest {
         click("分類")
         click("小説・物語")
         waitWithout("草枕")
-        click("分類の無い 1 作品を表示")
+        click("分類のない 1 作品を表示")
         waitFor("草枕")
         compose.onNodeWithText("こころ").assertIsDisplayed()
     }
@@ -285,7 +285,7 @@ class AozoraAppTest {
         application.settings.modernOnly = true
         readCatalog()
         openGenre("詩歌")
-        waitFor("ほかの文字遣いの 60 作品を表示")
+        waitFor("その他の文字遣いの 60 作品を表示")
         compose.onNodeWithContentDescription("あ行へ移動").assertDoesNotExist()
         click("新字新仮名")
         compose.waitUntilAtLeastOneExists(hasContentDescription("あ行へ移動"), 10_000)

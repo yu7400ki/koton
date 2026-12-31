@@ -54,7 +54,7 @@ import me.yu7400ki.koton.aozora.catalog.filter
 import me.yu7400ki.koton.aozora.catalog.search
 import me.yu7400ki.koton.aozora.library.Settings
 
-const val SEARCH_HINT = "作品名か作家名"
+const val SEARCH_HINT = "作品名・作家名"
 
 /** Shows the results for the text in the field after each change of it. */
 @Composable
@@ -132,7 +132,7 @@ fun SearchField(field: TextFieldState, name: String, onBack: () -> Unit, onSearc
 @Composable
 private fun RecentSearches(searches: List<String>, onSelect: (String) -> Unit) {
     LazyColumn(contentPadding = listPadding()) {
-        if (searches.isNotEmpty()) item { Heading("最近の検索", Modifier.padding(16.dp, 8.dp)) }
+        if (searches.isNotEmpty()) item { Heading("検索履歴", Modifier.padding(16.dp, 8.dp)) }
         items(searches) { search ->
             ListRow(search, onClick = { onSelect(search) }, trailing = { RowIcon(R.drawable.icon_history) })
         }
@@ -163,7 +163,7 @@ private fun SearchResults(result: SearchResult, catalog: Catalog, settings: Sett
             item { HorizontalDivider(Modifier.padding(16.dp, 8.dp)) }
         }
         if (people.isEmpty() && result.works.isEmpty()) {
-            item { Text("一致する作品と作家がありません", Modifier.padding(16.dp)) }
+            item { Text("一致する作品や作家がありません", Modifier.padding(16.dp)) }
         }
     }
 }

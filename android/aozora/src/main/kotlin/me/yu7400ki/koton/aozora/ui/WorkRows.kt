@@ -111,14 +111,14 @@ fun WorkList(
                 }
             }
             hiddenWorks(
-                "ほかの文字遣い",
-                "ほかの文字遣いの ${list.otherOrthography.workCount} 作品を表示",
+                "その他の文字遣い",
+                "その他の文字遣いの ${list.otherOrthography.workCount} 作品を表示",
                 list.otherOrthography,
                 showsOtherOrthography
             ) { showsOtherOrthography = true }
             hiddenWorks(
-                "分類の無い作品",
-                "分類の無い ${list.withoutGenre.workCount} 作品を表示",
+                "分類のない作品",
+                "分類のない ${list.withoutGenre.workCount} 作品を表示",
                 list.withoutGenre,
                 showsWithoutGenre
             ) { showsWithoutGenre = true }
@@ -199,7 +199,7 @@ fun WorkRowItem(
                     if (!work.isModern) Tag(work.orthographyLabel)
                     if (work.isCopyrighted) Tag("著作権あり")
                 },
-                trailing = { if (work.textUrl == null) RowIcon(R.drawable.icon_browser, "本文はブラウザで開く") }
+                trailing = { if (work.textUrl == null) RowIcon(R.drawable.icon_browser, "本文をブラウザで開く") }
             )
         }
     }

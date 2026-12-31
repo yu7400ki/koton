@@ -208,7 +208,7 @@ private fun FirstAppearance(text: String) {
         text,
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = isCut || isOpen, onClickLabel = if (isOpen) "2 行に省略" else "全文を表示") { isOpen = !isOpen }
+            .clickable(enabled = isCut || isOpen, onClickLabel = if (isOpen) "折りたたむ" else "全文を表示") { isOpen = !isOpen }
             .padding(16.dp, 4.dp),
         overflow = TextOverflow.Ellipsis,
         maxLines = if (isOpen) Int.MAX_VALUE else 2,
