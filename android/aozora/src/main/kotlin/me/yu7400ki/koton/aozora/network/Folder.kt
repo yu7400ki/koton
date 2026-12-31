@@ -49,8 +49,11 @@ class Folder(private val directory: File, private val open: (File) -> FileOutput
     fun writeNumber(name: String, number: Long) = write(name, number.toString().toByteArray())
 
     /** Returns the number in a file, or null when there is none. */
-    fun readNumber(name: String): Long? = try {
-        file(name).readText().toLongOrNull()
+    fun readNumber(name: String): Long? = readText(name)?.toLongOrNull()
+
+    /** Returns the content of a file, or null when there is none. */
+    fun readText(name: String): String? = try {
+        file(name).readText()
     } catch (_: IOException) {
         null
     }
