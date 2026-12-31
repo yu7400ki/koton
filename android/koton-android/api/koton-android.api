@@ -263,6 +263,7 @@ public final class me/yu7400ki/koton/LayoutFrame {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getWritingMode ()Lme/yu7400ki/koton/WritingMode;
 	public fun hashCode ()I
+	public final fun isContinuous ()Z
 	public final fun withColumns (IF)Lme/yu7400ki/koton/LayoutFrame;
 	public static synthetic fun withColumns$default (Lme/yu7400ki/koton/LayoutFrame;IFILjava/lang/Object;)Lme/yu7400ki/koton/LayoutFrame;
 }

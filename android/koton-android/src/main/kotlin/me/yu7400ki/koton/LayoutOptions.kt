@@ -106,7 +106,8 @@ class LayoutFrame private constructor(val writingMode: WritingMode, private val 
 
     override fun hashCode(): Int = native.hashCode()
 
-    internal val isContinuous: Boolean get() = native is FfiFrame.Continuous
+    /** Whether the lines are on one surface and not on pages. */
+    val isContinuous: Boolean get() = native is FfiFrame.Continuous
 
     /**
      * Divides each page into [count] columns with [gap] between them. The characters of [grid] are then those of a

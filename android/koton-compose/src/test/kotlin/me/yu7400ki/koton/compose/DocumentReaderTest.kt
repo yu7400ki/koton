@@ -499,6 +499,29 @@ class DocumentReaderTest : ReaderTest() {
         assertEquals(1, visible.rects(PositionRange(start, TextPosition(start.block, start.offset + 1))).size)
     }
 
+    /** A drawing beside a line needs the place of the line, which has no characters of its own there. */
+    @Test
+    fun theTextToDrawBehindTellsThePlacesOfItsLinesAndTheKindOfItsFrame() {
+        contentInsets = WindowInsets(left = 40, top = 70, right = 10, bottom = 20)
+        val state = showReady()
+        for (mode in ReaderMode.entries) {
+            drawings.clear()
+            change {
+                style = ReaderStyle(mode = mode)
+                state.requestScrollTo(TextPosition(12, 50))
+            }
+            pixels()
+            val text = drawings.last()
+            assertEquals("$mode", state.layoutOrigin, text.origin)
+            assertEquals("$mode", mode == ReaderMode.HorizontalScroll, text.layout.frame.isContinuous)
+            val line = text.layout.lines[text.lines.first]
+            val start = line.range.start
+            val rect = text.rects(PositionRange(start, TextPosition(start.block, start.offset + 1))).single()
+            assertEquals("$mode", line.rect.left + text.origin.x, rect.left, 0.01f)
+            assertEquals("$mode", line.rect.top + text.origin.y, rect.top, 0.01f)
+        }
+    }
+
     @Test
     fun theOriginAndTheRectsAndTheHitsAreOfTheSamePlaces() {
         contentInsets = WindowInsets(left = 40, top = 70, right = 10, bottom = 20)

@@ -358,6 +358,7 @@ public final class me/yu7400ki/koton/compose/VisibleText {
 	public static final field $stable I
 	public final fun getLayout ()Lme/yu7400ki/koton/DocumentLayout;
 	public final fun getLines ()Lkotlin/ranges/IntRange;
+	public final fun getOrigin-F1C5BW0 ()J
 	public final fun getRange ()Lme/yu7400ki/koton/PositionRange;
 	public final fun rects (Lme/yu7400ki/koton/PositionRange;)Ljava/util/List;
 }

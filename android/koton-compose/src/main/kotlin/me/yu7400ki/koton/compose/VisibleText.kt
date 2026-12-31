@@ -19,8 +19,8 @@ public class VisibleText internal constructor(
     public val lines: IntRange,
     /** The text of [lines] in the body, or an empty range when all of them are in notes. */
     public val range: PositionRange,
-    /** The place of the origin of the page. */
-    internal val origin: Offset
+    /** Where the origin of [layout] is in the drawing. The sum of it and a place of [layout] is a place in the drawing. */
+    public val origin: Offset
 ) {
     /**
      * Returns the rectangles of the characters of [range] on [lines], in the order of the text. For a range in the body
