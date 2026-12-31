@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
@@ -26,8 +27,8 @@ import me.yu7400ki.koton.KotonException
  * @param modifier applied to the whole sample.
  * @param style the direction, the size, and the distances of the text. The default is [ReaderStyle.Default].
  * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].
- * @param framePolicy decides the place of the text in the sample, which has no insets. The default is
- * [ReaderFramePolicy.Default].
+ * @param framePolicy decides the place of the text in the sample, which has no insets. The default has margins of 8 dp,
+ * and is one of [ReaderFramePolicy.withMargins].
  * @param failure shown when the font or the layout failed. The second argument tries again. The default is
  * [ReaderDefaults.Failure].
  */
@@ -38,7 +39,7 @@ public fun DocumentSample(
     modifier: Modifier = Modifier,
     style: ReaderStyle = ReaderStyle.Default,
     colors: ReaderColors = ReaderDefaults.colors(),
-    framePolicy: ReaderFramePolicy = ReaderFramePolicy.Default,
+    framePolicy: ReaderFramePolicy = ReaderFramePolicy.withMargins(horizontal = 8.dp, vertical = 8.dp),
     failure: @Composable (KotonException, retry: () -> Unit) -> Unit = { error, retry ->
         ReaderDefaults.Failure(error, retry, colors)
     }

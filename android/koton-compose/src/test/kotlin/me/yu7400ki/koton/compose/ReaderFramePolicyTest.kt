@@ -9,8 +9,13 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.FrameLayout.LayoutParams
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import me.yu7400ki.koton.WritingMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -136,6 +141,64 @@ class ReaderFramePolicyTest {
     @Test
     fun startsTheLinesAtTheSameHeightForEveryFontSizeOnAPhone() {
         for (screen in screens) assertEquals(1, sizes.map { screen.vertical(it).top }.distinct().size)
+    }
+
+    /** The frame that [policy] gives for [space], as the numbers of characters and lines, the left, and the top. */
+    private fun frameOf(policy: ReaderFramePolicy, space: ReaderSpace, scrolls: Boolean): List<Number> = with(policy) {
+        if (scrolls) {
+            density.scrollFrame(space).run { listOf(characters, top) }
+        } else {
+            density.pageFrame(space).run { listOf(characters, lines, left, top) }
+        }
+    }
+
+    @Test
+    fun theMarginsAndTheLongestLinesAreThoseThatAreGiven() {
+        val policy = ReaderFramePolicy.withMargins(10.dp, 20.dp, 30, 15, 200.dp)
+        val phone = Screen(width = 420f, height = 900f)
+        val vertical = phone.space(WritingMode.VerticalRl, 20f)
+        assertEquals(listOf(30, 12, 13f * 3, 20f * 3), frameOf(policy, vertical, scrolls = false).rounded())
+        val horizontal = phone.space(WritingMode.HorizontalTb, 20f)
+        assertEquals(listOf(15, 25, 60f * 3, 40f * 3), frameOf(policy, horizontal, scrolls = false).rounded())
+        assertEquals(listOf(10, 40f * 3), frameOf(policy, horizontal, scrolls = true).rounded())
+        val notched = Screen(width = 420f, height = 900f, left = 40f).space(WritingMode.VerticalRl, 20f)
+        assertTrue((frameOf(policy, notched, scrolls = false)[2] as Float) >= 50f * 3)
+        val without = ReaderFramePolicy.withMargins(0.dp, 0.dp)
+        assertEquals(listOf(44, 12, 13f * 3, 0f), frameOf(without, vertical, scrolls = false).rounded())
+    }
+
+    private fun List<Number>.rounded() = map { if (it is Float) (it * 100).roundToInt() / 100f else it }
+
+    @Test
+    fun equalMarginsAreEqualPolicies() {
+        assertEquals(ReaderFramePolicy.Default, ReaderFramePolicy.withMargins())
+        assertEquals(ReaderFramePolicy.withMargins(8.dp), ReaderFramePolicy.withMargins(8.dp))
+        assertNotEquals(ReaderFramePolicy.withMargins(8.dp), ReaderFramePolicy.withMargins(9.dp))
+        for (make in listOf(
+            { ReaderFramePolicy.withMargins((-1).dp) },
+            { ReaderFramePolicy.withMargins(vertical = Dp.Unspecified) },
+            { ReaderFramePolicy.withMargins(maxVerticalCharacters = 0) }
+        )) {
+            assertThrows(IllegalArgumentException::class.java) { make() }
+        }
+    }
+
+    @Test
+    fun aLineStaysInALowSpace() {
+        for (policy in listOf(ReaderFramePolicy.Default, ReaderFramePolicy.withMargins(8.dp, 8.dp))) {
+            for (height in 20..200) {
+                val screen = Screen(width = 300f, height = height + 30f, top = 20f, bottom = 10f)
+                val tops =
+                    listOf(
+                        frameOf(policy, screen.space(WritingMode.VerticalRl, 20f), scrolls = false),
+                        frameOf(policy, screen.space(WritingMode.HorizontalTb, 20f), scrolls = false),
+                        frameOf(policy, screen.space(WritingMode.HorizontalTb, 20f), scrolls = true)
+                    ).map { it.last() as Float / 3 }
+                for (top in tops) {
+                    assertTrue("$height $top", top >= 20f - 0.01f && top + 20f <= 20f + height + 0.01f)
+                }
+            }
+        }
     }
 
     @Test

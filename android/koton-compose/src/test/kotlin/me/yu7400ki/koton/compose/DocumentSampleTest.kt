@@ -29,9 +29,14 @@ import org.junit.Test
 class DocumentSampleTest : ReaderTest() {
     private val colors = ReaderColors(text = Color.Black, background = Color.Yellow)
     private var retry: () -> Unit = {}
+    private var hasOwnPolicy = true
 
     @Composable
     override fun Text(state: DocumentReaderState) {
+        if (!hasOwnPolicy) {
+            DocumentSample(document, font, Modifier.requiredSize(size).testTag("reader"), style, colors)
+            return
+        }
         DocumentSample(
             document = document,
             font = font,
@@ -76,6 +81,22 @@ class DocumentSampleTest : ReaderTest() {
         }
         assertTrue(spaces.all { it.insetLeft + it.insetTop + it.insetRight + it.insetBottom == 0f })
         assertTrue(spaces.all { it.width == 300f && it.height == 200f })
+    }
+
+    @Test
+    fun theDefaultShowsALineInALowRow() {
+        document = document("字")
+        hasOwnPolicy = false
+        for (mode in modes) {
+            for (height in listOf(24, 36, 48, 64)) {
+                style = ReaderStyle(mode = mode)
+                size = DpSize(300.dp, height.dp)
+                if (mode == modes.first() && height == 24) show() else composeRule.waitForIdle()
+                val ink = checkNotNull(pixels().ink()) { "$mode $height" }
+                assertTrue("$mode $height $ink", ink.height > 14 && ink.top >= 0 && ink.bottom <= height)
+                assertTrue("$mode $height $ink", ink.width > 200)
+            }
+        }
     }
 
     @Test

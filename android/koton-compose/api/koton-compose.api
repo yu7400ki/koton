@@ -152,6 +152,8 @@ public abstract interface class me/yu7400ki/koton/compose/ReaderFramePolicy {
 
 public final class me/yu7400ki/koton/compose/ReaderFramePolicy$Companion {
 	public final fun getDefault ()Lme/yu7400ki/koton/compose/ReaderFramePolicy;
+	public final fun withMargins-MKUwuCM (FFIIF)Lme/yu7400ki/koton/compose/ReaderFramePolicy;
+	public static synthetic fun withMargins-MKUwuCM$default (Lme/yu7400ki/koton/compose/ReaderFramePolicy$Companion;FFIIFILjava/lang/Object;)Lme/yu7400ki/koton/compose/ReaderFramePolicy;
 }
 
 public final class me/yu7400ki/koton/compose/ReaderMode : java/lang/Enum {
