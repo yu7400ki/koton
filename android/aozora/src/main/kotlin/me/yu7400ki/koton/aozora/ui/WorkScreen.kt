@@ -83,7 +83,7 @@ fun WorkScreen(
 ) {
     val work = catalog?.work(id)
     val record = library.records[id]
-    val info = remember(work, record) { if (work != null) WorkInfo(work, catalog) else record?.work }
+    val info = record?.work ?: remember(work) { work?.let { WorkInfo(it, catalog) } }
     val uris = LocalUriHandler.current
     val state = rememberLazyListState()
     val isScrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }

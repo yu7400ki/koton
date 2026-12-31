@@ -245,7 +245,7 @@ class TextStoreTest {
                 downloads.resume()
                 waitUntil { downloads.problem == Problem.Unreachable }
                 ids += "${status}2"
-                downloads.saveAdded()
+                downloads.saveNew()
                 downloads.resume()
                 waitUntil { downloads.problem == Problem.Unreachable }
                 assertEquals(1, aozora.arrivals.size)
@@ -324,10 +324,10 @@ class TextStoreTest {
             answer(200, textZip("本文"))
         }
         withShelf(store, { ids }) { downloads ->
-            downloads.saveAdded()
+            downloads.saveNew()
             waitUntil { aozora.arrivals.size == 1 }
             ids += "2"
-            downloads.saveAdded()
+            downloads.saveNew()
             waitUntil { store.saved.size == 2 }
         }
         assertEquals(2, aozora.arrivals.size)

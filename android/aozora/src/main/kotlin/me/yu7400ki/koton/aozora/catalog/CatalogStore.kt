@@ -8,8 +8,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Holds the catalog for all screens, and reads it with [read] in the background. */
-class CatalogStore(scope: CoroutineScope, read: () -> Catalog) {
+/**
+ * Holds the catalog for all screens, and reads it with [read] in the background.
+ *
+ * @param onChange is called with the catalog that was read and with each newer one.
+ */
+class CatalogStore(scope: CoroutineScope, read: () -> Catalog, private val onChange: (Catalog) -> Unit) {
     /** The catalog, or null while it is read. */
     var catalog by mutableStateOf<Catalog?>(null)
         private set
@@ -17,13 +21,14 @@ class CatalogStore(scope: CoroutineScope, read: () -> Catalog) {
     /** Shows a newer catalog on all screens. */
     fun replace(new: Catalog) {
         catalog = new
+        onChange(new)
     }
 
     init {
         scope.launch {
             val saved = withContext(Dispatchers.IO) { read() }
             // An update can be faster.
-            catalog = catalog ?: saved
+            if (catalog == null) replace(saved)
         }
     }
 }

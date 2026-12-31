@@ -16,8 +16,11 @@ import kotlinx.coroutines.launch
 class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, private val shelf: () -> List<TextSource>) {
     private val requests = Channel<Unit>(Channel.CONFLATED)
 
-    /** The texts that the server lacks, or that cannot be read. They are not tried again until the app ends. */
-    private val unusable = HashSet<String>()
+    /**
+     * The texts that the server lacks, or that cannot be read. They are not tried again until the app ends, unless the
+     * list says that they were changed or moved.
+     */
+    private val unusable = HashSet<Pair<String, ServerUrl>>()
 
     /** The number of calls of [resume]. */
     private var resumes = 0
@@ -30,8 +33,8 @@ class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, privat
         scope.launch { for (request in requests) saveMissing() }
     }
 
-    /** Saves the works that were added to the shelf, unless the downloads have stopped. */
-    fun saveAdded() {
+    /** Saves the works that are new on the shelf or in the list, unless the downloads have stopped. */
+    fun saveNew() {
         requests.trySend(Unit)
     }
 
@@ -48,13 +51,13 @@ class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, privat
     private suspend fun saveMissing() {
         val tried = HashSet(unusable)
         while (problem == null) {
-            val source = shelf().firstOrNull { it.workId !in texts.saved && tried.add(it.fileName) } ?: return
+            val source = shelf().firstOrNull { it.workId !in texts.saved && tried.add(it.version) } ?: return
             val lastResume = resumes
             try {
                 texts.save(source)
             } catch (e: FetchException) {
                 when {
-                    e.problem == Problem.Unusable -> unusable += source.fileName
+                    e.problem == Problem.Unusable -> unusable += source.version
 
                     // The failure can be that of the network before, and the call has requested the next run.
                     resumes != lastResume -> return
@@ -65,3 +68,5 @@ class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, privat
         }
     }
 }
+
+private val TextSource.version get() = fileName to url

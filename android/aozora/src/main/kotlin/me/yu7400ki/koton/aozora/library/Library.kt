@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.yu7400ki.koton.aozora.catalog.Catalog
 
 /**
  * The shelf, the history, the places, and the bookmarks. All functions are for the main thread.
@@ -55,6 +56,17 @@ class Library private constructor(
         val time = records[workId]?.shelvedAt
         update(workId) { it.copy(shelvedAt = null) }
         return { update(workId) { it.copy(shelvedAt = time) } }
+    }
+
+    /**
+     * Takes over what [catalog] says of the works, such as the address of a corrected text. The works that are not in it
+     * keep what they had.
+     */
+    fun update(catalog: Catalog) {
+        for (record in records.values) {
+            val work = catalog.work(record.work.id)?.let { WorkInfo(it, catalog) } ?: continue
+            if (work != record.work) change(record.copy(work = work))
+        }
     }
 
     /** Puts a work at the start of the history. */

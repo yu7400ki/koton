@@ -45,7 +45,7 @@ abstract class AozoraApplication : Application() {
     private val connectivity by lazy { Connectivity(this) }
     private val server by lazy { server(connectivity::isOnline) }
     private val updater by lazy { CatalogUpdater(server, folder("catalog"), ::openCatalog) }
-    val catalogs by lazy { CatalogStore(scope, updater::read) }
+    val catalogs by lazy { CatalogStore(scope, updater::read) { updateLibrary() } }
     val catalogUpdates by lazy { CatalogUpdates(scope, updater, catalogs::replace) }
 
     /** What the screens do with the library, or null until it is read. */
@@ -70,13 +70,23 @@ abstract class AozoraApplication : Application() {
         catalogs
         scope.launch {
             val library = readLibrary(texts) { Library.read(LibraryDatabase(this@AozoraApplication), scope) }
-            actions = LibraryActions(library, texts, scope, downloads::saveAdded)
+            actions = LibraryActions(library, texts, scope, downloads::saveNew)
+            updateLibrary()
             downloads.resume()
             connectivity.onAvailable {
                 server.onNetworkAvailable()
                 downloads.resume()
             }
         }
+    }
+
+    /**
+     * Gives the works in the library the values that the catalog has now, so that no screen has to look for them there.
+     * The library and the catalog are read at the same time, and either can be the first.
+     */
+    private fun updateLibrary() {
+        library?.update(catalogs.catalog ?: return)
+        downloads.saveNew()
     }
 
     /** Fetches what is new, when the user comes to the app. */

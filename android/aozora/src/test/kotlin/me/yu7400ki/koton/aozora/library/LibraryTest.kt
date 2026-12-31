@@ -66,6 +66,26 @@ class LibraryTest {
     }
 
     @Test
+    fun followsTheCatalogAndKeepsTheWorksThatLeftIt() {
+        val library = library()
+        library.open(KOKORO)
+        library.saveProgress(KOKORO.id, place(7), length = 100)
+        library.open(BOTCHAN)
+        val catalog = catalogOf(ListRow(KOKORO.id, "心", "こころ", SOSEKI))
+        library.update(catalog)
+
+        val work = WorkInfo(catalog.work(KOKORO.id)!!, catalog)
+        assertEquals("心", work.title)
+        val expected =
+            mapOf(
+                KOKORO.id to Record(work, null, 1, isInHistory = true, place(7), length = 100),
+                BOTCHAN.id to Record(BOTCHAN, null, 2, isInHistory = true)
+            )
+        assertEquals(expected, library.records)
+        assertEquals(expected, library().records)
+    }
+
+    @Test
     fun ordersTheShelfAndTheHistoryByTheLatest() {
         val library = library()
         for (work in listOf(KOKORO, BOTCHAN)) {

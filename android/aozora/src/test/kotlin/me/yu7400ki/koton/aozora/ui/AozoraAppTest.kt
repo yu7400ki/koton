@@ -37,6 +37,7 @@ import me.yu7400ki.koton.aozora.catalog.TRANSLATOR
 import me.yu7400ki.koton.aozora.catalog.convertedList
 import me.yu7400ki.koton.aozora.catalog.listZip
 import me.yu7400ki.koton.aozora.library.Settings
+import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.aozora.network.Server
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -164,6 +165,20 @@ class AozoraAppTest {
         compose.onNodeWithText("草枕").assertDoesNotExist()
         readCatalog()
         waitFor("草枕")
+    }
+
+    @Test
+    fun updatesTheLibraryWhenTheCatalogIsReadAfterIt() {
+        fun wait(condition: () -> Boolean) = compose.waitUntil(10_000) {
+            compose.waitForIdle()
+            condition()
+        }
+        wait { application.library != null }
+        val library = application.library!!
+        val old = WorkInfo("1", "旧題", "", "夏目漱石", "https://card", "https://www.aozora.gr.jp/old.zip", "2019-01-01")
+        compose.runOnUiThread { library.open(old) }
+        readCatalog()
+        wait { library.records["1"]?.work?.title == "こころ" }
     }
 
     @Test

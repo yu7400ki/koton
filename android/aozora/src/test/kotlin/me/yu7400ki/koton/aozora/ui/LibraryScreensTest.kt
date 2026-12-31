@@ -73,6 +73,7 @@ private val EDITIONS =
     listOf(false, true).mapIndexed { index, isCopyrighted ->
         ListRow("00004$index", "草枕", "くさまくら", SOSEKI, isCopyrighted = isCopyrighted)
     }
+private const val OLD_PATH = "/cards/000148/files/old_ruby_1.zip"
 
 class LibraryApplication : AozoraApplication() {
     /** The answer to the requests for the list. There is no newer one unless a test says otherwise. */
@@ -84,7 +85,9 @@ class LibraryApplication : AozoraApplication() {
 
     override fun server(isOnline: () -> Boolean) = aozora.client().also {
         aozora.respond = { arrival ->
-            if ("_ruby" in arrival.path) {
+            if (arrival.path == OLD_PATH) {
+                answer(404)
+            } else if ("_ruby" in arrival.path) {
                 answer(200, zipOf("text.txt" to TEXT.toByteArray(Charset.forName("windows-31j"))))
             } else {
                 answer(listStatus)
@@ -127,8 +130,14 @@ class LibraryScreensTest {
         return WorkInfo(catalog.work(row.id)!!, catalog)
     }
 
-    private fun Library.read(row: ListRow) {
-        open(info(row))
+    /** Returns what the library has of a work since before the list got another address for the text. */
+    private fun oldInfo(row: ListRow) = info(row).copy(textUrl = "https://www.aozora.gr.jp$OLD_PATH")
+
+    /** Shows the catalog as one that was just fetched. */
+    private fun updateCatalog() = compose.runOnUiThread { application.catalogs.replace(application.catalogs.catalog!!) }
+
+    private fun Library.read(row: ListRow, work: WorkInfo = info(row)) {
+        open(work)
         saveProgress(row.id, PLACE, length = 12_345)
     }
 
@@ -199,6 +208,28 @@ class LibraryScreensTest {
         application.aozora.isOnline = true
         scenario.onActivity { application.refresh() }
         compose.waitUntilDoesNotExist(hasContentDescription("本文未保存"), 10_000)
+    }
+
+    @Test
+    fun savesATextThatMoved() {
+        start { addToShelf(oldInfo(KOKORO)) }
+        compose.waitUntil(10_000) {
+            compose.waitForIdle()
+            application.aozora.arrivals.any { it.path == OLD_PATH }
+        }
+        compose.onNodeWithContentDescription("本文未保存").assertExists()
+        updateCatalog()
+        waitForTheTextOf(KOKORO)
+    }
+
+    @Test
+    fun goesOnWithATextThatMoved() {
+        start { read(KOKORO, oldInfo(KOKORO)) }
+        waitFor("続きを読む")
+        updateCatalog()
+        click("続きを読む")
+        waitFor("二つ目の段落")
+        assertTrue(application.aozora.arrivals.none { it.path == OLD_PATH })
     }
 
     @Test
