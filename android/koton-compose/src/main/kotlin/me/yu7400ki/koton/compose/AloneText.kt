@@ -42,11 +42,13 @@ import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.DocumentLayout
 import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
+import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.pager.ReaderPagerLabels
 
 /**
  * Shows [alone] of [document] in horizontal lines, which are as long as the space, or as the columns of a table. It
- * scrolls when it is larger than its space. A change of [alone] shows the start of the other part.
+ * scrolls when it is larger than its space. It shows the row of [position] first, and that of another [position] when it
+ * changes.
  *
  * It fills the width that it is given, and is as high as its text.
  */
@@ -54,6 +56,7 @@ import me.yu7400ki.koton.pager.ReaderPagerLabels
 internal fun AloneText(
     document: Document,
     alone: Alone,
+    position: TextPosition,
     font: FontSpec,
     modifier: Modifier,
     selection: ReaderSelection?,
@@ -66,16 +69,16 @@ internal fun AloneText(
     selectionMenu: @Composable (SelectedText) -> Unit,
     failure: @Composable (KotonException, retry: () -> Unit) -> Unit
 ) {
-    val start = alone.start
-    val state = rememberDocumentReaderState(document.contentKey, start)
-    var shown by rememberSaveable(document.contentKey) { mutableStateOf(start.toSaved()) }
-    if (shown != start.toSaved()) {
+    val state = rememberDocumentReaderState(document.contentKey, document.rowStart(position))
+    val across = if (alone is Alone.Block) rememberScrollState() else null
+    var shown by rememberSaveable(document.contentKey) { mutableStateOf(position.toSaved()) }
+    if (shown != position.toSaved()) {
         SideEffect {
-            shown = start.toSaved()
-            state.requestScrollTo(start)
+            shown = position.toSaved()
+            state.requestScrollTo(document.rowStart(position))
+            across?.run { dispatchRawDelta(-value.toFloat()) }
         }
     }
-    val across = if (alone is Alone.Block) rememberScrollState() else null
     val control =
         selection?.let { rememberSelectionControl(state, it, selectionLabels.names(), across) { ObscuredEdges.None } }
     if (selection != null) {
@@ -87,14 +90,21 @@ internal fun AloneText(
         LaunchedEffect(selection) { selection.forgetRequests() }
     }
     val height by remember(state) { derivedStateOf { heightOf(state) } }
+    val columns = remember(state, alone) { across?.let(::SpokenColumns) }
     val look =
         TextLook(
             colors = colors,
             image = image,
             selection = control,
-            notes = rememberNoteControl(state, noteLabels.names(), onNoteMarkTap)
+            notes = rememberNoteControl(state, noteLabels.names(), onNoteMarkTap),
+            columns = columns
         )
-    val scrolls = if (across != null) Modifier.scrollsAcross(across, state) else Modifier
+    val scrolls =
+        if (across != null && columns != null) {
+            Modifier.scrollsToSpokenCells(state, across, columns).scrollsAcross(across, state)
+        } else {
+            Modifier
+        }
     LaidOutText(
         document = document,
         font = font,
@@ -122,6 +132,14 @@ internal fun AloneText(
         }
         control?.openMenu?.let { Box(Modifier.fillMaxSize()) { selectionMenu(it) } }
     }
+}
+
+/** Returns the start of the row of the table that has [position], or [position] in a block without rows. */
+private fun Document.rowStart(position: TextPosition): TextPosition {
+    val nearest = nearest(position)
+    val table = blockAt(nearest) as? Block.Table ?: return nearest
+    val row = table.cellAt(nearest.offset)?.row ?: 0
+    return TextPosition(nearest.block, table.cell(row, 0)?.start ?: 0, nearest.note)
 }
 
 /** Lines as long as the space. The annotations of the first one are at its top. */

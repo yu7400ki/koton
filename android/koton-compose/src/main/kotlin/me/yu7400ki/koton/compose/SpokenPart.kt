@@ -18,7 +18,7 @@ import me.yu7400ki.koton.TextPosition
  * The characters are those of [range], which is in one paragraph of the body or of a note, or in one [cell] of a table.
  * [marks] are the marks of notes among them, and [markOfNote] is the first mark of the note that they are in.
  *
- * A [table] has no characters of its own, but [cells].
+ * A [table], which starts at [tableStart], has no characters of its own, but [cells].
  */
 internal class SpokenPart(
     val text: String,
@@ -32,10 +32,17 @@ internal class SpokenPart(
     val markOfNote: PlacedNoteMark? = null,
     val cell: TableCell? = null,
     val table: Block.Table? = null,
+    val tableStart: TextPosition? = null,
     val cells: List<SpokenPart> = emptyList()
 ) {
     /** What tells this part from the others of a page or a screen. */
     val key: Any get() = firstLine to followsHeading
+
+    /**
+     * What tells this part from the others of scrolled text. It stays the same for a table of which other rows come on the
+     * screen, so that a screen reader goes on after the cell that it has read.
+     */
+    val scrolledKey: Any get() = tableStart ?: key
 
     /** The place among the parts that start on the same line, from 0 to less than 1. */
     val orderOnLine: Float get() = if (followsHeading) 0.5f else 0f
@@ -150,6 +157,7 @@ private fun VisibleText.partOfTable(
         bounds = cells.map { it.bounds }.reduce(IntRect::union),
         firstLine = cells.minOf { it.firstLine },
         table = table,
+        tableStart = layout.lines[lines.first()].range.start.run { TextPosition(block, 0, note) },
         cells = cells
     )
 }

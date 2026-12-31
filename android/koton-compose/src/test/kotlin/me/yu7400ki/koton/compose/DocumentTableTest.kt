@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.Block
+import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.PositionRange
 import me.yu7400ki.koton.TableRules
 import me.yu7400ki.koton.TextPosition
@@ -146,6 +148,35 @@ class DocumentTableTest : ReaderTest() {
         assertTrue((0 until 300).all { before[it, 60] == pixels()[it, 60] })
     }
 
+    private fun parts(): List<String> = screenReader.read().parts
+
+    @Test
+    fun theRowOfThePositionIsShownFirst() {
+        screenReader.turnOn()
+        val table = document.blocks[1] as Block.Table
+        position = TextPosition(1, checkNotNull(table.cell(20, 2)).start + 1)
+        val restorer = StateRestorationTester(composeRule)
+        restorer.setContent { Reader(newState()) }
+        composeRule.waitForIdle()
+        assertEquals("左20", parts().first())
+        restorer.emulateSavedInstanceStateRestore()
+        assertEquals("左20", parts().first())
+        reader.performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        val scrolled = parts().first()
+        assertTrue(scrolled != "左20")
+        restorer.emulateSavedInstanceStateRestore()
+        assertTrue("The place of the user is restored", scrolled in parts() && "左20" !in parts())
+        change { position = TextPosition(1, checkNotNull(table.cell(5, 1)).start) }
+        assertEquals("左5", parts().first())
+        change { position = TextPosition(1, 0) }
+        assertEquals("左0", parts().first())
+        change { position = TextPosition(2, 0) }
+        assertEquals(listOf("海", "山"), parts())
+        change { position = TextPosition(1, checkNotNull(table.cell(39, 0)).start) }
+        assertTrue("${parts()}", "左39" in parts() && "左0" !in parts())
+    }
+
     @Test
     fun allOfTheTableIsSelected() {
         show()
@@ -204,5 +235,83 @@ class DocumentTableTest : ReaderTest() {
         position = TextPosition(2, 0)
         show()
         assertEquals(listOf("海", "山"), screenReader.read().parts)
+    }
+
+    /** A table of 6 columns, of which about two fit the screen. */
+    private fun wideTable(): Document = buildDocument {
+        table { repeat(30) { row -> row(*Array(6) { "列${it}行$row".padEnd(9, '　') + "。" }) } }
+    }
+
+    @Test
+    fun anotherRowIsShownFromItsFirstColumn() {
+        document = wideTable()
+        val table = document.blocks.single() as Block.Table
+        position = TextPosition(0, checkNotNull(table.cell(7, 0)).start)
+        show()
+
+        fun image() = pixels().run { List(300 * 100) { this[it % 300, it / 300] } }
+        val firstColumns = image()
+        change { position = TextPosition(0, 0) }
+        reader.performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertTrue(image() != firstColumns)
+        change { position = TextPosition(0, checkNotNull(table.cell(7, 4)).start) }
+        assertEquals(firstColumns, image())
+    }
+
+    /** Asserts that the row on the screen that is read has all of its cells, and also those beside it. */
+    private fun assertRowsAreRead(message: String, row: Int) {
+        val columns = screenReader.read().order.groupBy({
+            it.substringAfter("行").trimEnd('。', '　')
+        }, { it.substringBefore("行") })
+        for (read in maxOf(row - 1, 0)..row + 1) assertEquals("$message $read", List(6) { "列$it" }, columns["$read"])
+    }
+
+    @Test
+    fun theCellsBeyondTheSidesAreRead() {
+        screenReader.turnOn()
+        document = wideTable()
+        position = TextPosition(0, 0)
+        show()
+        assertRowsAreRead("start", row = 0)
+        screenReader.focus(parts().first { "行5" in it })
+        composeRule.waitForIdle()
+        repeat(12) {
+            reader.performTouchInput { swipeLeft(startX = 200f, endX = 60f) }
+            composeRule.waitForIdle()
+            assertRowsAreRead("$it", row = 5)
+        }
+    }
+
+    @Test
+    fun theTableScrollsToTheCellOfAScreenReader() {
+        screenReader.turnOn()
+        document = wideTable()
+        position = TextPosition(0, 0)
+        show()
+        val names = (0..1).flatMap { row -> List(6) { "列${it}行$row".padEnd(9, '　') + "。" } }
+        for (name in names + names.reversed()) {
+            screenReader.focus(name)
+            composeRule.waitForIdle()
+            val bounds = screenReader.boundsOfFocus()
+            assertTrue("$name $bounds", bounds.width() > 20 && bounds.left >= 0 && bounds.right <= 300)
+        }
+    }
+
+    @Test
+    fun aScreenReaderStaysOnItsCellWhenOtherRowsComeOnTheScreen() {
+        screenReader.turnOn()
+        document = wideTable()
+        position = TextPosition(0, 0)
+        show()
+        val name = parts().last { "列1行" in it }
+        screenReader.focus(name)
+        composeRule.waitForIdle()
+        val before = screenReader.boundsOfFocus()
+        reader.performTouchInput { swipeUp(startY = 300f, endY = 200f, durationMillis = 2_000) }
+        composeRule.waitForIdle()
+        assertTrue("The first rows are gone", "列0行0" !in parts().joinToString())
+        val after = screenReader.boundsOfFocus()
+        assertTrue("$before $after", after.top < before.top - 50 && after.height() == before.height())
     }
 }

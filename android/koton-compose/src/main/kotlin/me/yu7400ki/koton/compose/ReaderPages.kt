@@ -91,7 +91,9 @@ internal class TextLook(
     /** What the marks of notes do, or null when they are nothing but characters. */
     val notes: NoteControl? = null,
     /** What a tap on a table does, or null when it is like others. */
-    val tables: TableTaps? = null
+    val tables: TableTaps? = null,
+    /** The columns of a table that scrolls to its sides, or null when all of them are on the screen. */
+    val columns: SpokenColumns? = null
 ) {
     /**
      * Takes a tap at a place that is for the selection, for a mark, or for a table, which takes only those that
@@ -458,7 +460,10 @@ private fun SpokenTable(
     Box(modifier.then(group)) {
         for (cell in part.cells) {
             key(cell.key) {
-                SpokenText(cell, orderOf, look, Modifier.placedAt(cell.bounds.translate(-part.bounds.topLeft)))
+                val place =
+                    look.columns?.placeOf(cell, table, origin = part.bounds.topLeft)
+                        ?: Modifier.placedAt(cell.bounds.translate(-part.bounds.topLeft))
+                SpokenText(cell, orderOf, look, place)
             }
         }
     }

@@ -2,6 +2,7 @@ package me.yu7400ki.koton.test
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -48,20 +49,44 @@ class ScreenReader(private val composeRule: ComposeContentTestRule) {
 
     /** Reads the nodes that the system gives to a screen reader, which leaves out the covered ones. */
     fun read(): Reading {
-        val view = view
         val parts = mutableListOf<String>()
         val next = mutableMapOf<Int, Int>()
+        visitNodes { id, info ->
+            (info.contentDescription ?: info.text)?.let { parts += "$it" }
+            info.extras.getInt(TRAVERSAL_BEFORE, -1).let { if (it != -1) next[id] = it }
+        }
+        val order = generateSequence(next.keys.firstOrNull { it !in next.values }) { next[it] }.mapNotNull(::nameOf)
+        return Reading(parts, order.toList())
+    }
+
+    /** Calls [onNode] for each node, and for one that surrounds others before them. */
+    private fun visitNodes(onNode: (id: Int, info: AccessibilityNodeInfo) -> Unit) {
+        val view = view
         val getChildId = AccessibilityNodeInfo::class.java.getMethod("getChildId", Int::class.java)
 
         fun visit(id: Int) {
             val info = view.accessibilityNodeProvider.createAccessibilityNodeInfo(id) ?: return
-            (info.contentDescription ?: info.text)?.let { parts += "$it" }
-            info.extras.getInt(TRAVERSAL_BEFORE, -1).let { if (it != -1) next[id] = it }
+            onNode(id, info)
             for (index in 0 until info.childCount) visit((getChildId.invoke(info, index) as Long shr 32).toInt())
         }
         composeRule.runOnUiThread { visit(AccessibilityNodeProvider.HOST_VIEW_ID) }
-        val order = generateSequence(next.keys.firstOrNull { it !in next.values }) { next[it] }.mapNotNull(::nameOf)
-        return Reading(parts, order.toList())
+    }
+
+    /** Goes to the part [name], after which the window draws. */
+    fun focus(name: String) {
+        var found: Int? = null
+        visitNodes { id, info -> if ("${info.contentDescription ?: info.text}" == name) found = id }
+        val id = checkNotNull(found) { "A screen reader does not find $name" }
+        composeRule.runOnUiThread {
+            view.accessibilityNodeProvider.performAction(id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+            view.viewTreeObserver.dispatchOnDraw()
+        }
+    }
+
+    /** Returns the area on the screen of the part on which the screen reader is. */
+    fun boundsOfFocus(): Rect = composeRule.runOnUiThread {
+        val focus = AccessibilityNodeInfo.FOCUS_ACCESSIBILITY
+        Rect().also(checkNotNull(view.accessibilityNodeProvider.findFocus(focus))::getBoundsInScreen)
     }
 
     /** Returns the text of the part that a screen reader selects for a touch at [point]. */

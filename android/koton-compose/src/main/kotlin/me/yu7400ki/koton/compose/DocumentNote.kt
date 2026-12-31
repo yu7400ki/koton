@@ -6,6 +6,7 @@ import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.KotonException
+import me.yu7400ki.koton.TextPosition
 
 /**
  * Shows the note at [note] of [document] alone, in horizontal lines as long as its width and with the font size of
@@ -53,6 +54,7 @@ public fun DocumentNote(
     AloneText(
         document,
         Alone.Note(note),
+        position = TextPosition(0, 0, note),
         font,
         modifier,
         selection,

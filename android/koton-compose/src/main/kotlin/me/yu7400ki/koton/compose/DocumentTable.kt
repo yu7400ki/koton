@@ -10,14 +10,18 @@ import me.yu7400ki.koton.KotonException
 import me.yu7400ki.koton.TextPosition
 
 /**
- * Shows the table that [position] is in alone, in horizontal lines and with its columns as wide as their text. It scrolls
- * in both directions when it is larger than its space. A change to another table shows the start of that one.
+ * Shows the table that has [position] alone, in horizontal lines and with its columns as wide as their text. It scrolls
+ * in both directions when it is larger than its space.
+ *
+ * It starts at the row of [position]. When [position] changes, it goes to the row of the new one, in the same table or in
+ * another one.
  *
  * It fills the width that it is given, and is as high as the table. It needs a limit of its height, which a parent that
  * scrolls vertically does not give.
  *
  * @param document the text that has the table.
- * @param position a place in the table. Another block at this place is shown with lines as long as the width.
+ * @param position a place in the table, such as the one that `onTableTap` of [DocumentReader] gives. Its row is shown
+ * from the first column on. Another block at this place is shown from there with lines as long as the width.
  * @param font the font of all characters.
  * @param modifier applied to the whole table.
  * @param selection what the user selects in the table. With null, the default, the text cannot be selected.
@@ -59,6 +63,7 @@ public fun DocumentTable(
     AloneText(
         document,
         block,
+        position,
         font,
         modifier,
         selection,
