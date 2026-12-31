@@ -8,9 +8,10 @@ use icu_segmenter::GraphemeClusterSegmenter;
 use super::character_class::{
     CharacterClass, Dash, classify, classify_upright, dashes, is_dash_character, is_unit_of_number,
 };
+use super::combined::GroupText;
 use super::fonts::{DrawingFont, TextUnit, has_glyphs, is_sideways_cluster};
 use super::script::ShapingScript;
-use super::shape::{RunGlyph, Shaping, shape_group, shape_run};
+use super::shape::{RunGlyph, Shaping, shape_combined, shape_group, shape_run};
 use super::style::TextStyle;
 use super::word::{Orientation, character_in_word, oriented_parts};
 use crate::font::Font;
@@ -189,6 +190,37 @@ pub(super) fn place_group(
     text: &str,
     class: CharacterClass,
 ) -> Vec<ShapedGlyph> {
+    place_in_em(style, font, text, class, false)
+}
+
+/// Shapes `text`, which a decoration puts in one em of a vertical line, side by side.
+pub(super) fn place_combined(
+    style: TextStyle<'_>,
+    text: &str,
+    class: CharacterClass,
+) -> Vec<ShapedGlyph> {
+    let group = GroupText::new(text, style.fonts, class);
+    let font = style.fonts.of_cluster_in_group(&group.text, class);
+    let mut glyphs = place_in_em(style, font, &group.text, class, true);
+    for glyph in &mut glyphs {
+        let Range { start, end } = glyph.text;
+        glyph.text = group.original_offset(start)..group.original_offset(end);
+        if let Some((offset, _)) = &mut glyph.missing {
+            *offset = group.original_offset(*offset);
+        }
+    }
+    glyphs
+}
+
+/// Shapes `text` side by side in one em of a vertical line. A group that is combined by a decoration can
+/// have all characters.
+fn place_in_em(
+    style: TextStyle<'_>,
+    font: DrawingFont,
+    text: &str,
+    class: CharacterClass,
+    is_combined: bool,
+) -> Vec<ShapedGlyph> {
     let font_size = style.font_size;
     let mut parts = vec![(0, text, font)];
     if !has_glyphs(style.fonts.font(font.index), text) {
@@ -207,12 +239,13 @@ pub(super) fn place_group(
         let parts = parts.iter().zip(scales);
         let shaped = parts.map(|(&(_, text, font), scale)| {
             let script = font.upright_script(ShapingScript::Japanese);
-            shape_group(
-                style.fonts.font(font.index).face(),
-                text,
-                scale * font_size,
-                script,
-            )
+            let face = style.fonts.font(font.index).face();
+            let shape = if is_combined {
+                shape_combined
+            } else {
+                shape_group
+            };
+            shape(face, text, scale * font_size, script)
         });
         let shaped: Vec<(f32, Vec<RunGlyph>)> = shaped.collect();
         let width: f32 = shaped.iter().map(|(width, _)| width).sum();
@@ -221,7 +254,7 @@ pub(super) fn place_group(
     let mut scales: Vec<f32> = parts.iter().map(|(_, _, font)| font.scale).collect();
     let (mut width, mut shaped) = shape(&scales);
     if width > font_size {
-        if let [(_, _, font)] = parts[..] {
+        if let ([(_, _, font)], false) = (&parts[..], is_combined) {
             let script = font.upright_script(ShapingScript::Japanese);
             let group_scale = style.fonts.font(font.index).group_scale(font.scale, script);
             scales = vec![group_scale];

@@ -2,6 +2,7 @@
 
 mod captions;
 mod columns;
+mod combined;
 mod cut_in;
 mod fixtures;
 mod font_sets;

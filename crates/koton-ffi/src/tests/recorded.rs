@@ -1008,6 +1008,7 @@ fn settings_text(font: &Font) -> String {
         (base().with_hanging_punctuation(false), None),
         (base(), Some(TextOrientation::Upright)),
         (base(), Some(TextOrientation::Sideways)),
+        (base(), Some(TextOrientation::Combined)),
     ];
     let mut results: Vec<String> = Vec::new();
     let cases = cases.map(|(options, orientation)| {

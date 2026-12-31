@@ -208,6 +208,44 @@ fn document_of_words() -> Document {
     Document::from_iter([paragraph.into(), with_ruby.into()])
 }
 
+/// Returns a document with characters that share one em in vertical lines.
+fn document_of_combined_characters() -> Document {
+    let combined = || Decoration::new().with_orientation(TextOrientation::Combined);
+    let groups = [
+        "（29）",
+        "２９",
+        "123",
+        "（ａ）",
+        "Ａ１",
+        "「山」",
+        "【1】",
+        "!?",
+        "か",
+        "a b",
+    ];
+    let paragraph = groups
+        .into_iter()
+        .fold(Paragraph::from("山"), |paragraph, group| {
+            paragraph.decorated(group, combined()).text("か、")
+        });
+    let parts = [("12", "かき"), ("345", "かきか")];
+    let paragraph = paragraph
+        .decorated("100", combined())
+        .text("℃か")
+        .decorated("（29）", combined().with_emphasis(Emphasis::Standard))
+        .text("か")
+        .decorated("（29）", combined().with_underline(Underline::Solid))
+        .decorated("（29）", combined().with_ruby("かき"))
+        .decorated("12345", combined().with_ruby_parts(parts))
+        .decorated(
+            "（2）",
+            combined().with_script_position(ScriptPosition::Superscript),
+        )
+        .decorated("（か（29）か）", combined().with_warichu())
+        .text("か。");
+    Document::from_iter([paragraph.into()])
+}
+
 /// Returns a document with rubies that are shorter and longer than their bases.
 fn document_of_rubies() -> Document {
     let paragraph = Paragraph::new()
@@ -564,6 +602,7 @@ fn written_cases() -> Vec<Case> {
         document: match document {
             "blocks" => document_of_all_blocks(),
             "words" => document_of_words(),
+            "combined characters" => document_of_combined_characters(),
             "rubies" => document_of_rubies(),
             "ruby parts" => document_of_ruby_parts(),
             "formats" => document_of_formats(),
@@ -590,6 +629,9 @@ fn written_cases() -> Vec<Case> {
         .map(|frame| case("blocks", ("serif", serif()), frame));
     let words = grids.into_iter().flat_map(|frame| {
         [("serif", serif()), ("sans", sans())].map(|font| case("words", font, frame))
+    });
+    let combined = grids.into_iter().flat_map(|frame| {
+        [("serif", serif()), ("sans", sans())].map(|font| case("combined characters", font, frame))
     });
     let rubies = grids.map(|frame| case("rubies", ("serif", serif()), frame));
     let ruby_parts = frames
@@ -643,6 +685,7 @@ fn written_cases() -> Vec<Case> {
     blocks
         .chain(substitutes)
         .chain(words)
+        .chain(combined)
         .chain(rubies)
         .chain(formats)
         .chain(sizes)

@@ -332,6 +332,7 @@ impl Random {
             decoration.orientation = match self.below(16) {
                 0 => Some(TextOrientation::Upright),
                 1 => Some(TextOrientation::Sideways),
+                2 => Some(TextOrientation::Combined),
                 _ => None,
             };
             if has_sizes && self.one_in(6) {

@@ -925,7 +925,7 @@ impl Decoration {
         self
     }
 
-    /// Sets how letters, digits, and signs of half the width stand in vertical lines.
+    /// Sets how the characters stand in vertical lines.
     #[must_use]
     pub fn with_orientation(mut self, orientation: TextOrientation) -> Self {
         self.orientation = Some(orientation);
@@ -1133,14 +1133,20 @@ pub enum Underline {
     Solid,
 }
 
-/// How letters, digits, and signs of half the width stand in a vertical line.
+/// How characters stand in a vertical line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TextOrientation {
-    /// Upright, one below another.
+    /// Letters, digits, and signs of half the width upright, one below another.
     Upright,
-    /// Turned clockwise by 90 degrees.
+    /// Letters, digits, and signs of half the width turned clockwise by 90 degrees.
     Sideways,
+    /// All characters of the run upright side by side in one em, like one character of the text. Letters,
+    /// digits, and signs of full width have their forms of half the width, and brackets have no blank half.
+    /// Wider characters shrink together to one em. In a run with a ruby beside each part, each part has an
+    /// em. An image in the run stands between two groups of characters. It has no effect on the
+    /// superscripts and the subscripts of Western characters.
+    Combined,
 }
 
 /// An image between two paragraphs, or in the place of characters.

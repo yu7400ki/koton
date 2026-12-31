@@ -509,6 +509,7 @@ public final class me/yu7400ki/koton/TextHit {
 }
 
 public final class me/yu7400ki/koton/TextOrientation : java/lang/Enum {
+	public static final field Combined Lme/yu7400ki/koton/TextOrientation;
 	public static final field Sideways Lme/yu7400ki/koton/TextOrientation;
 	public static final field Upright Lme/yu7400ki/koton/TextOrientation;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

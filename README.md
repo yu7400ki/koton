@@ -71,7 +71,7 @@ koton sets:
 
 - pages of vertical or horizontal lines, with columns of the same length and blocks across them, and one continuous surface of horizontal lines
 - ruby for whole words and for the parts of a word, emphasis marks, underlines, superscripts, and subscripts
-- upright and turned characters in vertical lines, and short numbers in one em
+- upright and turned characters in vertical lines, and short numbers and other characters side by side in one em
 - headings that take several lines, and headings at the start of the lines of their text
 - notes at the ends of the pages, after their paragraphs, after the text, or in two small lines within a line
 - images with captions, images in place of characters, and tables that continue on other pages

@@ -492,8 +492,8 @@ class ParagraphBuilder internal constructor() {
      * @param scale the font size as a multiple of that of the paragraph.
      * @param emphasis the mark beside each character. Ruby is between the characters and the marks.
      * @param underline the line along the characters.
-     * @param orientation how letters, digits, and signs of half the width stand in vertical lines. Without one, it
-     * depends on the word that they are in.
+     * @param orientation how the characters stand in vertical lines. Without one, the orientation of letters,
+     * digits, and signs of half the width depends on the word that they are in.
      * @param images the images that are drawn in the place of characters, each with the characters. Where the
      * characters of two images overlap, the first one is drawn, and the longer one of two with the same start.
      */
@@ -1096,11 +1096,20 @@ enum class Underline {
     Solid
 }
 
-/** How letters, digits, and signs of half the width stand in a vertical line. */
+/** How characters stand in a vertical line. */
 enum class TextOrientation {
-    /** Upright, one below another. */
+    /** Letters, digits, and signs of half the width upright, one below another. */
     Upright,
 
-    /** Turned clockwise by 90 degrees. */
-    Sideways
+    /** Letters, digits, and signs of half the width turned clockwise by 90 degrees. */
+    Sideways,
+
+    /**
+     * All characters of the run upright side by side in one em, like one character of the text. Letters,
+     * digits, and signs of full width have their forms of half the width, and brackets have no blank half.
+     * Wider characters shrink together to one em. In a run with a ruby beside each part, each part has an em.
+     * An image in the run stands between two groups of characters. It has no effect on the superscripts and
+     * the subscripts of Western characters.
+     */
+    Combined
 }

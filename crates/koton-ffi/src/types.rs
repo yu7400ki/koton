@@ -241,6 +241,7 @@ pub enum FfiUnderline {
 pub enum FfiTextOrientation {
     Upright,
     Sideways,
+    Combined,
 }
 
 /// `offset` counts UTF-16 units.
@@ -605,6 +606,7 @@ impl From<FfiTextOrientation> for TextOrientation {
         match orientation {
             FfiTextOrientation::Upright => Self::Upright,
             FfiTextOrientation::Sideways => Self::Sideways,
+            FfiTextOrientation::Combined => Self::Combined,
         }
     }
 }

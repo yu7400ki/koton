@@ -2,8 +2,8 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, FontSet, Frame, Image, Item, Layout, LayoutOptions,
-    Paragraph, ParagraphFormat, Point, PositionRange, Rect, Role, Size, TextPosition, Underline,
-    WritingMode,
+    Paragraph, ParagraphFormat, Point, PositionRange, Rect, Role, Size, TextOrientation,
+    TextPosition, Underline, WritingMode,
 };
 
 use crate::fixtures::{minimal_font, serif};
@@ -502,15 +502,22 @@ fn an_image_in_the_place_of_a_character_changes_no_other_place() {
     for _ in 0..600 {
         let options = random.options();
         let document = random.document(options.font_size());
+        // An image divides the characters that share one em.
+        let apart = |mut decoration: Decoration| {
+            decoration.orientation = decoration
+                .orientation
+                .filter(|&orientation| orientation != TextOrientation::Combined);
+            decoration
+        };
         let with_images = document.blocks().iter().map(|block| match block {
             Block::Paragraph(paragraph) => rebuilt(paragraph, |decoration| {
-                decoration.with_image("山", square())
+                apart(decoration).with_image("山", square())
             })
             .into(),
             other => other.clone(),
         });
         let rebuilt_blocks = document.blocks().iter().map(|block| match block {
-            Block::Paragraph(paragraph) => rebuilt(paragraph, |decoration| decoration).into(),
+            Block::Paragraph(paragraph) => rebuilt(paragraph, apart).into(),
             other => other.clone(),
         });
         let frames = random.frames(options.font_size());

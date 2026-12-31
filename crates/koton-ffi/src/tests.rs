@@ -1444,7 +1444,11 @@ fn the_values_have_the_names_of_those_of_koton() {
     for position in [FfiScriptPosition::Superscript, FfiScriptPosition::Subscript] {
         assert_same_name(ScriptPosition::from(position), position);
     }
-    for orientation in [FfiTextOrientation::Upright, FfiTextOrientation::Sideways] {
+    for orientation in [
+        FfiTextOrientation::Upright,
+        FfiTextOrientation::Sideways,
+        FfiTextOrientation::Combined,
+    ] {
         assert_same_name(TextOrientation::from(orientation), orientation);
     }
     for emphasis in [

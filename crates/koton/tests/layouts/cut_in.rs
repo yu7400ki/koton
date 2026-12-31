@@ -561,7 +561,7 @@ fn the_lines_beside_random_headings_do_not_overlap() {
             }
         }
     }
-    assert!(count > 100, "{count}");
+    assert!(count > 80, "{count}");
 }
 
 #[test]

@@ -17,7 +17,7 @@ use super::line_format::{Alignment, LineArea};
 use super::spacing::Gap;
 use super::stand_in::STAND_IN;
 use super::style::TextStyle;
-use crate::document::{Decoration, ImageInText, NoteMark, Paragraph, Run};
+use crate::document::{Decoration, ImageInText, NoteMark, Paragraph, Run, TextOrientation};
 use crate::drawing::Role;
 use crate::options::WritingMode;
 
@@ -117,11 +117,13 @@ impl<'a> NotesApart<'a> {
                 paragraph = paragraph.with_run(&text[run.bytes.clone()], run.decoration.clone());
                 continue;
             }
+            let orientation = run.decoration.orientation;
             let bracket = Decoration {
                 scale: run.decoration.scale * SCALE * BRACKET_SCALE,
                 script_position: None,
                 ruby: None,
                 images: Vec::new(),
+                orientation: orientation.filter(|&value| value != TextOrientation::Combined),
                 ..run.decoration.clone()
             };
             let mut start = run.bytes.start;

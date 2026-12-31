@@ -257,6 +257,17 @@ impl<'a> TextFonts<'a> {
             .any(|index| self.fonts[index].has_glyph(character))
     }
 
+    /// Returns whether the first font for characters of `class` that has a glyph for `narrow` or `wide`
+    /// has one for `narrow`.
+    pub(super) fn prefer(self, narrow: char, wide: char, class: CharacterClass) -> bool {
+        let mut fonts = self
+            .in_order(is_western(class))
+            .map(|index| &self.fonts[index]);
+        fonts
+            .find(|font| font.has_glyph(narrow) || font.has_glyph(wide))
+            .is_some_and(|font| font.has_glyph(narrow))
+    }
+
     /// Returns the font at `index` for a character `first` of `class`.
     fn drawing(self, index: usize, class: CharacterClass, first: char) -> DrawingFont {
         let body = self.set.body;

@@ -12,8 +12,12 @@ use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 use read_fonts::TableProvider;
 use read_fonts::types::{GlyphId, Tag};
 
-use super::character_class::{is_dash_character, is_invisible, is_japanese_width};
+use super::character_class::{
+    CharacterClass, classify, is_dash_character, is_invisible, is_japanese_width,
+};
+use super::measures::is_full_advance;
 use super::script::ShapingScript;
+use crate::options::WritingMode;
 
 /// The number of plans that a font keeps.
 const PLAN_LIMIT: usize = 16;
@@ -239,11 +243,11 @@ fn length_of_attached(text: &str) -> usize {
     end.map_or(text.len(), |(offset, _)| offset)
 }
 
-/// Returns the features that keep the glyphs of Japanese text on their full cells.
-fn unkerned_japanese(text: &str) -> Vec<Feature> {
+/// Returns the longest parts of `text` whose characters `is_wanted` returns true for.
+fn parts_of(text: &str, is_wanted: impl Fn(char) -> bool) -> Vec<Range<usize>> {
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for (start, character) in text.char_indices() {
-        if !is_japanese_width(character) {
+        if !is_wanted(character) {
             continue;
         }
         let end = start + character.len_utf8();
@@ -253,6 +257,11 @@ fn unkerned_japanese(text: &str) -> Vec<Feature> {
         }
     }
     ranges
+}
+
+/// Returns the features that keep the glyphs of Japanese text on their full cells.
+fn unkerned_japanese(text: &str) -> Vec<Feature> {
+    parts_of(text, is_japanese_width)
         .into_iter()
         .map(|range| Feature::new(Tag::new(b"kern"), 0, range))
         .collect()
@@ -291,6 +300,46 @@ pub(super) fn shape_group(
     };
     let glyphs = shape_with_features(font, text, font_size, shaping, &features);
     (glyphs.iter().map(|glyph| glyph.advance).sum(), glyphs)
+}
+
+/// Shapes `text`, whose characters share one em of a vertical line because a decoration puts them there, in
+/// the forms of `script`, and returns its width. Digits have their narrow glyphs, and brackets have no
+/// blank half.
+pub(super) fn shape_combined(
+    font: &ShapingFont,
+    text: &str,
+    font_size: f32,
+    script: ShapingScript,
+) -> (f32, Vec<RunGlyph>) {
+    let digits = parts_of(text, |character| character.is_ascii_digit());
+    let mut features = unkerned_japanese(text);
+    // The shaper leaves out the character at the end of a range, also of an inclusive one.
+    features.extend(digits.into_iter().map(|digits| {
+        let Range { start, end } = digits;
+        Feature::new(Tag::new(b"hwid"), 1, start..=end)
+    }));
+    let shaping = Shaping {
+        script,
+        ..Shaping::japanese(Direction::LeftToRight)
+    };
+    let mut glyphs = shape_with_features(font, text, font_size, shaping, &features);
+    let mut width = 0.0;
+    for glyph in &mut glyphs {
+        let first = text[glyph.text.clone()].chars().next();
+        let class = first.map(|first| classify(first, None, None, WritingMode::VerticalRl));
+        let half = glyph.advance / 2.0;
+        let (before, after) = match class {
+            _ if !is_full_advance(glyph.advance, font_size) => (0.0, 0.0),
+            Some(CharacterClass::Opening) => (half, 0.0),
+            Some(CharacterClass::Closing) => (0.0, half),
+            _ => (0.0, 0.0),
+        };
+        glyph.x += width - glyph.pen - before;
+        glyph.pen = width;
+        glyph.advance -= before + after;
+        width += glyph.advance;
+    }
+    (width, glyphs)
 }
 
 /// Shapes `text` with `features`.

@@ -11,6 +11,7 @@ use super::character_class::{
     CharacterClass, is_dash_character, is_ellipsis, is_japanese_width, is_western,
 };
 use super::cluster::{Cluster, ClusterKind, ClusteredParagraph, cluster_paragraph};
+use super::combined::RuleText;
 use super::line::{FittedLine, Justification, Measure, Method};
 use super::line_format::{Alignment, LineFormat};
 use super::script_position::{script_groups, with_letters};
@@ -483,19 +484,20 @@ fn break_ranks(
         clusters,
         grapheme_boundaries,
         heading_end,
+        combined,
         ..
     }: &ClusteredParagraph,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> Vec<BreakRank> {
-    let text = paragraph.as_str();
-    let groups = script_groups(paragraph);
-    let text = &*with_letters(text, &groups);
+    let groups = script_groups(paragraph, combined);
+    let rule_text = RuleText::new(with_letters(paragraph.as_str(), &groups), combined);
+    let text = &*rule_text.text;
     let mut rule_breaks: Vec<usize> = segmenter.segment_str(text).collect();
     rule_breaks.extend(japanese_breaks(text));
     let ends_of_japanese: Vec<usize> = groups
         .iter()
         .filter(|group| group.ends_like_japanese())
-        .map(|group| group.bytes.end)
+        .map(|group| rule_text.offset(group.bytes.end))
         .collect();
     rule_breaks.retain(|offset| ends_of_japanese.binary_search(offset).is_err());
     rule_breaks.extend(ends_of_japanese.iter().filter(|&&offset| {
@@ -506,7 +508,7 @@ fn break_ranks(
     let size_changes: Vec<usize> = clusters
         .windows(2)
         .filter(|pair| pair[0].font_size != pair[1].font_size)
-        .map(|pair| pair[1].start)
+        .map(|pair| rule_text.offset(pair[1].start))
         .collect();
     let run_breaks = run_breaks(text, &size_changes, &ends_of_japanese);
     // The last cluster of the text before the current one.
@@ -515,7 +517,7 @@ fn break_ranks(
         .iter()
         .enumerate()
         .map(|(index, cluster)| {
-            let offset = cluster.start;
+            let offset = rule_text.offset(cluster.start);
             let is_mark = cluster.note_mark().is_some();
             let previous = last_of_text;
             if !is_mark {
@@ -545,14 +547,15 @@ fn break_ranks(
                 && cluster.class == CharacterClass::FullWidthWestern;
             let is_upright_digit = |cluster: &Cluster| {
                 cluster.class == CharacterClass::UprightWestern
-                    && text[cluster.start..].starts_with(|first: char| first.is_ascii_digit())
+                    && text[rule_text.offset(cluster.start)..]
+                        .starts_with(|first: char| first.is_ascii_digit())
             };
             let in_upright_number = is_upright_digit(previous) && is_upright_digit(cluster);
             let in_dash = cluster.is_dash() && previous.kind == cluster.kind;
             let run_break = run_breaks.get(&offset).copied();
             let starts_text_of_heading =
-                Some(offset) == *heading_end && !misplaces_character(text, offset);
-            if grapheme_boundaries.binary_search(&offset).is_err() {
+                Some(cluster.start) == *heading_end && !misplaces_character(text, offset);
+            if grapheme_boundaries.binary_search(&cluster.start).is_err() {
                 BreakRank::Never
             } else if starts_text_of_heading
                 || (run_break == Some(true) || in_upright_number)

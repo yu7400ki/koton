@@ -178,6 +178,7 @@ internal fun Underline.toFfi(): FfiUnderline = when (this) {
 internal fun TextOrientation.toFfi(): FfiTextOrientation = when (this) {
     TextOrientation.Upright -> FfiTextOrientation.UPRIGHT
     TextOrientation.Sideways -> FfiTextOrientation.SIDEWAYS
+    TextOrientation.Combined -> FfiTextOrientation.COMBINED
 }
 
 /** Replaces each surrogate without its counterpart by U+FFFD, which has the same length. */

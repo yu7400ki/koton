@@ -6,6 +6,7 @@
 mod annotation;
 mod character_class;
 mod cluster;
+mod combined;
 mod cut_in;
 mod dash;
 mod fonts;

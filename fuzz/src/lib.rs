@@ -263,6 +263,7 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             None,
             Some(TextOrientation::Upright),
             Some(TextOrientation::Sideways),
+            Some(TextOrientation::Combined),
         ])?;
         decoration.script_position = *u.choose(&[
             None,

@@ -290,7 +290,7 @@ class PlacesTest {
         val text = settings.getString("text")
         val cases = settings.getJSONArray("cases").objects()
 
-        assertEquals(6, cases.size)
+        assertEquals(7, cases.size)
         for (case in cases) {
             val values = case.getJSONArray("settings")
             val options =

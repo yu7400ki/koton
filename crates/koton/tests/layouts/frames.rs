@@ -316,32 +316,30 @@ fn a_grid_holds_the_given_numbers_of_lines_and_characters() {
     }
 }
 
-/// Returns the number of the boxes with visible characters on `line`.
-fn box_count(layout: &Layout, line: koton::Line<'_>) -> usize {
-    let text = layout.document().text(line.range());
+/// Returns the box of each character of `text`, which is that of `line`, and its offset in the text.
+fn boxes(layout: &Layout, line: koton::Line<'_>, text: &str) -> Vec<(usize, Vec<Rect>)> {
     let TextPosition { block, offset, .. } = line.range().start();
-    let visible = text
-        .char_indices()
-        .filter(|(_, character)| !character.is_whitespace() && !character.is_control());
-    let mut rects: Vec<Rect> = visible
-        .flat_map(|(start, character)| {
-            let position = |offset| TextPosition::new(block, offset);
-            let start = offset + start;
-            let end = start + character.len_utf8();
-            layout.rects(PositionRange::new(position(start), position(end)))
-        })
-        .map(|found| found.rect)
-        .collect();
-    rects.dedup();
-    rects.len()
+    let boxes = text.char_indices().map(|(start, character)| {
+        let position = |byte| TextPosition::new(block, offset + byte);
+        let range = PositionRange::new(position(start), position(start + character.len_utf8()));
+        let rects = layout.rects(range).into_iter();
+        (start, rects.map(|found| found.rect).collect())
+    });
+    boxes.collect()
 }
 
 /// Returns whether `text`, which is that of `line`, is one character for a reader. Runs with
-/// different decorations can divide it, and a font can join what the segmentation does not.
-fn is_one_character(line: koton::Line<'_>, text: &str) -> bool {
-    let characters = GraphemeClusterSegmenter::new().segment_str(text);
-    let is_undivided = characters.count() <= 2;
-    is_undivided
+/// different decorations can divide it, and a font or a decoration can join what the segmentation does not.
+fn is_one_character(layout: &Layout, line: koton::Line<'_>, text: &str) -> bool {
+    let is_visible = |start: usize| {
+        let character = text[start..].chars().next();
+        character.is_some_and(|c| !c.is_whitespace() && !c.is_control())
+    };
+    let mut boxes = boxes(layout, line, text);
+    boxes.retain(|(start, _)| is_visible(*start));
+    let characters: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
+    let mut pairs = boxes.windows(2);
+    pairs.all(|pair| pair[0].1 == pair[1].1 || characters.binary_search(&pair[1].0).is_err())
         || line.items().any(|item| match item {
             Item::Glyphs(run) => run.glyphs().any(|glyph| glyph.text() == Some(text)),
             _ => false,
@@ -387,8 +385,7 @@ fn a_page_has_the_marks_beyond_the_ends_of_its_lines() {
                 // that of the characters of another size are both rounded.
                 assert!(
                     end <= page_end + 0.021 * scale * font_size
-                        || box_count(&layout, line) <= 1
-                        || is_one_character(line, &text),
+                        || is_one_character(&layout, line, &text),
                     "{context}: {text:?} ends at {end}"
                 );
                 let has_place =
