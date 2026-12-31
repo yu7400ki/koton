@@ -139,6 +139,7 @@ internal fun BoxScope.ReaderPanel(
     progress: ReadingProgress?,
     isScrolled: Boolean,
     isVertical: Boolean,
+    readPartAt: (stop: Int) -> String,
     page: Color,
     actions: List<ReaderAction>,
     onSeek: (stop: Int) -> Unit,
@@ -163,7 +164,7 @@ internal fun BoxScope.ReaderPanel(
                 Modifier.windowInsetsPadding(insets).padding(16.dp, 12.dp, 16.dp, 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (progress != null) PageSlider(progress, isScrolled, isVertical, onSeek)
+                if (progress != null) PageSlider(progress, isScrolled, isVertical, readPartAt, onSeek)
                 FlowRow(Modifier.fillMaxWidth()) {
                     for (action in actions) ActionButton(action, Modifier.weight(shareOf(action.label)))
                 }
@@ -200,6 +201,7 @@ private fun PageSlider(
     progress: ReadingProgress,
     isScrolled: Boolean,
     isVertical: Boolean,
+    readPartAt: (stop: Int) -> String,
     onSeek: (stop: Int) -> Unit
 ) {
     val last = progress.stopCount - 1
@@ -210,9 +212,8 @@ private fun PageSlider(
         }
     var isMoving by remember { mutableStateOf(false) }
     val stop = slider.value.roundToInt()
-    val percent = if (stop == progress.stop) progress.percent else progress.percentAt(stop)
     Text(
-        if (isScrolled) "$percent%" else "${stop + 1} / ${progress.stopCount}",
+        if (isScrolled) readPartAt(stop) else "${stop + 1} / ${progress.stopCount}",
         Modifier.clearAndSetSemantics {},
         color = if (isMoving) MaterialTheme.colorScheme.primary else Color.Unspecified,
         style = MaterialTheme.typography.titleMediumEmphasized
@@ -234,7 +235,7 @@ private fun PageSlider(
             modifier =
                 Modifier.semantics {
                     contentDescription = if (isScrolled) "読んだ割合" else "ページ"
-                    stateDescription = if (isScrolled) "$percent%" else "${last + 1} ページ中 ${stop + 1} ページ"
+                    stateDescription = if (isScrolled) readPartAt(stop) else "${last + 1} ページ中 ${stop + 1} ページ"
                 }
         )
     }

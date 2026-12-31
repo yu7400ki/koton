@@ -3,6 +3,7 @@ package me.yu7400ki.koton.aozora.reader
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.provider.Settings.System
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -32,11 +33,11 @@ import java.io.File
 import java.io.InputStream
 import java.nio.charset.Charset
 import java.nio.file.Files
+import java.time.LocalTime
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import me.yu7400ki.koton.aozora.AozoraApplication
 import me.yu7400ki.koton.aozora.MainActivity
 import me.yu7400ki.koton.aozora.catalog.ListRow
@@ -47,15 +48,13 @@ import me.yu7400ki.koton.aozora.library.Library
 import me.yu7400ki.koton.aozora.library.PageColor
 import me.yu7400ki.koton.aozora.library.Record
 import me.yu7400ki.koton.aozora.library.Settings
-import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.aozora.network.FakeAozora
 import me.yu7400ki.koton.aozora.network.Folder
-import me.yu7400ki.koton.aozora.network.Problem
 import me.yu7400ki.koton.aozora.network.Server
 import me.yu7400ki.koton.aozora.network.answer
-import me.yu7400ki.koton.aozora.network.assertProblem
 import me.yu7400ki.koton.aozora.network.zipOf
 import me.yu7400ki.koton.aozora.ui.SEARCH_HINT
+import me.yu7400ki.koton.aozora.ui.percentOf
 import me.yu7400ki.koton.compose.ReaderMode
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -267,6 +266,59 @@ class ReaderScreenTest {
     }
 
     @Test
+    fun keepsThePlaceOfAScrollThatANewSizeEnds() {
+        application.settings.reader = application.settings.reader.copy(mode = ReaderMode.HorizontalScroll)
+        openLong()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput { swipeUp(durationMillis = 100) }
+        compose.mainClock.advanceTimeBy(50)
+        application.settings.reader = application.settings.reader.copy(fontSize = 30)
+        waitUntil {
+            compose.mainClock.advanceTimeByFrame()
+            record(LONG_ID)!!.place != null
+        }
+    }
+
+    @Test
+    fun showsTheSameReadPartAsTheOtherScreens() {
+        application.settings.reader = application.settings.reader.copy(mode = ReaderMode.HorizontalScroll)
+        openLong()
+        showControls()
+        val slider = compose.onNode(
+            hasContentDescription("読んだ割合") and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)
+        )
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
+        waitUntil { record(LONG_ID)!!.place != null }
+        compose.waitForIdle()
+        val part = slider.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        assertEquals(percentOf(record(LONG_ID)!!.place!!), part)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h400dp-land")
+    fun opensSheetsBesideTheTextOfALowScreen() {
+        openLong()
+        for (name in listOf("目次", "表示")) {
+            showControls()
+            click(name)
+            clickIcon("シートを閉じる")
+            compose.waitUntilDoesNotExist(hasContentDescription("シートを閉じる"), 10_000)
+            compose.onAllNodes(isDialog()).assertCountEquals(0)
+            tap(0.5f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS")
+    fun showsTheTimeAsTheDeviceDoes() {
+        val time = LocalTime.of(18, 5)
+        assertEquals("6:05", compose.activity.formatted(time))
+        System.putString(application.contentResolver, System.TIME_12_24, "24")
+        assertEquals("18:05", compose.activity.formatted(time))
+    }
+
+    @Test
     fun finishesTheWorkBehindItsLastPage() {
         openLong()
         showControls()
@@ -385,6 +437,8 @@ class ReaderScreenTest {
         compose.waitUntilAtLeastOneExists(hasText("元に戻す") or hasText(bookmark.excerpt), 10_000)
         compose.onNode(hasContentDescription("しおりを外す") and hasAnyAncestor(isDialog())).performClick()
         assertEquals(0, library.bookmarksOf(LONG_ID).size)
+        waitFor("元に戻す")
+        compose.activityRule.scenario.recreate()
         click("元に戻す")
         assertEquals(listOf(bookmark), library.bookmarksOf(LONG_ID))
     }
@@ -449,20 +503,18 @@ class ReaderScreenTest {
         showControls()
         click("表示")
         click("黒")
-        // The text is not made for the next mode while the app fetches another work.
-        val isAnswered = CountDownLatch(1)
-        application.aozora.respond = {
-            isAnswered.await()
-            answer(404)
-        }
-        val catalog = application.catalogs.catalog!!
-        val other = WorkInfo(catalog.works.first { it.id == SECOND_ID }, catalog)
-        val books = application.books
-        val fetch =
-            CoroutineScope(Dispatchers.Default).launch {
-                assertProblem(Problem.Unusable) { books.open(other, isContinuous = false, 1f) }
+        // The text is not made for the next mode while all threads are busy.
+        val isDone = CountDownLatch(1)
+        val threads = maxOf(Runtime.getRuntime().availableProcessors(), 2)
+        val busy = CountDownLatch(threads)
+        val work = CoroutineScope(Dispatchers.Default)
+        repeat(threads) {
+            work.launch {
+                busy.countDown()
+                isDone.await()
             }
-        waitUntil { application.aozora.arrivals.any { "/${SECOND_ID}_ruby" in it.path } }
+        }
+        busy.await()
         click("横書き")
         compose.onNodeWithContentDescription("文字を大きくする").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -472,7 +524,7 @@ class ReaderScreenTest {
         assertEquals(PageColor.Black, settings.pageColor)
         val preferences = application.getSharedPreferences("settings", Context.MODE_PRIVATE)
         assertEquals(settings, Settings(preferences).reader)
-        isAnswered.countDown()
-        runBlocking { fetch.join() }
+        isDone.countDown()
+        waitUntil { isHorizontal() == true }
     }
 }

@@ -7,8 +7,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.yu7400ki.koton.PositionRange
+import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.aozora.library.Bookmark
 import me.yu7400ki.koton.aozora.library.Library
+import me.yu7400ki.koton.aozora.ui.percentOf
 import me.yu7400ki.koton.compose.DocumentReaderState
 import me.yu7400ki.koton.compose.ReaderStop
 import me.yu7400ki.koton.pager.MoveCause
@@ -49,6 +51,20 @@ internal class Reading(val state: DocumentReaderState, private val library: Libr
     val isScrolled: Boolean by derivedStateOf {
         state.layout?.linesBetween(0f, Float.MAX_VALUE)?.isEmpty() == false
     }
+
+    /** The read part of the work, as the other screens show it for the place that is saved here. */
+    val readPart: String by derivedStateOf { readPartAt(state.position, state.progress?.percent) }
+
+    /** Returns [readPart] as it is after a move to [stop]. */
+    fun readPartAt(stop: Int): String {
+        val progress = state.progress
+        if (progress == null || stop == progress.stop) return readPart
+        return readPartAt(progress.positionAt(stop), progress.percentAt(stop))
+    }
+
+    /** The other screens show no part of a work whose last line was reached. */
+    private fun readPartAt(position: TextPosition, percent: Int?) =
+        if (percent == 100) "100%" else percentOf(book.text.placeAt(position))
 
     /** Takes over where the text rests, unless this was done already. */
     fun takeStop() {

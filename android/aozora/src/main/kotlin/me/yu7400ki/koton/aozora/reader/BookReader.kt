@@ -150,6 +150,7 @@ internal fun BookReader(
             state.progress,
             reading.isScrolled,
             isVertical,
+            reading::readPartAt,
             colors.background,
             listOfNotNull(
                 ReaderAction("目次", R.drawable.icon_contents) { sheet = Sheet.Contents }
