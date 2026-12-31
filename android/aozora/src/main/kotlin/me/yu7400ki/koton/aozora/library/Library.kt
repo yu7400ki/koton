@@ -62,7 +62,8 @@ class Library private constructor(
     fun saveProgress(workId: String, place: Place, length: Int) =
         update(workId) { it.copy(place = place, length = length) }
 
-    fun finish(workId: String) = update(workId) { it.copy(finishedAt = now()) }
+    /** Marks a work as read to its end. The next reading starts at the beginning. */
+    fun finish(workId: String) = update(workId) { it.copy(place = null, finishedAt = now()) }
 
     /** Returns the bookmarks of a work in the order of the text. */
     fun bookmarksOf(workId: String): List<Bookmark> =
@@ -85,7 +86,8 @@ class Library private constructor(
         val found = withContext(Dispatchers.Default) { places.associateWith(text::find) }
         // The user can have changed something in the meantime.
         records[workId]?.let { record ->
-            found[record.place]?.takeIf { it != record.place }?.let { change(record.copy(place = it)) }
+            val moved = record.copy(place = record.place?.let { found[it] ?: it }, length = text.length)
+            if (moved != record) change(moved)
         }
         for (bookmark in bookmarksOf(workId)) {
             found[bookmark.place]?.takeIf { it != bookmark.place }?.let { change(bookmark.copy(place = it)) }

@@ -15,6 +15,15 @@ class Settings(private val preferences: SharedPreferences) {
         }
     )
 
+    private var readerState by mutableStateOf(preferences.readerSettings())
+
+    var reader: ReaderSettings
+        get() = readerState
+        set(value) {
+            readerState = value
+            preferences.edit { put(value) }
+        }
+
     /** Whether the lists have only the works in modern characters and kana. */
     var modernOnly: Boolean
         get() = modernOnlyState

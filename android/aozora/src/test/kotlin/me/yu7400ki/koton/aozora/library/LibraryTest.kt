@@ -48,8 +48,8 @@ class LibraryTest {
         val library = library()
         library.open(KOKORO)
         library.addToShelf(KOKORO)
-        library.saveProgress(KOKORO.id, place(7, quote = "𠮟る"), length = 100)
         library.finish(KOKORO.id)
+        library.saveProgress(KOKORO.id, place(7, quote = "𠮟る"), length = 100)
         library.addToShelf(BOTCHAN)
         val bookmark = library.addBookmark(KOKORO.id, place(8), "先生と")
 
