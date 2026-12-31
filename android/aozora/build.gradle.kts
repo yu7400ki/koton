@@ -83,6 +83,7 @@ tasks.withType<Test>().configureEach {
     dependsOn(":koton-android:buildHostLibrary")
     inputs.dir(hostLibraryDirectory).withPropertyName("hostLibrary").withPathSensitivity(PathSensitivity.NAME_ONLY)
     systemProperty("jna.library.path", hostLibraryDirectory.get().asFile.path)
+    providers.gradleProperty("aozoraTexts").orNull?.let { systemProperty("aozora.texts", it) }
     val directory = testFiles.get().dir(name).asFile
     systemProperty("java.io.tmpdir", directory.path)
     doFirst { directory.mkdirs() }
