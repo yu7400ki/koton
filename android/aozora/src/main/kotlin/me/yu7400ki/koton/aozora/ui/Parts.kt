@@ -56,7 +56,13 @@ fun ScreenBar(title: String, showsTitle: Boolean, onBack: () -> Unit, actions: @
     TopAppBar(
         title = {
             AnimatedVisibility(showsTitle, enter = fadeIn(), exit = fadeOut()) {
-                Text(title, Modifier.semantics { heading() }, overflow = TextOverflow.Ellipsis, maxLines = 1)
+                Text(
+                    title,
+                    Modifier.semantics { heading() },
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.titleLargeEmphasized
+                )
             }
         },
         navigationIcon = {
