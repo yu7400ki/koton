@@ -21,6 +21,7 @@ public final class me/yu7400ki/koton/Block$PageBreak : me/yu7400ki/koton/Block {
 public final class me/yu7400ki/koton/Block$Paragraph : me/yu7400ki/koton/Block {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCaption ()Lme/yu7400ki/koton/Caption;
+	public final fun getEndAlignments ()Ljava/util/List;
 	public final fun getFormat ()Lme/yu7400ki/koton/ParagraphFormat;
 	public final fun getHeading ()Lme/yu7400ki/koton/Heading;
 	public final fun getNoteMarks ()Ljava/util/List;
@@ -157,6 +158,13 @@ public final class me/yu7400ki/koton/Emphasis : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lme/yu7400ki/koton/Emphasis;
 	public static fun values ()[Lme/yu7400ki/koton/Emphasis;
+}
+
+public final class me/yu7400ki/koton/EndAlignment {
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIndent ()F
+	public final fun getOffset ()I
+	public fun hashCode ()I
 }
 
 public final class me/yu7400ki/koton/FontFace {
@@ -356,6 +364,8 @@ public final class me/yu7400ki/koton/NotePlacement : java/lang/Enum {
 }
 
 public final class me/yu7400ki/koton/ParagraphBuilder {
+	public final fun alignEnd (F)V
+	public static synthetic fun alignEnd$default (Lme/yu7400ki/koton/ParagraphBuilder;FILjava/lang/Object;)V
 	public final fun decorated (Ljava/lang/String;Ljava/lang/Float;Lme/yu7400ki/koton/Emphasis;Lme/yu7400ki/koton/Underline;Lme/yu7400ki/koton/TextOrientation;Ljava/util/Map;Lkotlin/jvm/functions/Function1;)V
 	public static synthetic fun decorated$default (Lme/yu7400ki/koton/ParagraphBuilder;Ljava/lang/String;Ljava/lang/Float;Lme/yu7400ki/koton/Emphasis;Lme/yu7400ki/koton/Underline;Lme/yu7400ki/koton/TextOrientation;Ljava/util/Map;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun emphasis (Ljava/lang/String;Lme/yu7400ki/koton/Emphasis;)V
@@ -509,6 +519,7 @@ public final class me/yu7400ki/koton/TextHit {
 }
 
 public final class me/yu7400ki/koton/TextOrientation : java/lang/Enum {
+	public static final field Combined Lme/yu7400ki/koton/TextOrientation;
 	public static final field Sideways Lme/yu7400ki/koton/TextOrientation;
 	public static final field Upright Lme/yu7400ki/koton/TextOrientation;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

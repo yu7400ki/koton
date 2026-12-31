@@ -9,10 +9,11 @@ use super::character_class::{
     CharacterClass, Dash, classify, classify_upright, dashes, is_rotated, is_shared_quotation_mark,
     is_unit_of_number,
 };
+use super::combined::{CombinedGroup, combined_at, combined_groups};
 use super::dash::DashGlyphs;
 use super::fonts::{DrawingFont, TextFonts, TextUnit, is_sideways_cluster};
 use super::measures::is_full_advance;
-use super::orientation::{GlyphPlacement, place_group, place_run};
+use super::orientation::{GlyphPlacement, place_combined, place_group, place_run};
 use super::ruby::Ruby;
 use super::script::ShapingScript;
 use super::script_position::{Base, ScriptGroup, group_at, script_groups, with_letters};
@@ -109,6 +110,8 @@ pub(super) struct ClusteredParagraph {
     /// What draws the dashes of each font and size.
     pub(super) dashes: Vec<DashGlyphs>,
     pub(super) images: Vec<SizedImage>,
+    /// The characters outside superscripts and subscripts that a decoration puts in one em.
+    pub(super) combined: Vec<CombinedGroup>,
     /// The notes in two small lines in the order of the text.
     pub(super) warichu: Vec<Warichu>,
     /// The start of the text that follows a heading on the same line.
@@ -226,6 +229,8 @@ enum Setting {
     Sideways,
     /// Side by side in one em of a vertical line.
     Group,
+    /// Side by side in one em of a vertical line by a decoration.
+    Combined,
     /// As one em of a Japanese dash.
     Dash,
     /// The image with this index in those of the paragraph.
@@ -264,7 +269,9 @@ impl Piece {
         self.class = match self.setting {
             Setting::Dash => CharacterClass::Inseparable,
             _ if is_western_dash => CharacterClass::WesternMark,
-            Setting::Group | Setting::Upright => classify_upright(first, before, after),
+            Setting::Group | Setting::Combined | Setting::Upright => {
+                classify_upright(first, before, after)
+            }
             Setting::Horizontal | Setting::Sideways | Setting::Image(_) | Setting::Warichu(_) => {
                 classify(first, before, after, mode)
             }
@@ -303,9 +310,9 @@ fn in_text_order(missing: impl Iterator<Item = (usize, char)>) -> Vec<(usize, ch
 
 /// A run, or a part of one that has a ruby of its own or is beside a mark.
 #[derive(Clone)]
-struct RunPart<'a> {
-    bytes: Range<usize>,
-    decoration: &'a Decoration,
+pub(super) struct RunPart<'a> {
+    pub(super) bytes: Range<usize>,
+    pub(super) decoration: &'a Decoration,
     ruby: Option<&'a str>,
     /// Whether the part belongs to a word, and whether it is the last one of it.
     is_in_word: bool,
@@ -396,8 +403,9 @@ fn grapheme_boundaries(text: &str) -> Vec<usize> {
     GraphemeClusterSegmenter::new().segment_str(text).collect()
 }
 
-/// Splits the text of `paragraph`, which has the superscripts and subscripts `groups`, the runs `runs`, and
-/// grapheme clusters with the bounds `graphemes`, into the pieces that are set in one way each.
+/// Splits the text of `paragraph`, which has the superscripts and subscripts `groups`, the characters
+/// `combined` in one em each, the runs `runs`, and grapheme clusters with the bounds `graphemes`, into the
+/// pieces that are set in one way each.
 ///
 /// No piece crosses the end of a run. A heading and the text after it on the same line do not form words
 /// together.
@@ -405,6 +413,7 @@ fn split_pieces(
     fonts: TextFonts<'_>,
     paragraph: &Paragraph,
     groups: &[ScriptGroup],
+    combined: &[CombinedGroup],
     runs: &[RunPart<'_>],
     graphemes: &[usize],
     mode: WritingMode,
@@ -425,6 +434,7 @@ fn split_pieces(
         fonts,
         text: &rule_text,
         groups,
+        combined,
         runs,
         run_ends: &run_ends,
         mode,
@@ -489,6 +499,7 @@ struct Splitter<'a> {
     fonts: TextFonts<'a>,
     text: &'a str,
     groups: &'a [ScriptGroup],
+    combined: &'a [CombinedGroup],
     runs: &'a [RunPart<'a>],
     run_ends: &'a [usize],
     mode: WritingMode,
@@ -503,21 +514,38 @@ impl Splitter<'_> {
         let text = &self.text[..part_end];
         let firsts: Vec<char> = boundaries[..boundaries.len() - 1]
             .iter()
-            .filter_map(|&start| text[start..].chars().next())
+            .filter_map(|&start| match self.combined_at(start) {
+                Some(_) => Some(WORD_DIVIDER),
+                None => text[start..].chars().next(),
+            })
             .collect();
         let dashes = dashes(&firsts);
         let piece = |characters: Range<usize>, setting: Setting| {
             let (start, end) = (boundaries[characters.start], boundaries[characters.end]);
-            let first = firsts[characters.start];
+            let combined = self.combined_at(start);
+            let first = combined.map_or(firsts[characters.start], CombinedGroup::character);
+            let before = text[part_start..start].char_indices().next_back();
+            let before = before.map(|(offset, character)| {
+                let group = self.combined_at(part_start + offset);
+                group.map_or(character, CombinedGroup::neighbor)
+            });
+            let after = text[end..].chars().next().map(|character| {
+                let group = self.combined_at(end);
+                group.map_or(character, CombinedGroup::neighbor)
+            });
             let dash = dashes[characters.start];
             let is_dash = dash == Some(Dash::Japanese) && end - start == first.len_utf8();
             let mut piece = Piece {
                 start,
                 end,
                 first,
-                before: text[part_start..start].chars().next_back(),
-                after: text[end..].chars().next(),
-                setting: if is_dash { Setting::Dash } else { setting },
+                before,
+                after,
+                setting: match combined {
+                    Some(_) => Setting::Combined,
+                    None if is_dash => Setting::Dash,
+                    None => setting,
+                },
                 class: CharacterClass::Symbol,
                 is_western_dash: dash == Some(Dash::Western),
                 script: ShapingScript::Japanese,
@@ -544,6 +572,13 @@ impl Splitter<'_> {
             .collect()
     }
 
+    /// Returns the characters in one em that the one at `offset` belongs to. Those in the superscripts and
+    /// the subscripts of the text are divided on their own.
+    fn combined_at(&self, offset: usize) -> Option<&CombinedGroup> {
+        let combined = combined_at(self.combined, offset)?;
+        group_at(self.groups, offset).is_none().then_some(combined)
+    }
+
     /// Returns the parts of a vertical line that stand in one way each. `firsts` has the first character
     /// after each of `boundaries` except the last one.
     fn oriented_parts(&self, boundaries: &[usize], firsts: &[char]) -> Vec<OrientedPart> {
@@ -551,7 +586,7 @@ impl Splitter<'_> {
             let index = self.run_ends.partition_point(|&end| end <= start);
             &self.runs[index]
         };
-        let is_sideways: Vec<bool> = boundaries
+        let mut is_sideways: Vec<bool> = boundaries
             .windows(2)
             .map(|bounds| {
                 is_sideways_cluster(&self.text[bounds[0]..bounds[1]], || {
@@ -573,6 +608,7 @@ impl Splitter<'_> {
             match run.decoration.orientation.filter(|_| is_set)? {
                 TextOrientation::Upright => Some(Orientation::Upright),
                 TextOrientation::Sideways => Some(Orientation::Sideways),
+                TextOrientation::Combined => None,
             }
         };
         let mut settings: Vec<_> = firsts.iter().zip(boundaries).map(setting).collect();
@@ -600,7 +636,32 @@ impl Splitter<'_> {
                 characters[start..end].fill(WORD_DIVIDER);
             }
         }
-        oriented_parts(&characters, &is_sideways, &settings, is_divided)
+        let combined = |index: usize| self.combined_at(boundaries[index]);
+        for index in 0..characters.len() {
+            let before = index.checked_sub(1).and_then(combined);
+            if combined(index).is_some() {
+                characters[index] = WORD_DIVIDER;
+                is_sideways[index] = false;
+            } else if is_unit_of_number(before.map(CombinedGroup::neighbor), firsts[index]) {
+                // The symbol of a unit stands like its number.
+                characters[index] = WORD_DIVIDER;
+                is_sideways[index] = false;
+            }
+        }
+        let parts = oriented_parts(&characters, &is_sideways, &settings, is_divided);
+        let mut joined: Vec<OrientedPart> = Vec::with_capacity(parts.len());
+        for part in parts {
+            let group = combined(part.characters.start).map(|group| group.bytes.start);
+            match joined.last_mut() {
+                Some(last)
+                    if group.is_some_and(|start| start <= boundaries[last.characters.start]) =>
+                {
+                    last.characters.end = part.characters.end;
+                }
+                _ => joined.push(part),
+            }
+        }
+        joined
     }
 }
 
@@ -643,6 +704,7 @@ impl<'a> ClusterBuilder<'a> {
         let mut pieces = split_pieces(
             style.fonts,
             &paragraph,
+            &[],
             &[],
             &run_parts(&paragraph),
             &grapheme_boundaries(&text),
@@ -740,7 +802,11 @@ impl<'a> ClusterBuilder<'a> {
     fn push_group(&mut self, piece: &Piece) {
         let text = &self.text[piece.start..piece.end];
         let font_size = self.style.font_size;
-        let glyphs = place_group(self.style, piece.font, text, piece.class);
+        let glyphs = if piece.setting == Setting::Combined {
+            place_combined(self.style, text, piece.class)
+        } else {
+            place_group(self.style, piece.font, text, piece.class)
+        };
         self.note_missing(piece.start, glyphs.iter().filter_map(|glyph| glyph.missing));
         self.push(
             piece,
@@ -834,7 +900,7 @@ impl<'a> ClusterBuilder<'a> {
         let mut pieces = &*pieces;
         while let Some(first) = pieces.first() {
             let length = match first.setting {
-                Setting::Dash | Setting::Group => 1,
+                Setting::Dash | Setting::Group | Setting::Combined => 1,
                 setting => pieces
                     .iter()
                     .position(|piece| {
@@ -846,7 +912,7 @@ impl<'a> ClusterBuilder<'a> {
             let (segment, rest) = pieces.split_at(length);
             match first.setting {
                 Setting::Dash => self.push_dash(first),
-                Setting::Group => self.push_group(first),
+                Setting::Group | Setting::Combined => self.push_group(first),
                 _ => self.push_shaped(segment),
             }
             pieces = rest;
@@ -941,16 +1007,25 @@ impl<'a> ClusterBuilder<'a> {
 pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> ClusteredParagraph {
     let text = paragraph.as_str();
     let runs = run_parts(paragraph);
-    let groups = script_groups(paragraph);
+    let mut combined = match style.mode {
+        WritingMode::HorizontalTb => Vec::new(),
+        WritingMode::VerticalRl => combined_groups(paragraph, &runs),
+    };
+    let groups = script_groups(paragraph, &combined);
+    let script_at = |group: &CombinedGroup| group_at(&groups, group.bytes.start);
+    // A word stands in one way with its superscripts and subscripts.
+    combined.retain(|group| script_at(group).is_none_or(|script| !script.is_in_word));
     let grapheme_boundaries = grapheme_boundaries(text);
     let mut pieces = split_pieces(
         style.fonts,
         paragraph,
         &groups,
+        &combined,
         &runs,
         &grapheme_boundaries,
         style.mode,
     );
+    combined.retain(|group| script_at(group).is_none());
     let mut builder = ClusterBuilder::new(style, text, pieces.len());
     let character_starts = pieces.iter().map(|piece| piece.start).collect();
     let mut rubies: Vec<Ruby> = Vec::new();
@@ -1141,6 +1216,7 @@ pub(super) fn cluster_paragraph(style: TextStyle<'_>, paragraph: &Paragraph) -> 
         missing_characters,
         dashes: builder.dashes,
         images: builder.images,
+        combined,
         warichu: Vec::new(),
         heading_end,
         font_size: style.font_size,

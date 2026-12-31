@@ -162,6 +162,10 @@ fn note_mark(offset: u32, text: &str, note: u32) -> FfiNoteMark {
     FfiNoteMark { offset, text, note }
 }
 
+fn end_alignment(offset: u32, indent: f32) -> FfiEndAlignment {
+    FfiEndAlignment { offset, indent }
+}
+
 const FORMAT: FfiParagraphFormat = FfiParagraphFormat {
     font: None,
     scale: 1.0,
@@ -182,6 +186,7 @@ fn paragraph(runs: Vec<FfiRun>) -> FfiParagraph {
     FfiParagraph {
         runs,
         note_marks: Vec::new(),
+        end_alignments: Vec::new(),
         heading: None,
         caption: None,
         format: FORMAT,
@@ -285,6 +290,11 @@ fn documents() -> (FfiDocument, Document) {
                 note_mark(2, "2", 1),
                 note_mark(5, "*", 9),
                 note_mark(11, "123", 1),
+            ],
+            end_alignments: vec![
+                end_alignment(2, 0.0),
+                end_alignment(4, 1.5),
+                end_alignment(11, 3.0),
             ],
             ..paragraph(vec![
                 run("𠮷野川山", None, None),
@@ -450,11 +460,15 @@ fn documents() -> (FfiDocument, Document) {
             .text("𠮷")
             .note_mark("1", 0)
             .note_mark("2", 1)
-            .text("野川山")
+            .align_end(0.0)
+            .text("野川")
+            .align_end(1.5)
+            .text("山")
             .note_mark("*", 9)
             .superscript("12")
             .decorated("川川𠮷", images)
             .note_mark("123", 1)
+            .align_end(3.0)
             .text("。")
             .into(),
         Paragraph::from("山")
@@ -670,7 +684,7 @@ fn a_document_has_the_values_of_the_caller() {
 }
 
 #[test]
-fn a_mark_is_at_its_offset_or_the_nearest_end_of_a_decorated_run() {
+fn a_mark_and_a_part_are_at_their_offsets_or_the_nearest_ends_of_decorated_runs() {
     let runs = || {
         vec![
             run("山𠮷", None, None),
@@ -686,16 +700,21 @@ fn a_mark_is_at_its_offset_or_the_nearest_end_of_a_decorated_run() {
         (vec![3, 4, 6], vec![7, 14, 14]),
         // At the end and after it.
         (vec![7, 8, u32::MAX], vec![17, 17, 17]),
-        // Before the offset of an earlier one.
-        (vec![3, 1], vec![7, 7]),
+        // Not in the order of their offsets.
+        (vec![3, 1], vec![3, 7]),
     ] {
         let marks = offsets.iter().map(|&offset| note_mark(offset, "1", 0));
+        let alignments = offsets.iter().map(|&offset| end_alignment(offset, 1.0));
         let actual = Paragraph::from(FfiParagraph {
             note_marks: marks.collect(),
+            end_alignments: alignments.collect(),
             ..paragraph(runs())
         });
         let marks = actual.note_marks().iter().map(|mark| mark.offset);
         assert_eq!(marks.collect::<Vec<_>>(), expected, "{offsets:?}");
+        let alignments = actual.end_alignments().iter();
+        let alignments = alignments.map(|alignment| alignment.offset);
+        assert_eq!(alignments.collect::<Vec<_>>(), expected, "{offsets:?}");
         let without_marks = Paragraph::from(paragraph(runs()));
         assert_eq!(actual.runs(), without_marks.runs());
     }
@@ -1444,7 +1463,11 @@ fn the_values_have_the_names_of_those_of_koton() {
     for position in [FfiScriptPosition::Superscript, FfiScriptPosition::Subscript] {
         assert_same_name(ScriptPosition::from(position), position);
     }
-    for orientation in [FfiTextOrientation::Upright, FfiTextOrientation::Sideways] {
+    for orientation in [
+        FfiTextOrientation::Upright,
+        FfiTextOrientation::Sideways,
+        FfiTextOrientation::Combined,
+    ] {
         assert_same_name(TextOrientation::from(orientation), orientation);
     }
     for emphasis in [

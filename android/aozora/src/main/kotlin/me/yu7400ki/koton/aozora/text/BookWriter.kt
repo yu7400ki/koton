@@ -1,6 +1,5 @@
 package me.yu7400ki.koton.aozora.text
 
-import java.text.Normalizer
 import me.yu7400ki.koton.Caption
 import me.yu7400ki.koton.DocumentBuilder
 import me.yu7400ki.koton.ParagraphBuilder
@@ -37,15 +36,16 @@ internal class BookWriter(
     }
 
     /** Appends the paragraph, which takes the place of [lineSpan] lines, or of those for its kind with null. */
-    fun paragraph(paragraph: Paragraph, lineSpan: Int? = null) = tailApart(paragraph).forEach { part ->
-        val format = formatOf(part, lineSpan)
-        val heading = part.heading
-        val scale = part.line.scale()
+    fun paragraph(paragraph: Paragraph, lineSpan: Int? = null) {
+        val line = paragraph.line
+        val format = formatOf(paragraph, lineSpan)
+        val heading = paragraph.heading
+        val scale = line.scale()
         when {
-            part.line.isCaption -> document.caption(Caption.OfPrevious, format) { line(part.line, scale) }
-            heading == null -> document.paragraph(format) { line(part.line, scale) }
-            heading.shape == HeadingShape.RunIn -> document.paragraph(format) { runInHeading(part, scale) }
-            else -> document.heading(heading.level, format) { line(part.line, scale) }
+            line.isCaption -> document.caption(Caption.OfPrevious, format) { line(line, scale) }
+            heading == null -> document.paragraph(format) { line(line, scale) }
+            paragraph.goesOnAfterHeading() -> document.paragraph(format) { runInHeading(line, heading, scale) }
+            else -> document.heading(heading.level, format) { line(line, scale) }
         }
     }
 
@@ -63,12 +63,12 @@ internal class BookWriter(
      */
     fun middleOfPage(paragraphs: List<Paragraph>) {
         val lineSpan = if (isContinuous) null else WHOLE_PAGE
-        val only = paragraphs.singleOrNull()?.takeIf { !it.line.isCaption && tailApart(it).size == 1 }
+        val only = paragraphs.singleOrNull()?.takeIf { !it.line.isCaption }
         if (only != null) return paragraph(Paragraph(only.line, only.style, 0, only.heading), lineSpan)
         val style = paragraphs.first().style
         val haveOneFormat =
             paragraphs.all {
-                val isPlain = it.heading == null && it.line.tail == null && !it.line.isCaption
+                val isPlain = it.heading == null && !it.line.isCaption
                 isPlain && it.style.copy(indent = style.indent) == style
             }
         if (!haveOneFormat) return paragraphs.forEach(::paragraph)
@@ -86,31 +86,26 @@ internal class BookWriter(
 
     private fun linesFor(blankLines: Int): Int = minOf(blankLines, MAX_BLANK_LINES)
 
-    /**
-     * Returns the paragraph, or two when an annotation sets the end of its line at the end of the page. A paragraph of
-     * koton has one alignment, so these characters stand on a line of their own.
-     */
-    private fun tailApart(paragraph: Paragraph): List<Paragraph> {
-        val line = paragraph.line
-        val (start, distance) = line.tail ?: return listOf(paragraph)
-        val style = paragraph.style.copy(endIndent = distance, isAtEnd = true)
-        if (start !in 1..line.cells.lastIndex) {
-            return listOf(Paragraph(line, style, paragraph.blankLines, paragraph.heading))
-        }
-        return listOf(
-            Paragraph(line.part(0 until start), paragraph.style, paragraph.blankLines, paragraph.heading),
-            Paragraph(line.part(start..line.cells.lastIndex), style, 0)
-        )
+    /** Whether the line has a text after its heading, such as the name of the author at the end of the line. */
+    private fun Paragraph.goesOnAfterHeading(): Boolean {
+        val end = line.heading?.first?.last ?: return false
+        return heading?.shape == HeadingShape.RunIn || line.tails.any { (start, _) -> start > end }
     }
 
     private fun formatOf(paragraph: Paragraph, lineSpan: Int?): ParagraphFormat {
         val style = paragraph.style
         val shape = paragraph.heading?.shape
         if (shape == HeadingShape.CutIn) return ParagraphFormat(font = BOLD_FONT, isCutIn = true)
-        val heading = paragraph.heading?.takeIf { shape == HeadingShape.Block }?.let { headingFormats[it.level - 1] }
-        val scaleOfKind = heading?.first ?: if (paragraph.line.isCaption) CAPTION_SCALE else 1f
+        val heading = paragraph.heading?.takeIf { shape == HeadingShape.Block }?.format
+        val isOnlyHeading = heading != null && !paragraph.goesOnAfterHeading()
+        val scaleOfKind =
+            when {
+                isOnlyHeading -> heading.first
+                paragraph.line.isCaption -> CAPTION_SCALE
+                else -> 1f
+            }
         val scale = style.scale * paragraph.line.scale() * scaleOfKind
-        val font = if (heading != null || style.isBold) BOLD_FONT else null
+        val font = if (isOnlyHeading || style.isBold) BOLD_FONT else null
         val linesBefore = linesFor(paragraph.blankLines)
         return if (style.isAtEnd) {
             ParagraphFormat(
@@ -139,17 +134,17 @@ internal class BookWriter(
     private fun Line.scale(): Float =
         cells.filter { it.text != "\n" }.map { it.style.scale }.distinct().singleOrNull() ?: 1f
 
-    private fun ParagraphBuilder.runInHeading(paragraph: Paragraph, scale: Float) {
-        val line = paragraph.line
-        val end = line.heading?.first?.last ?: return line(line, scale)
-        line.restyle(0..end) { it.copy(isBold = true) }
+    private fun ParagraphBuilder.runInHeading(line: Line, heading: HeadingKind, scale: Float) {
+        val end = line.heading!!.first.last
+        val scaleOfHeading = if (heading.shape == HeadingShape.Block) heading.format.first else 1f
+        line.restyle(0..end) { it.copy(isBold = true, scale = it.scale * scaleOfHeading) }
         line(line.part(0..end), scale)
-        runInHeading(paragraph.heading!!.level)
+        runInHeading(heading.level)
         line(line.part(end + 1..line.cells.lastIndex), scale)
     }
 
     private fun ParagraphBuilder.lines(paragraphs: List<Paragraph>) {
-        for ((index, paragraph) in paragraphs.flatMap(::tailApart).withIndex()) {
+        for ((index, paragraph) in paragraphs.withIndex()) {
             if (index > 0) text("\n".repeat(paragraph.blankLines + 1))
             line(paragraph.line, scale = 1f)
         }
@@ -159,9 +154,11 @@ internal class BookWriter(
     private fun ParagraphBuilder.line(line: Line, scale: Float) {
         var start = 0
         while (start < line.cells.size) {
+            val tail = line.tails.findLast { (index, _) -> index == start }
+            if (tail != null) alignEnd(minOf(tail.second, MAX_INDENT))
             val next = line.rubies.firstOrNull { (range, _) -> range.last >= start }
             val ruby = next?.takeIf { (range, _) -> range.first <= start }
-            val limit = next?.first?.first ?: line.cells.size
+            val limit = minOf(next?.first?.first ?: line.cells.size, line.tailAfter(start))
             val end = if (ruby == null) line.endOfRun(start, limit) else ruby.first.last + 1
             val cells = line.cells.subList(start, end)
             styled(cells, scale) { text -> if (ruby == null) text(text) else ruby(text, ruby.second) }
@@ -169,6 +166,8 @@ internal class BookWriter(
             start = end
         }
     }
+
+    private fun Line.tailAfter(start: Int): Int = tails.map { it.first }.firstOrNull { it > start } ?: cells.size
 
     /** Returns the end of the cells from [start] that one call can append. */
     private fun Line.endOfRun(start: Int, limit: Int): Int {
@@ -186,33 +185,22 @@ internal class BookWriter(
         val style = cells.first().style
         val text = cells.joinToString("") { it.text }
         val images = cells.mapNotNull { cell -> cell.image?.let(images::find)?.let { cell.text to it } }.toMap()
+        // koton has one orientation for all characters with a ruby.
+        val isAcrossLine = style.acrossLine != null && cells.all { it.style.acrossLine == style.acrossLine }
         decorated(
             font = if (style.isBold) BOLD_FONT else null,
             scale = (style.scale / scale).takeIf { it != 1f },
             emphasis = style.emphasis,
             underline = if (style.isUnderlined) Underline.Solid else null,
+            orientation = if (isAcrossLine) TextOrientation.Combined else null,
             images = images.ifEmpty { null }
         ) {
             when {
                 style.script == ScriptPosition.Superscript -> superscript { append(text) }
                 style.script == ScriptPosition.Subscript -> subscript { append(text) }
                 style.isWarichu -> warichu { append(text) }
-                style.acrossLine != null -> acrossLine(text, append)
                 else -> append(text)
             }
-        }
-    }
-
-    /**
-     * Appends characters that stand side by side across a vertical line in the book. koton sets two digits, and two of
-     * `!` and `?`, in that way. The others stand upright one below another.
-     */
-    private fun ParagraphBuilder.acrossLine(text: String, append: ParagraphBuilder.(String) -> Unit) {
-        val narrow = Normalizer.normalize(text, Normalizer.Form.NFKC)
-        if (acrossLine.matches(narrow)) {
-            append(narrow)
-        } else {
-            decorated(orientation = TextOrientation.Upright) { append(text) }
         }
     }
 
@@ -229,6 +217,6 @@ internal class BookWriter(
 
         /** The font size and the number of lines of the headings from the highest level. */
         val headingFormats = listOf(1.5f to 4, 1.25f to 3, 1f to 2)
-        val acrossLine = Regex("[0-9]{2}|[!?]{2}")
+        val HeadingKind.format get() = headingFormats[level - 1]
     }
 }

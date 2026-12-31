@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use super::character_class::{CharacterClass, classify, is_western};
+use super::combined::{CombinedGroup, combined_at};
 use super::style::TextStyle;
 use crate::document::{Paragraph, ScriptPosition};
 use crate::options::WritingMode;
@@ -62,9 +63,13 @@ pub(super) fn group_at(groups: &[ScriptGroup], start: usize) -> Option<&ScriptGr
     (group.bytes.start <= start).then_some(group)
 }
 
-/// Returns the superscripts and the subscripts of `paragraph` in the order of the text.
-pub(super) fn script_groups(paragraph: &Paragraph) -> Vec<ScriptGroup> {
+/// Returns the superscripts and the subscripts of `paragraph`, which has the characters `combined` side by
+/// side in one em, in the order of the text.
+pub(super) fn script_groups(paragraph: &Paragraph, combined: &[CombinedGroup]) -> Vec<ScriptGroup> {
     let text = paragraph.as_str();
+    // Returns the character that stands for `character` at `offset`.
+    let in_text =
+        |offset: usize, character: char| combined_at(combined, offset).map_or(character, |_| '漢');
     let heading_end = paragraph.run_in_heading_end();
     let parts = paragraph.parts_with(|decoration| decoration.script_position.is_some());
     let groups = parts.into_iter().map(|bytes| {
@@ -72,10 +77,12 @@ pub(super) fn script_groups(paragraph: &Paragraph) -> Vec<ScriptGroup> {
         let before = text[..bytes.start]
             .chars()
             .next_back()
+            .map(|character| in_text(bytes.start - character.len_utf8(), character))
             .filter(|_| Some(bytes.start) != heading_end);
         let after = text[bytes.end..]
             .chars()
             .next()
+            .map(|character| in_text(bytes.end, character))
             .filter(|_| Some(bytes.end) != heading_end);
         let base = base_of(before, &text[bytes.clone()], after);
         let is_in_word = match base {
@@ -176,7 +183,10 @@ mod tests {
 
     /// Returns the groups of the paragraph of `before`, the superscript `script`, and `after`.
     fn groups_of(before: &str, script: &str, after: &str) -> Vec<ScriptGroup> {
-        script_groups(&Paragraph::from(before).superscript(script).text(after))
+        script_groups(
+            &Paragraph::from(before).superscript(script).text(after),
+            &[],
+        )
     }
 
     #[test]
@@ -239,7 +249,7 @@ mod tests {
             .superscript("2")
             .text("y")
             .subscript("3");
-        let groups = script_groups(&paragraph);
+        let groups = script_groups(&paragraph, &[]);
         let bytes: Vec<_> = groups.iter().map(|group| group.bytes.clone()).collect();
         assert_eq!(bytes, [1..3, 4..5]);
         assert_eq!(group_at(&groups, 0), None);
@@ -267,18 +277,18 @@ mod tests {
     fn a_heading_and_the_text_after_it_do_not_have_a_base_in_common() {
         let heading = Paragraph::from("x").superscript("1");
         let paragraph = heading.with_run_in_heading(1).superscript("2").text("C");
-        let groups = script_groups(&paragraph);
+        let groups = script_groups(&paragraph, &[]);
         let bases = groups.iter().map(|group| (group.bytes.clone(), group.base));
         let bases: Vec<_> = bases.collect();
         assert_eq!(bases, [(1..2, Base::Previous), (2..3, Base::Next)]);
         let heading = Paragraph::new().superscript("1").with_run_in_heading(1);
-        assert_eq!(script_groups(&heading.text("C"))[0].base, Base::None);
+        assert_eq!(script_groups(&heading.text("C"), &[])[0].base, Base::None);
     }
 
     #[test]
     fn the_letters_take_the_bytes_of_the_scripts() {
         let paragraph = Paragraph::from("山").superscript("1é漢𠮷").text("川");
-        let text = with_letters(paragraph.as_str(), &script_groups(&paragraph)).into_owned();
+        let text = with_letters(paragraph.as_str(), &script_groups(&paragraph, &[])).into_owned();
         assert_eq!(text, "山aáạ𝐚川");
         assert!("aáạ𝐚".chars().all(|letter| is_western(None, letter)));
         assert_eq!(with_letters("山2", &[]), "山2");

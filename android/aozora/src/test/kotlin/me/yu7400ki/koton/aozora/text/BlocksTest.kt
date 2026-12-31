@@ -29,8 +29,8 @@ class BlocksTest {
 
     @Test
     fun putsLinesAtTheEnd() {
-        assertEquals(listOf("[to End] 甲"), describe("［＃地付き］甲"))
-        assertEquals(listOf("[end 3.0, to End] 甲"), describe("［＃地から３字上げ］甲"))
+        assertEquals(listOf("<end 0.0>甲"), describe("［＃地付き］甲"))
+        assertEquals(listOf("<end 3.0>甲"), describe("［＃地から３字上げ］甲"))
         assertEquals(listOf("[to End] 甲", "[to End] 乙", "丙"), describe("［＃ここから地付き］", "甲", "乙", "［＃ここで地付き終わり］", "丙"))
         assertEquals(listOf("[end 2.0, to End] 甲", "丙"), describe("［＃ここから地から２字上げ］", "甲", "［＃ここで字上げ終わり］", "丙"))
     }
@@ -38,14 +38,35 @@ class BlocksTest {
     @Test
     fun putsTheEndOfALineAtTheEnd() {
         assertEquals(
-            listOf("[indent 2.0] 本文《ほんぶん》", "[end 1.0, to End] 署名《しょめい》", "次"),
+            listOf("[indent 2.0] 本文《ほんぶん》<end 1.0>署名《しょめい》", "次"),
             describe("［＃２字下げ］本文《ほんぶん》［＃地から１字上げ］署名《しょめい》", "次")
+        )
+        assertEquals(listOf("甲<end 5.0>乙<end 0.0>丙"), describe("甲［＃地から５字上げ］乙［＃地付き］丙"))
+        assertEquals(listOf("甲<end 8.0>乙"), describe("甲［＃地から２０字上げ］乙"))
+        assertEquals(listOf("甲乙"), describe("甲乙［＃地付き］"))
+    }
+
+    @Test
+    fun putsATextAfterAHeadingAtTheEnd() {
+        val expected = "[heading 2 to 1, 3 lines, indent 2.0] {bold, scale 1.25:序}<end 3.0>著者《ちょしゃ》"
+        assertEquals(listOf(expected), describe("［＃２字下げ］序［＃「序」は中見出し］［＃地から３字上げ］著者《ちょしゃ》"))
+        assertEquals(
+            listOf("[heading 2, bold, scale 1.25, 3 lines] <end 0.0>序"),
+            describe("［＃地付き］序［＃「序」は中見出し］")
+        )
+        assertEquals(
+            listOf("[heading 2, bold, scale 1.25, 3 lines] 序|<end 1.0>著者"),
+            describe("［＃ここから中見出し］", "序", "［＃地から１字上げ］著者", "［＃ここで中見出し終わり］")
+        )
+        assertEquals(
+            listOf("[heading 3, bold, cut in] 序", "本文<end 1.0>著者"),
+            describe("序［＃「序」は窓小見出し］　本文［＃地から１字上げ］著者")
         )
     }
 
     @Test
     fun startsAWordAtTheEndOfTheLine() {
-        assertEquals(listOf("七日", "[to End] 例文《れいぶん》"), describe("七日［＃地付き］例文《れいぶん》"))
+        assertEquals(listOf("七日<end 0.0>例文《れいぶん》"), describe("七日［＃地付き］例文《れいぶん》"))
     }
 
     @Test
@@ -99,7 +120,10 @@ class BlocksTest {
             listOf("frame 甲《こう》|{Sesame:乙}", "丙"),
             describe("［＃ここから罫囲み］", "甲《こう》", "乙［＃「乙」に傍点］", "［＃ここで罫囲み終わり］", "丙")
         )
-        assertEquals(listOf("frame 甲|乙"), describe("［＃ここから罫囲み］", "甲［＃地付き］乙", "［＃ここで罫囲み終わり］"))
+        assertEquals(
+            listOf("frame 甲<end 0.0>乙|<end 3.0>丙"),
+            describe("［＃ここから罫囲み］", "甲［＃地付き］乙", "［＃地から３字上げ］丙", "［＃ここで罫囲み終わり］")
+        )
     }
 
     @Test
@@ -169,10 +193,13 @@ class BlocksTest {
             read(*lines, isContinuous = true).document.describe()
         )
         assertEquals(
-            listOf("[999 lines, to End] 甲", "page break"),
+            listOf("[999 lines] <end 0.0>甲", "page break"),
             describe("［＃ページの左右中央］", "［＃地付き］甲", "［＃改丁］")
         )
-        assertEquals(listOf("甲", "[to End] 乙", "page break"), describe("［＃ページの左右中央］", "甲［＃地付き］乙", "［＃改丁］"))
+        assertEquals(
+            listOf("[999 lines] 甲<end 0.0>乙|<end 0.0>丙", "page break"),
+            describe("［＃ページの左右中央］", "甲［＃地付き］乙", "［＃地付き］丙", "［＃改丁］")
+        )
     }
 
     @Test

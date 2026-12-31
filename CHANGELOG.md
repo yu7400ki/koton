@@ -9,12 +9,14 @@ The first version of the crate `koton` and of the libraries for Android, `koton-
 - Pages of vertical or horizontal lines, by their size or by the characters and lines they hold, and one continuous surface of horizontal lines.
 - Columns of the same length, with paragraphs, images, and tables across them.
 - The line breaking and spacing rules of JLREQ, with punctuation that hangs at the ends of the lines, and two orders of the adjustment of the spaces.
+- Up to four threads for the layout of a long document.
 
 ### Text
 
 - Ruby for whole words and for the parts of a word, emphasis marks of several kinds, underlines, superscripts, and subscripts.
 - Characters of different sizes in one line, and images in the place of characters.
-- Upright and turned characters in vertical lines, and short numbers in one em.
+- Upright and turned characters in vertical lines, short numbers in one em, and any characters that a decoration puts side by side in one em.
+- Text at the end of the line that other text starts.
 - Several fonts for one text, with one for Latin letters and fonts that have a name.
 
 ### Blocks

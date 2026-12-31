@@ -166,7 +166,7 @@ internal class LineReader(private val notations: NotationReader, private val onU
         when {
             indent != null -> line.indent = numberOf(indent.groupValues[1])?.toFloat()
 
-            distance != null -> line.tail = line.cells.size to distance
+            distance != null -> line.tails += line.cells.size to distance
 
             kaeriten.matches(annotation) -> insert(annotation, ScriptPosition.Subscript)
 

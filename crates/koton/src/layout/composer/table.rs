@@ -146,7 +146,7 @@ impl Composer<'_> {
         for cell in table.cells() {
             let format = Self::format_of_cell(table, &cell);
             let style = self.style_of(&format, size.scale);
-            let text = measure_paragraph(style, cell.paragraph, self.segmenter);
+            let text = measure_paragraph(style, cell.paragraph, size.em, self.segmenter);
             let around = (format.indent + format.end_indent) * size.em;
             let is_justified = matches!(self.alignment_of_cell(&format), Alignment::Justify(_));
             let em = style.font_size;

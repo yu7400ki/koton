@@ -153,8 +153,8 @@ mod position;
 mod typeset;
 
 pub use document::{
-    Block, Caption, Decoration, Document, Emphasis, Heading, Image, Note, NoteMark, Paragraph,
-    ParagraphFormat, Ruby, RubyPart, Run, ScriptPosition, Table, TableCell, TableRules,
+    Block, Caption, Decoration, Document, Emphasis, EndAlignment, Heading, Image, Note, NoteMark,
+    Paragraph, ParagraphFormat, Ruby, RubyPart, Run, ScriptPosition, Table, TableCell, TableRules,
     TextOrientation, Underline,
 };
 pub use drawing::{
@@ -170,6 +170,14 @@ pub use options::{
     Frame, LayoutOptions, LineAdjustment, Metrics, NotePlacement, TextAlignment, WritingMode,
 };
 pub use position::{PositionRange, TextPosition};
+
+// The random documents of `tests/layouts`, which use the name of the crate.
+#[cfg(test)]
+extern crate self as koton;
+#[cfg(test)]
+#[path = "../tests/layouts/random.rs"]
+#[allow(dead_code, reason = "the other tests use the rest")]
+mod random;
 
 /// Compiles the example of the README.
 #[cfg(doctest)]

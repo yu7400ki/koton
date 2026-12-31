@@ -5,20 +5,26 @@ use std::ops::Range;
 
 use icu_segmenter::LineSegmenterBorrowed;
 
-use super::line_break::{ComposedParagraph, LineCharacter, break_paragraph, measure_text};
+use super::line_break::{
+    ComposedParagraph, LineCharacter, TextLine, break_paragraph, measure_text,
+};
 use super::line_format::LineFormat;
 use super::stand_in::StandIns;
 use super::style::TextStyle;
 use super::warichu::warichu_brackets;
 use crate::document::{ImageInText, NoteMark, Paragraph, find_line_end};
 
-/// The text up to a line end or to the end of the paragraph.
+/// The text up to a line end, to the end of the paragraph, or to a part at the end of a line, or such a
+/// part.
 struct Section<'a> {
     start: usize,
+    /// The space after a part at the end of its line, or `None` for other text.
+    end_indent: Option<f32>,
     paragraph: Cow<'a, Paragraph>,
     /// The number of the marks of notes in the sections before.
     mark_count: usize,
-    /// The bytes of the line end after the text, which the last section does not have.
+    /// The bytes of the line end after the text. The last section and one before a part at the end of the
+    /// same line do not have it.
     line_end: Option<Range<usize>>,
 }
 
@@ -31,11 +37,51 @@ impl Section<'_> {
     }
 }
 
-/// Divides `paragraph` at the line ends of its text.
+/// Returns the places in the text of `paragraph` from which it is at the end of its line, and the spaces
+/// after it. The text of each of them has a character. `line_ends` are the bytes of the line ends.
+fn end_alignments(paragraph: &Paragraph, line_ends: &[Range<usize>]) -> Vec<(usize, f32)> {
+    let alignments = paragraph.end_alignments();
+    let next_line_end = |offset: usize| {
+        let index = line_ends.partition_point(|line_end| line_end.end <= offset);
+        line_ends.get(index)
+    };
+    // A place within a line end is after it.
+    let start_of = |offset: usize| match next_line_end(offset) {
+        Some(line_end) if line_end.start < offset => line_end.end,
+        _ => offset,
+    };
+    let places = alignments.iter().enumerate();
+    let places = places.filter_map(|(index, alignment)| {
+        let start = start_of(alignment.offset);
+        let next = alignments.get(index + 1).map(|next| start_of(next.offset));
+        let line_end = next_line_end(start).map(|line_end| line_end.start);
+        let end = next.into_iter().chain(line_end).min();
+        let end = end.unwrap_or(paragraph.as_str().len());
+        (start < end).then_some((start, alignment.indent))
+    });
+    places.collect()
+}
+
+/// Returns the bytes of the line ends of `text`.
+fn line_ends(text: &str) -> Vec<Range<usize>> {
+    let mut line_ends: Vec<Range<usize>> = Vec::new();
+    let mut start = 0;
+    while let Some(line_end) = find_line_end(&text[start..]) {
+        line_ends.push(start + line_end.start..start + line_end.end);
+        start += line_end.end;
+    }
+    line_ends
+}
+
+/// Divides `paragraph` at the line ends of its text and at the parts that are at the end of a line.
 ///
 /// A ruby stands over the characters of its base in the first section that has some.
 fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
     let text = paragraph.as_str();
+    let line_ends = line_ends(text);
+    let alignments = end_alignments(paragraph, &line_ends);
+    let mut line_ends = line_ends.into_iter().peekable();
+    let mut alignments = alignments.into_iter().peekable();
     let mut sections = Vec::new();
     let runs = paragraph.runs();
     // The end of the characters of each run in the sections before the current one, from its start.
@@ -45,20 +91,27 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
     let mut images = paragraph.images().iter().peekable();
     let mut start = 0;
     loop {
-        let line_end = find_line_end(&text[start..])
-            .map(|line_end| start + line_end.start..start + line_end.end);
-        if start == 0 && line_end.is_none() {
+        let alignment = alignments.next_if(|&(offset, _)| offset == start);
+        let end_indent = alignment.map(|(_, indent)| indent);
+        let next_alignment = alignments.peek().map(|&(offset, _)| offset);
+        let is_before_part = |line_end: &Range<usize>| {
+            next_alignment.is_none_or(|alignment| line_end.start < alignment)
+        };
+        let line_end = line_ends.next_if(is_before_part);
+        if start == 0 && line_end.is_none() && next_alignment.is_none() && end_indent.is_none() {
             let paragraph = Cow::Borrowed(paragraph);
             return vec![Section {
                 start,
+                end_indent: None,
                 paragraph,
                 mark_count: 0,
                 line_end,
             }];
         }
-        let end = line_end
-            .as_ref()
-            .map_or(text.len(), |line_end| line_end.start);
+        let end = match &line_end {
+            Some(line_end) => line_end.start,
+            None => next_alignment.unwrap_or(text.len()),
+        };
         let mut section = Paragraph::new();
         let heading_end = paragraph.run_in_heading_end().filter(|&end| end > start);
         let first = runs.partition_point(|run| run.bytes.end < start);
@@ -86,11 +139,12 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
             });
         }
         let marks_before = mark_count;
-        // A mark within a line end is before it.
-        let next_start = line_end
-            .as_ref()
-            .map_or(usize::MAX, |line_end| line_end.end);
-        while let Some(mark) = marks.next_if(|mark| mark.offset < next_start) {
+        let is_in_section = |mark: &&NoteMark| match &line_end {
+            // A mark within a line end is before it.
+            Some(line_end) => mark.offset < line_end.end,
+            None => next_alignment.is_none_or(|alignment| mark.offset <= alignment),
+        };
+        while let Some(mark) = marks.next_if(is_in_section) {
             section = section.with_note_mark(NoteMark {
                 offset: mark.offset.min(end) - start,
                 ..mark.clone()
@@ -99,41 +153,82 @@ fn sections(paragraph: &Paragraph) -> Vec<Section<'_>> {
         }
         sections.push(Section {
             start,
+            end_indent,
             paragraph: Cow::Owned(section),
             mark_count: marks_before,
             line_end: line_end.clone(),
         });
-        match line_end {
-            Some(line_end) => start = line_end.end,
+        match line_end.map(|line_end| line_end.end).or(next_alignment) {
+            Some(next) => start = next,
             None => return sections,
         }
     }
 }
 
-/// Composes `paragraph` into lines at the places of `format`. A line end of the text ends the line.
+/// Composes `paragraph` into lines at the places of `format`. A line end of the text ends the line, and a
+/// part at the end of a line is on that of the text before it when it fits there.
 pub(crate) fn compose_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
-    mut format: LineFormat,
+    format: LineFormat,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> ComposedParagraph {
     let mut composed = ComposedParagraph::default();
     let stand_ins = StandIns::new(paragraph);
     let brackets = warichu_brackets(&stand_ins.paragraph);
-    for section in sections(&stand_ins.paragraph) {
+    let sections = sections(&stand_ins.paragraph);
+    let compose = |section: &Section<'_>, format: LineFormat| {
+        let format = match section.end_indent {
+            Some(indent) => format.aligned_to_end(indent),
+            None => format,
+        };
         let brackets = section.brackets(&brackets);
-        let lines = break_paragraph(style, &section.paragraph, format, segmenter, &brackets);
-        let line_count = lines.lines.len();
+        break_paragraph(style, &section.paragraph, format, segmenter, &brackets)
+    };
+    // Returns the lines of `part` if it fits on the line at `index` after the text of `line`.
+    let compose_on = |part: &Section<'_>, line: &TextLine, index: usize| {
+        let part = compose(part, format.after(index));
+        line.has_room_for(&part.lines, style.font_size)
+            .then_some(part)
+    };
+    let mut follows_text = false;
+    for (index, section) in sections.iter().enumerate() {
+        let line_count = composed.lines.len();
+        let last = composed.lines.last().filter(|_| follows_text);
+        let on_last = last.and_then(|last| compose_on(section, last, line_count - 1));
+        let is_on_last = on_last.is_some();
+        // The line of text that a part follows is at the start of its place.
+        let before_part = || {
+            let is_before_part = section.end_indent.is_none() && section.line_end.is_none();
+            let part = sections.get(index + 1).filter(|_| is_before_part)?;
+            let format = format.after(line_count).with_last_at_start()?;
+            let lines = compose(section, format);
+            let last = lines.lines.last()?;
+            compose_on(part, last, line_count + lines.lines.len() - 1)?;
+            Some(lines)
+        };
+        let mut lines = on_last
+            .or_else(before_part)
+            .unwrap_or_else(|| compose(section, format.after(line_count)));
+        if let Some(first) = lines.lines.first_mut() {
+            first.is_continued |= follows_text;
+        }
         composed.append(lines, section.mark_count, |offset| {
             stand_ins.original_offset(section.start + offset)
         });
-        format = format.after(line_count);
-        if let (Some(line_end), Some(line)) = (section.line_end, composed.lines.last_mut()) {
+        if is_on_last
+            && let Some(part) = composed.lines.pop()
+            && let Some(last) = composed.lines.last_mut()
+        {
+            last.join(part, style.mode);
+        }
+        if let (Some(line_end), Some(line)) = (&section.line_end, composed.lines.last_mut()) {
             line.characters.push(LineCharacter {
                 start_byte: stand_ins.original_offset(line_end.start),
                 start: line.extent,
             });
         }
+        follows_text = section.line_end.is_none();
     }
     composed
 }
@@ -149,10 +244,12 @@ pub(crate) struct TextLengths {
     pub(crate) undivided: f32,
 }
 
-/// Returns the lengths that the text of `paragraph` needs without its indents.
+/// Returns the lengths that the text of `paragraph` needs without its indents. The font size of the body is
+/// `body_size`.
 pub(crate) fn measure_paragraph(
     style: TextStyle<'_>,
     paragraph: &Paragraph,
+    body_size: f32,
     segmenter: LineSegmenterBorrowed<'static>,
 ) -> TextLengths {
     let mut lengths = TextLengths {
@@ -162,16 +259,31 @@ pub(crate) fn measure_paragraph(
     };
     let stand_ins = StandIns::new(paragraph);
     let brackets = warichu_brackets(&stand_ins.paragraph);
-    let sections = sections(&stand_ins.paragraph);
-    for (index, section) in sections.iter().enumerate() {
+    // The length of the text of the current line, and that of the text that the next part follows.
+    let (mut line, mut before) = (0.0_f32, 0.0);
+    let mut sections = sections(&stand_ins.paragraph).into_iter().peekable();
+    let mut is_first = true;
+    while let Some(section) = sections.next() {
         let brackets = section.brackets(&brackets);
         let (whole, undivided) = measure_text(style, &section.paragraph, segmenter, &brackets);
-        if index == 0 {
-            lengths.first = whole;
-        } else {
-            lengths.others = Some(lengths.others.map_or(whole, |longest| longest.max(whole)));
+        let indent = section.end_indent.unwrap_or(0.0) * body_size;
+        line = line.max(before + whole + indent);
+        lengths.undivided = lengths.undivided.max(undivided + indent);
+        before = match section.end_indent {
+            None => whole + style.font_size,
+            // The place of a part does not depend on the length of the line.
+            Some(_) => 0.0,
+        };
+        if section.line_end.is_none() && sections.peek().is_some() {
+            continue;
         }
-        lengths.undivided = lengths.undivided.max(undivided);
+        if is_first {
+            lengths.first = line;
+        } else {
+            lengths.others = Some(lengths.others.map_or(line, |longest| longest.max(line)));
+        }
+        is_first = false;
+        (line, before) = (0.0, 0.0);
     }
     lengths
 }

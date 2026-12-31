@@ -12,8 +12,13 @@ use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 use read_fonts::TableProvider;
 use read_fonts::types::{GlyphId, Tag};
 
-use super::character_class::{is_dash_character, is_invisible, is_japanese_width};
+use super::character_class::{
+    CharacterClass, classify, is_dash_character, is_invisible, is_japanese_width,
+};
+use super::glyph_cache::GlyphCache;
+use super::measures::is_full_advance;
 use super::script::ShapingScript;
+use crate::options::WritingMode;
 
 /// The number of plans that a font keeps.
 const PLAN_LIMIT: usize = 16;
@@ -100,11 +105,81 @@ impl VerticalMetrics {
     }
 }
 
+/// The metrics of a font away from the default of its axes. They are slow to compute there, because each one
+/// adds up the changes along the axes.
+struct VariedMetrics {
+    /// The vertical metrics in the place of those of the font.
+    vertical: Option<VerticalMetrics>,
+    h_advances: GlyphCache,
+    v_advances: GlyphCache,
+    /// The vertical coordinates of the vertical origins.
+    v_origins: GlyphCache,
+}
+
+impl VariedMetrics {
+    fn new(vertical: Option<VerticalMetrics>) -> Self {
+        Self {
+            vertical,
+            h_advances: GlyphCache::new(),
+            v_advances: GlyphCache::new(),
+            v_origins: GlyphCache::new(),
+        }
+    }
+}
+
+impl FontFuncs for VariedMetrics {
+    fn glyph_h_advance(&self, font: &ShaperFont, glyph: GlyphId) -> i32 {
+        self.h_advances
+            .get_or_compute(glyph, || font.default_glyph_h_advance(glyph))
+    }
+
+    fn glyph_v_advance(&self, font: &ShaperFont, glyph: GlyphId) -> i32 {
+        self.v_advances
+            .get_or_compute(glyph, || match &self.vertical {
+                Some(vertical) => vertical.font_funcs().glyph_v_advance(font, glyph),
+                None => font.default_glyph_v_advance(glyph),
+            })
+    }
+
+    fn glyph_v_origin(&self, font: &ShaperFont, glyph: GlyphId) -> (i32, i32) {
+        let y = self.v_origins.get_or_compute(glyph, || {
+            let (_, y) = match &self.vertical {
+                Some(vertical) => vertical.font_funcs().glyph_v_origin(font, glyph),
+                None => font.default_glyph_v_origin(glyph),
+            };
+            y
+        });
+        (self.glyph_h_advance(font, glyph) / 2, y)
+    }
+}
+
+/// The metrics that a font has for shaping.
+enum Metrics {
+    /// Those of the font, or other vertical ones.
+    AtDefault(Option<VerticalMetrics>),
+    Varied(VariedMetrics),
+}
+
+impl Metrics {
+    fn vertical(&self) -> Option<&VerticalMetrics> {
+        match self {
+            Self::AtDefault(vertical) => vertical.as_ref(),
+            Self::Varied(metrics) => metrics.vertical.as_ref(),
+        }
+    }
+
+    fn font_funcs(&self) -> Option<&dyn FontFuncs> {
+        match self {
+            Self::AtDefault(vertical) => vertical.as_ref().map(VerticalMetrics::font_funcs),
+            Self::Varied(metrics) => Some(metrics),
+        }
+    }
+}
+
 /// A font that reuses the plans of texts with the same properties.
 pub(crate) struct ShapingFont {
     font: Font,
-    /// The metrics for a font that lacks vertical ones or a part of them.
-    vertical_metrics: Option<VerticalMetrics>,
+    metrics: Metrics,
     plans: Mutex<Vec<Arc<ShapePlan>>>,
 }
 
@@ -124,15 +199,20 @@ impl ShapingFont {
                 ascender,
             }))
         };
+        let metrics = if font.normalized_coords().is_empty() {
+            Metrics::AtDefault(vertical_metrics)
+        } else {
+            Metrics::Varied(VariedMetrics::new(vertical_metrics))
+        };
         Self {
             font,
-            vertical_metrics,
+            metrics,
             plans: Mutex::default(),
         }
     }
 
     pub(super) fn has_vertical_metrics(&self) -> bool {
-        !matches!(self.vertical_metrics, Some(VerticalMetrics::Cells(_)))
+        !matches!(self.metrics.vertical(), Some(VerticalMetrics::Cells(_)))
     }
 
     /// Returns whether the font has a glyph for `character`.
@@ -239,11 +319,11 @@ fn length_of_attached(text: &str) -> usize {
     end.map_or(text.len(), |(offset, _)| offset)
 }
 
-/// Returns the features that keep the glyphs of Japanese text on their full cells.
-fn unkerned_japanese(text: &str) -> Vec<Feature> {
+/// Returns the longest parts of `text` whose characters `is_wanted` returns true for.
+fn parts_of(text: &str, is_wanted: impl Fn(char) -> bool) -> Vec<Range<usize>> {
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for (start, character) in text.char_indices() {
-        if !is_japanese_width(character) {
+        if !is_wanted(character) {
             continue;
         }
         let end = start + character.len_utf8();
@@ -253,6 +333,11 @@ fn unkerned_japanese(text: &str) -> Vec<Feature> {
         }
     }
     ranges
+}
+
+/// Returns the features that keep the glyphs of Japanese text on their full cells.
+fn unkerned_japanese(text: &str) -> Vec<Feature> {
+    parts_of(text, is_japanese_width)
         .into_iter()
         .map(|range| Feature::new(Tag::new(b"kern"), 0, range))
         .collect()
@@ -293,6 +378,46 @@ pub(super) fn shape_group(
     (glyphs.iter().map(|glyph| glyph.advance).sum(), glyphs)
 }
 
+/// Shapes `text`, whose characters share one em of a vertical line because a decoration puts them there, in
+/// the forms of `script`, and returns its width. Digits have their narrow glyphs, and brackets have no
+/// blank half.
+pub(super) fn shape_combined(
+    font: &ShapingFont,
+    text: &str,
+    font_size: f32,
+    script: ShapingScript,
+) -> (f32, Vec<RunGlyph>) {
+    let digits = parts_of(text, |character| character.is_ascii_digit());
+    let mut features = unkerned_japanese(text);
+    // The shaper leaves out the character at the end of a range, also of an inclusive one.
+    features.extend(digits.into_iter().map(|digits| {
+        let Range { start, end } = digits;
+        Feature::new(Tag::new(b"hwid"), 1, start..=end)
+    }));
+    let shaping = Shaping {
+        script,
+        ..Shaping::japanese(Direction::LeftToRight)
+    };
+    let mut glyphs = shape_with_features(font, text, font_size, shaping, &features);
+    let mut width = 0.0;
+    for glyph in &mut glyphs {
+        let first = text[glyph.text.clone()].chars().next();
+        let class = first.map(|first| classify(first, None, None, WritingMode::VerticalRl));
+        let half = glyph.advance / 2.0;
+        let (before, after) = match class {
+            _ if !is_full_advance(glyph.advance, font_size) => (0.0, 0.0),
+            Some(CharacterClass::Opening) => (half, 0.0),
+            Some(CharacterClass::Closing) => (0.0, half),
+            _ => (0.0, 0.0),
+        };
+        glyph.x += width - glyph.pen - before;
+        glyph.pen = width;
+        glyph.advance -= before + after;
+        width += glyph.advance;
+    }
+    (width, glyphs)
+}
+
 /// Shapes `text` with `features`.
 fn shape_with_features(
     font: &ShapingFont,
@@ -304,9 +429,7 @@ fn shape_with_features(
     let Shaping {
         direction, script, ..
     } = shaping;
-    let vertical_metrics = font.vertical_metrics.as_ref();
-    let shaper =
-        ShaperFont::new(font).with_font_funcs(vertical_metrics.map(VerticalMetrics::font_funcs));
+    let shaper = ShaperFont::new(font).with_font_funcs(font.metrics.font_funcs());
     let shape_at = |cluster_level| {
         let mut buffer = Buffer::new();
         buffer.set_cluster_level(cluster_level);
@@ -393,6 +516,53 @@ fn shape_with_features(
 mod tests {
     use super::super::test_support::*;
     use super::*;
+
+    #[test]
+    fn a_font_away_from_its_default_has_the_metrics_of_its_tables() {
+        for data in [
+            &include_bytes!("../../../../fixtures/fonts/minimal/variable.ttf")[..],
+            include_bytes!("../../../../fixtures/fonts/minimal/no-origins-variable.otf"),
+            include_bytes!("../../../../fixtures/fonts/minimal/no-origins-moving.otf"),
+        ] {
+            let font = crate::font::Font::from_data(data, 0).expect("the font loads");
+            assert!(matches!(font.face().metrics, Metrics::AtDefault(_)));
+            let default = ShaperFont::new(font.face());
+            let mut changes = 0;
+            for value in [650.0, 900.0] {
+                let tag = *b"wght";
+                let font = font
+                    .with_variations(&[crate::font::Variation { tag, value }])
+                    .expect("the axis is known");
+                let cells = VerticalCells {
+                    em: 1000,
+                    ascender: 700,
+                };
+                let of_cells =
+                    Metrics::Varied(VariedMetrics::new(Some(VerticalMetrics::Cells(cells))));
+                for metrics in [&font.face().metrics, &of_cells] {
+                    let Metrics::Varied(varied) = metrics else {
+                        panic!("the font is not at its default");
+                    };
+                    let shaper = || ShaperFont::new(font.face());
+                    let vertical = varied.vertical.as_ref().map(VerticalMetrics::font_funcs);
+                    let expected = shaper().with_font_funcs(vertical);
+                    let cached = shaper().with_font_funcs(metrics.font_funcs());
+                    let count = font.face().tables().maxp().expect("a table").num_glyphs();
+                    for glyph in (0..u32::from(count)).map(GlyphId::new) {
+                        let all = |font: &ShaperFont| {
+                            let advances =
+                                (font.glyph_h_advance(glyph), font.glyph_v_advance(glyph));
+                            (advances, font.glyph_v_origin(glyph))
+                        };
+                        assert_eq!(all(&cached), all(&expected));
+                        assert_eq!(all(&cached), all(&expected));
+                        changes += usize::from(all(&default) != all(&expected));
+                    }
+                }
+            }
+            assert!(changes > 0);
+        }
+    }
 
     #[test]
     fn a_mark_without_a_glyph_after_a_dash_is_missing() {
