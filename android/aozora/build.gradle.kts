@@ -44,6 +44,11 @@ android {
         disable += "GradleDependency"
     }
 
+    // Android can map a font without compression into memory.
+    androidResources {
+        noCompress += "otf"
+    }
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
