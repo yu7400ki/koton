@@ -40,6 +40,7 @@ const NOTE_INDENT: f32 = 2.0;
 impl LayoutOptions {
     /// Makes options with a line height of 1.7 times `font_size`, and with lines that end at the
     /// same place.
+    #[must_use]
     pub fn new(font_size: f32) -> Self {
         Self {
             font_size,
@@ -55,18 +56,21 @@ impl LayoutOptions {
 
     /// Sets the distance between the starts of two lines in layout units, like the font size. One that is
     /// less than the font size is an error of the layout.
+    #[must_use]
     pub fn with_line_height(mut self, line_height: f32) -> Self {
         self.line_height = Some(line_height);
         self
     }
 
     /// Sets where the lines end.
+    #[must_use]
     pub fn with_alignment(mut self, alignment: TextAlignment) -> Self {
         self.alignment = alignment;
         self
     }
 
     /// Sets how the lines of [`TextAlignment::Justify`] reach their end.
+    #[must_use]
     pub fn with_line_adjustment(mut self, adjustment: LineAdjustment) -> Self {
         self.line_adjustment = adjustment;
         self
@@ -75,12 +79,14 @@ impl LayoutOptions {
     /// Sets whether a comma or a full stop may stand beyond the end of a line of
     /// [`TextAlignment::Justify`]. By default, it may. None does when these options have another
     /// alignment, not even in a paragraph that is justified.
+    #[must_use]
     pub fn with_hanging_punctuation(mut self, hangs: bool) -> Self {
         self.hanging_punctuation = hangs;
         self
     }
 
     /// Sets where the notes stand.
+    #[must_use]
     pub fn with_note_placement(mut self, placement: NotePlacement) -> Self {
         self.note_placement = placement;
         self
@@ -88,6 +94,7 @@ impl LayoutOptions {
 
     /// Sets the font size of the notes among the body as a multiple of that of the body. The default
     /// is 0.8.
+    #[must_use]
     pub fn with_note_scale(mut self, scale: f32) -> Self {
         self.note_scale = scale;
         self
@@ -95,48 +102,57 @@ impl LayoutOptions {
 
     /// Sets the space before every line of the notes among the body as a multiple of the font size of
     /// the body. The default is 0 for [`NotePlacement::PageEnd`] and 2 for the others.
+    #[must_use]
     pub fn with_note_indent(mut self, indent: f32) -> Self {
         self.note_indent = Some(indent);
         self
     }
 
     /// Returns the length of one em.
+    #[must_use]
     pub fn font_size(&self) -> f32 {
         self.font_size
     }
 
     /// Returns the distance between the starts of two lines.
+    #[must_use]
     pub fn line_height(&self) -> f32 {
         self.line_height
             .unwrap_or(self.font_size * LINE_HEIGHT_RATIO)
     }
 
     /// Returns where the lines end.
+    #[must_use]
     pub fn alignment(&self) -> TextAlignment {
         self.alignment
     }
 
     /// Returns how the lines of [`TextAlignment::Justify`] reach their end.
+    #[must_use]
     pub fn line_adjustment(&self) -> LineAdjustment {
         self.line_adjustment
     }
 
     /// Returns whether a comma or a full stop may stand beyond the end of a line.
+    #[must_use]
     pub fn hanging_punctuation(&self) -> bool {
         self.hanging_punctuation
     }
 
     /// Returns where the notes stand.
+    #[must_use]
     pub fn note_placement(&self) -> NotePlacement {
         self.note_placement
     }
 
     /// Returns the font size of the notes among the body as a multiple of that of the body.
+    #[must_use]
     pub fn note_scale(&self) -> f32 {
         self.note_scale
     }
 
     /// Returns the space before every line of the notes among the body.
+    #[must_use]
     pub fn note_indent(&self) -> f32 {
         self.note_indent.unwrap_or(match self.note_placement {
             NotePlacement::PageEnd => 0.0,
@@ -191,6 +207,9 @@ pub enum NotePlacement {
     /// At the end of the page with the first mark of the note, below a line: at the bottom of
     /// horizontal text, and at the left of vertical text. The lines that do not fit are on the pages
     /// that follow. The notes without a mark are after the body, and so are all in a continuous frame.
+    ///
+    /// On a page with columns, the note is at the end of the column with the mark, and the note of a mark in
+    /// a block across all columns is in the first column after the block.
     PageEnd,
     /// Nowhere in the layout. [`Layout::of_note`](crate::Layout::of_note) lays a note out alone.
     Hidden,
@@ -262,6 +281,7 @@ impl Frame {
     /// that of `g`, can stand beyond its edge: at the bottom in horizontal lines, and at the left in vertical
     /// ones, by about 0.15 em in usual fonts. Draw into the margin around the page, without a clip at its
     /// size, to keep them whole.
+    #[must_use]
     pub fn page(mode: WritingMode, width: f32, height: f32) -> Self {
         Self::of_kind(FrameKind::Page {
             mode,
@@ -272,6 +292,7 @@ impl Frame {
 
     /// Pages of exactly `lines` lines of `characters` full-width characters. The Latin letters of the last
     /// line can stand beyond the edge of the page as in [`Frame::page`].
+    #[must_use]
     pub fn grid(mode: WritingMode, characters: u32, lines: u32) -> Self {
         Self::of_kind(FrameKind::Grid {
             mode,
@@ -282,6 +303,7 @@ impl Frame {
 
     /// One surface of horizontal lines of `line_length`. When punctuation may hang, as by default, the
     /// last half of an em is the place for it, so that a length of 20 em has lines of 19 characters.
+    #[must_use]
     pub fn continuous(line_length: f32) -> Self {
         Self::of_kind(FrameKind::Continuous { line_length })
     }
@@ -294,9 +316,13 @@ impl Frame {
         }
     }
 
-    /// Divides each page into `count` columns with `gap` between them, as a multiple of the font size of
-    /// the options. The characters of [`Frame::grid`] are then those of a column. A continuous frame
-    /// stays the same.
+    /// Divides each page into `count` columns with `gap` between them. The characters of [`Frame::grid`]
+    /// are then those of a column. A continuous frame stays the same.
+    ///
+    /// `gap` is a multiple of the font size of the options, and not a length like those of
+    /// [`Frame::page`]. A page of that kind has fewer columns when `count` of them would not hold a character
+    /// each.
+    #[must_use]
     pub fn with_columns(self, count: u32, gap: f32) -> Self {
         if self.is_continuous() {
             return self;
@@ -309,6 +335,7 @@ impl Frame {
     }
 
     /// Returns the direction of the lines.
+    #[must_use]
     pub fn writing_mode(&self) -> WritingMode {
         match self.kind {
             FrameKind::Page { mode, .. } | FrameKind::Grid { mode, .. } => mode,

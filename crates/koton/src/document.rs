@@ -19,12 +19,14 @@ pub struct Document {
 
 impl Document {
     /// Makes a document without blocks.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Makes one paragraph of each line. Lines end at `\r\n`, `\n`, `\r`, or the end of `text`.
     /// An empty `text` makes no paragraph, and neither does a line end at the end of `text`.
+    #[must_use]
     pub fn from_plain_text(text: &str) -> Self {
         let mut document = Self::new();
         let mut rest = text;
@@ -49,11 +51,13 @@ impl Document {
     }
 
     /// Returns the blocks of the body in their order.
+    #[must_use]
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
 
     /// Returns the notes in the order in which they were added.
+    #[must_use]
     pub fn notes(&self) -> &[Note] {
         &self.notes
     }
@@ -68,6 +72,7 @@ impl Document {
     }
 
     /// Returns the block that `position` is in, or `None` when the body or the note has no blocks.
+    #[must_use]
     pub fn block_at(&self, position: TextPosition) -> Option<&Block> {
         let position = self.resolve(position);
         self.blocks_of(position.note).get(position.block)
@@ -75,6 +80,7 @@ impl Document {
 
     /// Returns the text of `range` without ruby and the marks of notes. `\n` stands between two
     /// paragraphs. Blocks that are images and page breaks have no text.
+    #[must_use]
     pub fn text(&self, range: PositionRange) -> String {
         let mut text = String::new();
         self.push_text(range, &mut text, |block, bytes, text| {
@@ -86,6 +92,7 @@ impl Document {
     /// Returns the text of `range` in the form that spreadsheets paste. It is that of
     /// [`Document::text`], and where the range has more than one cell of a table, a cell with `\t`,
     /// `\n`, `\r`, or `"` stands in `"`, with each `"` in it doubled.
+    #[must_use]
     pub fn text_for_copy(&self, range: PositionRange) -> String {
         let mut text = String::new();
         self.push_text(range, &mut text, |block, bytes, text| match block {
@@ -129,6 +136,7 @@ impl Document {
     }
 
     /// Returns the position after the last character of the last block of the body.
+    #[must_use]
     pub fn end(&self) -> TextPosition {
         self.end_of(None)
     }
@@ -145,6 +153,9 @@ impl Document {
 }
 
 /// A text that marks in the body or in other notes refer to.
+///
+/// The layout draws a mark only at its place in the text that refers to the note. A number before the note
+/// itself is a part of the text of the note.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Note {
     blocks: Vec<Block>,
@@ -152,6 +163,7 @@ pub struct Note {
 
 impl Note {
     /// Returns the blocks in their order.
+    #[must_use]
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
     }
@@ -273,22 +285,26 @@ pub struct Paragraph {
 
 impl Paragraph {
     /// Makes a paragraph without text.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Appends `text` without a decoration.
+    #[must_use]
     pub fn text(self, text: &str) -> Self {
         self.decorated(text, Decoration::new())
     }
 
     /// Appends `base` with `ruby` beside it. An empty `ruby` is no ruby.
+    #[must_use]
     pub fn ruby(self, base: &str, ruby: &str) -> Self {
         self.decorated(base, Decoration::new().with_ruby(ruby))
     }
 
     /// Appends a word with a ruby beside each of its parts. A part is a base and its ruby. A line
     /// can end between two parts, and each ruby stays with its base.
+    #[must_use]
     pub fn ruby_parts<'a>(self, parts: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
         let parts: Vec<(&str, &str)> = parts.into_iter().collect();
         let base: String = parts.iter().map(|&(base, _)| base).collect();
@@ -296,18 +312,21 @@ impl Paragraph {
     }
 
     /// Appends `base` with an emphasis mark beside each character.
+    #[must_use]
     pub fn emphasis(self, base: &str) -> Self {
         self.decorated(base, Decoration::new().with_emphasis(Emphasis::Standard))
     }
 
     /// Appends `text`, which `image` is drawn in the place of. The image is one character with the
     /// height of a character in horizontal lines, and with its width in vertical ones.
+    #[must_use]
     pub fn image(self, text: &str, image: Image) -> Self {
         self.decorated(text, Decoration::new().with_image(text, image))
     }
 
     /// Appends `text` as small characters at the upper side of the characters around it. In vertical
     /// lines, it is the right side.
+    #[must_use]
     pub fn superscript(self, text: &str) -> Self {
         let decoration = Decoration::new().with_script_position(ScriptPosition::Superscript);
         self.decorated(text, decoration)
@@ -315,6 +334,7 @@ impl Paragraph {
 
     /// Appends `text` as small characters at the lower side of the characters around it. In vertical
     /// lines, it is the left side.
+    #[must_use]
     pub fn subscript(self, text: &str) -> Self {
         let decoration = Decoration::new().with_script_position(ScriptPosition::Subscript);
         self.decorated(text, decoration)
@@ -322,12 +342,14 @@ impl Paragraph {
 
     /// Appends `text` as a note in two small lines within the line. A pair of `（）`, `〔〕`, or `［］`
     /// around the whole `text` encloses both lines.
+    #[must_use]
     pub fn warichu(self, text: &str) -> Self {
         self.decorated(text, Decoration::new().with_warichu())
     }
 
     /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
     /// empty `text`, the note belongs to this place and nothing is drawn.
+    #[must_use]
     pub fn note_mark(self, text: &str, note: usize) -> Self {
         let offset = self.text.len();
         self.with_note_mark(NoteMark {
@@ -349,6 +371,7 @@ impl Paragraph {
     }
 
     /// Appends `base` with `decoration`.
+    #[must_use]
     pub fn decorated(mut self, base: &str, mut decoration: Decoration) -> Self {
         if let Some(ruby) = &mut decoration.ruby {
             ruby.match_base(base);
@@ -389,6 +412,7 @@ impl Paragraph {
     }
 
     /// Sets the font, the font size, and where the lines stand.
+    #[must_use]
     pub fn with_format(mut self, format: ParagraphFormat) -> Self {
         self.format = format;
         self
@@ -396,6 +420,7 @@ impl Paragraph {
 
     /// Makes the whole paragraph a heading of `level`. The highest level is 1, and 0 stands for it.
     /// The lines of a heading share a page with the text or the image that follows, when they fit.
+    #[must_use]
     pub fn with_heading(mut self, level: u8) -> Self {
         self.role = ParagraphRole::Heading {
             level: level.max(1),
@@ -406,6 +431,7 @@ impl Paragraph {
 
     /// Makes the text that the paragraph has so far a heading of `level`. The text that is appended
     /// later follows it on the same line. The highest level is 1, and 0 stands for it.
+    #[must_use]
     pub fn with_run_in_heading(mut self, level: u8) -> Self {
         self.role = ParagraphRole::Heading {
             level: level.max(1),
@@ -416,12 +442,14 @@ impl Paragraph {
 
     /// Makes the paragraph the caption of an image or a table beside it. Without one there, it is set
     /// like others. A paragraph is a heading or a caption, whichever is given last.
+    #[must_use]
     pub fn with_caption(mut self, caption: Caption) -> Self {
         self.role = ParagraphRole::Caption(caption);
         self
     }
 
     /// Returns which block the paragraph is the caption of.
+    #[must_use]
     pub fn caption(&self) -> Option<Caption> {
         match self.role {
             ParagraphRole::Caption(caption) => Some(caption),
@@ -430,6 +458,7 @@ impl Paragraph {
     }
 
     /// Returns the heading that the paragraph is or starts with. A title without text is none.
+    #[must_use]
     pub fn heading(&self) -> Option<Heading> {
         let ParagraphRole::Heading { level, end } = self.role else {
             return None;
@@ -455,16 +484,19 @@ impl Paragraph {
     }
 
     /// Returns the font, the font size, and where the lines stand.
+    #[must_use]
     pub fn format(&self) -> &ParagraphFormat {
         &self.format
     }
 
     /// Returns the text without ruby and the marks of notes.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.text
     }
 
     /// Returns the parts of the text with their decorations, in the order of the text.
+    #[must_use]
     pub fn runs(&self) -> &[Run] {
         &self.runs
     }
@@ -491,6 +523,7 @@ impl Paragraph {
     }
 
     /// Returns the marks of notes in the order of the text.
+    #[must_use]
     pub fn note_marks(&self) -> &[NoteMark] {
         &self.note_marks
     }
@@ -548,6 +581,10 @@ pub struct ParagraphFormat {
     /// [`FontSet::with_named`]: crate::FontSet::with_named
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the body.
+    ///
+    /// The space before a larger paragraph is that between two lines of the body, or half of its own font
+    /// size when that is more. The body after it goes on at the places of its lines, so that a heading that
+    /// is only larger can have more space after it than before it. With a `line_span`, both are equal.
     pub scale: f32,
     /// The distance between the starts of two lines as a multiple of the font size of the paragraph.
     /// With `None`, it is that of the body for a `scale` of 1 without a `line_span`, and leaves half
@@ -603,17 +640,21 @@ impl Default for ParagraphFormat {
 
 impl ParagraphFormat {
     /// Makes the format of the body.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the name of the fonts.
+    #[must_use]
     pub fn with_font(mut self, name: &str) -> Self {
         self.font = Some(name.into());
         self
     }
 
-    /// Sets the font size as a multiple of that of the body.
+    /// Sets the font size as a multiple of that of the body. For a heading, [`Self::with_line_span`] makes the
+    /// spaces before and after it equal.
+    #[must_use]
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.scale = scale;
         self
@@ -621,66 +662,77 @@ impl ParagraphFormat {
 
     /// Sets the distance between the starts of two lines as a multiple of the font size of the
     /// paragraph.
+    #[must_use]
     pub fn with_line_height_ratio(mut self, ratio: f32) -> Self {
         self.line_height_ratio = Some(ratio);
         self
     }
 
     /// Sets the number of lines of the body that the paragraph takes the place of.
+    #[must_use]
     pub fn with_line_span(mut self, lines: u32) -> Self {
         self.line_span = Some(lines);
         self
     }
 
     /// Sets the space before the start of every line.
+    #[must_use]
     pub fn with_indent(mut self, indent: f32) -> Self {
         self.indent = indent;
         self
     }
 
     /// Sets the space after the end of every line.
+    #[must_use]
     pub fn with_end_indent(mut self, indent: f32) -> Self {
         self.end_indent = indent;
         self
     }
 
     /// Sets the space before the start of the first line, after that of every line.
+    #[must_use]
     pub fn with_first_indent(mut self, indent: f32) -> Self {
         self.first_indent = indent;
         self
     }
 
     /// Sets the space before the start of every line but the first, after that of every line.
+    #[must_use]
     pub fn with_rest_indent(mut self, indent: f32) -> Self {
         self.rest_indent = indent;
         self
     }
 
     /// Sets where the lines end.
+    #[must_use]
     pub fn with_alignment(mut self, alignment: TextAlignment) -> Self {
         self.alignment = Some(alignment);
         self
     }
 
     /// Makes the paragraph stand at the start of the lines of the paragraphs that follow.
+    #[must_use]
     pub fn with_cut_in(mut self) -> Self {
         self.is_cut_in = true;
         self
     }
 
     /// Makes the paragraph stand across all columns of the page.
+    #[must_use]
     pub fn with_column_span(mut self) -> Self {
         self.spans_columns = true;
         self
     }
 
     /// Sets the number of empty lines before the paragraph.
+    #[must_use]
     pub fn with_lines_before(mut self, lines: u32) -> Self {
         self.lines_before = lines;
         self
     }
 
     /// Sets the number of empty lines after the paragraph.
+    #[must_use]
     pub fn with_lines_after(mut self, lines: u32) -> Self {
         self.lines_after = lines;
         self
@@ -746,7 +798,8 @@ pub struct NoteMark {
     pub offset: usize,
     /// The characters of the mark.
     pub text: Arc<str>,
-    /// The index of the note in [`Document::notes`]. A document can lack the note.
+    /// The index of the note in [`Document::notes`]. A document can lack the note. The mark is then drawn like
+    /// the others, and [`Hit::note_of_mark`](crate::Hit::note_of_mark) has this index too.
     pub note: usize,
 }
 
@@ -807,35 +860,41 @@ impl Default for Decoration {
 
 impl Decoration {
     /// Makes a decoration that sets the characters like others and has nothing beside them.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the name of the fonts.
+    #[must_use]
     pub fn with_font(mut self, name: &str) -> Self {
         self.font = Some(name.into());
         self
     }
 
     /// Sets the font size as a multiple of that of the paragraph.
+    #[must_use]
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.scale = scale;
         self
     }
 
     /// Makes the characters a superscript or a subscript.
+    #[must_use]
     pub fn with_script_position(mut self, position: ScriptPosition) -> Self {
         self.script_position = Some(position);
         self
     }
 
     /// Makes the characters a note in two small lines within the line.
+    #[must_use]
     pub fn with_warichu(mut self) -> Self {
         self.is_warichu = true;
         self
     }
 
     /// Sets the ruby beside all characters of the run together. An empty `ruby` is no ruby.
+    #[must_use]
     pub fn with_ruby(mut self, ruby: &str) -> Self {
         self.ruby = Ruby::from_parts([("", ruby)]);
         self
@@ -843,6 +902,7 @@ impl Decoration {
 
     /// Sets a ruby beside each part of the run. A part is a base and its ruby. When the bases together
     /// are not the text of the run, the rubies stand beside all its characters together.
+    #[must_use]
     pub fn with_ruby_parts<'a>(
         mut self,
         parts: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -852,18 +912,21 @@ impl Decoration {
     }
 
     /// Sets the emphasis mark.
+    #[must_use]
     pub fn with_emphasis(mut self, emphasis: Emphasis) -> Self {
         self.emphasis = Some(emphasis);
         self
     }
 
     /// Sets the line along the characters. It is one line with that of the text beside it.
+    #[must_use]
     pub fn with_underline(mut self, underline: Underline) -> Self {
         self.underline = Some(underline);
         self
     }
 
     /// Sets how letters, digits, and signs of half the width stand in vertical lines.
+    #[must_use]
     pub fn with_orientation(mut self, orientation: TextOrientation) -> Self {
         self.orientation = Some(orientation);
         self
@@ -871,6 +934,7 @@ impl Decoration {
 
     /// Draws `image` in the place of every `text` in the run. Where the texts of two images overlap,
     /// the first one in the run is drawn, and the longer one of two with the same start.
+    #[must_use]
     pub fn with_image(mut self, text: &str, image: Image) -> Self {
         self.images.push((text.into(), image));
         self
@@ -1010,12 +1074,14 @@ impl Ruby {
     }
 
     /// Returns the whole text.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.text
     }
 
     /// Returns the parts of a word with the ruby of each, in the order of the text. A ruby beside all
     /// characters of the run together has none.
+    #[must_use]
     pub fn parts(&self) -> &[RubyPart] {
         &self.parts
     }
@@ -1096,6 +1162,7 @@ pub struct Image {
 
 impl Image {
     /// Makes an image without a description.
+    #[must_use]
     pub fn new(key: &str, size: Option<Size>) -> Self {
         Self {
             key: key.into(),
@@ -1106,12 +1173,14 @@ impl Image {
     }
 
     /// Sets what the image shows.
+    #[must_use]
     pub fn with_description(mut self, description: &str) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Makes the image stand across all columns of the page.
+    #[must_use]
     pub fn with_column_span(mut self) -> Self {
         self.spans_columns = true;
         self

@@ -82,11 +82,13 @@ impl Default for Table {
 
 impl Table {
     /// Makes a table without cells.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Appends a row after the other ones. A `\n` in a cell ends the line there.
+    #[must_use]
     pub fn row<C: Into<Paragraph>>(self, cells: impl IntoIterator<Item = C>) -> Self {
         let place = self.row_count;
         self.with_row_at(place, cells.into_iter().map(Into::into).collect())
@@ -94,6 +96,7 @@ impl Table {
 
     /// Appends a row to those that name the columns, which stand before the others and again at the
     /// start of each page of the table, unless they take more than a half of it.
+    #[must_use]
     pub fn header_row<C: Into<Paragraph>>(mut self, cells: impl IntoIterator<Item = C>) -> Self {
         let place = self.header_rows;
         self.header_rows += 1;
@@ -154,6 +157,7 @@ impl Table {
     /// Makes the first `count` columns name the rows. When the columns do not fit beside each other,
     /// those that name the rows stand again before the ones that follow below, unless a row of them takes
     /// more than a half of a page.
+    #[must_use]
     pub fn with_header_columns(mut self, count: usize) -> Self {
         self.header_columns = count;
         self
@@ -161,6 +165,7 @@ impl Table {
 
     /// Sets where the lines end in the cells of each column, from the first one. The others are
     /// [`TextAlignment::Start`]. The format of the cell comes first.
+    #[must_use]
     pub fn with_alignments(mut self, alignments: impl IntoIterator<Item = TextAlignment>) -> Self {
         self.alignments = alignments.into_iter().collect();
         let count = self.alignments.len().max(self.column_count);
@@ -169,64 +174,76 @@ impl Table {
     }
 
     /// Sets the font size as a multiple of that of the body. The default is 0.8.
+    #[must_use]
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.scale = scale;
         self
     }
 
     /// Sets which rules are drawn.
+    #[must_use]
     pub fn with_rules(mut self, rules: TableRules) -> Self {
         self.rules = rules;
         self
     }
 
     /// Makes the table stand across all columns of the page.
+    #[must_use]
     pub fn with_column_span(mut self) -> Self {
         self.spans_columns = true;
         self
     }
 
     /// Returns the number of rows, with those that name the columns.
+    #[must_use]
     pub fn row_count(&self) -> usize {
         self.row_count
     }
 
     /// Returns the number of columns.
+    #[must_use]
     pub fn column_count(&self) -> usize {
         self.column_count
     }
 
     /// Returns the number of rows at the start that name the columns.
+    #[must_use]
     pub fn header_rows(&self) -> usize {
         self.header_rows
     }
 
     /// Returns the number of columns at the start that name the rows.
+    #[must_use]
     pub fn header_columns(&self) -> usize {
         self.header_columns.min(self.column_count)
     }
 
     /// Returns where the lines end in the cells of each column.
+    #[must_use]
     pub fn alignments(&self) -> &[TextAlignment] {
         &self.alignments[..self.column_count]
     }
 
     /// Returns the font size as a multiple of that of the body.
+    #[must_use]
     pub fn scale(&self) -> f32 {
         self.scale
     }
 
     /// Returns which rules are drawn.
+    #[must_use]
     pub fn rules(&self) -> TableRules {
         self.rules
     }
 
     /// Returns whether the table stands across all columns of the page.
+    #[must_use]
     pub fn spans_columns(&self) -> bool {
         self.spans_columns
     }
 
     /// Returns the cell, or `None` outside the table.
+    #[must_use]
     pub fn cell(&self, row: usize, column: usize) -> Option<TableCell<'_>> {
         let is_there = row < self.row_count && column < self.column_count;
         is_there.then(|| self.cell_of_index(row * self.column_count + column))
@@ -234,12 +251,14 @@ impl Table {
 
     /// Returns the cell with the byte of [`Table::as_str`] at `offset`, or with the end before it.
     /// Returns `None` without cells.
+    #[must_use]
     pub fn cell_at(&self, offset: usize) -> Option<TableCell<'_>> {
         let next = self.cells.partition_point(|cell| cell.start <= offset);
         (next > 0).then(|| self.cell_of_index(next - 1))
     }
 
     /// Returns the text of all cells.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.text
     }

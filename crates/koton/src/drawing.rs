@@ -61,31 +61,37 @@ impl<'a> GlyphRun<'a> {
     }
 
     /// Returns the font of the glyphs.
+    #[must_use]
     pub fn font(&self) -> &'a Font {
         &self.layout.fonts()[self.strand.font_index]
     }
 
     /// Returns the index of the font in [`Layout::fonts`].
+    #[must_use]
     pub fn font_index(&self) -> usize {
         self.strand.font_index
     }
 
     /// Returns the font size of the glyphs.
+    #[must_use]
     pub fn size(&self) -> f32 {
         self.strand.size
     }
 
     /// Returns what the glyphs are in the text.
+    #[must_use]
     pub fn role(&self) -> Role {
         self.strand.role
     }
 
     /// Returns whether the glyphs are turned.
+    #[must_use]
     pub fn orientation(&self) -> GlyphOrientation {
         self.strand.orientation
     }
 
     /// Returns the lines that the run is taken from.
+    #[must_use]
     pub fn lines(&self) -> Range<usize> {
         self.lines.clone()
     }
@@ -101,6 +107,7 @@ impl<'a> GlyphRun<'a> {
     }
 
     /// Returns the glyphs of `line`, counted from the first glyph of the run.
+    #[must_use]
     pub fn glyphs_of_line(&self, line: usize) -> Range<usize> {
         if !self.lines.contains(&line) {
             return 0..0;
@@ -131,11 +138,13 @@ impl<'a> Glyph<'a> {
 
     /// Returns the number of the glyph in the font. A damaged font can have numbers beyond those
     /// of its glyphs.
+    #[must_use]
     pub fn id(&self) -> u32 {
         self.placed().glyph_id
     }
 
     /// Returns the origin of the glyph on the page.
+    #[must_use]
     pub fn origin(&self) -> Point {
         let PlacedGlyph { x, y, .. } = self.placed();
         Point { x, y }
@@ -143,6 +152,48 @@ impl<'a> Glyph<'a> {
 
     /// Returns `[a, b, c, d, e, f]`, which moves a point `(x, y)` of the outline at the size of the run,
     /// with `y` downward, to `(a * x + c * y + e, b * x + d * y + f)` on the page.
+    ///
+    /// The outlines in a font have `y` upward, so that a program that draws them changes the sign of `y`:
+    ///
+    /// ```
+    /// use koton::{Glyph, Point};
+    ///
+    /// /// Returns the place on the page of a point of an outline, whose coordinates are in the units of
+    /// /// the font.
+    /// fn place(glyph: Glyph<'_>, size: f32, units_per_em: f32, (x, y): (f32, f32)) -> Point {
+    ///     let (x, y) = (x * size / units_per_em, -y * size / units_per_em);
+    ///     let [a, b, c, d, e, f] = glyph.transform();
+    ///     Point { x: a * x + c * y + e, y: b * x + d * y + f }
+    /// }
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/fonts/minimal/complete.ttf");
+    /// # let font = koton::Font::from_data(std::fs::read(path)?, 0)?;
+    /// # let document = koton::Document::from_iter([koton::Paragraph::from("山abc川").into()]);
+    /// # let frame = koton::Frame::grid(koton::WritingMode::VerticalRl, 10, 1);
+    /// # let layout = koton::Layout::new(&document, &font, &koton::LayoutOptions::new(16.0), frame)?;
+    /// # let page = layout.page(0).ok_or("a page")?;
+    /// # let mut turned = 0;
+    /// # for item in page.items() {
+    /// #     let koton::Item::Glyphs(run) = item else { continue };
+    /// #     for glyph in run.glyphs() {
+    /// #         let origin = glyph.origin();
+    /// #         let above = place(glyph, run.size(), 1000.0, (0.0, 500.0));
+    /// #         match run.orientation() {
+    /// #             koton::GlyphOrientation::Upright => assert_eq!((above.x, above.y), (origin.x, origin.y - 8.0)),
+    /// #             koton::GlyphOrientation::Sideways => {
+    /// #                 assert_eq!((above.x, above.y), (origin.x + 8.0, origin.y));
+    /// #                 turned += 1;
+    /// #             }
+    /// #         }
+    /// #     }
+    /// # }
+    /// # assert_eq!(turned, 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// The module [`svg`] of the examples draws the outlines of a page with the crate `read-fonts`.
+    ///
+    /// [`svg`]: https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/svg/mod.rs
+    #[must_use]
     pub fn transform(&self) -> [f32; 6] {
         let Point { x, y } = self.origin();
         match self.strand.orientation {
@@ -158,6 +209,7 @@ impl<'a> Glyph<'a> {
     /// the whole text of a range.
     ///
     /// [`Document::text`]: crate::Document::text
+    #[must_use]
     pub fn text(&self) -> Option<&'a str> {
         let glyph = self.placed();
         let range = glyph.text_start as usize..glyph.text_end as usize;

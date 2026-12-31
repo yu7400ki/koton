@@ -434,7 +434,7 @@ pub fn read(layout: &Layout, u: &mut Unstructured<'_>) -> Result<()> {
         let range = line.range();
         assert!(range.start() <= range.end());
         assert!(line.items().count() <= glyphs + reader.others);
-        document.text(range);
+        let _ = document.text(range);
         // The text after a mark that has the whole line is on another line.
         let is_mark = range.is_empty() && marks.binary_search(&line.index()).is_ok();
         if !is_mark && !line.is_repeated() {
@@ -454,10 +454,10 @@ pub fn read(layout: &Layout, u: &mut Unstructured<'_>) -> Result<()> {
         })
     };
     let (start, end) = (position()?, position()?);
-    layout.caret(start);
-    layout.rects(PositionRange::new(start, end));
-    document.text(PositionRange::new(start, end));
-    document.text_for_copy(PositionRange::new(start, end));
+    let _ = layout.caret(start);
+    let _ = layout.rects(PositionRange::new(start, end));
+    let _ = document.text(PositionRange::new(start, end));
+    let _ = document.text_for_copy(PositionRange::new(start, end));
     let size = layout.page_size();
     for page in 0..layout.page_count().min(4) {
         for point in [
