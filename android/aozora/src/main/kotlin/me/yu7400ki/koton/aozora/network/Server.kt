@@ -1,7 +1,7 @@
 package me.yu7400ki.koton.aozora.network
 
 import java.io.ByteArrayOutputStream
-import java.io.EOFException
+import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -41,7 +41,7 @@ enum class Problem {
     /** The device has no network. */
     Offline,
 
-    /** The server cannot be reached, fails, or asks to wait. */
+    /** The server cannot be reached, fails, refuses the request, or asks to wait. */
     Unreachable,
 
     /** The server has no such file, or the file is damaged or too large. */
@@ -54,16 +54,15 @@ enum class Problem {
     NotSaved
 }
 
-class FetchException(val problem: Problem, message: String, cause: Throwable? = null, val canRetry: Boolean = false) :
-    Exception(message, cause)
+class FetchException(val problem: Problem, message: String, cause: Throwable? = null) : Exception(message, cause)
 
 class Response(val bytes: ByteArray, val etag: String, val lastModified: String)
 
 /**
- * Sends the requests to Aozora Bunko, one at a time.
+ * Sends the requests to Aozora Bunko, one at a time. It sends each only once.
  *
  * @param version the version of the app, which is all that the server learns about the app and the device.
- * @param folder keeps the time until which the server asked to wait.
+ * @param folder keeps the times until which no requests are sent.
  * @param origin the server, which is another one only in the tests.
  */
 class Server(
@@ -80,18 +79,22 @@ class Server(
     @Volatile
     private var lastEnd: Long? = null
 
-    /** The time before which no request is sent, or null until the file with it is read. */
+    /** The server asked for no request before this time. */
+    private val closed = Pause(folder, "closed-until", MAX_WAIT, now)
+
+    /** Only the requests that the user waits for are sent before this time. */
+    private val stopped = Pause(folder, "stopped-until", STOP, now)
+
     @Volatile
-    private var closedUntil: Long? = null
+    private var stopReason = Problem.Unreachable
 
     /**
      * Returns the file at [url], or null when it is still the one with [etag] and [lastModified], or is not needed.
      *
-     * Failures of the connection and of the server are tried again after 2 and 8 seconds.
-     *
-     * @param isUrgent whether the user waits for the file. The other requests come after all urgent ones, and at least
-     * a second after the end of the last request.
+     * @param isUrgent whether the user waits for the file. The other requests come after all urgent ones, at least a
+     * second after the end of the last request, and not while they are stopped.
      * @param isNeeded is called right before a request is sent.
+     * @throws FetchException if the file cannot be fetched.
      */
     suspend fun get(
         url: ServerUrl,
@@ -102,22 +105,19 @@ class Server(
     ): Response? {
         if (isUrgent) urgentRequests.update { it + 1 }
         try {
-            val pauses = PAUSES.iterator()
-            while (true) {
-                try {
-                    return inTurn(isUrgent) {
-                        if (isNeeded()) send(url, isUrgent, etag, lastModified) else null
-                    }
-                } catch (failure: FetchException) {
-                    if (!failure.canRetry || !pauses.hasNext()) throw failure
-                    val pause = maxOf(pauses.next(), closedUntil!! - now())
-                    if (pause > PAUSES.last()) throw failure
-                    sleep(pause)
-                }
-            }
+            return inTurn(isUrgent) { if (isNeeded()) send(url, isUrgent, etag, lastModified) else null }
         } finally {
             if (isUrgent) urgentRequests.update { it - 1 }
         }
+    }
+
+    /**
+     * Stops the requests that are not urgent for 10 minutes, during which they fail with [reason]. An app that comes to
+     * the front again and again would otherwise send as many requests.
+     */
+    internal fun stopOthers(reason: Problem) {
+        stopReason = reason
+        stopped.start()
     }
 
     private suspend fun <T> inTurn(isUrgent: Boolean, request: suspend () -> T): T {
@@ -135,8 +135,8 @@ class Server(
 
     private suspend fun send(url: ServerUrl, isUrgent: Boolean, etag: String, lastModified: String): Response? =
         withContext(Dispatchers.IO) {
-            val closed = closedUntil ?: savedClosedUntil().also { closedUntil = it }
-            if (now() < closed) throw FetchException(Problem.Unreachable, "The server asked to wait.", canRetry = true)
+            if (closed.isOn()) throw FetchException(Problem.Unreachable, "The server asked to wait.")
+            if (!isUrgent && stopped.isOn()) throw FetchException(stopReason, "A request failed a short time ago.")
             if (!isOnline()) throw FetchException(Problem.Offline, "The device has no network.")
             val connection = URL(origin + url.path).openConnection() as HttpURLConnection
             try {
@@ -157,11 +157,19 @@ class Server(
 
                     HttpURLConnection.HTTP_NOT_MODIFIED -> null
 
-                    else -> throw refusal(status, connection.getHeaderField("Retry-After"), isUrgent)
+                    HttpURLConnection.HTTP_NOT_FOUND, HttpURLConnection.HTTP_GONE ->
+                        throw FetchException(Problem.Unusable, "The server has no such file.")
+
+                    else -> {
+                        connection.getHeaderField("Retry-After")?.let(::waitTime)?.let(closed::start)
+                        stopOthers(Problem.Unreachable)
+                        throw FetchException(Problem.Unreachable, "The server answered $status.")
+                    }
                 }
             } catch (e: IOException) {
                 val problem = if (isOnline()) Problem.Unreachable else Problem.Offline
-                throw FetchException(problem, "The connection failed.", e, canRetry = problem == Problem.Unreachable)
+                if (problem == Problem.Unreachable) stopOthers(problem)
+                throw FetchException(problem, "The connection failed.", e)
             } finally {
                 connection.disconnect()
                 lastEnd = System.nanoTime()
@@ -170,60 +178,67 @@ class Server(
 
     private fun HttpURLConnection.readBody(): ByteArray {
         val length = contentLengthLong
-        val bytes =
-            inputStream.use { it.readAtMost(MAX_RESPONSE) }
-                ?: throw FetchException(Problem.Unusable, "The file is larger than $MAX_RESPONSE bytes.")
-        if (length >= 0 && bytes.size.toLong() != length) throw EOFException("The response ended early.")
+        if (length < 0) return inputStream.use { it.readAtMost(MAX_RESPONSE) } ?: throw tooLarge()
+        if (length > MAX_RESPONSE) throw tooLarge()
+        // An array of the right size takes a half of the memory of one that grows.
+        val bytes = ByteArray(length.toInt())
+        DataInputStream(inputStream).use { it.readFully(bytes) }
         return bytes
     }
 
-    private fun refusal(status: Int, retryAfter: String?, isUrgent: Boolean): FetchException {
-        val isBusy = status == TOO_MANY_REQUESTS || status == HttpURLConnection.HTTP_UNAVAILABLE
-        if (isBusy || status >= 500) retryAfter?.let(::waitTime)?.let(::close)
-        return FetchException(
-            if (isBusy || status >= 500) Problem.Unreachable else Problem.Unusable,
-            "The server answered $status.",
-            canRetry = status >= 500 && (isUrgent || !isBusy)
-        )
-    }
+    private fun tooLarge() = FetchException(Problem.Unusable, "The file is larger than $MAX_RESPONSE bytes.")
 
     /** Reads the seconds or the date of a `Retry-After` header as milliseconds from now. */
     private fun waitTime(retryAfter: String): Long? =
         retryAfter.trim().toLongOrNull()?.let { it.coerceIn(0, MAX_WAIT / 1000) * 1000 }
             ?: httpDate(retryAfter)?.let { (it.toEpochMilli() - now()).coerceIn(0, MAX_WAIT) }
 
-    private fun close(time: Long) {
-        val until = now() + time
-        closedUntil = until
+    private companion object {
+        const val GAP = 1_000L
+        const val TIMEOUT = 15_000
+        const val STOP = 10 * 60 * 1000L
+    }
+}
+
+private const val MAX_WAIT = 24 * 60 * 60 * 1000L
+
+/** A time without requests of at most [longest] ms, which the file [name] keeps for the next start of the app. */
+private class Pause(
+    private val folder: Folder,
+    private val name: String,
+    private val longest: Long,
+    private val now: () -> Long
+) {
+    /** The end of the pause, or null until the file with it is read. */
+    @Volatile
+    private var end: Long? = null
+
+    fun isOn(): Boolean {
+        val end = end ?: (folder.readNumber(name) ?: 0).also { end = it }
+        // A time further ahead was set while the clock of the device was wrong.
+        return end - now() in 1..longest
+    }
+
+    fun start(duration: Long = longest) {
+        val end = now() + duration
+        this.end = end
         try {
-            folder.writeNumber(CLOSED_UNTIL, until)
+            folder.writeNumber(name, end)
         } catch (_: FetchException) {
             // The time still holds until the app ends.
         }
     }
-
-    /** A time too far ahead was written while the clock of the device was wrong. */
-    private fun savedClosedUntil() = folder.readNumber(CLOSED_UNTIL)?.takeIf { it <= now() + MAX_WAIT } ?: 0
-
-    private companion object {
-        val PAUSES = listOf(2_000L, 8_000L)
-        const val GAP = 1_000L
-        const val TIMEOUT = 15_000
-        const val MAX_WAIT = 24 * 60 * 60 * 1000L
-        const val TOO_MANY_REQUESTS = 429
-        const val CLOSED_UNTIL = "closed-until"
-    }
 }
 
 /**
- * The largest file that is read from the server. The list has 2 MB, and the largest known archive of a text, which has
- * 44 images, has 4.7 MB.
+ * The largest file that is read from the server. The list has 2 MB, and the largest archive of a text, which has many
+ * images, 27 MB.
  */
-internal const val MAX_RESPONSE = 16 * 1024 * 1024
+internal const val MAX_RESPONSE = 32 * 1024 * 1024
 
 /**
- * The largest content of an archive. That of the list has 17 MB, and that of the largest known text with its images
- * 4.8 MB. The content of a text is in memory as a whole, and some devices give an app only 192 MB.
+ * The largest content of an archive. That of the list has 17 MB. The content of an opened text is in memory as a whole,
+ * and some devices give an app only 192 MB.
  */
 internal const val MAX_CONTENT = 32 * 1024 * 1024
 

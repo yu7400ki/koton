@@ -1,6 +1,9 @@
 package me.yu7400ki.koton.aozora.network
 
+import com.sun.net.httpserver.HttpExchange
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -18,6 +21,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+
+private const val MINUTE = 60 * 1000L
 
 @RunWith(RobolectricTestRunner::class)
 class ServerTest {
@@ -62,49 +67,83 @@ class ServerTest {
     @Test
     fun doesNotFollowRedirects() = runBlocking {
         aozora.respond = { answer(302, headers = arrayOf("Location" to "/other")) }
-        assertProblem(Problem.Unusable) { aozora.client().get(url("/1.zip"), isUrgent = true) }
+        assertProblem(Problem.Unreachable) { aozora.client().get(url("/1.zip"), isUrgent = true) }
         assertEquals(listOf("/1.zip"), aozora.arrivals.map { it.path })
     }
 
     @Test
-    fun triesAgainAfterFailures() = runBlocking {
-        aozora.respond = {
-            when (aozora.arrivals.size) {
-                1 -> answer(500)
-                2 -> answerHalf(ByteArray(1000))
-                else -> answer(200, byteArrayOf(1))
+    fun sendsOnlyWhatTheUserWaitsForInTheTenMinutesAfterAFailure() = runBlocking {
+        val failures =
+            listOf<HttpExchange.() -> Unit>(
+                { answer(500) },
+                { answer(429) },
+                { answer(403) },
+                { answer(302, headers = arrayOf("Location" to "/other")) },
+                { answerHalf(ByteArray(1000)) }
+            )
+        for (isUrgent in listOf(true, false)) {
+            for (respond in failures) {
+                aozora.arrivals.clear()
+                aozora.respond = { respond() }
+                assertProblem(Problem.Unreachable) { aozora.client().get(url("/1.zip"), isUrgent) }
+                aozora.respond = { answer(200, byteArrayOf(1)) }
+                // Another client stands for the next start of the app.
+                val next = aozora.client()
+                aozora.time += 10 * MINUTE - 1
+                assertProblem(Problem.Unreachable) { next.get(url("/2.zip"), isUrgent = false) }
+                next.get(url("/3.zip"), isUrgent = true)
+                aozora.time += 1
+                next.get(url("/4.zip"), isUrgent = false)
+                assertEquals(listOf("/1.zip", "/3.zip", "/4.zip"), aozora.arrivals.map { it.path })
             }
         }
-        assertEquals(1, aozora.client().get(url("/1.zip"), isUrgent = true)!!.bytes.size)
-        assertEquals(listOf(2_000L, 8_000L), aozora.pauses)
     }
 
     @Test
-    fun givesUpAfterThreeRequests() = runBlocking {
-        aozora.respond = { answerHalf(ByteArray(1000)) }
-        assertProblem(Problem.Unreachable) { aozora.client().get(url("/1.zip"), isUrgent = true) }
-        assertEquals(3, aozora.arrivals.size)
+    fun goesOnAfterAFileThatTheServerLacksAndWithoutANetwork() = runBlocking {
+        val server = aozora.client()
+        assertProblem(Problem.Unusable) { server.get(url("/1.zip"), isUrgent = false) }
+        aozora.isOnline = false
+        assertProblem(Problem.Offline) { server.get(url("/2.zip"), isUrgent = false) }
+        aozora.isOnline = true
+        aozora.respond = { answer(200, byteArrayOf(1)) }
+        server.get(url("/3.zip"), isUrgent = false)
+        assertEquals(listOf("/1.zip", "/3.zip"), aozora.arrivals.map { it.path })
     }
 
     @Test
-    fun doesNotTryAgainWhatTheServerLacks() = runBlocking {
+    fun refusesALargeFileBeforeItIsSent() = runBlocking {
+        val sent = AtomicInteger()
+        aozora.respond = {
+            sendResponseHeaders(200, MAX_RESPONSE + 1L)
+            try {
+                repeat(MAX_RESPONSE / 1024) {
+                    responseBody.write(ByteArray(1024))
+                    sent.incrementAndGet()
+                }
+            } catch (_: IOException) {
+                // The client closed the connection.
+            }
+        }
         assertProblem(Problem.Unusable) { aozora.client().get(url("/1.zip"), isUrgent = true) }
-        assertEquals(1, aozora.arrivals.size)
+        assertTrue("$sent KB", sent.get() < MAX_RESPONSE / 1024 / 2)
     }
 
     @Test
-    fun waitsAsLongAsTheServerAsks() = runBlocking {
-        aozora.respond = {
-            if (aozora.arrivals.size ==
-                1
-            ) {
-                answer(503, headers = arrayOf("Retry-After" to "5"))
-            } else {
-                answer(200, byteArrayOf(1))
+    fun readsFilesOfAnyLengthUpToTheLargest() = runBlocking {
+        // The length 0 stands for an unknown one.
+        for ((length, size) in listOf(0L to 1000, 0L to MAX_RESPONSE, MAX_RESPONSE.toLong() to MAX_RESPONSE)) {
+            aozora.respond = {
+                sendResponseHeaders(200, length)
+                responseBody.write(ByteArray(size))
             }
+            assertEquals(size, aozora.client().get(url("/1.zip"), isUrgent = true)!!.bytes.size)
         }
-        aozora.client().get(url("/1.zip"), isUrgent = true)
-        assertEquals(listOf(5_000L), aozora.pauses)
+        aozora.respond = {
+            sendResponseHeaders(200, 0)
+            responseBody.write(ByteArray(MAX_RESPONSE + 1))
+        }
+        assertProblem(Problem.Unusable) { aozora.client().get(url("/1.zip"), isUrgent = true) }
     }
 
     @Test
@@ -114,7 +153,7 @@ class ServerTest {
         aozora.respond = { answer(200, byteArrayOf(1)) }
         aozora.time += 3_599_000
         // Another client stands for the next start of the app.
-        val next = aozora.client(sleep = { throw AssertionError("The user waits for $it ms.") })
+        val next = aozora.client()
         aozora.time -= 60_000
         assertProblem(Problem.Unreachable) { next.get(url("/1.zip"), isUrgent = true) }
         assertEquals(1, aozora.arrivals.size)
@@ -138,13 +177,6 @@ class ServerTest {
         aozora.isOnline = false
         assertProblem(Problem.Offline) { aozora.client().get(url("/1.zip"), isUrgent = true) }
         assertEquals(0, aozora.arrivals.size)
-        assertEquals(emptyList<Long>(), aozora.pauses)
-    }
-
-    @Test
-    fun refusesFilesThatAreTooLarge() = runBlocking {
-        aozora.respond = { answer(200, ByteArray(MAX_RESPONSE + 1)) }
-        assertProblem(Problem.Unusable) { aozora.client().get(url("/1.zip"), isUrgent = true) }
     }
 
     @Test
@@ -184,25 +216,5 @@ class ServerTest {
         assertEquals(listOf("/first.zip", "/opened.zip", "/shelf.zip"), aozora.arrivals.map { it.path })
         val (first, opened) = aozora.arrivals
         assertTrue((opened.start - first.end) / 1_000_000 < 900)
-    }
-
-    @Test
-    fun otherRequestsWaitWhileAnUrgentOneIsTriedAgain() = runBlocking {
-        aozora.respond = { arrival ->
-            if (aozora.arrivals.size < 3) answer(500) else answer(200, arrival.path.toByteArray())
-        }
-        lateinit var server: Server
-        server =
-            aozora.client(
-                sleep = { pause ->
-                    if (pause == 2_000L) {
-                        launch(Dispatchers.Default) { server.get(url("/shelf.zip"), isUrgent = false) }
-                        delay(200)
-                    }
-                }
-            )
-        server.get(url("/opened.zip"), isUrgent = true)
-        coroutineContext.job.children.forEach { it.join() }
-        assertEquals(List(3) { "/opened.zip" } + "/shelf.zip", aozora.arrivals.map { it.path })
     }
 }

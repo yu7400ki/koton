@@ -1,5 +1,6 @@
 package me.yu7400ki.koton.aozora.network
 
+import com.sun.net.httpserver.HttpExchange
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -7,6 +8,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import me.yu7400ki.koton.aozora.library.Library
+import me.yu7400ki.koton.aozora.library.LibraryDatabase
+import me.yu7400ki.koton.aozora.library.WorkInfo
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -16,6 +20,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+private const val TEN_MINUTES = 10 * 60 * 1000L
 
 @RunWith(RobolectricTestRunner::class)
 class TextStoreTest {
@@ -33,6 +40,18 @@ class TextStoreTest {
     private fun source(workId: String, updated: String = "2020-01-01") =
         TextSource.of(workId, updated, "https://www.aozora.gr.jp/$workId.zip")!!
 
+    private suspend fun library(shelf: List<String>, history: List<String>): Library {
+        val context = RuntimeEnvironment.getApplication()
+        context.deleteDatabase("library.db")
+        val work = { id: String -> WorkInfo(id, "題", "", "作家", "https://card", null, "") }
+        return LibraryDatabase(context).use { database ->
+            Library.read(database, CoroutineScope(Job()), Dispatchers.Unconfined).apply {
+                shelf.forEach { addToShelf(work(it)) }
+                history.forEach { open(work(it)) }
+            }
+        }
+    }
+
     private fun OpenedText.text() = String(files.text)
 
     @Test
@@ -43,6 +62,23 @@ class TextStoreTest {
         aozora.isOnline = false
         assertEquals("本文", store().open(source("1")).text())
         assertEquals(1, aozora.arrivals.size)
+    }
+
+    @Test
+    fun readsASavedTextWithoutARequest() = runBlocking {
+        val store = store()
+        assertNull(store.openSaved("1"))
+        aozora.respond = { answer(200, textZip("本文")) }
+        store.save(source("1"))
+        store.save(source("2"))
+        assertEquals("本文", store.openSaved("1")!!.text())
+        assertEquals(2L * textZip("本文").size, store.savedSize)
+        File(texts, "1-2020-01-01.zip").writeText("damaged")
+        assertNull(store.openSaved("1"))
+        assertEquals(setOf("2"), store.saved.keys)
+        assertEquals(textZip("本文").size.toLong(), store.savedSize)
+        assertEquals(store.savedSize, store().savedSize)
+        assertEquals(2, aozora.arrivals.size)
     }
 
     @Test
@@ -87,18 +123,21 @@ class TextStoreTest {
         val whole = textZip("新しい本文".repeat(100))
         // A byte in the middle of the compressed content differs.
         val damaged = whole.copyOf().also { it[60] = (it[60] + 1).toByte() }
-        for (respond in listOf<com.sun.net.httpserver.HttpExchange.() -> Unit>(
+        for (respond in listOf<HttpExchange.() -> Unit>(
             { answerHalf(whole) },
             { answer(200, whole.copyOf(whole.size / 2)) },
             { answer(200, damaged) },
             { answer(200, "<html>".toByteArray()) },
+            { answer(200, zipOf("fig.png" to byteArrayOf(1))) },
             { answer(404) }
         )) {
+            aozora.time += TEN_MINUTES
             aozora.respond = { respond() }
             assertFails { store().save(newer) }
             assertEquals("前の本文", store().open(newer).text())
         }
         aozora.respond = { answer(200, whole) }
+        aozora.time += TEN_MINUTES
         assertProblem(Problem.OutOfSpace) { store(Folder(texts, ::fullDisk)).save(newer) }
         assertEquals("前の本文", store().open(newer).text())
         assertEquals(listOf("1-2020-01-01.zip"), texts.list()!!.toList())
@@ -145,7 +184,9 @@ class TextStoreTest {
         val store = store()
         for (id in listOf("1", "2", "12")) store.save(source(id))
         File(texts, "1-2020-01-01.zip.part").writeText("unfinished")
-        store.deleteExcept(setOf("1"))
+        store.deleteUnused(library(shelf = listOf("1"), history = listOf("12")))
+        assertEquals(setOf("1-2020-01-01.zip", "12-2020-01-01.zip"), texts.list()!!.toSet())
+        store.deleteUnshelved(library(shelf = listOf("1"), history = listOf("12")))
         assertEquals(listOf("1-2020-01-01.zip"), texts.list()!!.toList())
         assertEquals(setOf("1"), store.saved.keys)
     }
@@ -156,6 +197,7 @@ class TextStoreTest {
             answer(200, zipOf("a.txt" to ByteArray(MAX_CONTENT / 2), "b.txt" to ByteArray(MAX_CONTENT / 2 + 1)))
         }
         assertProblem(Problem.Unusable) { store().open(source("1")) }
+        assertProblem(Problem.Unusable) { store().save(source("1")) }
     }
 
     /** Runs the downloads of the shelf with the works that [ids] returns. */
@@ -175,7 +217,7 @@ class TextStoreTest {
     }
 
     @Test
-    fun savesTheShelfAndSkipsWhatIsDamaged() = runBlocking {
+    fun savesTheShelfAndTriesWhatIsDamagedOnlyOnce() = runBlocking {
         aozora.respond = { if (it.path == "/2.zip") answer(404) else answer(200, textZip("本文")) }
         val store = store()
         store.save(source("1"))
@@ -184,13 +226,15 @@ class TextStoreTest {
             waitUntil { store.saved.size == 2 }
             delay(100)
             assertNull(downloads.problem)
+            downloads.resume()
+            delay(100)
         }
         assertEquals(listOf("/1.zip", "/2.zip", "/3.zip"), aozora.arrivals.map { it.path })
     }
 
     @Test
-    fun stopsWhenTheServerIsBusyUntilItIsResumed() = runBlocking {
-        for (status in listOf(429, 503)) {
+    fun stopsAfterAFailureAndGoesOnTenMinutesLater() = runBlocking {
+        for (status in listOf(302, 403, 429, 503)) {
             aozora.arrivals.clear()
             aozora.respond = { answer(status) }
             val store = store()
@@ -200,13 +244,27 @@ class TextStoreTest {
                 waitUntil { downloads.problem == Problem.Unreachable }
                 ids += "${status}2"
                 downloads.saveAdded()
-                delay(100)
+                downloads.resume()
+                waitUntil { downloads.problem == Problem.Unreachable }
                 assertEquals(1, aozora.arrivals.size)
                 aozora.respond = { answer(200, textZip("本文")) }
+                aozora.time += TEN_MINUTES
                 downloads.resume()
                 waitUntil { store.saved.keys.containsAll(ids) }
             }
         }
+    }
+
+    @Test
+    fun stopsForTenMinutesWhenTheDeviceIsFull() = runBlocking {
+        aozora.respond = { answer(200, textZip("本文")) }
+        withShelf(store(Folder(texts, ::fullDisk)), { listOf("1", "2") }) { downloads ->
+            repeat(2) {
+                downloads.resume()
+                waitUntil { downloads.problem == Problem.OutOfSpace }
+            }
+        }
+        assertEquals(1, aozora.arrivals.size)
     }
 
     @Test

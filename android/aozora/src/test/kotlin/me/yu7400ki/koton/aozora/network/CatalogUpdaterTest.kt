@@ -1,6 +1,9 @@
 package me.yu7400ki.koton.aozora.network
 
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import me.yu7400ki.koton.aozora.catalog.Catalog
 import me.yu7400ki.koton.aozora.catalog.ListRow
@@ -95,7 +98,32 @@ class CatalogUpdaterTest {
         aozora.respond = { answer(500) }
         assertProblem(Problem.Unreachable) { updater().update(isRequested = false) }
         answerList(list(10))
+        aozora.time += HOUR
         assertEquals(10, updater().update(isRequested = false)!!.size)
+    }
+
+    @Test
+    fun checksOnceADayAlsoWhenTheServerLacksTheList() = runBlocking {
+        val updater = updater()
+        assertProblem(Problem.Unusable) { updater.update(isRequested = false) }
+        assertNull(updater.update(isRequested = false))
+        assertProblem(Problem.Unusable) { updater.update(isRequested = true) }
+        assertEquals(2, aozora.arrivals.size)
+    }
+
+    @Test
+    fun sendsOneRequestForChecksAtTheSameTime() = runBlocking {
+        for (status in listOf(304, 404, 500)) {
+            aozora.arrivals.clear()
+            aozora.time += 48 * HOUR
+            aozora.respond = {
+                Thread.sleep(100)
+                answer(status)
+            }
+            val updater = updater()
+            (1..5).map { async(Dispatchers.Default) { runCatching { updater.update(isRequested = false) } } }.awaitAll()
+            assertEquals("$status", 1, aozora.arrivals.size)
+        }
     }
 
     @Test

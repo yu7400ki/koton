@@ -37,14 +37,21 @@ class CatalogUpdater(
     /**
      * Returns the new catalog, or null when there is none.
      *
-     * @param isRequested whether the user asked for the update. The other updates do nothing for a day after a check.
+     * @param isRequested whether the user asked for the update. The other updates do nothing for a day after an answer of
+     * the server.
      * @throws FetchException if the list cannot be fetched, used, or saved. The catalog stays as it is.
      */
     suspend fun update(isRequested: Boolean): Catalog? = updates.withLock {
         withContext(Dispatchers.IO) {
             val old = read()
             if (!isRequested && isChecked()) return@withContext null
-            val response = server.get(LIST, isUrgent = isRequested, old.etag, old.lastModified)
+            val response =
+                try {
+                    server.get(LIST, isUrgent = isRequested, old.etag, old.lastModified)
+                } catch (e: FetchException) {
+                    if (e.problem == Problem.Unusable) saveCheck()
+                    throw e
+                }
             saveCheck()
             response?.let { replace(old, it) }
         }
