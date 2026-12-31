@@ -27,11 +27,18 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import me.yu7400ki.koton.aozora.R
+import me.yu7400ki.koton.aozora.catalog.Catalog
 import me.yu7400ki.koton.aozora.library.Record
 
 /** The opened works by the days on which they were opened last. */
 @Composable
-fun HistoryScreen(history: List<Record>, actions: LibraryActions, onOpen: (Screen) -> Unit, onDiscover: () -> Unit) {
+fun HistoryScreen(
+    history: List<Record>,
+    catalog: Catalog?,
+    actions: LibraryActions,
+    onOpen: (Screen) -> Unit,
+    onDiscover: () -> Unit
+) {
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
     val days = remember(history) { history.groupBy { dayOf(it.openedAt ?: 0) } }
     Column(Modifier.windowInsetsPadding(insets)) {
@@ -46,7 +53,7 @@ fun HistoryScreen(history: List<Record>, actions: LibraryActions, onOpen: (Scree
             for ((day, records) in days) {
                 item(key = "$day") { Heading(nameOf(day), Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp)) }
                 items(records, key = { it.work.id }, contentType = { Record::class }) {
-                    HistoryRow(it, actions, onOpen)
+                    HistoryRow(it, catalog?.work(it.work.id)?.isCopyrighted == true, actions, onOpen)
                 }
             }
         }
@@ -65,13 +72,16 @@ private fun nameOf(day: LocalDate): String {
 }
 
 @Composable
-private fun HistoryRow(record: Record, actions: LibraryActions, onOpen: (Screen) -> Unit) {
+private fun HistoryRow(record: Record, isCopyrighted: Boolean, actions: LibraryActions, onOpen: (Screen) -> Unit) {
     val work = record.work
     ListRow(
         title = work.title,
         subtitle = work.subtitle,
         onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
-        details = { Detail(work.authors) },
+        details = {
+            Detail(work.authors)
+            if (isCopyrighted) Tag("著作権あり")
+        },
         trailing = { ReadingState(record) }
     ) { WorkMenu(record, actions) }
 }

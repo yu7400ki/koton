@@ -63,6 +63,10 @@ private val CASES =
     }
 private val LICENSED = ListRow("000020", "新しい話", "あたらしいはなし", RYUNOSUKE, isCopyrighted = true)
 private val ELSEWHERE = ListRow("000030", "外の話", "そとのはなし", RYUNOSUKE, textUrl = "")
+private val EDITIONS =
+    listOf(false, true).mapIndexed { index, isCopyrighted ->
+        ListRow("00004$index", "草枕", "くさまくら", SOSEKI, isCopyrighted = isCopyrighted)
+    }
 
 class LibraryApplication : AozoraApplication() {
     /** The answer to the requests for the list. There is no newer one unless a test says otherwise. */
@@ -70,7 +74,7 @@ class LibraryApplication : AozoraApplication() {
     val aozora = FakeAozora(Files.createTempDirectory("library").toFile())
 
     override fun openCatalog(): InputStream =
-        convertedList(listZip(listOf(KOKORO) + CASES + LICENSED + ELSEWHERE)).inputStream()
+        convertedList(listZip(listOf(KOKORO) + CASES + LICENSED + ELSEWHERE + EDITIONS)).inputStream()
 
     override fun server(isOnline: () -> Boolean) = aozora.client().also {
         aozora.respond = { arrival ->
@@ -265,6 +269,25 @@ class LibraryScreensTest {
         assertTrue(library.history.isEmpty())
         click("元に戻す")
         assertEquals(2, library.history.size)
+    }
+
+    @Test
+    fun marksTheWorksUnderCopyrightInTheHistory() {
+        start {
+            read(KOKORO)
+            read(LICENSED)
+        }
+        click("履歴")
+        compose.waitUntilExactlyOneExists(hasText("著作権あり"), 10_000)
+        compose.onNode(hasText("新しい話") and hasText("著作権あり")).assertExists()
+    }
+
+    @Test
+    fun marksTheEditionsUnderCopyright() {
+        start { addToShelf(info(EDITIONS[0])) }
+        clickIcon("草枕、夏目漱石")
+        waitFor("同じ題名の作品")
+        compose.onNodeWithText("著作権あり").assertExists()
     }
 
     @Test

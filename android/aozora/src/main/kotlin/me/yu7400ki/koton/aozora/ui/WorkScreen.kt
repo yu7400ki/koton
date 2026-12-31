@@ -298,6 +298,7 @@ private fun SameTitleRow(work: Work, catalog: Catalog, onOpen: (Screen) -> Unit)
             val translators = catalog.creditsOf(work).filter { it.role == TRANSLATOR }.mapNotNull { it.label }
             val parts = listOf(work.orthographyLabel) + translators + work.sources.map { it.title }
             Detail(parts.joinToString("・"))
+            if (work.isCopyrighted) Tag("著作権あり")
         },
         trailing = { RowIcon(R.drawable.icon_chevron) }
     )

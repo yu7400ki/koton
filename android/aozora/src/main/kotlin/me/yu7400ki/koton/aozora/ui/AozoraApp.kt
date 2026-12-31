@@ -182,6 +182,7 @@ private fun ScreenContent(
         ScreenKind.History ->
             HistoryScreen(
                 remember(library.records) { library.history },
+                catalog,
                 actions,
                 navigator::open,
                 onDiscover = { navigator.select(Tab.Discover) }
