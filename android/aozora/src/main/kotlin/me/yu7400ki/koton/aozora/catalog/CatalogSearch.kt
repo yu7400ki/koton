@@ -19,12 +19,12 @@ fun Catalog.search(query: String): SearchResult {
 private fun Catalog.search(terms: List<String>, transform: (String) -> String): SearchResult {
     if (terms.isEmpty()) return SearchResult(emptyList(), emptyList()) { false }
 
-    val found =
-        people
-            .filter { person ->
-                val keys = person.searchKeys.map(transform)
-                terms.all { term -> keys.any { it.startsWith(term) } }
-            }
+    fun peopleBy(keysOf: (Person) -> List<String>) = people.filter { person ->
+        val keys = keysOf(person).map(transform)
+        terms.all { term -> keys.any { it.startsWith(term) } }
+    }
+
+    val found = peopleBy { it.searchKeys }
 
     // The works of a person whose name was entered are behind the row of the person.
     val namesByTerm =
@@ -36,8 +36,7 @@ private fun Catalog.search(terms: List<String>, transform: (String) -> String): 
             }
         }
 
-    // A name such as コナン・ドイル is only the end of the names of a person.
-    val shownPeople = found.ifEmpty { people.filter { person -> terms.all { person in namesByTerm.getValue(it) } } }
+    val shownPeople = found.ifEmpty { peopleBy { it.partKeys } }
 
     fun Work.isFound(inSubtitle: Boolean) = terms.all { term ->
         term in transform(titleKey) ||

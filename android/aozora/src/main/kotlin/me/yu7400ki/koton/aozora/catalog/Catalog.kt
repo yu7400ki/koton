@@ -35,8 +35,20 @@ class Person(
     val years: String
         get() = if (birth.isEmpty() && death.isEmpty()) "" else "${year(birth)}–${year(death)}"
 
+    /** The search keys of the names and the readings from the start of each of their parts, as in コナン・ドイル. */
+    val partKeys: List<String> by lazy {
+        listOf(
+            "$familyName $givenName",
+            "$givenName $familyName",
+            "$familyReading $givenReading",
+            "$givenReading $familyReading"
+        ).flatMap { name -> NAME_PART.findAll(name).map { searchKey(name.substring(it.range.first)) } }.distinct()
+    }
+
     private fun year(date: String) = date.substringBefore('-')
 }
+
+private val NAME_PART = Regex("[\\p{L}\\p{N}]+")
 
 /** What a [person] did for a work. */
 class Contribution(val person: Person, val role: String)
