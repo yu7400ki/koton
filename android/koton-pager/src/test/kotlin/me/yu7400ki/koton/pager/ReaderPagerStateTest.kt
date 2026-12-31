@@ -18,6 +18,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -241,6 +242,67 @@ class ReaderPagerStateTest : ReaderPagerTest() {
         }
         assertShown("page 1")
         assertPlace(state, page = 1)
+    }
+
+    @Test
+    fun aCallerThatGoesOnAtOnceSeesWhereItsTurnEnded() {
+        val state = newState()
+        lateinit var scope: CoroutineScope
+        composeRule.setContent {
+            scope = rememberCoroutineScope()
+            Pager(state)
+        }
+        composeRule.waitForIdle()
+        val ends = mutableListOf<Pair<Int, PagerStop?>>()
+
+        fun turnAndThen(end: () -> Unit) {
+            ends.clear()
+            withPausedClock {
+                composeRule.runOnUiThread {
+                    scope.launch(Dispatchers.Main.immediate) {
+                        state.turnForward()
+                        ends += state.currentPage to state.settled
+                    }
+                }
+                composeRule.mainClock.advanceTimeBy(32)
+                assertTrue(ends.isEmpty())
+                composeRule.runOnUiThread(end)
+            }
+        }
+        turnAndThen {}
+        assertEquals(listOf(1 to state.settled), ends)
+        assertStop(1, MoveCause.User, isForward = true, stop = state.settled)
+
+        turnAndThen { state.settleNow() }
+        assertEquals(listOf(2 to state.settled), ends)
+        assertStop(2, MoveCause.User, isForward = true, stop = state.settled)
+
+        turnAndThen { state.requestScrollToPage(0) }
+        assertEquals(listOf(0 to state.settled), ends)
+        assertStop(0, MoveCause.Jump, isForward = false, stop = state.settled)
+    }
+
+    @Test
+    fun aCallerThatTurnsAgainAtOnceGoesOnAfterATurnOfTheUser() {
+        val state = newState()
+        lateinit var scope: CoroutineScope
+        composeRule.setContent {
+            scope = rememberCoroutineScope()
+            Pager(state)
+        }
+        composeRule.waitForIdle()
+        var turns = 0
+        withPausedClock {
+            composeRule.runOnUiThread {
+                scope.launch(Dispatchers.Main.immediate) { while (turns < 3 && state.turnForward()) turns += 1 }
+            }
+            composeRule.mainClock.advanceTimeBy(32)
+            composeRule.runOnUiThread { state.turn(forward = true) }
+        }
+        assertEquals(3, turns)
+        assertFalse(state.isTurning)
+        assertPlace(state, page = 4)
+        assertShown("page 4")
     }
 
     @Test

@@ -164,9 +164,7 @@ public class ReaderPagerState(
 
     /** Ends a moving turn at its target. It does nothing when no turn is moving. */
     public fun settleNow() {
-        val turn = turn ?: return
-        arrive(turn)
-        motion?.show(shownIndex)
+        if (isTurning) finishTurn { motion?.show(shownIndex) }
     }
 
     /**
@@ -178,9 +176,8 @@ public class ReaderPagerState(
     }
 
     private suspend fun turnAndWait(forward: Boolean): Boolean {
-        if (!canTurn(forward)) return false
-        turn(forward)
-        turn?.done?.await()
+        val turn = startTurn(forward) ?: return false
+        turn.done.await()
         return true
     }
 
@@ -188,11 +185,16 @@ public class ReaderPagerState(
 
     /** Turns by one page from the page of [currentPage], if there is one. */
     internal fun turn(forward: Boolean) {
-        if (!canTurn(forward)) return
+        startTurn(forward)
+    }
+
+    private fun startTurn(forward: Boolean): Turn? {
+        if (!canTurn(forward)) return null
         val index = indexAfterTurn(forward)
         drag = null
-        turn?.let(::arrive)
-        start(index, velocity = 0f)
+        val turn = Turn()
+        finishTurn { start(turn, index, velocity = 0f) }
+        return turn
     }
 
     private fun indexAfterTurn(forward: Boolean): Int {
@@ -203,8 +205,7 @@ public class ReaderPagerState(
     /** Records the place where a drag begins. */
     internal fun onDragStarted() {
         val motion = motion ?: return
-        turn?.let(::arrive)
-        drag = Drag(from = shownIndex, start = motion.position)
+        finishTurn { drag = Drag(from = shownIndex, start = motion.position) }
     }
 
     /**
@@ -226,12 +227,11 @@ public class ReaderPagerState(
         if (index == shownIndex) {
             motion.move(index, velocity) {}
         } else {
-            start(index, velocity)
+            start(Turn(), index, velocity)
         }
     }
 
-    private fun start(index: Int, velocity: Float) {
-        val turn = Turn()
+    private fun start(turn: Turn, index: Int, velocity: Float) {
         this.turn = turn
         change(placeAt(index, pageCount))
         val motion = motion
@@ -240,23 +240,36 @@ public class ReaderPagerState(
 
     /** Reports the place of [turn] as reached, unless the turn has ended already. */
     private fun arrive(turn: Turn) {
-        if (this.turn !== turn) return
-        endTurn()
-        settle(MoveCause.User)
+        if (this.turn === turn) finishTurn {}
     }
 
-    /** Forgets a turn without reporting its place. */
-    private fun endTurn() {
-        turn?.done?.complete(Unit)
+    /** Reports the place of a moving turn as reached, and goes on as [endTurn] does. */
+    private inline fun finishTurn(next: () -> Unit) {
+        val wasTurning = isTurning
+        endTurn {
+            if (wasTurning) settle(MoveCause.User)
+            next()
+        }
+    }
+
+    /**
+     * Forgets a moving turn without reporting its place, and calls [next]. The callers that wait for the turn go on after
+     * that, because they can do so at once, and read the place or move it.
+     */
+    private inline fun endTurn(next: () -> Unit) {
+        val ended = turn
         turn = null
+        next()
+        ended?.done?.complete(Unit)
     }
 
     private fun jump(place: Place) {
-        endTurn()
-        drag = null
-        change(place)
-        settle(MoveCause.Jump)
-        if (shown != null) motion?.show(shownIndex)
+        endTurn {
+            drag = null
+            change(place)
+            settle(MoveCause.Jump)
+            if (shown != null) motion?.show(shownIndex)
+        }
     }
 
     /** Changes the place to the nearest one that can be shown. */
@@ -287,9 +300,10 @@ public class ReaderPagerState(
     }
 
     internal fun detach() {
-        turn?.let(::arrive)
-        drag = null
-        motion = null
+        finishTurn {
+            drag = null
+            motion = null
+        }
     }
 
     /** Follows the number of pages and the presence of content after the last one. */
@@ -297,27 +311,30 @@ public class ReaderPagerState(
         this.hasEnd = hasEnd
         val count = pageCount
         if (count == 0) {
-            endTurn()
-            drag = null
-            shown = null
-            settledPlace = place
+            endTurn {
+                drag = null
+                shown = null
+                settledPlace = place
+            }
             return
         }
         val now = place.within(count, hasEnd)
         val before = shown
         val showsSame = settled != null && before != null && before.showsSameAs(now)
         if (showsSame && shownIndex == now.indexIn(count)) return
-        if (showsSame) {
-            // The pages before the content after the last page changed.
-            turn?.let(::arrive)
-            change(place)
-        } else {
-            endTurn()
-            change(place)
-            settle(if (settled == null) MoveCause.Restore else MoveCause.Relayout)
+        val wasTurning = isTurning
+        endTurn {
+            if (showsSame) {
+                // The pages before the content after the last page changed.
+                if (wasTurning) settle(MoveCause.User)
+                change(place)
+            } else {
+                change(place)
+                settle(if (settled == null) MoveCause.Restore else MoveCause.Relayout)
+            }
+            drag = null
+            motion?.show(shownIndex)
         }
-        drag = null
-        motion?.show(shownIndex)
     }
 
     /** Functions that make a [ReaderPagerState]. */
