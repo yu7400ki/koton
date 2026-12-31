@@ -350,8 +350,9 @@ impl Paragraph {
         self.decorated(text, Decoration::new().with_warichu())
     }
 
-    /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
-    /// empty `text`, the note belongs to this place and nothing is drawn.
+    /// Appends a mark that refers to the note at `note`. The mark is not a part of the text, and it is in
+    /// the fonts of the paragraph. With an empty `text`, the note belongs to this place and nothing is
+    /// drawn.
     #[must_use]
     pub fn note_mark(self, text: &str, note: usize) -> Self {
         let offset = self.text.len();
@@ -616,9 +617,11 @@ impl From<&str> for Paragraph {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphFormat {
-    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those without a name.
+    /// The name of the fonts in [`FontSet::with_named`]. With `None` or [`FontSet::UNNAMED`], they are those
+    /// without a name.
     ///
     /// [`FontSet::with_named`]: crate::FontSet::with_named
+    /// [`FontSet::UNNAMED`]: crate::FontSet::UNNAMED
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the body.
     ///
@@ -866,9 +869,11 @@ pub struct Run {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Decoration {
-    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those of the paragraph.
+    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those of the paragraph, and
+    /// with [`FontSet::UNNAMED`], those without a name.
     ///
     /// [`FontSet::with_named`]: crate::FontSet::with_named
+    /// [`FontSet::UNNAMED`]: crate::FontSet::UNNAMED
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the paragraph.
     pub scale: f32,
@@ -1195,7 +1200,8 @@ pub enum TextOrientation {
     /// Wider characters shrink together to one em. Each of two adjacent runs has an em, and so has each
     /// part of a run with a ruby beside each part. An image in the run stands between two groups of
     /// characters. The brackets around the whole text of a warichu enclose both lines as in other runs. It
-    /// has no effect on the superscripts and the subscripts of Western characters.
+    /// has no effect on the superscripts and the subscripts of Western characters. In horizontal lines,
+    /// the run is set as without an orientation, and characters of full width keep their width.
     Combined,
 }
 

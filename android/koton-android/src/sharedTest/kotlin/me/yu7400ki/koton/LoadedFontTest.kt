@@ -581,6 +581,44 @@ class LoadedFontTest {
     }
 
     @Test
+    fun aPartOfANamedTextCanHaveTheFontsWithoutAName() {
+        val fonts = FontSet(FontSource.of(testFont()), named = mapOf("bold" to FontSource.of(testFont("variable.ttf"))))
+        val document =
+            buildDocument {
+                paragraph(ParagraphFormat(font = "bold")) {
+                    text("山")
+                    decorated(font = FontSet.Unnamed) {
+                        text("山")
+                        decorated(scale = 2f) { text("山") }
+                        decorated(font = "bold") { text("山") }
+                        text("山")
+                    }
+                    text("山")
+                }
+            }
+        val font = LoadedFont.load(fonts)
+
+        val runs = font.layOut(document, options, LayoutFrame.continuous(400f)).drawing.runs
+
+        val glyphs =
+            runs.flatMap { run ->
+                run.glyphs.ids.indices.map { run.glyphs.positions[it * 2] to font.faces.indexOf(run.face) }
+            }
+        assertEquals(listOf(1, 0, 0, 1, 0, 1), glyphs.sortedBy { it.first }.map { it.second })
+    }
+
+    @Test
+    fun fontsCannotHaveTheNameOfThoseWithoutOne() {
+        val source = FontSource.of(testFont())
+        val font = LoadedFont.load(FontSet(source, named = mapOf(FontSet.Unnamed to source)))
+
+        val exception = assertFails(Reason.InvalidOption) { font.layOut(document, options, frame) }
+
+        assertNull(exception.position)
+        assertTrue(exception.message.orEmpty().contains("empty name"))
+    }
+
+    @Test
     fun theFacesAreInTheOrderInWhichTheyWereGiven() {
         val opened = mutableListOf<String>()
 

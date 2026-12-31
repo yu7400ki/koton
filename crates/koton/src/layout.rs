@@ -300,8 +300,8 @@ impl Layout {
     /// less than their font size, when the scale of a Latin font makes its characters too large for finite
     /// positions, when the indent of the notes, an indent of a [`ParagraphFormat`] or of an [`EndAlignment`],
     /// or the gap between two columns is not finite or less than 0, when a count of `frame` is 0, when
-    /// `fonts` do not have the name of a font in the document, or when the text or the result is
-    /// [too large](LayoutError::TooLarge).
+    /// `fonts` have some for [`FontSet::UNNAMED`] or do not have the name of a font in the document, or when
+    /// the text or the result is [too large](LayoutError::TooLarge).
     ///
     /// [`EndAlignment`]: crate::EndAlignment
     /// [`ParagraphFormat`]: crate::ParagraphFormat
@@ -784,6 +784,8 @@ pub enum LayoutError {
         /// The value that was given.
         value: f32,
     },
+    /// Fonts were added with the name [`FontSet::UNNAMED`], which stands for the fonts without a name.
+    EmptyFontName,
     /// The document names a font that the fonts do not have.
     UnknownFontName {
         /// The start of the text that has the name.
@@ -813,6 +815,9 @@ impl fmt::Display for LayoutError {
                 name,
                 value,
             } => write!(f, "`{name}` cannot be {value} at {}", Place(*position)),
+            Self::EmptyFontName => f.write_str(
+                "the empty name stands for the fonts without a name, and others cannot have it",
+            ),
             Self::UnknownFontName { position, name } => {
                 write!(f, "the font {name:?} at {} is unknown", Place(*position))
             }
