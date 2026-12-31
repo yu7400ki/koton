@@ -818,17 +818,26 @@ class DocumentReaderStateTest : ReaderTest() {
             document = document()
             val state = if (mode == ReaderMode.entries.first()) showReady() else shownState
             shownState = state
+
+            fun assertStopsAt(position: TextPosition, cause: MoveCause) {
+                assertEquals("$mode", position to cause, state.settled?.run { this.position to this.cause })
+            }
             composeRule.waitForIdle()
             change {
+                val end = document.end
                 document = document("い", paragraphs = 80)
                 state.requestScrollTo(place)
+                assertStopsAt(end, MoveCause.Jump)
             }
             assertPlace(state, place)
+            assertStopsAt(place, MoveCause.Relayout)
             change {
                 state.requestScrollTo(TextPosition(70, 1))
                 document = document("う", paragraphs = 90)
+                assertStopsAt(TextPosition(70, 1), MoveCause.Jump)
             }
             assertPlace(state, TextPosition(70, 1))
+            assertStopsAt(TextPosition(70, 1), MoveCause.Relayout)
         }
     }
 
