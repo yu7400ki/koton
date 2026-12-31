@@ -2,11 +2,7 @@ package me.yu7400ki.koton.aozora.reader
 
 import android.view.WindowInsets.Type
 import android.view.WindowInsetsController
-import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -29,7 +25,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -39,7 +34,6 @@ import me.yu7400ki.koton.NotePlacement
 import me.yu7400ki.koton.TextPosition
 import me.yu7400ki.koton.aozora.R
 import me.yu7400ki.koton.aozora.library.Library
-import me.yu7400ki.koton.aozora.library.PageColor
 import me.yu7400ki.koton.aozora.library.ReaderSettings
 import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.aozora.text.bookFonts
@@ -98,7 +92,7 @@ internal fun BookReader(
     val areControlsShown = sheet == null && (showsControls || hasScreenReader)
     val showsTopBar = areControlsShown || (!hasText && isSlow)
     val showsPanel = areControlsShown && hasText && !isAtEnd
-    SystemBars(settings.pageColor, hidesStatusBar = hasText && !isAtEnd && !showsTopBar)
+    StatusBar(isHidden = hasText && !isAtEnd && !showsTopBar)
     LaunchedEffect(state, areControlsShown) {
         // The keys go back to the text from a control that is gone.
         if (!areControlsShown) state.requestFocus()
@@ -235,19 +229,13 @@ private fun StatusBarBackground(color: Color) {
     Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(color))
 }
 
-/** Makes the bars of the system fit [page] while the reader is open. */
+/** Keeps the status bar hidden while [isHidden] and the reader is open. */
 @Composable
-private fun SystemBars(page: PageColor, hidesStatusBar: Boolean) {
-    val activity = LocalActivity.current as? ComponentActivity ?: return
-    val controller = activity.window.insetsController ?: return
-    LifecycleResumeEffect(controller, page, LocalConfiguration.current) {
-        val lightBars = APPEARANCE_LIGHT_STATUS_BARS or APPEARANCE_LIGHT_NAVIGATION_BARS
-        controller.setSystemBarsAppearance(if (page == PageColor.Black) 0 else lightBars, lightBars)
-        onPauseOrDispose { activity.enableEdgeToEdge() }
-    }
-    LifecycleResumeEffect(controller, hidesStatusBar) {
+private fun StatusBar(isHidden: Boolean) {
+    val controller = LocalActivity.current?.window?.insetsController ?: return
+    LifecycleResumeEffect(controller, isHidden) {
         controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (hidesStatusBar) controller.hide(Type.statusBars())
+        if (isHidden) controller.hide(Type.statusBars())
         onPauseOrDispose { controller.show(Type.statusBars()) }
     }
 }

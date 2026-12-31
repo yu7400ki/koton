@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.provider.Settings.System
+import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -65,6 +67,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 private const val LONG_ID = "000001"
@@ -310,6 +313,44 @@ class ReaderScreenTest {
             compose.onAllNodes(isDialog()).assertCountEquals(0)
             tap(0.5f)
         }
+    }
+
+    /** Waits until the icons in the bars of the system are those for a light screen, or for a dark one. */
+    private fun waitForBars(areLight: Boolean) {
+        val light = APPEARANCE_LIGHT_STATUS_BARS or APPEARANCE_LIGHT_NAVIGATION_BARS
+        waitUntil {
+            val appearance = compose.activity.window.insetsController!!.systemBarsAppearance
+            appearance and light == if (areLight) light else 0
+        }
+    }
+
+    // The way in which the activity sets the bars differs between these versions.
+    @Test
+    @Config(sdk = [31, 36], qualifiers = "+night")
+    fun setsTheBarsOfTheSystemForADarkAppAgain() {
+        openLong()
+        waitForBars(areLight = true)
+        back()
+        waitFor("底本")
+        waitForBars(areLight = false)
+
+        RuntimeEnvironment.setQualifiers("+notnight")
+        compose.runOnUiThread {
+            compose.activity.window.decorView
+                .dispatchConfigurationChanged(compose.activity.resources.configuration)
+        }
+        waitForBars(areLight = true)
+    }
+
+    @Test
+    @Config(sdk = [31, 36])
+    fun setsTheBarsOfTheSystemForALightAppAgain() {
+        application.settings.reader = application.settings.reader.copy(pageColor = PageColor.Black)
+        openLong()
+        waitForBars(areLight = false)
+        back()
+        waitFor("底本")
+        waitForBars(areLight = true)
     }
 
     @Test
