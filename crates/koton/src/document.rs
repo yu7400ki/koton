@@ -582,8 +582,9 @@ pub struct ParagraphFormat {
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the body.
     ///
-    /// The first line starts where a line of the body would. A heading that is only larger is thus nearer to
-    /// the text before it than to that after it. With a `line_span`, both are at the same distance.
+    /// The space before a larger paragraph is that between two lines of the body, or half of its own font
+    /// size when that is more. The body after it goes on at the places of its lines, so that a heading that
+    /// is only larger can have more space after it than before it. With a `line_span`, both are equal.
     pub scale: f32,
     /// The distance between the starts of two lines as a multiple of the font size of the paragraph.
     /// With `None`, it is that of the body for a `scale` of 1 without a `line_span`, and leaves half
