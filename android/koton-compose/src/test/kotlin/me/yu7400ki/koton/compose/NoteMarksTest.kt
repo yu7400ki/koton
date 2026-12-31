@@ -144,6 +144,39 @@ class NoteMarksTest : ReaderTest() {
     }
 
     @Test
+    fun aTapNearAMarkIsNotForThatOfAnotherPage() {
+        document = buildDocument {
+            for (index in 0..2) {
+                val note = note("注$index")
+                if (index > 0) pageBreak()
+                paragraph {
+                    text("港の朝")
+                    noteMark("※", note)
+                }
+            }
+        }
+        style = style.copy(notePlacement = NotePlacement.Hidden)
+        val state = showReady()
+        for (mode in listOf(ReaderMode.VerticalPages, ReaderMode.HorizontalPages)) {
+            change { style = style.copy(mode = mode) }
+            for (page in 0..2) {
+                change { state.requestScrollToStop(page) }
+                val rect = state.markOf(page).rect
+                assertEquals("$mode: The marks are at the same place", state.markOf(0).rect, rect)
+                val beside =
+                    if (mode == ReaderMode.VerticalPages) {
+                        Offset(-rect.width() / 2 - 8f, 0f)
+                    } else {
+                        Offset(0f, rect.height() / 2 + 8f)
+                    }
+                tap(state.centerOfMark(page) + beside)
+                assertTrue("$mode $page", isShown(page))
+                change { close() }
+            }
+        }
+    }
+
+    @Test
     fun aClickOfAMouseOnAMarkShowsItsNote() {
         val state = showReady()
         for (mode in modes) {
