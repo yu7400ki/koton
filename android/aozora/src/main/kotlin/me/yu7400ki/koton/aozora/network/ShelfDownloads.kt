@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, private val shelf: () -> List<TextSource>) {
     private val requests = Channel<Unit>(Channel.CONFLATED)
 
+    /** The texts that the server lacks, or that cannot be read. They are not tried again until the app ends. */
+    private val unusable = HashSet<String>()
+
     /** Why the downloads have stopped, or null when they have not. */
     var problem: Problem? by mutableStateOf(null)
         private set
@@ -29,21 +32,23 @@ class ShelfDownloads(scope: CoroutineScope, private val texts: TextStore, privat
         requests.trySend(Unit)
     }
 
-    /** Saves all works that are not saved, also after a stop. */
+    /**
+     * Saves the works that are not saved, also after a stop. The [Server] sends no requests for them in the first minutes
+     * after a failure.
+     */
     fun resume() {
         problem = null
         requests.trySend(Unit)
     }
 
     private suspend fun saveMissing() {
-        val tried = HashSet<String>()
+        val tried = HashSet(unusable)
         while (problem == null) {
-            val source = shelf().firstOrNull { it.workId !in texts.saved && tried.add(it.workId) } ?: return
+            val source = shelf().firstOrNull { it.workId !in texts.saved && tried.add(it.fileName) } ?: return
             try {
                 texts.save(source)
             } catch (e: FetchException) {
-                // The other works can still have texts that are not damaged.
-                if (e.problem != Problem.Unusable) problem = e.problem
+                if (e.problem == Problem.Unusable) unusable += source.fileName else problem = e.problem
             }
         }
     }

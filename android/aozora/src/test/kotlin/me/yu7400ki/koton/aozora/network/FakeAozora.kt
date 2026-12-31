@@ -30,7 +30,6 @@ class FakeAozora(directory: File) : AutoCloseable {
     private val executor = Executors.newCachedThreadPool()
     private val http = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     val arrivals = CopyOnWriteArrayList<Arrival>()
-    val pauses = CopyOnWriteArrayList<Long>()
     var respond: HttpExchange.(Arrival) -> Unit = { answer(404) }
     var time = 1_800_000_000_000
 
@@ -48,8 +47,8 @@ class FakeAozora(directory: File) : AutoCloseable {
         http.start()
     }
 
-    /** Returns a client whose pauses take no time, but move the clock. */
-    fun client(sleep: suspend (Long) -> Unit = ::skip) = Server(
+    /** Returns a client whose pauses take no time. */
+    fun client(sleep: suspend (Long) -> Unit = {}) = Server(
         "1.2",
         folder,
         { isOnline },
@@ -57,12 +56,6 @@ class FakeAozora(directory: File) : AutoCloseable {
         { time },
         sleep
     )
-
-    private suspend fun skip(pause: Long) {
-        // The pause of a second between two requests depends on how long the test took.
-        if (pause >= 2_000) pauses += pause
-        time += pause
-    }
 
     override fun close() {
         http.stop(0)

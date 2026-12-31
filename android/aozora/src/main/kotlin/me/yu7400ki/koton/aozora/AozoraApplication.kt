@@ -91,6 +91,6 @@ abstract class AozoraApplication : Application() {
  */
 internal suspend fun readLibrary(texts: TextStore, read: suspend () -> Library): Library {
     val library = read()
-    texts.deleteExcept((library.shelf + library.history).map { it.work.id }.toSet())
+    texts.deleteUnused(library)
     return library
 }

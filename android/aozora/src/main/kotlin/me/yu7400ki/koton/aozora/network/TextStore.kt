@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.yu7400ki.koton.aozora.library.Library
+import me.yu7400ki.koton.aozora.library.Record
 
 /**
  * Where the text of a work comes from.
@@ -38,6 +40,10 @@ class TextStore(private val server: Server, private val folder: Folder) {
     var saved: Map<String, String> by mutableStateOf(savedTexts())
         private set
 
+    /** The number of bytes that the saved texts take. */
+    var savedSize: Long by mutableStateOf(sizeOfTexts())
+        private set
+
     /**
      * Returns the saved text of a work, even when [source] is newer, or fetches the text and saves it.
      *
@@ -45,10 +51,16 @@ class TextStore(private val server: Server, private val folder: Folder) {
      */
     suspend fun open(source: TextSource): OpenedText = withContext(Dispatchers.IO) {
         read(source.workId)
-            ?: fetch(source, isUrgent = true)
+            ?: fetch(source, isUrgent = true)?.let { archive ->
+                val files = readable { WorkFiles.read(archive.inputStream()) }
+                OpenedText(files, source.updated, problem = write(source, archive))
+            }
             ?: read(source.workId)
             ?: throw FetchException(Problem.NotSaved, "The saved text cannot be read.")
     }
+
+    /** Returns the saved text of a work, or null when there is none. */
+    suspend fun openSaved(workId: String): OpenedText? = withContext(Dispatchers.IO) { read(workId) }
 
     /**
      * Fetches the text and saves it, unless the saved one is as new. It takes the place of an older one.
@@ -56,14 +68,23 @@ class TextStore(private val server: Server, private val folder: Folder) {
      * @throws FetchException if the text cannot be fetched or saved.
      */
     suspend fun save(source: TextSource) = withContext(Dispatchers.IO) {
-        fetch(source, isUrgent = false)?.problem?.let { throw FetchException(it, "The text was not saved.") }
+        fetch(source, isUrgent = false)?.let { archive ->
+            readable { WorkFiles.check(archive.inputStream()) }
+            write(source, archive)?.let { throw FetchException(it, "The text was not saved.") }
+        }
     }
 
-    /** Deletes the texts of all works except those with [workIds]. */
-    suspend fun deleteExcept(workIds: Set<String>) = withContext(Dispatchers.IO) {
+    /** Deletes the texts of the works that are neither on the shelf nor in the history. */
+    suspend fun deleteUnused(library: Library) = deleteExcept(library.shelf + library.history)
+
+    /** Deletes the texts of the works that are not on the shelf. */
+    suspend fun deleteUnshelved(library: Library) = deleteExcept(library.shelf)
+
+    private suspend fun deleteExcept(kept: List<Record>) = withContext(Dispatchers.IO) {
+        val workIds = kept.map { it.work.id }.toSet()
         synchronized(folder) {
             folder.names.filter { workOf(it) !in workIds }.forEach(folder::delete)
-            saved = savedTexts()
+            updateSaved()
         }
     }
 
@@ -73,37 +94,45 @@ class TextStore(private val server: Server, private val folder: Folder) {
         return try {
             OpenedText(folder.file(name).inputStream().use(WorkFiles::read), updated, problem = null)
         } catch (_: IOException) {
-            folder.delete(name)
+            synchronized(folder) {
+                folder.delete(name)
+                updateSaved()
+            }
             null
         }
     }
 
-    /** Returns null when the text was saved before the request had its turn. */
-    private suspend fun fetch(source: TextSource, isUrgent: Boolean): OpenedText? {
-        val response =
-            server.get(source.url, isUrgent, isNeeded = { savedTexts()[source.workId].orEmpty() < source.updated })
-                ?: return null
-        val files =
-            try {
-                WorkFiles.read(response.bytes.inputStream())
-            } catch (e: IOException) {
-                throw FetchException(Problem.Unusable, "The archive cannot be read.", e)
-            }
-        val problem =
-            try {
-                synchronized(folder) {
-                    folder.write(source.fileName, response.bytes)
-                    folder.names
-                        .filter { workOf(it) == source.workId && it != source.fileName }
-                        .forEach(folder::delete)
-                    saved = savedTexts()
-                }
-                null
-            } catch (e: FetchException) {
-                e.problem
-            }
-        return OpenedText(files, source.updated, problem)
+    /** Returns the archive, or null when the text was saved before the request had its turn. */
+    private suspend fun fetch(source: TextSource, isUrgent: Boolean): ByteArray? =
+        server.get(source.url, isUrgent, isNeeded = { savedTexts()[source.workId].orEmpty() < source.updated })?.bytes
+
+    private inline fun <T> readable(read: () -> T): T = try {
+        read()
+    } catch (e: IOException) {
+        throw FetchException(Problem.Unusable, "The archive cannot be read.", e)
     }
+
+    /** Saves the archive in the place of older ones. Returns why this failed, or null when it did not. */
+    private fun write(source: TextSource, archive: ByteArray): Problem? = try {
+        synchronized(folder) {
+            folder.write(source.fileName, archive)
+            folder.names
+                .filter { workOf(it) == source.workId && it != source.fileName }
+                .forEach(folder::delete)
+            updateSaved()
+        }
+        null
+    } catch (e: FetchException) {
+        server.stopOthers(e.problem)
+        e.problem
+    }
+
+    private fun updateSaved() {
+        saved = savedTexts()
+        savedSize = sizeOfTexts()
+    }
+
+    private fun sizeOfTexts() = folder.names.filter(FILE_NAME::matches).sumOf { folder.file(it).length() }
 
     private fun workOf(name: String) = FILE_NAME.matchEntire(name)?.groupValues?.get(1)
 

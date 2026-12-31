@@ -33,8 +33,15 @@ class Library private constructor(
     private var bookmarks: Map<Long, Bookmark> by mutableStateOf(bookmarks.associateBy { it.id })
     private var lastBookmark = bookmarks.maxOfOrNull { it.id } ?: 0
 
-    /** The rows to write, by their names. Those that could not be written wait for the next change. */
+    /** The rows to write, by their names. */
     private val unwritten = LinkedHashMap<String, SQLiteDatabase.() -> Unit>()
+
+    /**
+     * Whether changes could not be written, for example because the device has no free space. They are lost when the app
+     * ends, unless a later change or [writeAgain] writes them.
+     */
+    var hasUnwrittenChanges by mutableStateOf(false)
+        private set
 
     /** The works on the shelf, with the last added one first. */
     val shelf: List<Record> get() = records.values.filter { it.shelvedAt != null }.sortedByDescending { it.shelvedAt }
@@ -110,16 +117,27 @@ class Library private constructor(
         write("bookmark ${bookmark.id}") { save(bookmark) }
     }
 
+    /** Tries to write the changes that could not be written. */
+    fun writeAgain() {
+        scope.launch(writer) { writeAll() }
+    }
+
     private fun write(row: String, change: SQLiteDatabase.() -> Unit) {
         scope.launch(writer) {
             unwritten[row] = change
-            try {
-                database.writableDatabase.transaction { unwritten.values.forEach { it() } }
-                unwritten.clear()
-            } catch (_: SQLiteException) {
-                // The device has no free space, for example. The work can still be read.
-            }
+            writeAll()
         }
+    }
+
+    private fun writeAll() {
+        if (unwritten.isEmpty()) return
+        try {
+            database.writableDatabase.transaction { unwritten.values.forEach { it() } }
+            unwritten.clear()
+        } catch (_: SQLiteException) {
+            // The rows wait for the next call.
+        }
+        hasUnwrittenChanges = unwritten.isNotEmpty()
     }
 
     companion object {
@@ -127,6 +145,8 @@ class Library private constructor(
          * Reads the library. The first change can come only after that, so it cannot replace a record that is not read
          * yet.
          *
+         * @param scope writes the changes. It must last as long as the app, because the changes that it has not written
+         * are lost when it ends.
          * @param writer runs one change after another.
          */
         suspend fun read(
