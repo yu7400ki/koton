@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -215,10 +216,12 @@ public object ReaderDefaults {
 
 @Composable
 private fun LabelButton(label: String, colors: ReaderColors, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         modifier =
             Modifier
-                .border(1.dp, colors.text, RoundedCornerShape(percent = 50))
+                .clip(shape)
+                .border(1.dp, colors.text, shape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .heightIn(min = 48.dp)
                 .padding(horizontal = 24.dp, vertical = 8.dp),
