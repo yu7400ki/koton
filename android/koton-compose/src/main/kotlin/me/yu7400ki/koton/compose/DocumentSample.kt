@@ -50,16 +50,18 @@ public fun DocumentSample(
         contentInsets = WindowInsets(0),
         modifier = modifier
     ) {
-        Box(Modifier.fillMaxSize().clipToBounds().background(colors.background)) {
-            val text = state.textOf(document)
+        val text = state.textOf(document)
+        val lines = text?.visibleText()?.wholeLinesWithin(state.area.height)
+        // Parts of characters can stand out of their lines, which is no reason to cut them.
+        val clip = if (lines == null || lines.isWithin(state.area)) Modifier else Modifier.clipToBounds()
+        Box(Modifier.fillMaxSize().then(clip).background(colors.background)) {
             val substituted = state.substituted
             val error = state.failure
             val look = TextLook(colors, image = { ReaderDefaults.Image(it, colors) })
             when {
                 error != null -> failure(error, state::retry)
-                text == null -> Unit
                 substituted != null -> SubstituteText(substituted, firstBlock = 0, look)
-                else -> text.visibleText()?.let { LaidOutPage(it.wholeLinesWithin(state.area.height), look) }
+                lines != null -> LaidOutPage(lines, look)
             }
         }
     }
@@ -73,6 +75,13 @@ private fun VisibleText.wholeLinesWithin(height: Int): VisibleText {
     val fits = { line: Int -> layout.lines[line].rect.bottom + origin.y <= height + INEXACT }
     val last = (if (layout.isVertical) lines.lastOrNull(fits) else lines.takeWhile(fits).lastOrNull()) ?: lines.first
     return if (last == lines.last) this else checkNotNull(VisibleText.of(layout, lines.first..last, origin))
+}
+
+/** Returns whether all lines are inside of [area]. */
+private fun VisibleText.isWithin(area: ReaderArea): Boolean = lines.all { line ->
+    val rect = layout.lines[line].rect.toRect().translate(origin)
+    val isInWidth = rect.left >= -INEXACT && rect.right <= area.width + INEXACT
+    isInWidth && rect.top >= -INEXACT && rect.bottom <= area.height + INEXACT
 }
 
 /** The error of calculated places in pixels. */

@@ -15,6 +15,7 @@ android {
 
     sourceSets {
         named("test") {
+            resources.directories.add("../../fixtures/fonts")
             resources.directories.add("../../fixtures/fonts/minimal")
             kotlin.directories.add("../koton-pager/src/testSupport/kotlin")
         }
