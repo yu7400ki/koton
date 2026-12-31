@@ -461,6 +461,15 @@ impl FfiError {
             LayoutError::InvalidOption { name, value } => Self::InvalidOption {
                 detail: invalid_value(name, value),
             },
+            LayoutError::LineHeightTooSmall {
+                line_height,
+                font_size,
+            } => Self::InvalidOption {
+                detail: format!(
+                    "`lineHeight` {line_height} is less than `fontSize` {font_size}; it is a distance in \
+                     pixels and not a multiple of `fontSize`"
+                ),
+            },
             _ => Self::InvalidOption {
                 detail: error.to_string(),
             },
@@ -717,8 +726,17 @@ impl From<FfiImage> for Image {
             height,
             spans_columns,
         } = image;
-        let size = width.zip(height);
-        let size = size.map(|(width, height)| Size { width, height });
+        let is_length = |length: f32| length.is_finite() && length > 0.0;
+        let is_known = width.is_some() && height.is_some();
+        let has_invalid = [width, height]
+            .into_iter()
+            .flatten()
+            .any(|it| !is_length(it));
+        // The layout refuses a length that is not valid, also beside an unknown one.
+        let size = (is_known || has_invalid).then(|| Size {
+            width: width.unwrap_or(1.0),
+            height: height.unwrap_or(1.0),
+        });
         let mut image = Self::new(&id.to_string(), size);
         image.spans_columns = spans_columns;
         image

@@ -332,6 +332,27 @@ class LoadedFontTest {
                 }
             }
         }
+        for (image in invalidImages()) {
+            position(2, 0) {
+                paragraph("山")
+                image(image.key, image.width, image.height)
+            }
+            position(1, 2) {
+                paragraph {
+                    text("𠮷")
+                    image("川", image)
+                }
+            }
+            position(1, 6) {
+                table {
+                    headerRow("山")
+                    row {
+                        cell("𠮷")
+                        cell { image("川", image) }
+                    }
+                }
+            }
+        }
         loadTestFont().layOut(buildDocument { heading(255, "山") }, options, frame)
         assertNull(assertFails(Reason.InvalidOption) { loadTestFont().metrics(LayoutOptions(0f)) }.position)
     }
@@ -341,6 +362,7 @@ class LoadedFontTest {
         for (append in listOf<ParagraphBuilder.() -> Unit>(
             { decorated(scale = 0f) { text("山") } },
             { noteMark("1", Int.MIN_VALUE) },
+            { image("川", Block.Image("a", 0f, 1f)) },
         )) {
             val document =
                 buildDocument {
@@ -366,6 +388,48 @@ class LoadedFontTest {
                 assertEquals(TextPosition(1, 2, note = 1), exception.position)
             }
         }
+    }
+
+    /** Returns images with a length that is not valid, beside a valid one and beside an unknown one. */
+    private fun invalidImages() =
+        listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY).flatMap {
+            listOf(
+                Block.Image("a", it, 1f),
+                Block.Image("a", 1f, it),
+                Block.Image("a", it, null),
+                Block.Image("a", null, it),
+            )
+        }
+
+    @Test
+    fun theMessageOfAnInvalidImageNamesItsLength() {
+        for (image in invalidImages()) {
+            val exception =
+                assertFails(Reason.InvalidDocument) {
+                    loadTestFont().layOut(buildDocument { image(image.key, image.width, image.height) }, options, frame)
+                }
+            val name = if (image.width == null || image.width == 1f) "height" else "width"
+            val message = checkNotNull(exception.message)
+            assertTrue(message, message.startsWith("`$name` cannot be "))
+        }
+        val unknown = buildDocument { image("a") }
+        assertFails(Reason.InvalidDocument) { loadTestFont().layOut(unknown.withImageSize("a", 0f, 0f), options, frame) }
+        for (image in listOf(Block.Image("a"), Block.Image("a", 1f, null), Block.Image("a", null, 1f))) {
+            val layout = loadTestFont().layOut(buildDocument { image(image.key, image.width, image.height) }, options, frame)
+            assertEquals(loadTestFont().layOut(unknown, options, frame).images.single().rect, layout.images.single().rect)
+        }
+    }
+
+    @Test
+    fun aLineHeightBelowTheFontSizeIsInvalid() {
+        val font = loadTestFont()
+        val invalid = LayoutOptions(20f, lineHeight = 1.7f)
+        val expected =
+            "`lineHeight` 1.7 is less than `fontSize` 20; it is a distance in pixels and not a multiple of `fontSize`"
+
+        assertEquals(expected, assertFails(Reason.InvalidOption) { font.metrics(invalid) }.message)
+        assertEquals(expected, assertFails(Reason.InvalidOption) { font.layOut(document, invalid, frame) }.message)
+        assertEquals(20f, font.metrics(LayoutOptions(20f, lineHeight = 20f)).lineHeight)
     }
 
     @Test

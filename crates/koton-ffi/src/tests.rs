@@ -1173,6 +1173,71 @@ fn an_error_of_an_option_has_its_name_in_kotlin() {
 }
 
 #[test]
+fn an_error_of_a_small_line_height_has_both_lengths() {
+    let options = |line_height| FfiOptions {
+        line_height,
+        ..OPTIONS
+    };
+    let detail = "`lineHeight` 1.7 is less than `fontSize` 20; it is a distance in pixels and not a \
+                  multiple of `fontSize`";
+    let error = FfiError::InvalidOption {
+        detail: detail.to_owned(),
+    };
+    let fonts = only(SERIF);
+    let result = layout_of(Vec::new(), &fonts, options(1.7), FRAMES[0].clone());
+    assert_eq!(result.expect_err("an invalid value"), error);
+    assert_eq!(fonts.metrics(options(1.7)).unwrap_err(), error);
+    assert!(fonts.metrics(options(FONT_SIZE)).is_ok());
+}
+
+#[test]
+fn an_error_of_an_image_has_its_length_and_position() {
+    let layout = |blocks| layout_of(blocks, &only(SERIF), OPTIONS, FRAMES[0].clone());
+    let in_text = |width, height| {
+        let replaced = FfiRun {
+            images: vec![FfiReplacement {
+                text: "川".to_owned(),
+                image: FfiImage {
+                    id: 0,
+                    width,
+                    height,
+                    spans_columns: false,
+                },
+            }],
+            ..run("山川", None, None)
+        };
+        block(paragraph(vec![run("𠮷", None, None), replaced]))
+    };
+    for value in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for (width, height, name) in [
+            (Some(value), Some(1.0), "width"),
+            (Some(value), None, "width"),
+            (Some(1.0), Some(value), "height"),
+            (None, Some(value), "height"),
+            (Some(value), Some(value), "width"),
+        ] {
+            for (block, offset) in [(image(0, width, height), 0), (in_text(width, height), 3)] {
+                let error = FfiError::InvalidDocument {
+                    detail: format!("`{name}` cannot be {value}"),
+                    position: FfiPosition {
+                        note: None,
+                        block: 1,
+                        offset,
+                    },
+                };
+                let result = layout(vec![FfiBlock::PageBreak, block]);
+                assert_eq!(result.expect_err("an invalid value"), error);
+            }
+        }
+    }
+    for (width, height) in [(None, None), (Some(1.0), None), (None, Some(1.0))] {
+        for block in [image(0, width, height), in_text(width, height)] {
+            assert!(layout(vec![block]).is_ok());
+        }
+    }
+}
+
+#[test]
 fn an_error_of_a_count_has_its_value() {
     let grid = |characters, lines, columns| FfiFrame::Grid {
         mode: FfiWritingMode::VerticalRl,

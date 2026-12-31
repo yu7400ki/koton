@@ -673,9 +673,9 @@ abstract class Block internal constructor() {
     /**
      * An image between two paragraphs, or in the place of characters.
      *
-     * The size is unknown when [width] or [height] is null, not finite, 0, or negative. Between two paragraphs, such an
-     * image takes a whole page, or a square as wide as the lines of a continuous frame. In the place of characters, it
-     * is a square of one character.
+     * The size is unknown when [width] or [height] is null. Between two paragraphs, such an image takes a whole page, or
+     * a square as wide as the lines of a continuous frame. In the place of characters, it is a square of one character.
+     * A length that is not a finite positive number is an error of the layout.
      *
      * @param key the name by which the app finds the image again.
      * @param width the width in pixels, or null while it is unknown. In the place of characters, only the ratio to
