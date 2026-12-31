@@ -1,6 +1,6 @@
 use super::super::*;
 use super::*;
-use crate::document::{Block, Decoration, Emphasis, Image, Paragraph};
+use crate::document::{Block, Decoration, Emphasis, Image, Paragraph, ParagraphFormat};
 use crate::drawing::Role;
 use crate::options::WritingMode;
 use crate::typeset::test_support::*;
@@ -504,14 +504,17 @@ fn a_point_on_an_annotation_is_on_the_line_of_its_base() {
     assert_eq!(hit(&layout, 0.1, end + 1.0), (position(1, 0), 1, true));
 }
 
+/// Returns a layout of two lines whose starts are `distance` apart.
+fn near_lines(distance: f32, mode: WritingMode) -> Layout {
+    let format = ParagraphFormat::new().with_line_height_ratio(distance / EM);
+    let paragraph = Paragraph::from("あい\nうえ").with_format(format);
+    layout_paragraph(paragraph, mode, 10)
+}
+
 #[test]
 fn a_point_on_two_lines_is_on_the_one_with_the_nearer_center() {
-    let document = Document::from_iter(["あい", "うえ"].map(|text| Paragraph::from(text).into()));
-    let options = LayoutOptions::new(EM).with_line_height(TEST_CHARACTER_BAND - 6.0);
     for mode in MODES {
-        let frame = Frame::page(mode, 200.0, 200.0);
-        let layout = Layout::new(&document, test_font(), &options, frame);
-        let layout = layout.expect("the layout succeeds");
+        let layout = near_lines(TEST_CHARACTER_BAND - 6.0, mode);
         // The characters of the lines share the 6 before this coordinate.
         let end = TEST_ANNOTATION_BAND + TEST_CHARACTER_BAND;
         for (across, line) in [
@@ -520,22 +523,20 @@ fn a_point_on_two_lines_is_on_the_one_with_the_nearer_center() {
             (end - 2.5, 1),
             (end - 1.0, 1),
         ] {
-            assert_eq!(hit(&layout, 1.1, across), (position(line, 3), line, true));
+            let expected = position(0, 3 + 7 * line);
+            assert_eq!(hit(&layout, 1.1, across), (expected, line, true));
         }
     }
 }
 
 #[test]
 fn a_point_on_the_annotations_of_two_lines_is_on_the_line_with_the_nearer_center() {
-    let document = Document::from_iter(["あい", "うえ"].map(|text| Paragraph::from(text).into()));
-    let options = LayoutOptions::new(EM).with_line_height(TEST_ANNOTATION_BAND - 6.0);
     for mode in MODES {
-        let frame = Frame::page(mode, 200.0, 200.0);
-        let layout = Layout::new(&document, test_font(), &options, frame);
-        let layout = layout.expect("the layout succeeds");
+        let layout = near_lines(TEST_ANNOTATION_BAND - 6.0, mode);
         // The band of the second line starts at 10, and the characters of the first one at 16.
         for (across, line) in [(5.0, 0), (11.0, 0), (15.0, 0), (33.0, 1)] {
-            assert_eq!(hit(&layout, 1.1, across), (position(line, 3), line, true));
+            let expected = position(0, 3 + 7 * line);
+            assert_eq!(hit(&layout, 1.1, across), (expected, line, true));
         }
     }
 }

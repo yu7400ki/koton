@@ -621,7 +621,7 @@ impl Random {
             _ => *self.pick(&[10.0, 13.3, 16.0, 17.5, 20.0, 24.0, 32.0, 48.0, 63.7]),
         };
         let line_height = match self.below(4) {
-            0 => 0.5 + 2.5 * self.fraction(),
+            0 => 1.0 + 2.0 * self.fraction(),
             _ => *self.pick(&[1.5, 1.6, 1.7, 1.75, 2.0]),
         };
         let adjustments = [LineAdjustment::LeastChange, LineAdjustment::ShrinkFirst];
