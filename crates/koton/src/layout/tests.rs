@@ -915,7 +915,7 @@ fn a_document_with_too_many_bytes_lines_or_glyphs_is_an_error() {
             "places",
             // A square with the length of the lines, which are 1.7 characters apart.
             Document::from_iter([Image::new("image", None).into(), Paragraph::new().into()]),
-            7,
+            8,
         ),
     ] {
         assert!(layout(document.clone(), count).is_ok(), "{name}");

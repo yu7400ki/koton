@@ -86,11 +86,9 @@ impl Places {
         let (extent_before, extent_after) = (side_before.extent(), side_after.extent());
         let extent = extent_before + across + extent_after;
         // The space beside the first line separates it from what is before the figure.
-        let space_before = (!figure.is_before_image).then(|| {
-            let first = before.first();
-            first.map_or(0.0, |line| self.space_beside(line))
-        });
-        let start = self.take_region(extent, space_before, is_last);
+        let first = before.first();
+        let space_before = first.map_or(0.0, |line| self.space_beside(line));
+        let start = self.take_region(extent, space_before, figure.is_before_image, is_last);
         let start = start + extent_before;
         let page = self.page();
         let place = |line: &CaptionLine, center: f32| LinePlace {
@@ -142,10 +140,13 @@ impl Places {
         }
         let is_last = self.note_room.is_some();
         let (_, across) = self.extent_of_image(size, is_last);
-        let (before, after) = (self.side_before(before), self.side_after(after));
+        let (side_before, side_after) = (self.side_before(before), self.side_after(after));
         let page = self.region_end_on(self.per_whole_page, per_page, is_last);
         let room = |lines_before: usize, lines_after: usize| {
-            page - before.extents[lines_before] - after.extents[lines_after]
+            let first = before[count_before - lines_before..].first();
+            let space_before = first.map_or(0.0, |line| self.space_beside(line));
+            let start = self.first_region_start(space_before);
+            page - start - side_before.extents[lines_before] - side_after.extents[lines_after]
         };
         let least = LEAST_SCALE * across - self.tolerance();
         let room_of_all = room(count_before, count_after);

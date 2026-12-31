@@ -30,8 +30,11 @@ pub static FONTS: LazyLock<Vec<Font>> = LazyLock::new(|| {
     files.into_iter().map(font).collect()
 });
 
-/// The names of the fonts that [`fonts`] returns and [`document`] uses.
+/// The names of the fonts that [`fonts`] returns.
 const FONT_NAMES: [&str; 2] = ["first", "second"];
+
+/// The names that text has in [`document`].
+const NAMES_IN_TEXT: [&str; 3] = [FONT_NAMES[0], FONT_NAMES[1], FontSet::UNNAMED];
 
 /// A scale of the font for Western characters that no font size of the tests makes too large.
 const GREATEST_LATIN_SCALE: f32 = 1e20;
@@ -184,7 +187,7 @@ fn format(u: &mut Unstructured<'_>) -> Result<ParagraphFormat> {
         format.scale = scale(u)?;
     }
     if u.arbitrary()? {
-        format = format.with_font(u.choose(&FONT_NAMES)?);
+        format = format.with_font(u.choose(&NAMES_IN_TEXT)?);
     }
     if u.arbitrary()? {
         format.line_height_ratio = Some(scale(u)?);
@@ -260,7 +263,7 @@ fn paragraph(u: &mut Unstructured<'_>) -> Result<Paragraph> {
             decoration.scale = scale(u)?;
         }
         if u.arbitrary()? {
-            decoration = decoration.with_font(u.choose(&FONT_NAMES)?);
+            decoration = decoration.with_font(u.choose(&NAMES_IN_TEXT)?);
         }
         decoration.orientation = *u.choose(&[
             None,

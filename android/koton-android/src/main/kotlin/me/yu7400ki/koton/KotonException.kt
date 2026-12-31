@@ -24,7 +24,7 @@ class KotonException(
         /**
          * A length or a scale of the options, the frame, or the fonts is not a finite positive number, the scale of a Latin
          * font makes its characters too large for finite positions, the line height is less than the font size, a count is
-         * less than 1, or the value of a font axis is not finite.
+         * less than 1, the value of a font axis is not finite, or fonts have the name [FontSet.Unnamed].
          */
         InvalidOption,
 

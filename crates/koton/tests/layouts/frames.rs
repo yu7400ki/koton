@@ -13,7 +13,7 @@ use read_fonts::types::GlyphId;
 
 use crate::fixtures::{fonts, minimal_fonts, serif};
 use crate::random::Random;
-use crate::support::{figure_of, rebuilt};
+use crate::support::{across, figure_of, rebuilt};
 
 const MODES: [WritingMode; 2] = [WritingMode::HorizontalTb, WritingMode::VerticalRl];
 
@@ -483,10 +483,12 @@ struct Area {
     page: usize,
     line: usize,
     is_image: bool,
+    is_in_notes_of_page: bool,
     rect: Rect,
 }
 
 fn areas(layout: &Layout) -> Vec<Area> {
+    let is_at_page_end = layout.options().note_placement() == NotePlacement::PageEnd;
     let area = |line: koton::Line<'_>| {
         let is_image = matches!(blocks_of(layout, line)[line.block()], Block::Image(_));
         let mut rect = line.rect();
@@ -501,14 +503,15 @@ fn areas(layout: &Layout) -> Vec<Area> {
             page: line.page(),
             line: line.index(),
             is_image,
+            is_in_notes_of_page: is_at_page_end && line.note().is_some(),
             rect,
         }
     };
     layout.lines().map(area).collect()
 }
 
-/// Checks that no image leaves its page or overlaps another image or a line with its annotations. Returns
-/// the number of images.
+/// Checks that no image leaves its page, overlaps another image or a line with its annotations, or starts
+/// in the first annotation band of the page. Returns the number of images.
 fn assert_images_cover_nothing(layout: &Layout, context: &str) -> usize {
     let mut images = 0;
     let size = layout.page_size();
@@ -535,6 +538,16 @@ fn assert_images_cover_nothing(layout: &Layout, context: &str) -> usize {
             "{context}: {:?} is not on the page",
             image.rect
         );
+        if !image.is_in_notes_of_page {
+            let metrics = layout.metrics();
+            let room = extent_of_page(layout) - metrics.character_band;
+            let (start, _) = across(layout, image.rect);
+            assert!(
+                start >= metrics.annotation_band.min(room) - tolerance,
+                "{context}: {:?} is in the first annotation band",
+                image.rect
+            );
+        }
         for other in &areas {
             if other.page != image.page || other.line == image.line {
                 continue;

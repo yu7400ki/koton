@@ -174,6 +174,7 @@ public final class me/yu7400ki/koton/FontFace {
 }
 
 public final class me/yu7400ki/koton/FontSet : me/yu7400ki/koton/FontSpec {
+	public static final field Companion Lme/yu7400ki/koton/FontSet$Companion;
 	public fun <init> (Lme/yu7400ki/koton/FontSource;Lme/yu7400ki/koton/FontSource;Ljava/lang/Float;Ljava/util/List;Ljava/util/Map;)V
 	public synthetic fun <init> (Lme/yu7400ki/koton/FontSource;Lme/yu7400ki/koton/FontSource;Ljava/lang/Float;Ljava/util/List;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
@@ -183,6 +184,10 @@ public final class me/yu7400ki/koton/FontSet : me/yu7400ki/koton/FontSpec {
 	public final fun getLatinScale ()Ljava/lang/Float;
 	public final fun getNamed ()Ljava/util/Map;
 	public fun hashCode ()I
+}
+
+public final class me/yu7400ki/koton/FontSet$Companion {
+	public final fun getUnnamed ()Ljava/lang/String;
 }
 
 public abstract class me/yu7400ki/koton/FontSource : me/yu7400ki/koton/FontSpec {

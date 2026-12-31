@@ -92,9 +92,9 @@ impl LayoutFonts {
         }
     }
 
-    /// Returns whether a set has the name `name`.
+    /// Returns whether `name` stands for a set.
     pub(crate) fn have_name(&self, name: &str) -> bool {
-        self.named.contains_key(name)
+        name == FontSet::UNNAMED || self.named.contains_key(name)
     }
 
     /// Returns the fonts of text without a name of its own.
@@ -212,9 +212,13 @@ impl<'a> TextFonts<'a> {
     /// Returns the fonts of the text with the font `name` beside this one, or those of this one
     /// without a name.
     pub(crate) fn with_name(self, name: Option<&str>) -> Self {
-        let named = name.and_then(|name| self.named.get(name));
+        let set = match name {
+            Some(FontSet::UNNAMED) => Some(self.unnamed),
+            Some(name) => self.named.get(name),
+            None => None,
+        };
         Self {
-            set: named.unwrap_or(self.set),
+            set: set.unwrap_or(self.set),
             ..self
         }
     }
