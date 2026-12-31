@@ -106,13 +106,15 @@ internal class ReaderInput(
                 lineHeight = options.lineHeight
             )
 
-        fun request(frame: LayoutFrame, left: Float, top: Float, size: Size) = LayoutRequest(
-            Conditions(document, font, style.mode, options, style.lineHeightRatio, frame, alone),
-            fontSize,
-            left,
-            top,
-            size
-        )
+        fun request(frame: LayoutFrame, left: Float, top: Float, size: Size, columnDistance: Float = 0f) =
+            LayoutRequest(
+                Conditions(document, font, style.mode, options, style.lineHeightRatio, frame, alone),
+                fontSize,
+                left,
+                top,
+                size,
+                columnDistance
+            )
 
         return with(policy) {
             if (style.mode == ReaderMode.HorizontalScroll) {
@@ -137,7 +139,9 @@ internal class ReaderInput(
                 val along = (frame.columns * frame.characters + gaps) * options.fontSize
                 val across = (frame.lines - 1) * options.lineHeight + options.fontSize
                 val textSize = if (style.mode == ReaderMode.VerticalPages) Size(across, along) else Size(along, across)
-                request(grid, frame.left, frame.top, textSize)
+                val columnDistance =
+                    if (frame.columns > 1) (frame.characters + frame.columnGap) * options.fontSize else 0f
+                request(grid, frame.left, frame.top, textSize, columnDistance)
             }
         }
     }
@@ -176,14 +180,16 @@ private const val ROUNDING = 0.01f
  * The conditions of a layout, and where the layout stands on the reader.
  *
  * [left] and [top] are the distances from the reader to the characters of the leftmost and the uppermost place, and
- * [size] is that of a page, or of the space that scrolled text has at its beginning.
+ * [size] is that of a page, or of the space that scrolled text has at its beginning. [columnDistance] is that between the
+ * starts of two columns of a page, or 0 without columns.
  */
 internal data class LayoutRequest(
     val conditions: Conditions,
     val fontSize: TextUnit,
     val left: Float,
     val top: Float,
-    val size: Size
+    val size: Size,
+    val columnDistance: Float = 0f
 )
 
 private val ReaderMode.writingMode: WritingMode

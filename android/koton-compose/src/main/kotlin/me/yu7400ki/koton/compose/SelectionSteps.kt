@@ -29,13 +29,15 @@ internal fun DocumentLayout.spotOf(ends: SelectionEnds, isStart: Boolean): LineS
 
 /**
  * Returns where [step] leads from [position], which is at [spot]. The other end of the selection is at [kept], which a
- * step by one character passes. It is null when there is no text in that direction.
+ * step by one character passes. [columnDistance] is that from the start of a column of the page to the start of the next
+ * one, or 0 without columns. It is null when there is no text in that direction.
  */
 internal fun DocumentLayout.step(
     step: SelectionStep,
     position: TextPosition,
     spot: LineSpot,
-    kept: TextPosition
+    kept: TextPosition,
+    columnDistance: Float = 0f
 ): SteppedEnd? = when (step) {
     SelectionStep.NextCharacter -> {
         val next = characterAfter(position)?.end
@@ -47,9 +49,9 @@ internal fun DocumentLayout.step(
         (if (next == kept) characterBefore(kept)?.start else next)?.let { SteppedEnd(it) }
     }
 
-    SelectionStep.NextLine -> stepToLine(spot, position.note, direction = 1)
+    SelectionStep.NextLine -> stepToLine(spot, position.note, columnDistance, direction = 1)
 
-    SelectionStep.PreviousLine -> stepToLine(spot, position.note, direction = -1)
+    SelectionStep.PreviousLine -> stepToLine(spot, position.note, columnDistance, direction = -1)
 
     SelectionStep.LineStart -> stepOnLine(spot.line, isStart = true)
 
@@ -69,15 +71,18 @@ internal fun DocumentLayout.spotAfter(position: TextPosition): LineSpot? =
     characterAfter(position)?.let(::endsOf)?.let { spotOf(it, isStart = true) }
 
 /**
- * Returns the place nearest to [spot] on the next line with characters of the body or of [note]. After the last line,
- * it is the end of the text, and before the first one its start.
+ * Returns the place nearest to [spot] on the next line with characters of the body or of [note]. In another column, it is
+ * as far from the start of the column. After the last line, it is the end of the text, and before the first one its
+ * start.
  */
-private fun DocumentLayout.stepToLine(spot: LineSpot, note: Int?, direction: Int): SteppedEnd? {
+private fun DocumentLayout.stepToLine(spot: LineSpot, note: Int?, columnDistance: Float, direction: Int): SteppedEnd? {
+    fun alongOn(line: Int) =
+        spot.along + (columnOf(line, columnDistance) - columnOf(spot.line, columnDistance)) * columnDistance
     var beside = linesBeside(spot.line, direction)
     while (beside.isNotEmpty()) {
-        val line = beside.filter { endsOf(lines[it].range) != null }.minByOrNull { distanceTo(it, spot.along) }
-        val place = line?.let { placeOn(it, spot.along) }
-        if (place != null) return SteppedEnd(place, LineSpot(line, spot.along))
+        val line = beside.filter { endsOf(lines[it].range) != null }.minByOrNull { distanceTo(it, alongOn(it)) }
+        val place = line?.let { placeOn(it, alongOn(it)) }
+        if (place != null) return SteppedEnd(place, LineSpot(line, alongOn(line)))
         beside = linesBeside(beside.first(), direction)
     }
     val text = wholeOf(note)
@@ -119,6 +124,13 @@ private fun DocumentLayout.rowOf(line: Int, direction: Int): List<Int> {
 /** Returns the first line of [cell] in the table at [place], or the last one when [direction] is negative. */
 private fun DocumentLayout.edgeOf(cell: TableCell, place: TextPosition, direction: Int): Int? =
     lineOf(TextPosition(place.block, if (direction > 0) cell.start else cell.end, place.note))
+
+/** Returns the number of the column of the page in which [line] starts. */
+private fun DocumentLayout.columnOf(line: Int, columnDistance: Float): Int {
+    val start = lines[line].rect.run { if (isVertical) top else left }
+    // The start of a line can differ from that of its column by a rounding error.
+    return if (columnDistance > 0) ((start + metrics.fontSize / 4) / columnDistance).toInt().coerceAtLeast(0) else 0
+}
 
 /** Returns how far [along] is from [line] in its direction. */
 private fun DocumentLayout.distanceTo(line: Int, along: Float): Float {

@@ -248,6 +248,10 @@ public class DocumentReaderState(
     internal val shownPage: Int?
         get() = shown?.text?.visibleText()?.run { layout.lines[lines.first].page }
 
+    /** The distance between the starts of two columns of a page of [layout], or 0 without columns. */
+    internal val columnDistance: Float
+        get() = shown?.request?.columnDistance ?: 0f
+
     /** The part of the reader that nothing covers at rest, or null before the text is shown. */
     internal val clearArea: Rect?
         get() = shown?.text?.clearArea

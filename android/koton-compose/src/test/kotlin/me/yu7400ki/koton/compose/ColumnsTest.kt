@@ -213,4 +213,50 @@ class ColumnsTest : ReaderTest() {
             assertEquals("$mode", paragraphs.dropLast(1), read.take(paragraphs.size - 1))
         }
     }
+
+    @Test
+    fun everyStepToAnotherLineMovesTheEnd() {
+        document =
+            buildDocument {
+                val note = note("注の本文は霧が晴れた港の朝の話で、段を越えて続く。".repeat(3))
+                paragraph {
+                    text("霧が晴れた港の朝。")
+                    noteMark("※", note)
+                }
+                paragraph("海")
+                paragraph("")
+                paragraph("船が出る港の朝の話。".repeat(6))
+            }
+        framePolicy = TwoColumns(characters = 6, lines = 10)
+        val state = showReady()
+        forEachMode { mode ->
+            val layout = checkNotNull(state.layout)
+            val failed = mutableListOf<String>()
+            for (note in listOf(null, 0)) {
+                val all = layout.wholeOf(note)
+                val first = checkNotNull(layout.characterAfter(all.start)).start
+                val last = checkNotNull(layout.characterBefore(all.end)).end
+                var position = all.start
+                while (position < all.end) {
+                    val character = layout.characterAfter(position) ?: break
+                    val ends = checkNotNull(layout.endsOf(character))
+                    for (isStart in listOf(true, false)) {
+                        val from = if (isStart) character.start else character.end
+                        val spot = layout.spotOf(ends, isStart)
+                        for (step in listOf(SelectionStep.NextLine, SelectionStep.PreviousLine)) {
+                            val to = layout.step(step, from, spot, all.start, state.columnDistance)?.position
+                            val isLater = step == SelectionStep.NextLine
+                            // The last line has none after it, and the first one none before it.
+                            if (from == if (isLater) last else first) continue
+                            if (to == null || (if (isLater) to <= from else to >= from)) {
+                                failed += "$from $spot $step $to ${layout.lines[spot.line].range}"
+                            }
+                        }
+                    }
+                    position = character.end
+                }
+            }
+            assertEquals("$mode ${style.notePlacement}\n${failed.joinToString("\n")}", 0, failed.size)
+        }
+    }
 }

@@ -426,7 +426,7 @@ internal class SelectionControl(
                 ?: ends?.let { layout.spotOf(it, movesStart) }
                 ?: layout.spotAfter(kept)
                 ?: return false
-        val end = layout.step(step, position, spot, kept) ?: return true
+        val end = layout.step(step, position, spot, kept, state.columnDistance) ?: return true
         val next = layout.extend(PositionRange(kept, kept), end.position, movesStart) ?: return true
         withoutMenu = null
         selection.selectByUser(next)
