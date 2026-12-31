@@ -51,24 +51,27 @@ import me.yu7400ki.koton.aozora.library.ReaderSettings
 import me.yu7400ki.koton.aozora.library.Spacing
 import me.yu7400ki.koton.compose.ReaderMode
 
-private val modes =
+/** The names of the ways to lay out the text. */
+internal val modeNames =
     mapOf(
         ReaderMode.VerticalPages to "縦書き",
         ReaderMode.HorizontalPages to "横書き",
         ReaderMode.HorizontalScroll to "スクロール"
     )
 private val spacings = Spacing.entries.associateWith { it.label }
-private val typefaces = mapOf(true to "明朝", false to "ゴシック")
+
+/** The names of the typefaces, for whether they are serif ones. */
+internal val typefaceNames = mapOf(true to "明朝", false to "ゴシック")
 
 /** The choices for how the reader shows the works. Each change is reported at once, also while the thumb moves. */
 @Composable
 fun ReaderSettingChoices(settings: ReaderSettings, onChange: (ReaderSettings) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FontSizeChoice(settings.fontSizeFor(LocalDensity.current.fontScale)) { onChange(settings.copy(fontSize = it)) }
-        Choice("組み方", modes, settings.mode) { onChange(settings.copy(mode = it)) }
+        Choice("組み方", modeNames, settings.mode) { onChange(settings.copy(mode = it)) }
         Choice("行間", spacings, settings.lines) { onChange(settings.copy(lines = it)) }
         Choice("余白", spacings, settings.margins) { onChange(settings.copy(margins = it)) }
-        Choice("書体", typefaces, settings.isSerif) { onChange(settings.copy(isSerif = it)) }
+        Choice("書体", typefaceNames, settings.isSerif) { onChange(settings.copy(isSerif = it)) }
         NamedChoice("背景") {
             for (color in PageColor.entries) {
                 PageColorButton(color, color == settings.pageColor, Modifier.weight(1f)) {

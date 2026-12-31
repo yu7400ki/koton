@@ -101,15 +101,7 @@ internal fun BookReader(
             font = remember(context, settings.isSerif) { bookFonts(context, settings.isSerif) },
             state = state,
             selection = rememberReaderSelection(),
-            style =
-                ReaderStyle(
-                    mode = settings.mode,
-                    // The size is that of the user, which the font scale of the device does not change.
-                    fontSize = with(density) { settings.fontSizeFor(fontScale).dp.toSp() },
-                    lineHeightRatio = settings.lines.lineHeightRatio(isVertical),
-                    // A note is the description of a character, which a tap on its mark shows.
-                    notePlacement = NotePlacement.Hidden
-                ),
+            style = readerStyle(settings),
             colors = colors,
             framePolicy = BookFramePolicy(settings.margins, footTextHeight()),
             obscuredEdges = {
@@ -186,6 +178,19 @@ internal fun BookReader(
 
         null -> Unit
     }
+}
+
+/** Returns how the reader lays out the text with [settings]. */
+@Composable
+internal fun readerStyle(settings: ReaderSettings): ReaderStyle = with(LocalDensity.current) {
+    ReaderStyle(
+        mode = settings.mode,
+        // The size is that of the user, which the font scale of the device does not change.
+        fontSize = settings.fontSizeFor(fontScale).dp.toSp(),
+        lineHeightRatio = settings.lines.lineHeightRatio(settings.mode == ReaderMode.VerticalPages),
+        // A note is the description of a character, which a tap on its mark shows.
+        notePlacement = NotePlacement.Hidden
+    )
 }
 
 /** Saves the places where the text rests, and calls [onMove] when the user starts to move it. */
