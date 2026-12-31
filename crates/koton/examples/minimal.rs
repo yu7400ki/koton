@@ -31,14 +31,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let frame = Frame::page(WritingMode::VerticalRl, 300.0, 340.0);
     let layout = Layout::new(&document, &font, &LayoutOptions::new(24.0), frame)?;
-    let mut svg = Svg::default();
+    let mut svg = Svg::new(&layout).ok_or("the font has no outlines")?;
     if let Some(page) = layout.page(0) {
         page.draw(&mut svg);
     }
     let size = layout.page_size();
     println!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\">\n{}</svg>",
-        size.width, size.height, svg.0
+        size.width, size.height, svg.elements
     );
     Ok(())
 }

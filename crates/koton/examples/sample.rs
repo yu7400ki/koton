@@ -39,7 +39,9 @@ fn document() -> Document {
         .text("の茶屋");
     document.push(title.with_heading(1).with_format(heading));
 
-    let note = document.push_note(Paragraph::from("１　米と麹から作る、甘くて温かい飲み物。"));
+    let note = document.push_note(Paragraph::from(
+        "（１）　米と麹から作る、甘くて温かい飲み物。",
+    ));
     document.push(
         Paragraph::new()
             .text("　茶屋に着いたのは、12月24日の午後3時だった。雪はもう止んで、")
@@ -69,7 +71,7 @@ fn document() -> Document {
         Paragraph::new()
             .text("　")
             .ruby("甘酒", "あまざけ")
-            .note_mark("１", note)
+            .note_mark("（１）", note)
             .text("の湯気の向こうの")
             .ruby("暦", "こよみ")
             .text("には、赤い字でMerry Christmasと書いてある。熱い湯呑みを、両手で包んだ。"),
@@ -97,15 +99,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\">\n\
          {MOUNTAINS}<rect width=\"{width}\" height=\"{height}\" rx=\"6\" fill=\"#fdfcf8\"/>"
     );
+    let mut svg = Svg::new(&layout).ok_or("the font has no outlines")?;
     // The first page of vertical text is at the right.
     for page in layout.pages() {
         let left = width - page_width * (page.index() + 1) as f32;
-        let mut svg = Svg::default();
+        svg.elements.clear();
         page.draw(&mut svg);
         println!(
             "<g transform=\"translate({} {MARGIN})\">\n{}</g>",
             left + MARGIN,
-            svg.0
+            svg.elements
         );
         if page.index() > 0 {
             println!(
