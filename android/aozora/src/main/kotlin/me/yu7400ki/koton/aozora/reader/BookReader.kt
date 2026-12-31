@@ -52,13 +52,18 @@ import me.yu7400ki.koton.compose.rememberReaderSelection
 /** What is open above the text. */
 private enum class Sheet { Contents, Bookmarks, Search, Display }
 
-/** Shows the text of [book] from [start] on, and keeps the place of the user in the [library]. */
+/**
+ * Shows the text of [book] from [start] on, and keeps the place of the user in the [library].
+ *
+ * @param mode the mode that [book] is made for. That of [chosen] can already be the next one.
+ */
 @Composable
 internal fun BookReader(
     book: OpenedBook,
     start: TextPosition,
     library: Library,
-    settings: ReaderSettings,
+    mode: ReaderMode,
+    chosen: ReaderSettings,
     onChange: (ReaderSettings) -> Unit,
     hasScreenReader: Boolean,
     next: WorkInfo?,
@@ -69,6 +74,7 @@ internal fun BookReader(
     val state = rememberDocumentReaderState("${book.work.id} ${book.text.version}", start)
     val reading = remember(state, library) { Reading(state, library, book) }
     val document = book.book.document
+    val settings = chosen.copy(mode = mode)
     val colors = settings.pageColor.readerColors
     val isVertical = settings.mode == ReaderMode.VerticalPages
     var showsControls by rememberSaveable { mutableStateOf(false) }
@@ -174,7 +180,7 @@ internal fun BookReader(
                 closeAll()
             }, close)
 
-        Sheet.Display -> DisplaySheet(settings, onChange, close)
+        Sheet.Display -> DisplaySheet(chosen, onChange, close)
 
         null -> Unit
     }
