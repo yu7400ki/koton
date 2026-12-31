@@ -83,6 +83,27 @@ class CatalogTest {
     }
 
     @Test
+    fun theNextWorkIsTheNextOneWithAText() {
+        val catalog =
+            catalogOf(
+                installment("1", "001 一", "001"),
+                installment("2", "002 二", "002", hasText = false),
+                installment("3", "003 三", "003", hasText = false),
+                installment("4", "003 三", "003", "旧字旧仮名"),
+                installment("5", "004 四", "004", "旧字旧仮名"),
+                installment("6", "004 四", "004"),
+                installment("7", "005 五", "005", hasText = false)
+            )
+
+        fun next(id: String) = catalog.nextOf(catalog.work(id)!!)?.id
+        assertEquals("4", next("1"))
+        assertEquals("4", next("2"))
+        assertEquals("6", next("3"))
+        assertEquals("5", next("4"))
+        assertEquals(null, next("6"))
+    }
+
+    @Test
     fun genresFollowTheNumbers() {
         assertEquals(setOf(Genre.Fiction), Genre.of("NDC 913"))
         assertEquals(setOf(Genre.Fiction, Genre.Children, Genre.Foreign), Genre.of("NDC K933"))
@@ -99,13 +120,20 @@ class CatalogTest {
         assertEquals(setOf(Genre.None), Genre.of("NDC "))
     }
 
-    private fun installment(id: String, subtitle: String, reading: String, orthography: String = "新字新仮名") = ListRow(
+    private fun installment(
+        id: String,
+        subtitle: String,
+        reading: String,
+        orthography: String = "新字新仮名",
+        hasText: Boolean = true
+    ) = ListRow(
         id,
         "捕物控",
         "とりものひかえ",
         SOSEKI,
         subtitle = subtitle,
         subtitleReading = reading,
-        orthography = orthography
+        orthography = orthography,
+        textUrl = if (hasText) "https://www.aozora.gr.jp/${id}_ruby_1.zip" else ""
     )
 }
