@@ -46,6 +46,79 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! A font gives the outline of each glyph. [`Glyph::transform`] says how the outline is placed on the page.
+//!
+//! # Places in the text
+//!
+//! A [`TextPosition`] is a place in a [`Document`], and does not depend on a layout. A table of contents
+//! has the pages of the headings:
+//!
+//! ```
+//! use koton::{Block, TextPosition};
+//! # use koton::{Document, Font, Frame, Layout, LayoutOptions, Paragraph, WritingMode};
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/fonts/minimal/complete.ttf");
+//! # let font = Font::from_data(std::fs::read(path)?, 0)?;
+//! # let mut document = Document::new();
+//! # for title in ["山", "川"] {
+//! #     document.push(Paragraph::from(title).with_heading(1));
+//! #     document.push(Paragraph::from("山".repeat(100).as_str()));
+//! # }
+//! # let frame = Frame::grid(WritingMode::VerticalRl, 10, 8);
+//! # let layout = Layout::new(&document, &font, &LayoutOptions::new(16.0), frame)?;
+//!
+//! let mut contents = Vec::new();
+//! for (index, block) in document.blocks().iter().enumerate() {
+//!     let Block::Paragraph(paragraph) = block else { continue };
+//!     let Some(heading) = paragraph.heading() else { continue };
+//!     let position = TextPosition::new(index, heading.bytes.start);
+//!     if let Some(page) = layout.page_of(position) {
+//!         contents.push((&paragraph.as_str()[heading.bytes], page));
+//!     }
+//! }
+//! assert_eq!(contents, [("山", 0), ("川", 1)]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! [`Layout::hit_test`] finds the character at a point:
+//!
+//! ```
+//! use koton::Point;
+//! # use koton::{Document, Font, Frame, Layout, LayoutOptions, Paragraph, WritingMode};
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/fonts/minimal/complete.ttf");
+//! # let font = Font::from_data(std::fs::read(path)?, 0)?;
+//! # let document = Document::from_iter([Paragraph::from("山川").into()]);
+//!
+//! let frame = Frame::grid(WritingMode::HorizontalTb, 10, 8);
+//! let layout = Layout::new(&document, &font, &LayoutOptions::new(16.0), frame)?;
+//! // In the second character of the first line.
+//! let rect = layout.line(0).ok_or("a line")?.rect();
+//! let point = Point { x: rect.left + 24.0, y: rect.top + 8.0 };
+//! let hit = layout.hit_test(0, point).ok_or("a page")?;
+//! assert!(hit.is_inside);
+//! assert_eq!(document.text(hit.character), "川");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A reader stays at its place when the font size changes, or when it opens the document again. The page
+//! with the position from before is the one to show:
+//!
+//! ```
+//! # use koton::{Document, Font, Frame, Layout, LayoutOptions, Paragraph, WritingMode};
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/fonts/minimal/complete.ttf");
+//! # let font = Font::from_data(std::fs::read(path)?, 0)?;
+//! # let document = Document::from_iter([Paragraph::from("山".repeat(300).as_str()).into()]);
+//!
+//! let frame = Frame::page(WritingMode::VerticalRl, 200.0, 200.0);
+//! let small = Layout::new(&document, &font, &LayoutOptions::new(16.0), frame)?;
+//! let start = small.page(2).ok_or("a page")?.start();
+//!
+//! let large = Layout::new(&document, &font, &LayoutOptions::new(24.0), frame)?;
+//! let page = large.page_of(start).ok_or("a page")?;
+//! let range = large.page(page).ok_or("a page")?.range();
+//! assert!(range.start() <= start && start < range.end());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # Coordinates
 //!
 //! The caller chooses the unit of the lengths. With one unit for the font size, the frame, and the
