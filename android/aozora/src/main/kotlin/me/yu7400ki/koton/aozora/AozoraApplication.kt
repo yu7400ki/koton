@@ -67,7 +67,10 @@ abstract class AozoraApplication : Application() {
         scope.launch {
             library = readLibrary(texts) { Library.read(LibraryDatabase(this@AozoraApplication), scope) }
             downloads.resume()
-            connectivity.onAvailable(downloads::resume)
+            connectivity.onAvailable {
+                server.onNetworkAvailable()
+                downloads.resume()
+            }
         }
     }
 
