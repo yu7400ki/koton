@@ -26,9 +26,7 @@ const CHECKS: &[&[&str]] = &[
         "warnings",
     ],
     &["fmt", "--manifest-path=fuzz/Cargo.toml", "--check"],
-    // Without these options, `cargo test` leaves out the tests of a library with `test = false`.
-    &["test", "--workspace", "--all-targets", "--locked"],
-    &["test", "--workspace", "--doc", "--locked"],
+    &["test", "--workspace", "--locked"],
     &["doc", "--workspace", "--no-deps", "--locked"],
     &[MSRV, "check", "--workspace", "--all-targets", "--locked"],
 ];

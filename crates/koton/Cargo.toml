@@ -11,12 +11,6 @@ keywords = ["japanese", "typesetting", "layout", "vertical", "ruby"]
 categories = ["text-processing"]
 include = ["/src", "/examples", "/LICENSE-*"]
 
-# The unit tests and the examples of the documentation read fonts that the package does not have, so that
-# `cargo test` leaves them out. `cargo xtask check` names them and runs them.
-[lib]
-test = false
-doctest = false
-
 [dependencies]
 harfrust = "0.16.2"
 icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }

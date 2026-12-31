@@ -95,9 +95,9 @@ koton needs Rust 1.88 or later.
 
 ## Development
 
-The commands of this section run in a clone of the [repository](https://github.com/yu7400ki/koton), and not in the published package.
+The commands of this section run in a clone of the [repository](https://github.com/yu7400ki/koton). The published package lacks the fonts that the tests read, so `cargo test` does not compile there.
 
-`cargo xtask check` runs the checks of the workspace, and needs the Rust toolchains `stable` and `1.88.0`. `cargo test` alone leaves out the unit tests of the library and the examples of its documentation, which `cargo test --lib` and `cargo test --doc` run.
+`cargo xtask check` runs the checks of the workspace, and needs the Rust toolchains `stable` and `1.88.0`.
 
 `fuzz` has targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), which need a C++ compiler. `cargo xtask check-fuzz` checks them. These commands run them, with the small fonts of the tests as the start of the first one:
 
