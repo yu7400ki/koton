@@ -266,6 +266,9 @@ abstract class BlocksBuilder internal constructor() {
     /**
      * Appends a heading of [level]. The highest level is 1, and 0 stands for it. The lines of a heading
      * share a page with the text or the image that follows, when they fit.
+     *
+     * The heading looks like a paragraph. A [format] with a larger [ParagraphFormat.scale] makes its characters larger
+     * than those of the body.
      */
     fun heading(level: Int, text: String, format: ParagraphFormat = ParagraphFormat.Default): Int =
         heading(level, format) { text(text) }

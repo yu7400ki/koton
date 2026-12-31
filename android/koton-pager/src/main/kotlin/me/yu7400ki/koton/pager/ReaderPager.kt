@@ -44,6 +44,10 @@ private val flingVelocity = 400.dp
  * A tap that lasts as long as a long press belongs to a part around the pager that takes taps or long presses, such as
  * one with `clickable`, and then turns no page. Without such a part, it is a tap like any other.
  *
+ * A drag that a part of [page] consumes turns no page. A page that a pinch enlarges has to consume the changes only while
+ * two fingers are down or while it is enlarged. `detectTransformGestures` consumes the drags of one finger as well, and
+ * then no swipe turns the page. With a [userTurnsEnabled] of false while the page is enlarged, taps turn no page either.
+ *
  * Left and right are those of the screen: [direction] and [tapZones] mean the same in every language of the user
  * interface.
  *

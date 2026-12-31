@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.Color
 /**
  * The colors of a reader. Colors with the same values are equal.
  *
+ * The colors of a selection and its handles are those of `LocalTextSelectionColors`, which the theme of Material sets.
+ *
  * @param text the color of the characters.
  * @param background the color of the page.
  * @param noteMark the color of the marks of notes in the text. The default is that of the text.
