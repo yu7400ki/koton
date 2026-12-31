@@ -350,8 +350,9 @@ impl Paragraph {
         self.decorated(text, Decoration::new().with_warichu())
     }
 
-    /// Appends a mark that refers to the note at `note`. The mark is not a part of the text. With an
-    /// empty `text`, the note belongs to this place and nothing is drawn.
+    /// Appends a mark that refers to the note at `note`. The mark is not a part of the text, and it is in
+    /// the fonts of the paragraph. With an empty `text`, the note belongs to this place and nothing is
+    /// drawn.
     #[must_use]
     pub fn note_mark(self, text: &str, note: usize) -> Self {
         let offset = self.text.len();

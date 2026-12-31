@@ -50,7 +50,10 @@ class FontSet(
     override fun hashCode(): Int = values.hashCode()
 
     companion object {
-        /** The name that stands for the fonts without a name, which a part of a paragraph with a named font can have. */
+        /**
+         * The name that stands for the fonts without a name, which a part of a paragraph with a named font can have. It
+         * is the empty string, so that an empty name in a saved document stands for the same fonts.
+         */
         val Unnamed: String = ""
     }
 }

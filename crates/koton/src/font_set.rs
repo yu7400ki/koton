@@ -17,7 +17,7 @@ pub struct FontSet {
 
 impl FontSet {
     /// The name that stands for the fonts without a name, which a part of a paragraph with a named font can
-    /// have.
+    /// have. It is the empty string, so that an empty name in a saved document stands for the same fonts.
     pub const UNNAMED: &str = "";
 
     /// Makes a set with `body` for all characters.

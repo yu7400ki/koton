@@ -481,8 +481,8 @@ class ParagraphBuilder internal constructor() {
     fun warichu(build: ParagraphBuilder.() -> Unit) = decorated(decoration.copy(isWarichu = true), build)
 
     /**
-     * Appends a mark that refers to the note at [note]. The mark is not a part of the text. With an empty [text], the
-     * note belongs to this place and nothing is drawn.
+     * Appends a mark that refers to the note at [note]. The mark is not a part of the text, and it is in the fonts of
+     * the paragraph, also within [decorated]. With an empty [text], the note belongs to this place and nothing is drawn.
      */
     fun noteMark(text: String, note: Int) {
         noteMarks += NoteMark(this.text.length, text, note)
