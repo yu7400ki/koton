@@ -153,6 +153,9 @@ impl Document {
 }
 
 /// A text that marks in the body or in other notes refer to.
+///
+/// The layout draws a mark only at its place in the text that refers to the note. A number before the note
+/// itself is a part of the text of the note.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Note {
     blocks: Vec<Block>,
@@ -794,7 +797,8 @@ pub struct NoteMark {
     pub offset: usize,
     /// The characters of the mark.
     pub text: Arc<str>,
-    /// The index of the note in [`Document::notes`]. A document can lack the note.
+    /// The index of the note in [`Document::notes`]. A document can lack the note. The mark is then drawn like
+    /// the others, and [`Hit::note_of_mark`](crate::Hit::note_of_mark) has this index too.
     pub note: usize,
 }
 

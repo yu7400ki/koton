@@ -20,7 +20,8 @@ pub struct Hit {
     pub line: usize,
     /// Whether the point is on a character of the line or on its annotations.
     pub is_inside: bool,
-    /// The index of the note that the mark at the point refers to, or `None` away from a mark.
+    /// The index of the note that the mark at the point refers to, or `None` away from a mark. A document can
+    /// lack the note.
     pub note_of_mark: Option<usize>,
 }
 

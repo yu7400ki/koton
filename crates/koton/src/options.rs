@@ -207,6 +207,9 @@ pub enum NotePlacement {
     /// At the end of the page with the first mark of the note, below a line: at the bottom of
     /// horizontal text, and at the left of vertical text. The lines that do not fit are on the pages
     /// that follow. The notes without a mark are after the body, and so are all in a continuous frame.
+    ///
+    /// On a page with columns, the note is at the end of the column with the mark, and the note of a mark in
+    /// a block across all columns is in the first column after the block.
     PageEnd,
     /// Nowhere in the layout. [`Layout::of_note`](crate::Layout::of_note) lays a note out alone.
     Hidden,
