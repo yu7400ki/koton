@@ -19,12 +19,12 @@ fun Catalog.search(query: String): SearchResult {
 private fun Catalog.search(terms: List<String>, transform: (String) -> String): SearchResult {
     if (terms.isEmpty()) return SearchResult(emptyList(), emptyList()) { false }
 
-    val found =
-        people
-            .filter { person ->
-                val keys = person.searchKeys.map(transform)
-                terms.all { term -> keys.any { it.startsWith(term) } }
-            }.sortedByDescending { worksOf(it).size }
+    fun peopleBy(keysOf: (Person) -> List<String>) = people.filter { person ->
+        val keys = keysOf(person).map(transform)
+        terms.all { term -> keys.any { it.startsWith(term) } }
+    }
+
+    val found = peopleBy { it.searchKeys }
 
     // The works of a person whose name was entered are behind the row of the person.
     val namesByTerm =
@@ -35,6 +35,8 @@ private fun Catalog.search(terms: List<String>, transform: (String) -> String): 
                 people.filterTo(HashSet()) { person -> person.searchKeys.any { term in transform(it) } }
             }
         }
+
+    val shownPeople = found.ifEmpty { peopleBy { it.partKeys } }
 
     fun Work.isFound(inSubtitle: Boolean) = terms.all { term ->
         term in transform(titleKey) ||
@@ -53,5 +55,5 @@ private fun Catalog.search(terms: List<String>, transform: (String) -> String): 
     }
     // The sort keeps the works of a rank in the order of their readings.
     val works = works.filter { it.isFound(inSubtitle = true) }.sortedBy(::rank)
-    return SearchResult(found, works) { !it.isFound(inSubtitle = false) }
+    return SearchResult(shownPeople.sortedByDescending { worksOf(it).size }, works) { !it.isFound(inSubtitle = false) }
 }

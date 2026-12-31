@@ -175,7 +175,7 @@ private fun LazyListScope.people(work: Work, catalog: Catalog, onOpen: (Screen) 
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (credit.role != AUTHOR) Detail(credit.role)
-            Text(credit.person.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
+            Text(credit.person.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge)
             RowIcon(R.drawable.icon_chevron)
         }
     }

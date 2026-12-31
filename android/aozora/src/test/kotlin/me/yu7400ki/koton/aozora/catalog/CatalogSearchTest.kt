@@ -84,7 +84,39 @@ class CatalogSearchTest {
         assertEquals(listOf("夏目漱石"), catalog.names("漱"))
         assertEquals(listOf("夏目漱石"), catalog.names("ソウセキ"))
         assertEquals(listOf("夏目漱石"), catalog.names("なつめそうせき"))
-        assertEquals(emptyList<String>(), catalog.names("目"))
+    }
+
+    @Test
+    fun findsPeopleByTheStartsOfOtherPartsOfTheirNames() {
+        val doyle = ListPerson("2", "ドイル", "アーサー・コナン", "ドイル", "アーサー・コナン")
+        val conan = ListPerson("3", "辺見", "コナン", "へんみ", "コナン")
+        val catalog =
+            catalogOf(
+                ListRow("1", "赤毛連盟", "あかげれんめい", doyle),
+                ListRow("2", "空家の冒険", "あきやのぼうけん", doyle),
+                ListRow("3", "随筆", "ずいひつ", conan)
+            )
+        assertEquals(listOf("ドイル アーサー・コナン"), catalog.names("コナン・ドイル"))
+        assertEquals(listOf("赤毛連盟", "空家の冒険"), catalog.titles("コナン・ドイル"))
+        assertEquals(listOf("ドイル アーサー・コナン"), catalog.names("ドイル コナン"))
+        assertEquals(listOf("辺見コナン"), catalog.names("コナン"))
+        assertEquals(emptyList<String>(), catalog.names("コナン 赤毛"))
+        assertEquals(emptyList<String>(), catalog.names("ナン・ドイル"))
+    }
+
+    @Test
+    fun findsNobodyByTheMiddleOfAPartOfAName() {
+        val people =
+            listOf(
+                ListPerson("1", "金子", "ふみ子", "かねこ", "ふみこ"),
+                ListPerson("2", "大東京", "太郎", "だいとうきょう", "たろう"),
+                ListPerson("3", "赤星", "水竹居", "あかほし", "すいちくきょ"),
+                SOSEKI
+            )
+        val catalog = catalogOf(*people.map { ListRow(it.id, "題", "だい", it) }.toTypedArray())
+        for (query in listOf("猫", "ねこ", "東京", "とうきょう", "星", "ほし", "目")) {
+            assertEquals(query, emptyList<String>(), catalog.names(query))
+        }
     }
 
     @Test
