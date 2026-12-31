@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -277,7 +278,7 @@ class AozoraAppTest {
         waitFor("題あ")
         compose.onNodeWithContentDescription("や行へ移動").performSemanticsAction(SemanticsActions.OnClick)
         waitFor("題や")
-        compose.onNodeWithText("題や").assertIsDisplayed()
+        compose.waitUntil(10_000) { compose.onNodeWithText("題や").isDisplayed() }
     }
 
     @Test

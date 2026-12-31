@@ -66,6 +66,14 @@ class ShelfWorksTest {
     }
 
     @Test
+    fun goesOnWhereTheNextWorkWasLeft() {
+        read("2")
+        read("1")
+        library.finish("1")
+        assertEquals(library.records["2"], library.shelfWorks { work("2") }.current)
+    }
+
+    @Test
     fun goesOnWithTheLastUnfinishedWorkWithoutANextOne() {
         read("1")
         read("2")
