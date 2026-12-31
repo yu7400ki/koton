@@ -179,9 +179,35 @@ fn rounding_does_not_add_a_place() {
                         Some(count),
                         "{line_height}"
                     );
-                    let longer = extent.next_up();
-                    assert_eq!(places.places_for(longer, 0.0, false), Some(count + 1));
+                    let end = places.region_end(first + count, false);
+                    let count_for = |errors: f32| {
+                        let longer = extent + errors * f32::EPSILON * end;
+                        places.places_for(longer, 0.0, false)
+                    };
+                    assert_eq!(count_for(2.0), Some(count), "{line_height}");
+                    assert_eq!(count_for(8.0), Some(count + 1), "{line_height}");
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_image_takes_as_many_places_after_each_line() {
+    for mode in MODES {
+        for step in 0..200 {
+            let line_height = 17.0 + step as f32 * 0.137;
+            let mut places = places(Frame::grid(mode, 10, 60), metrics(line_height));
+            take_line(&mut places);
+            let start = places.region_start(0.0);
+            let extents =
+                [1, 2, 5].map(|count| (count, places.region_end(1 + count, false) - start));
+            for line in 1..50 {
+                for (count, extent) in extents {
+                    let found = places.places_for(extent, 0.0, false);
+                    assert_eq!(found, Some(count), "{line_height}, after {line} lines");
+                }
+                take_line(&mut places);
             }
         }
     }

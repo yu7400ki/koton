@@ -23,6 +23,9 @@ use crate::typeset::LineReach;
 /// The part of an em of the body by which characters can overlap unnoticed.
 const TOLERANCE: f32 = 0.01;
 
+/// The rounding error of a distance as a part of it, which an image can be larger than its places by.
+const ROUNDING: f32 = 4.0 * f32::EPSILON;
+
 /// The extent of an image on a continuous surface across the lines, as a multiple of the length
 /// of the lines, up to which the image is not scaled down.
 const CONTINUOUS_IMAGE_LIMIT: f32 = 3.0;
@@ -750,7 +753,7 @@ impl Places {
         let start = self.region_start(space_before);
         let holds = |count: &usize| {
             let end = self.region_end(first.saturating_add(*count), is_last);
-            across <= end - start
+            across <= end - start + ROUNDING * end
         };
         // The number of whole line heights that the region needs, without the place that ends
         // with its characters.
