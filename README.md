@@ -7,6 +7,10 @@
 
 koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library.
 
+<img src="https://raw.githubusercontent.com/yu7400ki/koton/main/assets/sample/sample.svg" alt="Two pages of vertical Japanese text with a heading, ruby, emphasis marks, upright numbers, turned Latin letters, an illustration, and a note">
+
+The example [`sample`](https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/sample.rs) lays these pages out.
+
 ## Usage
 
 ```sh
@@ -55,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The [documentation](https://docs.rs/koton) describes the types, and has examples of a table of contents and of the character at a point. The example [`minimal`](https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/minimal.rs) draws the outlines of the glyphs in an SVG image.
+The [documentation](https://docs.rs/koton) describes the types, and has examples of a table of contents and of the character at a point. The example [`minimal`](https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/minimal.rs) writes a page as an SVG image, and its module [`svg`](https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/svg/mod.rs) draws the outlines of the glyphs.
 
 ## Typesetting
 

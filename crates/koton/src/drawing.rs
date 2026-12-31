@@ -190,9 +190,9 @@ impl<'a> Glyph<'a> {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
-    /// The example [`minimal`] draws the outlines of a page with the crate `read-fonts`.
+    /// The module [`svg`] of the examples draws the outlines of a page with the crate `read-fonts`.
     ///
-    /// [`minimal`]: https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/minimal.rs
+    /// [`svg`]: https://github.com/yu7400ki/koton/blob/main/crates/koton/examples/svg/mod.rs
     #[must_use]
     pub fn transform(&self) -> [f32; 6] {
         let Point { x, y } = self.origin();
