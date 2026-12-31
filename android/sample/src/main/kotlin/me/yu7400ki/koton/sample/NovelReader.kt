@@ -282,7 +282,7 @@ private fun Search(
     }
 }
 
-private val modes =
+val modes =
     mapOf(
         ReaderMode.VerticalPages to "縦書き",
         ReaderMode.HorizontalPages to "横書き",

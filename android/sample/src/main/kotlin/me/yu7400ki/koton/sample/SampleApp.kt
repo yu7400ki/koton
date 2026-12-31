@@ -23,6 +23,7 @@ import me.yu7400ki.koton.compose.ReaderDefaults
 private enum class Screen(val label: String) {
     Novel("小説を読む"),
     Comic("漫画を読む"),
+    Columns("表と段組を読む"),
     NovelExample("NovelScreen を開く"),
     ChapterExample("ChapterScreen を開く"),
     CanvasExample("PageView を開く")
@@ -42,6 +43,7 @@ fun SampleApp() {
             null -> Menu(colors) { screen = it }
             Screen.Novel -> NovelReader(record, style, { style = it }, colors, onClose = { screen = null })
             Screen.Comic -> Comic(comicPage) { comicPage = it }
+            Screen.Columns -> ColumnsReader(colors)
             Screen.NovelExample -> NovelExample()
             Screen.ChapterExample -> ChapterExample()
             Screen.CanvasExample -> CanvasExample()
