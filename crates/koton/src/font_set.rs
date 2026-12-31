@@ -16,6 +16,10 @@ pub struct FontSet {
 }
 
 impl FontSet {
+    /// The name that stands for the fonts without a name, which a part of a paragraph with a named font can
+    /// have.
+    pub const UNNAMED: &str = "";
+
     /// Makes a set with `body` for all characters.
     #[must_use]
     pub fn new(body: Font) -> Self {
@@ -54,7 +58,8 @@ impl FontSet {
     }
 
     /// Sets the body, the Latin font, and the fallbacks of `fonts` as those of the text with the font
-    /// `name`. The characters that they have no glyph for are in the fonts of this set.
+    /// `name`. The characters that they have no glyph for are in the fonts of this set. A layout with fonts
+    /// for [`FontSet::UNNAMED`] is an error.
     #[must_use]
     pub fn with_named(mut self, name: &str, fonts: impl Into<FontSet>) -> Self {
         let fonts = Self {
@@ -90,19 +95,23 @@ impl FontSet {
         &self.fallbacks
     }
 
-    /// Returns the fonts of the text with the font `name`.
+    /// Returns the fonts that [`FontSet::with_named`] set for `name`.
     #[must_use]
     pub fn named(&self, name: &str) -> Option<&FontSet> {
         self.all_named()
             .find_map(|(other, fonts)| (other == name).then_some(fonts))
     }
 
-    /// Returns an error when the scale of a Latin font is not a finite positive number, or makes the
-    /// characters larger than `font_size` and so large that a line of them can have no finite length.
+    /// Returns an error when fonts have the name [`FontSet::UNNAMED`], when the scale of a Latin font is not
+    /// a finite positive number, or when it makes the characters larger than `font_size` and so large that a
+    /// line of them can have no finite length.
     pub(crate) fn validate(&self, font_size: f32) -> Result<(), LayoutError> {
         // The most glyphs of a layout, each with the greatest advance that a font can have.
         let ems = COUNT_LIMIT as f32 * f32::from(u16::MAX);
         let is_too_large = |scale: f32| scale > 1.0 && !(scale * font_size * ems).is_finite();
+        if self.named(Self::UNNAMED).is_some() {
+            return Err(LayoutError::EmptyFontName);
+        }
         let named = self.named.iter().map(|(_, fonts)| fonts);
         std::iter::once(self)
             .chain(named)

@@ -491,7 +491,7 @@ class ParagraphBuilder internal constructor() {
     /**
      * Appends what [build] appends, with the given decorations. A null keeps the decoration outside of [build].
      *
-     * @param font the name of the fonts in [FontSet.named].
+     * @param font the name of the fonts in [FontSet.named], or [FontSet.Unnamed] for those without a name.
      * @param scale the font size as a multiple of that of the paragraph.
      * @param emphasis the mark beside each character. Ruby is between the characters and the marks.
      * @param underline the line along the characters.
@@ -587,7 +587,7 @@ class ParagraphBuilder internal constructor() {
  * more. The body after it goes on at the places of its lines, so that a heading that is only larger can have more space
  * after it than before it. With a [lineSpan], both are equal.
  *
- * @param font the name of the fonts in [FontSet.named]. With null, they are those without a name.
+ * @param font the name of the fonts in [FontSet.named]. With null or [FontSet.Unnamed], they are those without a name.
  * @param scale the font size as a multiple of that of the body.
  * @param lineHeightRatio the distance between the starts of two lines as a multiple of the font size of the paragraph.
  * With null, it is that of the body for a [scale] of 1 without a [lineSpan], and leaves half of the font size between
@@ -928,7 +928,10 @@ enum class Caption {
 
 /** A part of a paragraph with one decoration, from [start] to [end] in UTF-16 units. */
 class TextRun internal constructor(val start: Int, val end: Int, internal val decoration: Decoration) {
-    /** The name of the fonts in [FontSet.named], or null for those of the paragraph. */
+    /**
+     * The name of the fonts in [FontSet.named], [FontSet.Unnamed] for those without a name, or null for those of the
+     * paragraph.
+     */
     val font: String? get() = decoration.font
 
     /** The font size as a multiple of that of the paragraph. */

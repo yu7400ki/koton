@@ -31,7 +31,7 @@ abstract class FontSpec internal constructor()
  * high as those of [body].
  * @param fallbacks the fonts for the characters that the fonts before them have no glyph for.
  * @param named the fonts of the text with each name. The characters that they have no glyph for are in the fonts of this
- * set.
+ * set. A layout with fonts for [Unnamed] fails.
  */
 class FontSet(
     val body: FontSource,
@@ -48,6 +48,11 @@ class FontSet(
     override fun equals(other: Any?): Boolean = other is FontSet && other.values == values
 
     override fun hashCode(): Int = values.hashCode()
+
+    companion object {
+        /** The name that stands for the fonts without a name, which a part of a paragraph with a named font can have. */
+        val Unnamed: String = ""
+    }
 }
 
 /**

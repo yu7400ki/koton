@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Font, FontSet, Frame, GlyphOrientation, Layout,
-    LayoutError, LayoutOptions, Paragraph, ParagraphFormat, Role, ShapeKind, TextOrientation,
+    LayoutError, LayoutOptions, Note, Paragraph, ParagraphFormat, Role, ShapeKind, TextOrientation,
     TextPosition, WritingMode,
 };
 
@@ -432,6 +432,141 @@ fn the_size_of_western_letters_follows_the_body_of_the_set() {
             "{text}: {actual:?} is not {expected:?}"
         );
     }
+}
+
+#[test]
+fn a_part_of_a_named_paragraph_can_have_the_fonts_without_a_name() {
+    let fonts = fonts().with_named("symbols", minimal_font("symbols.ttf"));
+    let unnamed = || Decoration::new().with_font(FontSet::UNNAMED);
+    let named =
+        |paragraph: Paragraph| paragraph.with_format(ParagraphFormat::new().with_font("symbols"));
+    let part = Paragraph::new()
+        .text("海")
+        .decorated("海A", unnamed())
+        .text("海");
+    for (paragraph, expected) in [
+        (named(part.clone()), [NAMED, FALLBACK, LATIN, NAMED]),
+        (part, [FALLBACK, FALLBACK, LATIN, FALLBACK]),
+        (
+            Paragraph::from("海海A海")
+                .with_format(ParagraphFormat::new().with_font(FontSet::UNNAMED)),
+            [FALLBACK, FALLBACK, LATIN, FALLBACK],
+        ),
+    ] {
+        for mode in MODES {
+            assert_eq!(fonts_of(&fonts, paragraph.clone(), mode), expected);
+        }
+    }
+    let with_ruby = Paragraph::new()
+        .ruby("山", "海")
+        .decorated("山", unnamed().with_ruby("海"));
+    for mode in MODES {
+        let layout = lay_out_with(&fonts, named(with_ruby.clone()), mode);
+        let ruby = drawn(&layout, Role::Ruby);
+        let fonts: Vec<_> = ruby.iter().map(|glyph| glyph.font).collect();
+        assert_eq!(fonts, [NAMED, FALLBACK]);
+    }
+}
+
+/// Returns `document` with the font `of_format` for each paragraph with text, and with the first font of
+/// `of_runs` and the second one in turn for its runs.
+fn with_font_names(
+    document: &Document,
+    of_format: Option<&str>,
+    of_runs: [Option<&str>; 2],
+) -> Document {
+    let rename = |block: &Block| -> Block {
+        let Block::Paragraph(paragraph) = block else {
+            return block.clone();
+        };
+        let mut format = paragraph.format().clone();
+        format.font = of_format.map(Into::into);
+        let mut names = of_runs.into_iter().cycle();
+        let renamed = with_decorations(paragraph, |copy, text, mut decoration| {
+            // The runs around one without characters have different fonts.
+            if !text.is_empty() {
+                decoration.font = names.next().flatten().map(Into::into);
+            }
+            copy.decorated(text, decoration)
+        });
+        renamed.with_format(format).into()
+    };
+    let mut renamed = Document::from_iter(document.blocks().iter().map(rename));
+    for note in document.notes() {
+        renamed.push_note(Note::from_iter(note.blocks().iter().map(rename)));
+    }
+    renamed
+}
+
+#[test]
+fn the_fonts_without_a_name_are_the_same_in_a_named_paragraph_and_in_another_one() {
+    let fonts = FontSet::new(minimal_font("complete.ttf"))
+        .with_latin(serif())
+        .with_named(
+            "other",
+            FontSet::new(serif()).with_latin(minimal_font("latin.ttf")),
+        );
+    // The numbers of those in rubies, in notes, and in the texts of documents with warichu.
+    let mut runs_without_name = [0; 3];
+    for seed in 0..400 {
+        let mut random = Random::new(seed);
+        let options = random.options();
+        let size = options.font_size();
+        let document = match seed % 3 {
+            0 => random.document_with_notes(size),
+            1 => random.document_with_warichu(size),
+            _ => random.document(size),
+        };
+        let of_paragraph =
+            with_font_names(&document, Some("other"), [Some(FontSet::UNNAMED), None]);
+        let of_runs = with_font_names(&document, None, [None, Some("other")]);
+        for frame in random.frames(size) {
+            let layout = |document: &Document| {
+                Layout::new(document, &fonts, &options, frame).expect("a layout")
+            };
+            let (of_paragraph, of_runs) = (layout(&of_paragraph), layout(&of_runs));
+            let (a, b) = (glyphs_of_lines(&of_paragraph), glyphs_of_lines(&of_runs));
+            assert_eq!(a, b, "{seed}, {frame:?}");
+            let rects = |layout: &Layout| -> Vec<_> {
+                let lines = layout
+                    .lines()
+                    .map(|line| (line.page(), line.range(), line.rect()));
+                lines.collect()
+            };
+            assert_eq!(rects(&of_paragraph), rects(&of_runs), "{seed}, {frame:?}");
+            let without_name = of_paragraph.glyph_runs().filter(|run| run.font_index() < 2);
+            for run in without_name {
+                let of_note = of_paragraph
+                    .line(run.lines().start)
+                    .is_some_and(|line| line.note().is_some());
+                let kinds = [
+                    run.role() == Role::Ruby,
+                    of_note,
+                    seed % 3 == 1 && run.role() == Role::Body,
+                ];
+                for (count, is_kind) in runs_without_name.iter_mut().zip(kinds) {
+                    *count += usize::from(is_kind);
+                }
+            }
+        }
+    }
+    assert!(
+        runs_without_name.iter().all(|&count| count > 500),
+        "{runs_without_name:?}"
+    );
+}
+
+#[test]
+fn fonts_cannot_have_the_name_of_those_without_one() {
+    let document = Document::from_iter([Paragraph::from("山").into()]);
+    let layout = |fonts: FontSet| {
+        let frame = Frame::grid(HorizontalTb, 10, 5);
+        Layout::new(&document, fonts, &options(), frame).err()
+    };
+    let unnamed = || fonts().with_named(FontSet::UNNAMED, serif());
+    assert_eq!(layout(unnamed()), Some(LayoutError::EmptyFontName));
+    // The names of a set with a name have no effect.
+    assert_eq!(layout(fonts().with_named("other", unnamed())), None);
 }
 
 #[test]

@@ -616,9 +616,11 @@ impl From<&str> for Paragraph {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphFormat {
-    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those without a name.
+    /// The name of the fonts in [`FontSet::with_named`]. With `None` or [`FontSet::UNNAMED`], they are those
+    /// without a name.
     ///
     /// [`FontSet::with_named`]: crate::FontSet::with_named
+    /// [`FontSet::UNNAMED`]: crate::FontSet::UNNAMED
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the body.
     ///
@@ -866,9 +868,11 @@ pub struct Run {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Decoration {
-    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those of the paragraph.
+    /// The name of the fonts in [`FontSet::with_named`]. With `None`, they are those of the paragraph, and
+    /// with [`FontSet::UNNAMED`], those without a name.
     ///
     /// [`FontSet::with_named`]: crate::FontSet::with_named
+    /// [`FontSet::UNNAMED`]: crate::FontSet::UNNAMED
     pub font: Option<Arc<str>>,
     /// The font size as a multiple of that of the paragraph.
     pub scale: f32,
