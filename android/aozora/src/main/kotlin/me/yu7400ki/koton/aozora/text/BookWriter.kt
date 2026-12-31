@@ -165,9 +165,7 @@ internal class BookWriter(
             val end = if (ruby == null) line.endOfRun(start, limit) else ruby.first.last + 1
             val cells = line.cells.subList(start, end)
             styled(cells, scale) { text -> if (ruby == null) text(text) else ruby(text, ruby.second) }
-            for (description in cells.mapNotNull(::descriptionOf)) {
-                noteMark(NOTE_MARK, document.note("$UNKNOWN_CHARACTER　$description"))
-            }
+            for (note in cells.mapNotNull(::noteOf)) noteMark(NOTE_MARK, document.note(note))
             start = end
         }
     }
@@ -180,8 +178,8 @@ internal class BookWriter(
         return (start until limit).firstOrNull { cells[it].style != first.style || isAlone(cells[it]) } ?: limit
     }
 
-    private fun descriptionOf(cell: Cell): String? =
-        cell.note ?: cell.image?.takeIf { images.find(it) == null }?.description
+    private fun noteOf(cell: Cell): String? =
+        cell.note ?: cell.image?.takeIf { images.find(it) == null }?.let { describeUnknown(it.description) }
 
     /** Appends the text of [cells] by [append], with the look of the first one. */
     private fun ParagraphBuilder.styled(cells: List<Cell>, scale: Float, append: ParagraphBuilder.(String) -> Unit) {

@@ -19,7 +19,7 @@ internal data class Style(
  * A character of a line, an image in its place, or characters of an annotation.
  *
  * @param isInserted whether this comes from an annotation, and not from the text itself.
- * @param note what a character that cannot be shown looks like.
+ * @param note the text of a note after this, such as what a character that cannot be shown looks like.
  */
 internal class Cell(
     val text: String,
@@ -146,9 +146,9 @@ internal fun Line.startOfWord(): Int {
 }
 
 private fun kindOf(cell: Cell): CharacterKind {
+    if (cell.isInserted) return CharacterKind.Other
     val character = cell.text.codePointAt(0)
     return when {
-        cell.isInserted -> CharacterKind.Other
         Character.isIdeographic(character) || cell.text in "々仝〆〇ヶ※〻$UNKNOWN_CHARACTER" -> CharacterKind.Kanji
         character in 0x3041..0x3096 || cell.text in "ゝゞ" -> CharacterKind.Hiragana
         cell.text != "・" && (character in 0x30A1..0x30FE || character in 0x31F0..0x31FF) -> CharacterKind.Katakana
