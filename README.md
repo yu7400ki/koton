@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library.
+koton is a Japanese text layout library written in Rust. It sets text with ruby and emphasis marks in vertical or horizontal lines, and follows the line breaking and spacing rules of Japanese typesetting. It returns glyphs and their positions, so that an application can draw them with any graphics library. For apps on Android, there are [libraries in Kotlin](#android) with a reader for Compose.
 
 <img src="https://raw.githubusercontent.com/yu7400ki/koton/main/assets/sample/sample.svg" alt="Two pages of vertical Japanese text with a heading, ruby, emphasis marks, upright numbers, turned Latin letters, an illustration, and a note">
 
@@ -96,19 +96,27 @@ koton uses the metrics, the glyphs for vertical text, and the features of the fo
 
 ## Android
 
-Three libraries bring this layout to apps. `koton-android` and `koton-compose` need Android 12 or later, and none of them depends on Material.
+Three libraries bring this layout to Android:
 
-| Library | What it has |
-| --- | --- |
-| `koton-compose` | A reader for Compose. It loads the font, turns or scrolls the pages, and keeps the place in the text. |
-| `koton-pager` | The page turning of the reader alone, for comics and other pages. It has no native library. |
-| `koton-android` | The layout, and a painter for `Canvas`. |
+- `koton-compose` is a reader for novels and other texts in Compose. It loads the font, turns or scrolls the pages, and keeps the place in the text. It opens notes, reads the text to users of a screen reader, and lets the user select text where the app allows it.
+- `koton-pager` turns the pages of comics and of other content in Compose, by swipes, taps, and keys. It has no layout and no native library.
+- `koton-android` has the layout and a painter for `Canvas`, for apps that draw the text themselves.
 
-This shows a text on vertical pages, with the font in the assets of the app:
+`koton-compose` brings the other two into the app:
+
+```kts
+dependencies {
+    implementation("me.yu7400ki.koton:koton-compose:0.1.0")
+}
+```
+
+The others alone are `me.yu7400ki.koton:koton-pager:0.1.0` and `me.yu7400ki.koton:koton-android:0.1.0`.
+
+`koton-compose` and `koton-android` run on Android 12 (API level 31) or later, and `koton-pager` on Android 5.0 (API level 21) or later. Building with them needs a `compileSdk` of 35 or more, version 8.6.0 or later of the Android Gradle plugin, and Kotlin 2.0.21 or later. `koton-compose` and `koton-pager` need Compose 1.8.3 or later, and do not use Material.
+
+This composable shows a text on vertical pages. The font is a file in the assets of the app, `src/main/assets/NotoSerifJP-Regular.otf`:
 
 ```kotlin
-package samples
-
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import me.yu7400ki.koton.FontSource
@@ -120,11 +128,28 @@ fun NovelScreen(text: String) {
 }
 ```
 
-The [examples](android/sample/src/main/kotlin/samples) of the sample app have settings, bookmarks, search results, chapters, the pages of a comic, and a view without Compose.
+This one shows the pages of a comic, from the right to the left:
 
-`koton-android` brings [JNA](https://github.com/java-native-access/jna) into the app, and rules for R8. Its public API is the package `me.yu7400ki.koton` without `me.yu7400ki.koton.ffi`, which has the generated bindings of the Rust code and changes with every version.
+```kotlin
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
+import me.yu7400ki.koton.pager.ReaderPager
+import me.yu7400ki.koton.pager.rememberReaderPagerState
 
-The licenses of the crates in the native library are in `META-INF/koton-android/THIRD-PARTY-LICENSES.txt`.
+@Composable
+fun ComicScreen(episodeId: String, pages: List<Painter>) {
+    ReaderPager(rememberReaderPagerState(key = episodeId) { pages.size }) { page ->
+        Image(pages[page], contentDescription = "${page + 1} ページ", modifier = Modifier.fillMaxSize())
+    }
+}
+```
+
+The [examples](https://github.com/yu7400ki/koton/tree/main/android/sample/src/main/kotlin/samples) of the sample app have settings, bookmarks, search results, chapters, and a view that draws the pages without Compose.
+
+`koton-android` brings [JNA](https://github.com/java-native-access/jna) into the app, and rules for R8. Its public API is the package `me.yu7400ki.koton` without `me.yu7400ki.koton.ffi`, which has the generated bindings of the Rust code and changes with every version. The licenses of the crates in the native library are in `META-INF/koton-android/THIRD-PARTY-LICENSES.txt`.
 
 ## Versions
 

@@ -84,7 +84,7 @@ val copyAssets =
         font.set(file("../../fixtures/fonts/KotonTestSerif-Regular.otf"))
     }
 
-/** Checks that each example in Kotlin of a document is a file of the sample. */
+/** Checks that each example in Kotlin of a document is a file of the sample, and that it names the [libraries]. */
 abstract class CheckExamples : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
@@ -94,9 +94,12 @@ abstract class CheckExamples : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val sources: ConfigurableFileCollection
 
+    @get:Input
+    abstract val libraries: SetProperty<String>
+
     @TaskAction
     fun check() {
-        val files = sources.map { it.readText().trim() }
+        val files = sources.map { it.readText().replaceFirst(Regex("^package .*\\n"), "").trim() }
         val text = document.get().asFile.readText()
         val examples =
             Regex("```kotlin\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
@@ -106,6 +109,8 @@ abstract class CheckExamples : DefaultTask() {
         if (examples.isEmpty()) throw GradleException("The document has no example in Kotlin.")
         val unknown = examples.filter { it.trim() !in files }
         if (unknown.isNotEmpty()) throw GradleException("No file of the sample has this example:\n${unknown.first()}")
+        val named = Regex("me\\.yu7400ki\\.koton:[^\"`]*").findAll(text).map { it.value }.toSet()
+        if (named != libraries.get()) throw GradleException("The document names $named instead of ${libraries.get()}.")
     }
 }
 
@@ -115,6 +120,7 @@ val checkExamples =
         description = "Checks that the sample has the examples of the README."
         document.set(file("../../README.md"))
         sources.from(fileTree("src/main/kotlin/samples"))
+        libraries.set(listOf("koton-android", "koton-pager", "koton-compose").map { "${project.group}:$it:$version" })
     }
 
 tasks.named("check") {

@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-The first version of the crate `koton` and of the library `koton-android`.
+The first version of the crate `koton` and of the libraries for Android, `koton-android`, `koton-pager`, and `koton-compose`.
 
 ### Pages
 
@@ -32,10 +32,13 @@ The first version of the crate `koton` and of the library `koton-android`.
 
 ### Android
 
-- The library `koton-android` for Android 12 or later, which has the native library for four ABIs.
-- Documents of paragraphs with their formats, headings on lines of their own or at the starts of the lines after them, images and tables with captions, page breaks, and notes, which stand at the ends of the pages, after their paragraphs, or after the text.
-- Ruby, underlines, emphasis marks, superscripts and subscripts, notes in two small lines within a line, images in the place of characters, and the size, font, and orientation of characters.
-- Fonts of files, assets, resources, and the system, alone or in sets.
-- The layout of the text, of single blocks, and of single notes in pages, which can have columns with blocks across them, and in one continuous surface.
-- The drawing on a `Canvas`, and the places of characters.
-- The library `koton-compose` for Android 12 or later, which shows a document on pages of vertical or horizontal lines, or as horizontal lines that scroll, in Compose. `ReaderStyle` puts the notes at the ends of the pages, after their paragraphs, after the text, or nowhere. A tap on or near the mark of a note opens it in a window, which `note` replaces or, with null, leaves out, and `DocumentNote` shows a note alone. `onTableTap` receives the taps on tables, and `DocumentTable` shows a table alone, with its columns as wide as their text. `PageFrame` divides pages into columns. The reader keeps the place in the text while the text is laid out again, and screen readers read the text by paragraphs and the cells of tables, find its headings, open a note and go back to its mark, and have a name for a blank page and for an image without a description. `noteLabels` and `contentLabels` change these names. With a `ReaderSelection`, a long press selects a word, a drag and two handles change the selection by characters, and a finger that rests at an edge brings the next text. A mouse selects by dragging, by a double or triple click, and by a click with Shift, the arrows, Home, and End with Shift change the selection from the keyboard, and screen readers have actions to select paragraphs, copy, and end the selection, which `selectionLabels` names. The menu of the device copies the text, with the cells of tables for spreadsheets, selects all of it, and has the actions of the app and of other apps. `selectionMenu` takes its place. `DocumentSample` shows the first lines of a document. In previews, and in tests on the JVM without the native library, plain text stands in for the layout.
+Three libraries, of which `koton-pager` is for Android 5.0 or later, and the others are for Android 12 or later.
+
+- `koton-android` has the documents and the layout of the crate for Kotlin. The native library is for four ABIs, `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
+- `koton-android` opens fonts of files, assets, resources, and the system, alone or in sets, and draws the text on a `Canvas`.
+- `koton-pager` turns pages in Compose by swipes, taps on zones, and keys, from either side, with a last page for the app. Screen readers have buttons for the turns.
+- `koton-compose` has `DocumentReader`, which shows a document in Compose on vertical or horizontal pages, or in horizontal lines that scroll. It keeps the place in the text when the font, the size, or the direction changes.
+- `DocumentNote`, `DocumentTable`, and `DocumentSample` show a note, a table, and the first lines of a document alone. A tap on the mark of a note opens the note.
+- Text is selected by a long press and two handles, by a mouse, and by the keyboard. The menu copies it, with the cells of tables for spreadsheets, and has the actions of other apps.
+- Screen readers read paragraphs and the cells of tables, find headings, open notes, and select text.
+- Previews, and tests on the JVM without the native library, show plain text in place of the layout.
