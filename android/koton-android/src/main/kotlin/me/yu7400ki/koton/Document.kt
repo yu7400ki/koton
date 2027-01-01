@@ -434,7 +434,10 @@ class ParagraphBuilder internal constructor() {
 
     fun text(text: String) = append(text, decoration)
 
-    /** Appends [base] with [ruby] beside it. An empty [ruby] is no ruby. */
+    /**
+     * Appends [base] with [ruby] beside it. An empty [ruby] is no ruby. The whole [ruby] stands on one line, also when
+     * [base] is divided, and the `ruby` function with parts gives each part of a long word its own.
+     */
     fun ruby(base: String, ruby: String) = append(base, decoration.copy(ruby = Ruby.of(listOf("" to ruby))))
 
     /**
