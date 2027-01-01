@@ -116,7 +116,7 @@ dependencies {
 }
 ```
 
-The others alone are `me.yu7400ki.koton:koton-pager:0.1.0` and `me.yu7400ki.koton:koton-android:0.1.0`.
+The others alone are `me.yu7400ki.koton:koton-pager:0.1.0` and `me.yu7400ki.koton:koton-android:0.1.0`. An app that names more than one of the three gives all of them the same version.
 
 `koton-compose` and `koton-android` run on Android 12 (API level 31) or later, and `koton-pager` on Android 5.0 (API level 21) or later. Building with them needs a `compileSdk` of 35 or more, version 8.6.0 or later of the Android Gradle plugin, and Kotlin 2.0.21 or later. `koton-compose` and `koton-pager` need Compose 1.8.3 or later, and do not use Material.
 
@@ -179,6 +179,35 @@ fun FirstChapterScreen(saved: TextPosition, onSave: (TextPosition) -> Unit, font
 ```
 
 A `TextPosition` belongs to one document, and consists of the numbers `block`, `offset`, and `note`, which is null in the body. Save it with the id of the chapter, and give that id to `rememberDocumentReaderState`. `rememberSaveable` can hold a `TextPosition` too. While a text is loading, show a document without blocks: the state waits for the text, and reports no position.
+
+koton finds the places of the images, and the app draws the pictures. Without the parameter `image`, a frame with the description stands in the place of each picture. This composable draws the picture for the key of each image, and lets the user select and copy the text:
+
+```kotlin
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalContext
+import me.yu7400ki.koton.FontSource
+import me.yu7400ki.koton.buildDocument
+import me.yu7400ki.koton.compose.DocumentReader
+import me.yu7400ki.koton.compose.rememberReaderSelection
+
+val illustratedText = buildDocument {
+    paragraph("　吾輩は猫である。名前はまだ無い。")
+    image("cat", width = 600f, height = 400f, description = "縁側で眠る猫")
+}
+
+@Composable
+fun IllustratedScreen(pictures: Map<String, Painter>) {
+    DocumentReader(
+        document = illustratedText,
+        font = FontSource.asset(LocalContext.current, "NotoSerifJP-Regular.otf"),
+        selection = rememberReaderSelection(),
+        // Screen readers get the description from the reader.
+        image = { Image(pictures.getValue(image.key), contentDescription = null) },
+    )
+}
+```
 
 This one shows the pages of a comic, from the right to the left:
 

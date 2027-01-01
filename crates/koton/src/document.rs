@@ -299,7 +299,8 @@ impl Paragraph {
         self.decorated(text, Decoration::new())
     }
 
-    /// Appends `base` with `ruby` beside it. An empty `ruby` is no ruby.
+    /// Appends `base` with `ruby` beside it. An empty `ruby` is no ruby. The whole `ruby` stands on one
+    /// line, also when `base` is divided, and [`Self::ruby_parts`] gives each part of a long word its own.
     #[must_use]
     pub fn ruby(self, base: &str, ruby: &str) -> Self {
         self.decorated(base, Decoration::new().with_ruby(ruby))

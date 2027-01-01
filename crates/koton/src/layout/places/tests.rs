@@ -426,3 +426,133 @@ fn an_image_after_a_space_starts_at_a_place() {
         assert_eq!(places.page(), 1);
     }
 }
+
+/// Returns how far random lines reach whose characters have the size of `metrics`, and some larger ones.
+fn random_reach(random: &mut Random, metrics: &Metrics) -> LineReach {
+    let em = TEST_FONT_SIZE;
+    let half = metrics.character_band / 2.0;
+    let mut reach = LineReach::of_characters(half);
+    let band = |random: &mut Random, extent: f32| [0.0, extent][random.below(2)];
+    for size in [half, half * (1.0 + random.below(41) as f32 / 20.0)] {
+        let (before, after) = (band(random, size), band(random, 0.1 * em));
+        reach.characters = reach.characters.max(size);
+        if before > 0.0 {
+            reach.annotations = reach.annotations.max(size + before);
+        }
+        if after > 0.0 {
+            reach.underline = reach.underline.max(size + after);
+        }
+        if size > half {
+            (reach.large, reach.large_end) = (size + before, size + after);
+        }
+    }
+    reach
+}
+
+/// A line of a random document.
+#[derive(Debug, Clone, Copy)]
+struct PlacedLine {
+    center: f32,
+    reach: LineReach,
+    /// The heading that it is a part of, or that it stands beside.
+    heading: Option<(usize, bool)>,
+}
+
+#[test]
+fn larger_characters_overlap_no_other_line() {
+    let mut random = Random(5);
+    let mut counts = [0; 2];
+    let heights = [1.0, 1.13, 1.5].map(|ratio| metrics(TEST_LINE_HEIGHT * ratio));
+    let options = LayoutOptions::new(TEST_FONT_SIZE * 1.5);
+    let large = Metrics::new(test_font(), &options).expect("the metrics");
+    for index in 0..10_000 {
+        let metrics = heights[random.below(heights.len())];
+        let mut places = places(Frame::continuous(LENGTH), metrics);
+        let mut placed: Vec<PlacedLine> = Vec::new();
+        for block in 0..4 {
+            let body = places.metrics;
+            let paragraph = |random: &mut Random| {
+                let metrics = [body, body, body, body, large][random.below(5)];
+                let format = ParagraphFormat {
+                    lines_before: [0, 0, 0, 1][random.below(4)],
+                    lines_after: [0, 0, 0, 1][random.below(4)],
+                    ..ParagraphFormat::default()
+                };
+                let lines: Vec<LineToPlace> = (0..1 + random.below(2))
+                    .map(|_| LineToPlace {
+                        reach: random_reach(random, &metrics),
+                        is_continued: false,
+                    })
+                    .collect();
+                (format, metrics, lines)
+            };
+            let mut add =
+                |metrics: &Metrics, lines: &[LineToPlace], found: &[LinePlace], heading| {
+                    let to_center = body.annotation_band + metrics.character_band / 2.0;
+                    placed.extend(lines.iter().zip(found).map(|(line, place)| PlacedLine {
+                        center: place.distance + to_center,
+                        reach: line.reach,
+                        heading,
+                    }));
+                };
+            let (mut format, metrics, lines) = paragraph(&mut random);
+            match random.below(3) {
+                0 => {
+                    format.line_span = Some(1 + random.below(4) as u32);
+                    let found = places.place_paragraph(&format, metrics, lines.iter().copied());
+                    add(&metrics, &lines, &found, None);
+                    counts[0] += 1;
+                }
+                1 => {
+                    let of_heading = || lines.iter().copied();
+                    let count = places.count_of_area(2, metrics, of_heading());
+                    let (format_beside, of_beside, beside) = paragraph(&mut random);
+                    let first = LineBeside {
+                        metrics: of_beside,
+                        reach: beside[0].reach,
+                        spaces_before: format_beside.lines_before as usize,
+                    };
+                    let count = count.expect("a surface holds every heading");
+                    let spaces = format.lines_before as usize;
+                    let area = places.start_area(count, spaces, metrics, of_heading(), Some(first));
+                    add(&metrics, &lines, &area.heading, Some((block, true)));
+                    let of_lines = beside.iter().copied();
+                    let found = places.place_paragraph(&format_beside, of_beside, of_lines);
+                    let reaches = beside.iter().map(|line| line.reach);
+                    let count = places.count_beside(&area, &of_beside, reaches, &found);
+                    add(&of_beside, &beside[..count], &found, Some((block, false)));
+                    add(&of_beside, &beside[count..], &found[count..], None);
+                    if count == beside.len() {
+                        places.end_area(&area);
+                    }
+                    counts[1] += 1;
+                }
+                _ => {
+                    let found = places.place_paragraph(&format, metrics, lines.iter().copied());
+                    add(&metrics, &lines, &found, None);
+                }
+            }
+        }
+        let tolerance = 2.0 * places.tolerance();
+        for (at, before) in placed.iter().enumerate() {
+            for after in &placed[at + 1..] {
+                let is_beside = match (before.heading, after.heading) {
+                    (Some((heading, of_before)), Some((other, of_after))) => {
+                        heading == other && of_before != of_after
+                    }
+                    _ => false,
+                };
+                let least = least_between_centers(before.reach, after.reach);
+                if let Some(least) = least.filter(|_| !is_beside) {
+                    let between = after.center - before.center;
+                    assert!(
+                        between >= least - tolerance,
+                        "{index}: {} {before:?} {after:?} {placed:#?}",
+                        least - between
+                    );
+                }
+            }
+        }
+    }
+    assert!(counts.iter().all(|&count| count > 5_000), "{counts:?}");
+}

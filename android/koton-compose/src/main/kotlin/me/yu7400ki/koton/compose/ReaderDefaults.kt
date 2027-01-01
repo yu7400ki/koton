@@ -114,7 +114,7 @@ public object ReaderDefaults {
         }
     }
 
-    /** A frame with the description of [image]. */
+    /** A frame with the description of [image], in the place of the picture. */
     @Composable
     public fun Image(image: Block.Image, colors: ReaderColors, modifier: Modifier = Modifier) {
         Box(modifier.fillMaxSize().border(1.dp, colors.text).padding(8.dp), contentAlignment = Alignment.Center) {

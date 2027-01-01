@@ -68,7 +68,8 @@ public final class me/yu7400ki/koton/compose/EdgeBar$Companion {
 	public final fun getNone ()Lme/yu7400ki/koton/compose/EdgeBar;
 }
 
-public abstract interface class me/yu7400ki/koton/compose/EndScope : me/yu7400ki/koton/pager/ReaderPageScope {
+public abstract interface class me/yu7400ki/koton/compose/EndScope {
+	public abstract fun ScreenReaderButtons (Landroidx/compose/runtime/Composer;I)V
 	public abstract fun getCoveredTop-D9Ej5fM ()F
 	public abstract fun getRestingTop-lTKBWiU ()Landroidx/compose/ui/unit/Dp;
 	public abstract fun getViewportHeight-D9Ej5fM ()F

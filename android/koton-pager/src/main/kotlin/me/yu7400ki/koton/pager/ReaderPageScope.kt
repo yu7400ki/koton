@@ -18,14 +18,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 
-/**
- * What the content of a page of a [ReaderPager] can place.
- *
- * Only the libraries of koton implement it. It can get more members in a later version, which breaks other
- * implementations.
- */
+/** What the content of a page of a [ReaderPager] can place. Later versions can give more. */
 @Stable
-public interface ReaderPageScope {
+public sealed interface ReaderPageScope {
     /**
      * Places the buttons that screen readers offer for the tap zones. They cover the zones of the screen wherever the
      * call is, take no space, and let pointers through.
