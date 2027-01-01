@@ -126,7 +126,7 @@ class TextStore(private val server: Server, private val folder: Folder) {
                     server.get(source.url, isUrgent, isNeeded = {
                         isNeeded() && lock.tryLock().also { isLocked = it }
                     })
-                if (response != null) return save(response.bytes)
+                if (isLocked) return response?.let { save(it.bytes) }
             } finally {
                 if (isLocked) lock.unlock()
             }

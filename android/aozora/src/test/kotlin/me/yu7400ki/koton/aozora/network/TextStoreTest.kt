@@ -178,6 +178,15 @@ class TextStoreTest {
     }
 
     @Test
+    fun sendsOneRequestForATextThatTheServerDoesNotSend() = runBlocking {
+        aozora.respond = { answer(304) }
+        withTimeout(10_000) {
+            assertProblem(Problem.NotSaved) { store().open(source("1")) }
+        }
+        assertEquals(1, aozora.arrivals.size)
+    }
+
+    @Test
     fun fetchesADamagedFileAgain() = runBlocking {
         texts.mkdirs()
         File(texts, "1-2020-01-01.zip").writeText("damaged")
