@@ -253,6 +253,27 @@ class ReaderStopTest : ReaderTest() {
     }
 
     @Test
+    fun aRequestForAMissingEndWhileTheReaderIsAwayStopsAtTheLastLines() {
+        hasEnd = false
+        for (mode in ReaderMode.entries) {
+            style = ReaderStyle(mode = mode)
+            val state = newState(middle)
+            shown = state
+            if (mode == ReaderMode.entries.first()) composeRule.setContent { shown?.let { key(it) { Reader(it) } } }
+            composeRule.waitForIdle()
+            change { shown = null }
+
+            change { state.requestScrollToEnd() }
+            val stop = state.settled
+            assertFalse("$mode", state.isAtEnd)
+            assertTrue("$mode", state.position > middle)
+            assertStop(state.position, MoveCause.Jump, isForward = true, stop = stop)
+            change { shown = state }
+            assertSame("$mode", stop, state.settled)
+        }
+    }
+
+    @Test
     fun aMoveBeforeTheTextIsOnTheScreenChangesThePlaceToRestore() {
         for (mode in ReaderMode.entries) {
             style = ReaderStyle(mode = mode)
