@@ -26,12 +26,13 @@ import me.yu7400ki.koton.aozora.text.BookTitle
 import me.yu7400ki.koton.aozora.text.CharacterTables
 import me.yu7400ki.koton.aozora.text.ImageSize
 import me.yu7400ki.koton.aozora.text.readBook
+import me.yu7400ki.koton.compose.ReaderMode
 
-/** A [book] made for pages or for scrolled text, as [isContinuous] tells. The positions of both are the same. */
+/** A [book] made for [mode]. The positions are the same for all modes. */
 class OpenedBook(
     val work: WorkInfo,
     val book: Book,
-    val isContinuous: Boolean,
+    val mode: ReaderMode,
     private val opened: OpenedText,
     internal val density: Float
 ) {
@@ -74,12 +75,12 @@ class Books(private val context: Context, private val texts: TextStore, private 
      * @param density the number of pixels of the screen for one pixel of an image.
      * @throws FetchException if there is no saved text and it cannot be fetched.
      */
-    suspend fun open(work: WorkInfo, isContinuous: Boolean, density: Float): OpenedBook {
+    suspend fun open(work: WorkInfo, mode: ReaderMode, density: Float): OpenedBook {
         val opened = last?.takeIf { it.belongsTo(work) }?.source() ?: textOf(work)
         return mutex.withLock {
-            last?.takeIf { it.belongsTo(work) && it.isContinuous == isContinuous && it.density == density }
+            last?.takeIf { it.belongsTo(work) && it.mode == mode && it.density == density }
                 ?: withContext(Dispatchers.Default) {
-                    OpenedBook(work, read(work, opened, isContinuous, density), isContinuous, opened, density)
+                    OpenedBook(work, read(work, opened, mode, density), mode, opened, density)
                         .also { last = it }
                 }
         }
@@ -90,12 +91,13 @@ class Books(private val context: Context, private val texts: TextStore, private 
         last = null
     }
 
-    private fun read(work: WorkInfo, opened: OpenedText, isContinuous: Boolean, density: Float): Book = readBook(
+    private fun read(work: WorkInfo, opened: OpenedText, mode: ReaderMode, density: Float): Book = readBook(
         opened.files.text,
         characters,
         BookTitle(work.title, work.subtitle, work.authors),
         density,
-        isContinuous,
+        isContinuous = mode == ReaderMode.HorizontalScroll,
+        isVertical = mode == ReaderMode.VerticalPages,
         imageSize = { name -> opened.files.image(name)?.let { ImageSize.read(it.inputStream()) } },
         onUnknownAnnotation = { if (isDebuggable) Log.d("Aozora", "${work.id}: $it") }
     )

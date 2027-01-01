@@ -22,7 +22,14 @@ internal fun read(
 ): Book {
     val text = (listOf("見本の題", "見本太郎", "") + lines).joinToString("\r\n")
     val bytes = text.toByteArray(Charset.forName("windows-31j"))
-    return readBook(bytes, characters, null, density, isContinuous, imageSize, onUnknownAnnotation)
+    return readBook(
+        bytes,
+        characters,
+        density = density,
+        isContinuous = isContinuous,
+        imageSize = imageSize,
+        onUnknownAnnotation = onUnknownAnnotation
+    )
 }
 
 /** Returns a line for each block of the document of a file with [lines]. */

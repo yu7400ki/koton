@@ -77,7 +77,7 @@ fun ReaderScreen(
         if (value is Loaded.Failure) value = null
         value =
             try {
-                val book = books.open(work, settings.mode == ReaderMode.HorizontalScroll, density)
+                val book = books.open(work, settings.mode, density)
                 library.moveTo(workId, book.text)
                 val bookmark = library.bookmarksOf(workId).find { it.id == bookmarkId }
                 val place = bookmark?.place ?: library.records[workId]?.place

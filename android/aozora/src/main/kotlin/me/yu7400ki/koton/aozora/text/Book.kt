@@ -29,6 +29,7 @@ class Book(val document: Document, val colophon: List<String>, val hasTitle: Boo
  * @param density the number of pixels of the screen for one pixel of an image.
  * @param isContinuous whether the document is shown in one long column instead of pages. The text that the file puts
  * in the middle of a page then stands where it comes.
+ * @param isVertical whether the lines of the document are vertical.
  * @param imageSize returns the size of the image with a file name, or null when there is no such image. The document
  * has the description of the image then.
  * @param onUnknownAnnotation receives the text of each annotation that is left out because it is not known, and of each
@@ -40,6 +41,7 @@ fun readBook(
     title: BookTitle? = null,
     density: Float = 1f,
     isContinuous: Boolean = false,
+    isVertical: Boolean = true,
     imageSize: (String) -> ImageSize? = { null },
     onUnknownAnnotation: (String) -> Unit = {}
 ): Book {
@@ -48,7 +50,7 @@ fun readBook(
     val document =
         buildDocument {
             val writer = BookWriter(this, Images(density, imageSize), isContinuous)
-            title?.let(writer::title)
+            title?.let { writer.title(it, isVertical) }
             val reader = BlockReader(LineReader(notations, onUnknownAnnotation), writer, onUnknownAnnotation)
             parts.body.forEach(reader::read)
             reader.finish()

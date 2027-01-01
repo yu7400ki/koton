@@ -17,11 +17,11 @@ internal class BookWriter(
     private val isContinuous: Boolean
 ) {
     /** Appends the title as one block. The subtitle and the authors stand on lines of their own. */
-    fun title(title: BookTitle) {
+    fun title(title: BookTitle, isVertical: Boolean) {
         val format =
             ParagraphFormat(
                 scale = TITLE_SCALE,
-                indent = TITLE_INDENT,
+                indent = if (isVertical) TITLE_INDENT else HORIZONTAL_TITLE_INDENT,
                 alignment = TextAlignment.Start,
                 linesAfter = LINES_AFTER_TITLE
             )
@@ -234,6 +234,9 @@ internal class BookWriter(
 
         /** The space before the title in characters of the body, which is that of two characters of the title. */
         const val TITLE_INDENT = 3f
+
+        /** The space before the title in horizontal lines, which is that before the first line of a paragraph. */
+        const val HORIZONTAL_TITLE_INDENT = 1f
         const val LINES_AFTER_TITLE = 2
 
         /** The space between the authors and the end of the line, in characters of the body. */

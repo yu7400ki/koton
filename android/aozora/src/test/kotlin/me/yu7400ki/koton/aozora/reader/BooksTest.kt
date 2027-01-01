@@ -17,9 +17,9 @@ import me.yu7400ki.koton.aozora.network.Folder
 import me.yu7400ki.koton.aozora.network.TextStore
 import me.yu7400ki.koton.aozora.network.answer
 import me.yu7400ki.koton.aozora.network.textZip
+import me.yu7400ki.koton.compose.ReaderMode
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -66,9 +66,9 @@ class BooksTest {
     /** Waits for less time than a request takes to fail without an answer. */
     private fun test(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(10_000, block) }
 
-    private suspend fun open(id: String, isContinuous: Boolean = false) = books.open(
+    private suspend fun open(id: String, mode: ReaderMode = ReaderMode.VerticalPages) = books.open(
         WorkInfo(id, "題", "", "作者", "https://card", "https://www.aozora.gr.jp/$id.zip", UPDATED),
-        isContinuous,
+        mode,
         1f
     )
 
@@ -81,7 +81,7 @@ class BooksTest {
         hasArrived.await()
         stalled.cancelAndJoin()
         val pages = open("2")
-        assertTrue(open("2", isContinuous = true).isContinuous)
+        assertEquals(ReaderMode.HorizontalScroll, open("2", ReaderMode.HorizontalScroll).mode)
         assertEquals("2", pages.work.id)
         assertEquals(listOf("/$STALLED.zip"), paths)
     }
@@ -101,7 +101,7 @@ class BooksTest {
         hasArrived.await()
         first.cancelAndJoin()
         val second = async { open(STALLED) }
-        val third = async { open(STALLED, isContinuous = true) }
+        val third = async { open(STALLED, ReaderMode.HorizontalScroll) }
         isAnswered.countDown()
         assertEquals(second.await().text.length, third.await().text.length)
         assertEquals(listOf("/$STALLED.zip"), paths)

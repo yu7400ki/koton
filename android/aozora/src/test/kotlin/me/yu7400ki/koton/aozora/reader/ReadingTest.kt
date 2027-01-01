@@ -94,7 +94,7 @@ class ReadingTest {
                 bookFonts(context),
                 Modifier.fillMaxSize(),
                 state,
-                style = ReaderStyle(if (shown.isContinuous) ReaderMode.HorizontalScroll else ReaderMode.VerticalPages),
+                style = ReaderStyle(shown.mode),
                 drawBehindText = { drawMarks(it, reading, Color.Red) }
             )
         }
@@ -104,7 +104,7 @@ class ReadingTest {
     private fun waitForTheText() {
         compose.waitUntil(10_000) {
             compose.waitForIdle()
-            state.layout?.frame?.isContinuous == shown.isContinuous && state.settled != null
+            state.layout?.frame?.isContinuous == (shown.mode == ReaderMode.HorizontalScroll) && state.settled != null
         }
         compose.waitForIdle()
     }
@@ -143,7 +143,7 @@ class ReadingTest {
             shown = scroll
         }
         waitForTheText()
-        assertEquals(listOf(MoveCause.Jump, MoveCause.Jump), causes)
+        assertEquals(listOf(MoveCause.Jump, MoveCause.Relayout), causes)
         assertEquals(read, saved)
     }
 
