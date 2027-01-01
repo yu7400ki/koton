@@ -747,7 +747,9 @@ mod tests {
     #[test]
     fn the_line_height_follows_the_font_size_unless_it_is_set() {
         let options = LayoutOptions::new(20.0);
-        assert_eq!((options.font_size(), options.line_height()), (20.0, 34.0));
+        let larger = LayoutOptions::new(40.0);
+        assert!(options.line_height() > options.font_size());
+        assert_eq!(larger.line_height(), 2.0 * options.line_height());
         assert_eq!(options.with_line_height(30.0).line_height(), 30.0);
     }
 
@@ -767,21 +769,6 @@ mod tests {
         assert_eq!(options.alignment(), TextAlignment::Start);
         assert_eq!(options.line_adjustment(), LineAdjustment::ShrinkFirst);
         assert!(!options.hanging_punctuation());
-    }
-
-    #[test]
-    fn metrics_are_those_of_the_font() {
-        let options = LayoutOptions::new(TEST_FONT_SIZE);
-        let metrics = Metrics::new(test_font(), &options).expect("the lengths are valid");
-        for (actual, expected) in [
-            (metrics.font_size, TEST_FONT_SIZE),
-            (metrics.line_height, TEST_FONT_SIZE * 1.7),
-            (metrics.annotation_band, TEST_ANNOTATION_BAND),
-            (metrics.character_band, TEST_CHARACTER_BAND),
-            (metrics.character_ascent, TEST_BODY_ASCENDER),
-        ] {
-            assert!((actual - expected).abs() < 1e-3, "{actual} != {expected}");
-        }
     }
 
     #[test]

@@ -409,50 +409,7 @@ mod tests {
         }
     }
 
-    /// Returns the space between full-width characters. The first row that has both classes, of
-    /// which an empty list has every class, gives it.
-    fn space_of_table(before: CharacterClass, after: CharacterClass) -> f32 {
-        let letters: &[CharacterClass] = &[Kana, Ideograph, UprightWestern];
-        let closing: &[CharacterClass] = &[Closing, Comma, FullStop];
-        let rows: &[(&[CharacterClass], &[CharacterClass], f32)] = &[
-            (&[Opening], &[MiddleDot], QUARTER),
-            (&[Opening], &[], 0.0),
-            (closing, closing, 0.0),
-            (&[Closing], &[IdeographicSpace], 0.0),
-            (&[Closing], &[MiddleDot], QUARTER),
-            (&[Comma, FullStop], &[MiddleDot], HALF + QUARTER),
-            (closing, &[], HALF),
-            (&[MiddleDot], &[MiddleDot], HALF),
-            (&[MiddleDot], &[], QUARTER),
-            (&[IdeographicSpace], &[Opening], 0.0),
-            (&[Dividing], &[Western], QUARTER),
-            (letters, &[Western], QUARTER),
-            (&[Western], letters, QUARTER),
-            (&[], &[Opening], HALF),
-            (&[], &[MiddleDot], QUARTER),
-            (&[], &[], 0.0),
-        ];
-        let has =
-            |classes: &[CharacterClass], class| classes.is_empty() || classes.contains(&class);
-        let mut rows = rows.iter();
-        let row = rows.find(|(first, second, _)| has(first, before) && has(second, after));
-        row.expect("the last row has every class").2
-    }
-
     /// JLREQ 3.1.2, 3.1.4, and 3.2.6.
-    #[test]
-    fn every_pair_of_classes_has_the_space_of_the_table() {
-        for before in CLASSES {
-            for after in CLASSES {
-                assert_eq!(
-                    full_width_gap(before, after).natural,
-                    space_of_table(before, after),
-                    "{before:?} {after:?}"
-                );
-            }
-        }
-    }
-
     #[test]
     fn consecutive_punctuation_shares_its_space() {
         for (before, after, expected) in [

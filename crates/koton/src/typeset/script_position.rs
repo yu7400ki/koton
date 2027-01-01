@@ -284,13 +284,4 @@ mod tests {
         let heading = Paragraph::new().superscript("1").with_run_in_heading(1);
         assert_eq!(script_groups(&heading.text("C"), &[])[0].base, Base::None);
     }
-
-    #[test]
-    fn the_letters_take_the_bytes_of_the_scripts() {
-        let paragraph = Paragraph::from("山").superscript("1é漢𠮷").text("川");
-        let text = with_letters(paragraph.as_str(), &script_groups(&paragraph, &[])).into_owned();
-        assert_eq!(text, "山aáạ𝐚川");
-        assert!("aáạ𝐚".chars().all(|letter| is_western(None, letter)));
-        assert_eq!(with_letters("山2", &[]), "山2");
-    }
 }

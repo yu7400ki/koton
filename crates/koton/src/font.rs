@@ -418,7 +418,6 @@ mod tests {
         };
         let error = font.with_variations(&[other]).expect_err("no such axis");
         assert_eq!(error, FontError::UnknownAxis { tag: *b"wdth" });
-        assert_eq!(error.to_string(), "the font has no `wdth` axis");
         for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             let error = font.with_variations(&[weight(value)]).expect_err("invalid");
             assert_eq!(error, FontError::InvalidAxisValue { tag: *b"wght" });

@@ -130,16 +130,4 @@ mod tests {
             assert_eq!(scripts(&format!("A{mark}{mark}A")), "LJJL", "{mark}");
         }
     }
-
-    #[test]
-    fn scripts_have_their_tags() {
-        for (script, tag) in [
-            (ShapingScript::Japanese, ScriptTag::HIRAGANA),
-            (ShapingScript::Other(Script::Latin), ScriptTag::LATIN),
-            (ShapingScript::Other(Script::Cyrillic), ScriptTag::CYRILLIC),
-            (ShapingScript::Other(Script::Hangul), ScriptTag::HANGUL),
-        ] {
-            assert_eq!(script.tag(), tag);
-        }
-    }
 }

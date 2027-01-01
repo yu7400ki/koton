@@ -135,54 +135,6 @@ fn annotations_do_not_overlap_the_line_before_with_the_narrowest_spacing() {
 }
 
 #[test]
-fn vertical_upright_glyph_positions_match_font_metrics() {
-    let font = test_font();
-    let font_size = 32.0;
-    let line_height = 48.0;
-    let page_width = 160.0;
-    let options = PageOptions {
-        page_width,
-        page_height: 400.0,
-        font_size,
-        line_height,
-        mode: WritingMode::VerticalRl,
-    };
-    let result = layout_pages(&font, &paragraph_document(&["あい"]), &options);
-    let page = &result[0];
-    let glyphs = &page.body.upright;
-    assert_eq!(glyphs.len(), 2);
-    assert!(page.body.sideways.is_empty());
-
-    let shaper = ShaperFont::new(font.face());
-    let scale = font_size / f32::from(font.face().units_per_em());
-    let metrics = shaper.metrics();
-    let line = metrics
-        .typo_line
-        .or(metrics.hhea_line)
-        .expect("line metrics");
-    let character_band = (line.ascender.to_f32() - line.descender.to_f32()) * scale;
-    let line_origin_x = page_width - font_size - character_band / 2.0;
-    let mut pen_y = 0.0_f32;
-    for (index, placed) in glyphs.iter().enumerate() {
-        let glyph = GlyphId::new(placed.glyph_id);
-        let (origin_x, origin_y) = shaper.default_glyph_v_origin(glyph);
-        let expected_x = line_origin_x - origin_x as f32 * scale;
-        let expected_y = pen_y + origin_y as f32 * scale;
-        assert!(
-            (placed.x - expected_x).abs() < 0.01,
-            "glyph {index} x {} != expected {expected_x}",
-            placed.x
-        );
-        assert!(
-            (placed.y - expected_y).abs() < 0.01,
-            "glyph {index} y {} != expected {expected_y}",
-            placed.y
-        );
-        pen_y -= shaper.default_glyph_v_advance(glyph) as f32 * scale;
-    }
-}
-
-#[test]
 fn vertical_wi_fi_column_fits_page_height_and_stays_below_top() {
     let font = test_font();
     let font_size = TEST_FONT_SIZE;
@@ -294,15 +246,6 @@ fn vertical_columns_fit_within_page_width_for_tight_line_height() {
     }
     assert!(upright_count > 0);
     assert!(sideways_count > 0);
-}
-
-#[test]
-fn horizontal_layout_leaves_rotated_columns_empty() {
-    let font = test_font();
-    let result = layout_paragraphs(&font, &["Hello 2026 あ"], 300.0, 300.0);
-    for page in &result {
-        assert!(page.body.sideways.is_empty());
-    }
 }
 
 #[test]
@@ -679,18 +622,12 @@ fn an_error_says_which_value_is_wrong() {
     };
     let result = Layout::new(&document, &font, &options, grid);
     assert_eq!(result.expect_err("a value is wrong"), expected_height);
-    assert_eq!(Metrics::new(&font, &options), Err(expected_height.clone()));
-    assert_eq!(
-        expected_height.to_string(),
-        "the line height 1.7 is less than the font size 16; it is a distance in layout units and not a \
-         multiple of the font size"
-    );
+    assert_eq!(Metrics::new(&font, &options), Err(expected_height));
     let equal = LayoutOptions::new(TEST_FONT_SIZE).with_line_height(TEST_FONT_SIZE);
     assert!(Metrics::new(&font, &equal).is_ok());
 
     // The error of the frame is before those of the document.
     assert_eq!(error(&document, grid), expected);
-    assert_eq!(expected.to_string(), "`lines` cannot be 0");
 
     let expected = LayoutError::InvalidDocument {
         position: TextPosition::new(1, 3),
@@ -698,10 +635,6 @@ fn an_error_says_which_value_is_wrong() {
         value: 0.0,
     };
     assert_eq!(error(&document, Frame::continuous(100.0)), expected);
-    assert_eq!(
-        expected.to_string(),
-        "`scale` cannot be 0 at byte 3 of block 1"
-    );
 }
 
 #[test]

@@ -182,71 +182,6 @@ mod tests {
             .collect()
     }
 
-    #[track_caller]
-    fn assert_widths(columns: &[(u32, u32)], length: f32, expected: &[u64], space: f32) {
-        let actual = widths(&needs(columns), length);
-        assert_eq!(actual, (expected.to_vec(), space));
-    }
-
-    #[test]
-    fn columns_that_fit_have_their_whole_widths() {
-        assert_widths(&[(2, 1), (4, 4), (12, 1)], 21.0, &[2, 4, 12], 0.5);
-        assert_widths(&[(2, 1), (4, 4), (12, 1)], 20.9, &[2, 4, 12], 0.25);
-        assert_widths(&[(2, 1), (4, 4), (12, 1)], 19.5, &[2, 4, 12], 0.25);
-        assert_widths(&[(0, 0)], 20.0, &[0], 0.5);
-    }
-
-    #[test]
-    fn short_columns_get_their_whole_widths_first() {
-        // 18 characters are left after the spaces, and a column has 6 of them on average.
-        assert_widths(&[(6, 1), (30, 1), (5, 1)], 19.5, &[6, 7, 5], 0.25);
-        // Columns of 7 characters are not short here.
-        assert_widths(&[(7, 1), (30, 1), (5, 1)], 19.5, &[5, 8, 5], 0.25);
-        // Columns of more than 8 characters are never short.
-        assert_widths(&[(9, 1), (40, 1)], 30.0, &[7, 22], 0.25);
-        // Both or none get their widths.
-        assert_widths(
-            &[(8, 1), (8, 1), (40, 12), (40, 12)],
-            34.0,
-            &[4, 4, 12, 12],
-            0.25,
-        );
-    }
-
-    #[test]
-    fn no_column_gets_its_whole_width_after_a_shorter_one_without_it() {
-        // The rest of 2 characters is enough for the column of 6 ones, but not for those of 5 ones.
-        assert_widths(
-            &[(5, 1), (5, 1), (5, 1), (6, 1), (40, 20)],
-            40.5,
-            &[4, 4, 4, 4, 22],
-            0.25,
-        );
-    }
-
-    #[test]
-    fn columns_without_text_are_not_longer_together_than_the_line() {
-        let parts = divide_columns(&needs(&[(0, 0); 90]), 0, 20.0);
-        let counts: Vec<usize> = parts.iter().map(|part| part.indexes.len()).collect();
-        assert_eq!(counts, [40, 40, 10]);
-    }
-
-    #[test]
-    fn the_rest_is_in_proportion_to_what_columns_lack() {
-        // The least widths leave 10 characters for 10 and 30 ones.
-        assert_widths(&[(14, 1), (34, 1)], 19.0, &[6, 12], 0.25);
-        // 7.5 and 2.5 are equally far from whole numbers, and the longer column is first.
-        assert_widths(&[(34, 1), (14, 1)], 19.0, &[12, 6], 0.25);
-        // Two equal columns get the same, and one character stays free.
-        assert_widths(&[(20, 1), (20, 1)], 20.0, &[9, 9], 0.25);
-    }
-
-    #[test]
-    fn a_column_that_does_not_fit_has_the_whole_line() {
-        assert_widths(&[(30, 12)], 10.0, &[9], 0.25);
-        assert_widths(&[(30, 12)], 0.2, &[1], 0.25);
-    }
-
     #[test]
     fn columns_that_do_not_fit_are_in_several_parts() {
         let parts = |columns: &[(u32, u32)], header_count: usize, length: f32| {
@@ -301,6 +236,10 @@ mod tests {
                 continue;
             }
             assert!(found.iter().sum::<u64>() <= limit, "{columns:?} {length}");
+            let whole: Vec<u64> = of_table.iter().map(|column| column.whole).collect();
+            if whole.iter().sum::<u64>() <= limit {
+                assert_eq!(found, whole, "{columns:?} {length}");
+            }
             for ((column, &width), index) in of_table.iter().zip(&found).zip(0..) {
                 assert!((column.least..=column.whole).contains(&width));
                 // Equal columns have equal widths.

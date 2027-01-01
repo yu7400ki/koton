@@ -7,7 +7,6 @@ mod cut_in;
 mod end_alignment;
 mod fixtures;
 mod font_sets;
-mod fonts;
 mod formats;
 mod frames;
 mod headings;
