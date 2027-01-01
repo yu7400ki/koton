@@ -10,7 +10,7 @@ A release has one version for the crate `koton` on crates.io and the libraries f
 
 ## Prepare
 
-1. Set the version in `Cargo.toml`, in the dependency on `koton` in `crates/koton-ffi/Cargo.toml`, and in `android/gradle.properties`. `cargo check` then updates `Cargo.lock`, and `cargo update --manifest-path fuzz/Cargo.toml koton` updates `fuzz/Cargo.lock`.
+1. Set the version in `Cargo.toml`, in the dependency on `koton` in `crates/koton-ffi/Cargo.toml`, in `android/gradle.properties`, and in the coordinates of the libraries in `README.md`. `cargo check` then updates `Cargo.lock`, and `cargo update --manifest-path fuzz/Cargo.toml koton` updates `fuzz/Cargo.lock`.
 2. Describe the changes in `CHANGELOG.md`.
 3. Run the checks of [`CONTRIBUTING.md`](CONTRIBUTING.md), with the tests on a device for the release build.
 4. Commit, and bring the commit into the branch `main` on GitHub. The README links to files of `main` and shows images from there, also on crates.io, so they have to be there before a version is published.
