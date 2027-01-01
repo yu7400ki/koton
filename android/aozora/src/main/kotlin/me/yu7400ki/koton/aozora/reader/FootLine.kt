@@ -81,7 +81,7 @@ internal fun BoxScope.ScrollFoot(reading: Reading, height: Dp, colors: ReaderCol
 }
 
 @Composable
-private fun FootLine(place: String, colors: ReaderColors, modifier: Modifier) {
+internal fun FootLine(place: String, colors: ReaderColors, modifier: Modifier) {
     val context = LocalContext.current
     val time by produceState(context.formatted(LocalTime.now())) {
         while (true) {
@@ -90,7 +90,13 @@ private fun FootLine(place: String, colors: ReaderColors, modifier: Modifier) {
         }
     }
     val height = footTextHeight()
-    val size = with(LocalDensity.current) { (height * 0.75f).toSp() }
+    val density = LocalDensity.current
+    val style =
+        MaterialTheme.typography.bodySmall.copy(
+            color = colors.text.copy(alpha = 0.7f),
+            fontSize = with(density) { (height * 0.75f).toSp() },
+            lineHeight = with(density) { height.toSp() }
+        )
     val insets = ReaderDefaults.contentInsets
     val bottom = maxOf(insets.asPaddingValues().calculateBottomPadding(), minFootMargin)
     Row(
@@ -104,13 +110,7 @@ private fun FootLine(place: String, colors: ReaderColors, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         for (text in listOf(time, place)) {
-            Text(
-                text,
-                color = colors.text.copy(alpha = 0.7f),
-                fontSize = size,
-                maxLines = 1,
-                style = MaterialTheme.typography.bodySmall
-            )
+            Text(text, maxLines = 1, style = style)
         }
     }
 }
