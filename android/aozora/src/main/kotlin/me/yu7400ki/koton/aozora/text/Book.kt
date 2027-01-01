@@ -9,10 +9,13 @@ import me.yu7400ki.koton.buildDocument
  */
 const val BOOK_VERSION = 3
 
+/** What stands before the text of a work. The [subtitle] and the [authors] can be empty. */
+class BookTitle(val title: String, val subtitle: String, val authors: String)
+
 /**
  * A work as it is shown, and the lines about its source, which stand after it.
  *
- * @property hasTitle whether the first block of the document is the title of the work.
+ * @property hasTitle whether the first block of the document is the [BookTitle].
  */
 class Book(val document: Document, val colophon: List<String>, val hasTitle: Boolean)
 
@@ -22,8 +25,7 @@ class Book(val document: Document, val colophon: List<String>, val hasTitle: Boo
  * The document starts with [title] and continues after the title, the names of the authors, and the explanation of the
  * notations in the file. Annotations that are not known are left out, and the text around them stays.
  *
- * @param title the title to show before the text, or an empty one for none.
- * @param subtitle what stands below the [title] in smaller characters. It can be empty.
+ * @param title what is shown before the text, or null for nothing.
  * @param density the number of pixels of the screen for one pixel of an image.
  * @param isContinuous whether the document is shown in one long column instead of pages. The text that the file puts
  * in the middle of a page then stands where it comes.
@@ -35,8 +37,7 @@ class Book(val document: Document, val colophon: List<String>, val hasTitle: Boo
 fun readBook(
     bytes: ByteArray,
     characters: CharacterTables,
-    title: String = "",
-    subtitle: String = "",
+    title: BookTitle? = null,
     density: Float = 1f,
     isContinuous: Boolean = false,
     imageSize: (String) -> ImageSize? = { null },
@@ -47,10 +48,10 @@ fun readBook(
     val document =
         buildDocument {
             val writer = BookWriter(this, Images(density, imageSize), isContinuous)
-            if (title.isNotEmpty()) writer.title(title, subtitle)
+            title?.let(writer::title)
             val reader = BlockReader(LineReader(notations, onUnknownAnnotation), writer, onUnknownAnnotation)
             parts.body.forEach(reader::read)
             reader.finish()
         }
-    return Book(document, parts.colophon.map(notations::plain), title.isNotEmpty())
+    return Book(document, parts.colophon.map(notations::plain), hasTitle = title != null)
 }

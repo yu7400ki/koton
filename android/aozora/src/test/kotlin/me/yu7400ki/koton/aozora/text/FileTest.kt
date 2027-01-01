@@ -29,8 +29,8 @@ class FileTest {
     @Test
     fun startsWithTheTitleAsOneBlock() {
         val bytes = "題\r\n作者\r\n\r\n　本文".toByteArray(Charset.forName("windows-31j"))
-        val document = readBook(bytes, characters, "題", "副題").document
-        assertEquals(listOf("題\n副題", "　本文"), document.blocks.map { (it as Block.Paragraph).text })
+        val document = readBook(bytes, characters, BookTitle("題", "副題", "作者")).document
+        assertEquals(listOf("題\n副題\n作者", "　本文"), document.blocks.map { (it as Block.Paragraph).text })
     }
 
     @Test

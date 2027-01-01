@@ -14,6 +14,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click as tapAt
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -159,6 +160,13 @@ class ReaderScreenTest {
     private fun click(text: String) {
         compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
         compose.onAllNodes(hasText(text)).onFirst().performClick()
+    }
+
+    /** Clicks the row of a list with [text], which the page behind the list can have too. */
+    private fun clickRow(text: String) {
+        val row = hasText(text) and hasClickAction()
+        compose.waitUntilAtLeastOneExists(row, 10_000)
+        compose.onNode(row).performClick()
     }
 
     private fun clickIcon(name: String) {
@@ -448,7 +456,7 @@ class ReaderScreenTest {
 
         showControls()
         click("しおり")
-        click(bookmark.excerpt)
+        clickRow(bookmark.excerpt)
         compose.waitUntilDoesNotExist(hasText("表示"), 10_000)
         compose.waitForIdle()
         assertEquals(place, record(LONG_ID)!!.place)
@@ -458,7 +466,7 @@ class ReaderScreenTest {
 
         // The screen of the work has the same list.
         click("しおり")
-        click(bookmark.excerpt)
+        clickRow(bookmark.excerpt)
         waitFor("段落")
         compose.waitForIdle()
         assertEquals(place, record(LONG_ID)!!.place)
@@ -469,7 +477,7 @@ class ReaderScreenTest {
 
     @Test
     fun removesAndRestoresAllBookmarksOfThePage() {
-        application.settings.reader = application.settings.reader.copy(fontSize = 24)
+        application.settings.reader = application.settings.reader.copy(fontSize = 20)
         openLong()
         showControls()
         clickIcon("しおりを挟む")

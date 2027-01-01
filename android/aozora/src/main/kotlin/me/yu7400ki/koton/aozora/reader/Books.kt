@@ -22,6 +22,7 @@ import me.yu7400ki.koton.aozora.network.TextSource
 import me.yu7400ki.koton.aozora.network.TextStore
 import me.yu7400ki.koton.aozora.text.BOOK_VERSION
 import me.yu7400ki.koton.aozora.text.Book
+import me.yu7400ki.koton.aozora.text.BookTitle
 import me.yu7400ki.koton.aozora.text.CharacterTables
 import me.yu7400ki.koton.aozora.text.ImageSize
 import me.yu7400ki.koton.aozora.text.readBook
@@ -92,8 +93,7 @@ class Books(private val context: Context, private val texts: TextStore, private 
     private fun read(work: WorkInfo, opened: OpenedText, isContinuous: Boolean, density: Float): Book = readBook(
         opened.files.text,
         characters,
-        work.title,
-        work.subtitle,
+        BookTitle(work.title, work.subtitle, work.authors),
         density,
         isContinuous,
         imageSize = { name -> opened.files.image(name)?.let { ImageSize.read(it.inputStream()) } },

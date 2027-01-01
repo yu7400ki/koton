@@ -2,6 +2,7 @@ package me.yu7400ki.koton.aozora.text
 
 import me.yu7400ki.koton.Caption
 import me.yu7400ki.koton.DocumentBuilder
+import me.yu7400ki.koton.FontSet
 import me.yu7400ki.koton.ParagraphBuilder
 import me.yu7400ki.koton.ParagraphFormat
 import me.yu7400ki.koton.ScriptPosition
@@ -16,8 +17,8 @@ internal class BookWriter(
     private val images: Images,
     private val isContinuous: Boolean
 ) {
-    /** Appends the title of the work as one block, with the [subtitle] on lines of its own. */
-    fun title(title: String, subtitle: String) {
+    /** Appends the title as one block. The subtitle and the authors stand on lines of their own. */
+    fun title(title: BookTitle) {
         val format =
             ParagraphFormat(
                 font = BOLD_FONT,
@@ -26,8 +27,15 @@ internal class BookWriter(
                 linesAfter = LINES_AFTER_TITLE
             )
         document.heading(level = 1, format) {
-            text(title)
-            if (subtitle.isNotEmpty()) decorated(scale = SUBTITLE_SCALE) { text("\n$subtitle") }
+            text(title.title)
+            if (title.subtitle.isNotEmpty()) decorated(scale = SUBTITLE_SCALE) { text("\n${title.subtitle}") }
+            if (title.authors.isNotEmpty()) {
+                decorated(font = FontSet.Unnamed, scale = SUBTITLE_SCALE) {
+                    text("\n")
+                    alignEnd(AUTHORS_END_INDENT)
+                    text(title.authors)
+                }
+            }
         }
     }
 
@@ -226,7 +234,10 @@ internal class BookWriter(
         const val TITLE_SCALE = 1.5f
         const val LINES_AFTER_TITLE = 2
 
-        /** The font size of the subtitle as a multiple of that of the title. */
+        /** The space between the authors and the end of the line, in characters of the body. */
+        const val AUTHORS_END_INDENT = 1f
+
+        /** The font size of the subtitle and the authors as a multiple of that of the title. */
         const val SUBTITLE_SCALE = 0.7f
         const val CAPTION_SCALE = 0.8f
         const val FRAME_LINE_HEIGHT = 1.8f
