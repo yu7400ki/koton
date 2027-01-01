@@ -659,7 +659,8 @@ class DocumentTest {
                 )
 
         assertEquals(documents.size, documents.toSet().size)
-        assertEquals(documents.size, documents.map { it.contentKey }.toSet().size)
+        // The content is the same one in all formats.
+        assertEquals(documents.size - formats.size, documents.map { it.contentKey }.toSet().size)
         for ((format, other) in formats.zip(formats.drop(1))) {
             assertNotEquals(format, other)
         }
@@ -844,14 +845,6 @@ class DocumentTest {
                     row("三", "四")
                     row("五", "六")
                 },
-                document {
-                    row("一", "二", "三")
-                    row {
-                        cell("四")
-                        cell("五", ParagraphFormat(indent = 1f))
-                        cell("六")
-                    }
-                },
                 document {},
                 document { row() },
                 document { headerRow() },
@@ -869,6 +862,17 @@ class DocumentTest {
                     cell("六")
                 }
             }
+        val indented =
+            document {
+                row("一", "二", "三")
+                row {
+                    cell("四")
+                    cell("五", ParagraphFormat(indent = 1f))
+                    cell("六")
+                }
+            }
+        assertNotEquals(documents.first(), indented)
+        assertEquals(documents.first().contentKey, indented.contentKey)
         assertEquals(documents.first(), same)
         assertEquals(documents.first().hashCode(), same.hashCode())
         assertEquals(documents.first().contentKey, same.contentKey)

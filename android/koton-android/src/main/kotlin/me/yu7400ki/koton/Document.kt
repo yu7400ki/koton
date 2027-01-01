@@ -18,7 +18,7 @@ class Document(blocks: List<Block>, notes: List<Note> = emptyList()) {
 
     /**
      * A name of the content. In one version of koton, equal contents have the same one, and it can change in another
-     * version. Documents that differ only in the sizes of images have the same one.
+     * version. Documents that differ only in the sizes of images and in the formats of paragraphs have the same one.
      */
     val contentKey: String by lazy { ContentDigest().apply { addAll(blocks, notes) }.toHex() }
 
@@ -220,7 +220,8 @@ private class ContentDigest {
 
             is EndAlignment -> add(value.values)
 
-            is ParagraphFormat -> add(value.values)
+            // A format is how the content looks.
+            is ParagraphFormat -> Unit
 
             is Heading -> add(value.values)
 

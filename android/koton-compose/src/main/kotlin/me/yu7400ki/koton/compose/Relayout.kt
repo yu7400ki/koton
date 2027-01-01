@@ -47,7 +47,8 @@ internal enum class Change {
 
 /**
  * Returns what a change of the conditions from [before] to [after] does to a reader, which [hasFailed] or not.
- * [hasSameContent] is whether the documents differ at most in the sizes of images.
+ * [hasSameContent] is whether the documents differ at most in the sizes of images and in the formats of
+ * paragraphs.
  */
 internal fun <C : Any> changeOf(before: C?, after: C, hasSameContent: Boolean, hasFailed: Boolean): Change = when {
     before == after -> Change.None
