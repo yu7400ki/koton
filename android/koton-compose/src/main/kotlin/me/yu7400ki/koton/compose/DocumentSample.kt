@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.FontSet
 import me.yu7400ki.koton.FontSpec
 
 /**
@@ -22,7 +23,7 @@ import me.yu7400ki.koton.FontSpec
  * are longer or higher than the space are cut at its edges.
  *
  * @param document the text and its images, each of which is a frame with the description.
- * @param font the font of all characters.
+ * @param font the font of the text, or a [FontSet] of several fonts.
  * @param modifier applied to the whole sample.
  * @param style the direction, the size, and the distances of the text. The default is [ReaderStyle.Default].
  * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].

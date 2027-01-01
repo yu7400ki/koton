@@ -5,6 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.FontSet
 import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.TextPosition
 
@@ -22,7 +23,7 @@ import me.yu7400ki.koton.TextPosition
  * @param document the text that has the table.
  * @param position a place in the table, such as the one that `onTableTap` of [DocumentReader] gives. Its row is shown
  * from the first column on. Another block at this place is shown from there with lines as long as the width.
- * @param font the font of all characters.
+ * @param font the font of the text, or a [FontSet] of several fonts.
  * @param modifier applied to the whole table.
  * @param selection what the user selects in the table. With null, the default, the text cannot be selected.
  * @param style the size and the distances of the text. The direction is not used. The default is
@@ -32,7 +33,8 @@ import me.yu7400ki.koton.TextPosition
  * failed copy. The default is [ReaderLabels.Default].
  * @param onNoteMarkTap called with the index of the note for a tap on its mark. Null, the default, leaves these taps
  * alone.
- * @param image shows an image in its area. The default is [ReaderDefaults.Image].
+ * @param image draws an image in its area, as in [DocumentReader]. The default, [ReaderDefaults.Image], draws no
+ * picture, but a frame with the description.
  * @param selectionMenu shows what the user can do with the selected text, over the whole table. The default is
  * [ReaderDefaults.SelectionMenu].
  * @param failure shown when the font or the layout failed. The default is

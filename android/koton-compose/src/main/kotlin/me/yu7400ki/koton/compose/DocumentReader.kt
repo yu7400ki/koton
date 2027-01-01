@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import me.yu7400ki.koton.Block
 import me.yu7400ki.koton.Document
+import me.yu7400ki.koton.FontSet
 import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.TextPosition
@@ -43,7 +44,7 @@ import me.yu7400ki.koton.pager.TapZones
  * [ReaderSelection], and of [ReaderDefaults]. `ReaderPager` shows pages of any content.
  *
  * @param document the text and its images.
- * @param font the font of all characters.
+ * @param font the font of the text, or a [FontSet] of several fonts.
  * @param modifier applied to the whole reader.
  * @param state the place in the text. By default, the reader keeps one for the contents of [document]. When the text
  * comes after the first frame, a state for the id of the text is what restores the place in it.
@@ -67,7 +68,9 @@ import me.yu7400ki.koton.pager.TapZones
  * With [TapZones.None] and in scrolled text, that is anywhere on the table. Null, the default, treats these taps like
  * others.
  * @param drawBehindText draws below the characters of a page or of the lines on the screen. The default draws nothing.
- * @param image shows an image in its area. The default is [ReaderDefaults.Image].
+ * @param image draws an image in its area, between paragraphs or in the place of characters. The app finds the picture
+ * by the [Block.Image.key] of [ImageScope.image]. The default, [ReaderDefaults.Image], draws no picture, but a frame
+ * with the description.
  * @param imageHasControls whether [image] has parts that take taps. Screen readers find the parts of other images only
  * when the image has no description. The default is false.
  * @param selectionMenu shows what the user can do with the selected text, over the whole reader. It is shown while the
@@ -228,7 +231,7 @@ internal fun ClearsSelectionOnBack(control: SelectionControl) {
  * It fills the space that it is given. Another [text] starts at its beginning.
  *
  * @param text the lines, which end at `\r\n`, `\n`, or `\r`.
- * @param font the font of all characters.
+ * @param font the font of the text, or a [FontSet] of several fonts.
  * @param modifier applied to the whole reader.
  * @param style the direction, the size, and the distances of the text. The default is [ReaderStyle.Default].
  * @param colors the colors of the text and the page. The default is [ReaderDefaults.colors].
