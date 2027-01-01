@@ -32,7 +32,7 @@ val collectAppLicenses =
         apacheLicense.set(rustWorkspace.file("LICENSE-APACHE"))
         val licenses = listOf("LICENSE-MIT", "LICENSE-APACHE").map { rustWorkspace.file(it).asFile }
         part("koton", "MIT OR Apache-2.0", *licenses.toTypedArray())
-        part("Rust Standard Library", "MIT OR Apache-2.0", licenses.last())
+        part("Rust Standard Library", "Apache-2.0", licenses.last())
     }
 
 androidComponents {
