@@ -63,7 +63,12 @@ fun <T : Any> rememberComputed(vararg keys: Any?, compute: () -> T?): T? {
 fun ScreenBar(title: String, showsTitle: Boolean, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     TopAppBar(
         title = {
-            AnimatedVisibility(showsTitle, enter = fadeIn(), exit = fadeOut()) {
+            val motion = MaterialTheme.motionScheme
+            AnimatedVisibility(
+                showsTitle,
+                enter = fadeIn(motion.defaultEffectsSpec()),
+                exit = fadeOut(motion.fastEffectsSpec())
+            ) {
                 Text(
                     title,
                     Modifier.semantics { heading() },

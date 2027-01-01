@@ -73,6 +73,7 @@ internal fun BoxScope.ReaderTopBar(
     onBack: () -> Unit,
     onHeight: (Int) -> Unit
 ) {
+    val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         isShown,
         // Screen readers read the bar before the text.
@@ -80,8 +81,8 @@ internal fun BoxScope.ReaderTopBar(
             isTraversalGroup = true
             traversalIndex = -1f
         },
-        enter = slideInVertically { -it },
-        exit = slideOutVertically { -it }
+        enter = slideInVertically(motion.fastSpatialSpec()) { -it },
+        exit = slideOutVertically(motion.fastSpatialSpec()) { -it }
     ) {
         Surface(Modifier.onSizeChanged { onHeight(it.height) }, color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(
@@ -152,14 +153,15 @@ internal fun BoxScope.ReaderPanel(
     onHeight: (Int) -> Unit
 ) {
     val insets = ReaderDefaults.contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+    val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         isShown,
         Modifier.align(Alignment.BottomCenter).semantics {
             isTraversalGroup = true
             traversalIndex = 1f
         },
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it }
+        enter = slideInVertically(motion.fastSpatialSpec()) { it },
+        exit = slideOutVertically(motion.fastSpatialSpec()) { it }
     ) {
         Surface(
             Modifier.onSizeChanged { onHeight(it.height) }.background(page),

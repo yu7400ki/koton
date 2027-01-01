@@ -124,10 +124,11 @@ private fun SideSheet(
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
             Spacer(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } })
+            val motion = MaterialTheme.motionScheme
             AnimatedVisibility(
                 visibleState = visible,
-                enter = slideInHorizontally { it },
-                exit = slideOutHorizontally { it }
+                enter = slideInHorizontally(motion.defaultSpatialSpec()) { it },
+                exit = slideOutHorizontally(motion.fastSpatialSpec()) { it }
             ) {
                 Surface(
                     Modifier.fillMaxHeight().semantics {
