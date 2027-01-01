@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -74,7 +75,8 @@ internal fun BookReader(
     val state = rememberDocumentReaderState("${book.work.id} ${book.text.version}", start)
     val reading = remember(state, library) { Reading(state, library, book) }
     val document = book.book.document
-    val settings = chosen.copy(mode = mode)
+    val pinch = remember { FontSizePinch() }
+    val settings = chosen.copy(mode = mode, fontSize = pinch.size ?: chosen.fontSize)
     val colors = settings.pageColor.readerColors
     val isVertical = settings.mode == ReaderMode.VerticalPages
     var showsControls by rememberSaveable { mutableStateOf(false) }
@@ -84,6 +86,7 @@ internal fun BookReader(
     val foot = footLineHeight()
     val headlines = remember(document) { document.headlines() }
     val query = rememberTextFieldState()
+    val selection = rememberReaderSelection()
 
     KeepsPlace(reading) { showsControls = false }
     val hasText = state.status == ReaderStatus.Ready
@@ -101,12 +104,27 @@ internal fun BookReader(
     val controls = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val context = LocalContext.current
-    Box(Modifier.fillMaxSize().onSizeChanged { reading.viewHeight = it.height - with(density) { foot.toPx() } }) {
+    val fontSize = chosen.fontSizeFor(density.fontScale)
+    val pinches =
+        if (chosen.pinchesFontSize) {
+            // The swipes of two fingers are those of the text with a screen reader.
+            val canStart = { hasText && !isAtEnd && !hasScreenReader }
+            Modifier.pinchesFontSize(pinch, fontSize, selection, canStart) { onChange(chosen.copy(fontSize = it)) }
+        } else {
+            Modifier
+        }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { reading.viewHeight = it.height - with(density) { foot.toPx() } }
+            .keepsScreenOn(chosen.keepsScreenOn && hasText && !isAtEnd) { listOf(state.position, chosen, sheet) }
+    ) {
         DocumentReader(
             document = document,
             font = remember(context, settings.isSerif) { bookFonts(context, settings.isSerif) },
+            modifier = pinches,
             state = state,
-            selection = rememberReaderSelection(),
+            selection = selection,
             style = readerStyle(settings),
             colors = colors,
             framePolicy = BookFramePolicy(settings.margins, footTextHeight()),
@@ -131,6 +149,7 @@ internal fun BookReader(
             end = { EndPage(book.book.colophon, next, colors.text, onReadNext, onBack) }
         )
         if (settings.mode == ReaderMode.HorizontalScroll) ScrollFoot(reading, foot, colors)
+        pinch.size?.let { PinchedSize(it, Modifier.align(Alignment.Center)) }
         StatusBarBackground(colors.background)
         ReaderTopBar(
             showsTopBar,

@@ -39,7 +39,12 @@ fun ReaderSettingsScreen(settings: ReaderSettings, onChange: (ReaderSettings) ->
                 framePolicy = BookFramePolicy(settings.margins, 0.dp)
             )
         }
-        ReaderSettingChoices(settings, onChange, Modifier.padding(top = 16.dp))
+        ReaderSettingChoices(settings, onChange, Modifier.padding(vertical = 16.dp))
+        SettingsGroup({
+            SettingsSwitch("2 本指で文字の大きさを変更", settings.pinchesFontSize) {
+                onChange(settings.copy(pinchesFontSize = it))
+            }
+        })
     }
 }
 

@@ -25,6 +25,8 @@ enum class PageColor(val label: String) {
  * How the reader shows the works.
  *
  * @property fontSize the size of the characters in dp, or null while the user has not chosen one.
+ * @property pinchesFontSize whether two fingers on the text change its size.
+ * @property keepsScreenOn whether the screen stays on while the user reads.
  */
 data class ReaderSettings(
     val fontSize: Int? = null,
@@ -32,7 +34,9 @@ data class ReaderSettings(
     val lines: Spacing = Spacing.Standard,
     val margins: Spacing = Spacing.Standard,
     val isSerif: Boolean = true,
-    val pageColor: PageColor = PageColor.Sepia
+    val pageColor: PageColor = PageColor.Sepia,
+    val pinchesFontSize: Boolean = true,
+    val keepsScreenOn: Boolean = true
 ) {
     /** Returns the chosen size, or one that fits the [fontScale] of the device. */
     fun fontSizeFor(fontScale: Float): Int = fontSize ?: (FONT_SIZE * fontScale).roundToInt().coerceIn(FONT_SIZES)
@@ -46,7 +50,9 @@ internal fun SharedPreferences.readerSettings(): ReaderSettings {
         choice("lines", standard.lines),
         choice("margins", standard.margins),
         getBoolean("isSerif", standard.isSerif),
-        choice("pageColor", standard.pageColor)
+        choice("pageColor", standard.pageColor),
+        getBoolean("pinchesFontSize", standard.pinchesFontSize),
+        getBoolean("keepsScreenOn", standard.keepsScreenOn)
     )
 }
 
@@ -57,6 +63,8 @@ internal fun SharedPreferences.Editor.put(settings: ReaderSettings) {
     putString("margins", settings.margins.name)
     putBoolean("isSerif", settings.isSerif)
     putString("pageColor", settings.pageColor.name)
+    putBoolean("pinchesFontSize", settings.pinchesFontSize)
+    putBoolean("keepsScreenOn", settings.keepsScreenOn)
 }
 
 internal inline fun <reified T : Enum<T>> SharedPreferences.choice(key: String, standard: T): T =

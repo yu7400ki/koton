@@ -9,7 +9,6 @@ import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -203,16 +202,6 @@ class ReaderScreenTest {
 
     private fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
-    /** The numbers of the paragraphs whose starts are on the screen. */
-    private fun shownNumbers(): List<Int> {
-        val texts =
-            compose
-                .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
-                .fetchSemanticsNodes()
-                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
-        return texts.mapNotNull { text -> Regex("第(\\d+)段落").find(text.text)?.groupValues?.get(1)?.toInt() }
-    }
-
     /** Whether the lines of the paragraphs on the screen are horizontal. */
     private fun isHorizontal(): Boolean? {
         val nodes = compose.onAllNodes(hasText("段落の文", substring = true)).fetchSemanticsNodes()
@@ -247,7 +236,7 @@ class ReaderScreenTest {
         openLong()
         turn(4)
         val place = record(LONG_ID)!!.place!!
-        val number = shownNumbers().first()
+        val number = compose.shownNumbers().first()
         val modes = listOf(ReaderMode.HorizontalPages, ReaderMode.HorizontalScroll).flatMap {
             listOf(it, ReaderMode.VerticalPages)
         }
@@ -255,7 +244,7 @@ class ReaderScreenTest {
             application.settings.reader = application.settings.reader.copy(mode = mode)
             waitUntil { isHorizontal() == (mode != ReaderMode.VerticalPages) }
             compose.waitForIdle()
-            val shown = shownNumbers()
+            val shown = compose.shownNumbers()
             assertTrue("$mode: $number in $shown", shown.first() - 1 <= number && number <= shown.last())
             assertEquals(place, record(LONG_ID)!!.place)
         }

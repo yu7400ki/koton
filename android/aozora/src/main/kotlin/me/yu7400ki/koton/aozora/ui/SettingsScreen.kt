@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -81,13 +83,20 @@ fun SettingsScreen(
         SettingsHeading("外観")
         AppearanceChoice(settings.appearance) { settings.appearance = it }
         SettingsHeading("読書")
-        SettingsGroup({
-            val reader = settings.reader
-            val names = listOf(modeNames[reader.mode], typefaceNames[reader.isSerif], reader.pageColor.label)
-            SettingsLink("本文の表示", names.joinToString("・")) {
-                onOpen(Screen(ScreenKind.ReaderSettings))
+        val reader = settings.reader
+        SettingsGroup(
+            {
+                val names = listOf(modeNames[reader.mode], typefaceNames[reader.isSerif], reader.pageColor.label)
+                SettingsLink("本文の表示", names.joinToString("・")) {
+                    onOpen(Screen(ScreenKind.ReaderSettings))
+                }
+            },
+            {
+                SettingsSwitch("読書中はスリープしない", reader.keepsScreenOn) {
+                    settings.reader = reader.copy(keepsScreenOn = it)
+                }
             }
-        })
+        )
         SettingsHeading("データ")
         SettingsGroup(
             { CatalogRow(catalog, updates) },
@@ -177,23 +186,35 @@ fun SettingsLink(title: String, detail: String = "", onClick: () -> Unit) {
     }
 }
 
+/** A row that turns something on or off. */
 @Composable
-private fun SettingsRow(title: String, detail: String, problem: String? = null, trailing: @Composable () -> Unit) {
-    FlowRow(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(16.dp, 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        itemVerticalAlignment = Alignment.CenterVertically
+fun SettingsSwitch(title: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(isOn, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = 64.dp)
+            .padding(16.dp, 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        RowTexts(title, detail, Modifier.semantics(mergeDescendants = true) {}, problem)
-        trailing()
+        RowTexts(title, "", Modifier.weight(1f))
+        Switch(isOn, onCheckedChange = null)
     }
 }
 
 @Composable
-private fun RowTexts(title: String, detail: String, modifier: Modifier = Modifier, problem: String? = null) {
-    Column(modifier) {
-        Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
-        if (detail.isNotEmpty()) Detail(detail)
+private fun SettingsRow(title: String, detail: String, problem: String? = null, trailing: @Composable () -> Unit) {
+    Column(Modifier.padding(16.dp, 8.dp)) {
+        FlowRow(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            RowTexts(title, detail, Modifier.semantics(mergeDescendants = true) {})
+            trailing()
+        }
+        // The button stays at its place when a problem comes.
         if (problem != null) {
             Text(
                 problem,
@@ -202,6 +223,14 @@ private fun RowTexts(title: String, detail: String, modifier: Modifier = Modifie
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+}
+
+@Composable
+private fun RowTexts(title: String, detail: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+        if (detail.isNotEmpty()) Detail(detail)
     }
 }
 
