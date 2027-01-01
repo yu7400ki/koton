@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -171,6 +175,13 @@ class LibraryScreensTest {
         compose.onNode(hasSetTextAction()).performTextReplacement(query)
     }
 
+    /** Opens the work in the results of a search that has [author]. */
+    private fun clickResult(author: String) {
+        val result = hasText(author) and !hasSetTextAction()
+        compose.waitUntilAtLeastOneExists(result, 10_000)
+        compose.onNode(result).performClick()
+    }
+
     private fun openSettings(row: String) {
         clickIcon("設定")
         waitFor("外観")
@@ -257,7 +268,7 @@ class LibraryScreensTest {
     fun bringsAWorkBackToTheShelf() {
         start { addToShelf(info(KOKORO)) }
         val before = library.records
-        compose.onNodeWithContentDescription("こころ、夏目漱石").performClick()
+        compose.onNodeWithContentDescription("こころ、夏目漱石", substring = true).performClick()
         clickIcon("こころを本棚から削除")
         assertTrue(library.shelf.isEmpty())
         click("元に戻す")
@@ -380,8 +391,10 @@ class LibraryScreensTest {
             addBookmark(KOKORO.id, PLACE, "二つ目の段落である。")
         }
         search("こころ")
-        compose.onNode(hasText("夏目漱石") and !hasSetTextAction()).performClick()
+        clickResult("夏目漱石")
         click("しおり")
+        val name = hasClickAction() and hasContentDescription("二つ目の段落である。、50%・", substring = true)
+        compose.waitUntil(10_000) { compose.onAllNodes(name, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
         click("二つ目の段落である。")
         waitFor("二つ目の段落")
     }
@@ -390,7 +403,7 @@ class LibraryScreensTest {
     fun showsTheTermsOfAWorkOnceItsTextIsSaved() {
         start()
         search("新しい話")
-        compose.onNode(hasText("芥川竜之介") and !hasSetTextAction()).performClick()
+        clickResult("芥川竜之介")
         waitFor("著作権あり")
         compose.onNodeWithText("利用条件").assertDoesNotExist()
         clickIcon("新しい話を本棚に追加")
@@ -404,9 +417,11 @@ class LibraryScreensTest {
         openSettings("更新を確認")
         waitFor("2026年8月22日")
         compose.onNodeWithText("作品一覧を更新できませんでした").assertDoesNotExist()
+        val place = compose.onNodeWithText("更新を確認").getBoundsInRoot()
         application.listStatus = 503
         click("更新を確認")
         waitFor("作品一覧を更新できませんでした")
+        assertEquals(place, compose.onNodeWithText("更新を確認").getBoundsInRoot())
     }
 
     @Test
@@ -417,6 +432,72 @@ class LibraryScreensTest {
         compose.onNodeWithText("ダーク").assertIsSelected()
         val preferences = application.getSharedPreferences("settings", Context.MODE_PRIVATE)
         assertEquals(Appearance.Dark, Settings(preferences).appearance)
+    }
+
+    /** Returns whether a screen reader gets [name] from the row itself, without the texts in it. */
+    private fun hasRow(name: String) = compose
+        .onAllNodes(hasClickAction() and hasContentDescription(name), useUnmergedTree = true)
+        .fetchSemanticsNodes()
+        .isNotEmpty()
+
+    @Test
+    fun namesAWorkOnTheShelfWhoseTitleIsBelowTheScreen() {
+        start {
+            for (number in 10..40) {
+                val work = info(KOKORO).copy(id = "$number", title = "作品$number", textUrl = "")
+                open(work)
+                addToShelf(work)
+                saveProgress(work.id, PLACE, length = 12_345)
+                // The work in the middle of the shelf depends on the times.
+                Thread.sleep(2)
+            }
+        }
+        val grid = compose.onNode(hasScrollToNodeAction())
+        grid.performScrollToNode(hasText("作品25"))
+        // The cover before the title has the same text.
+        val title = compose.onAllNodes(hasText("作品25"), useUnmergedTree = true).onLast()
+        val row = compose.onNode(hasContentDescription("作品25、夏目漱石、50%"))
+        repeat(50) {
+            if (title.fetchSemanticsNode().boundsInRoot.height > 0f) {
+                grid.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -20f) }
+                compose.waitForIdle()
+            }
+        }
+        assertEquals(0f, title.fetchSemanticsNode().boundsInRoot.height)
+        row.assertIsDisplayed()
+    }
+
+    @Test
+    fun namesTheRowsWithAllOfTheirTexts() {
+        start {
+            read(KOKORO)
+            read(LICENSED)
+        }
+        waitFor("続きを読む")
+        click("履歴")
+        waitFor("今日")
+        assertTrue(hasRow("こころ、夏目漱石、50%"))
+        assertTrue(hasRow("新しい話、芥川竜之介、著作権あり、50%"))
+        search("外の話")
+        waitFor("外の話")
+        compose.waitUntil(10_000) { hasRow("外の話、芥川竜之介、本文をブラウザで開く") }
+    }
+
+    @Test
+    fun turnsOffWhatTheReaderDoesByItself() {
+        start { addToShelf(info(KOKORO)) }
+        openSettings("読書中はスリープしない")
+        turnOff("読書中はスリープしない")
+        click("本文の表示")
+        waitFor("書体")
+        turnOff("2 本指で文字の大きさを変更")
+        val reader = Settings(application.getSharedPreferences("settings", Context.MODE_PRIVATE)).reader
+        assertEquals(listOf(false, false), listOf(reader.keepsScreenOn, reader.pinchesFontSize))
+    }
+
+    private fun turnOff(row: String) {
+        compose.onNodeWithText(row).performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithText(row).assertIsOff()
     }
 
     @Test

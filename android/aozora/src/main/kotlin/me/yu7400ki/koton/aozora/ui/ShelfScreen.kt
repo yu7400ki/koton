@@ -49,6 +49,7 @@ import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.aozora.text.bookFonts
 
 private val GAP = 12.dp
+private const val UNSAVED = "本文未保存"
 
 /**
  * The work to go on with, and the works on the shelf as books.
@@ -135,7 +136,11 @@ private fun CurrentWork(record: Record, font: FontSpec, onOpen: (Screen) -> Unit
     Surface(
         onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
         // The grid gives its items a fixed width.
-        modifier = Modifier.wrapContentWidth(Alignment.Start).widthIn(max = 600.dp),
+        modifier =
+            Modifier
+                .wrapContentWidth(Alignment.Start)
+                .widthIn(max = 600.dp)
+                .semantics { contentDescription = spokenName(work.title, work.subtitle, work.authors) },
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
@@ -179,18 +184,20 @@ private fun CurrentWork(record: Record, font: FontSpec, onOpen: (Screen) -> Unit
 private fun ShelfWork(record: Record, font: FontSpec, width: Dp, isUnsaved: Boolean, onClick: () -> Unit) {
     val work = record.work
     val title = "${work.title} ${work.subtitle}".trim()
-    Column(Modifier.clickable(onClick = onClick)) {
+    val part = record.place?.let(::percentOf)
+    val name = spokenName(title, work.authors, part, UNSAVED.takeIf { isUnsaved })
+    Column(Modifier.clickable(onClick = onClick).semantics { contentDescription = name }) {
         Cover(work, font, width)
         Text(
             title,
-            Modifier.padding(top = 6.dp).semantics { contentDescription = "$title、${work.authors}" },
+            Modifier.padding(top = 6.dp),
             overflow = TextOverflow.Ellipsis,
             maxLines = 2,
             style = MaterialTheme.typography.titleSmallEmphasized
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            record.place?.let { Detail(percentOf(it)) }
-            if (isUnsaved) RowIcon(R.drawable.icon_cloud_off, "本文未保存")
+            if (part != null) Detail(part)
+            if (isUnsaved) RowIcon(R.drawable.icon_cloud_off, UNSAVED)
         }
     }
 }

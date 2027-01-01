@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -43,6 +45,7 @@ import me.yu7400ki.koton.aozora.library.Library
 import me.yu7400ki.koton.aozora.library.ReaderSettings
 import me.yu7400ki.koton.aozora.ui.listPadding
 import me.yu7400ki.koton.aozora.ui.percentOf
+import me.yu7400ki.koton.aozora.ui.spokenName
 
 /** The sheet with the choices for the look of the text. */
 @Composable
@@ -119,10 +122,13 @@ fun BookmarkSheet(
         LazyColumn(contentPadding = listPadding()) {
             items(shown.toList().mapNotNull(library::bookmark), key = { it.id }) { bookmark ->
                 val isRemoved = !library.hasBookmark(bookmark.id)
+                val day = Instant.ofEpochMilli(bookmark.createdAt).atZone(ZoneId.systemDefault())
+                val detail = "${percentOf(bookmark.place)}・${day.format(dayFormat)}"
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clickable(enabled = !isRemoved) { onOpen(bookmark) }
+                        .semantics { contentDescription = spokenName(bookmark.excerpt, detail) }
                         .padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -133,9 +139,8 @@ fun BookmarkSheet(
                             maxLines = 2,
                             style = MaterialTheme.typography.bodyLarge
                         )
-                        val day = Instant.ofEpochMilli(bookmark.createdAt).atZone(ZoneId.systemDefault())
                         Text(
-                            "${percentOf(bookmark.place)}・${day.format(dayFormat)}",
+                            detail,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )

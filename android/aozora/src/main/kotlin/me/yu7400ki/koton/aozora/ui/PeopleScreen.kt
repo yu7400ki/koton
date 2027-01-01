@@ -64,9 +64,7 @@ fun PersonRow(person: Person, catalog: Catalog, onOpen: (Screen) -> Unit, modifi
         title = person.name,
         modifier = modifier,
         onClick = { onOpen(Screen(ScreenKind.Person, person.id)) },
-        details = {
-            Detail(person.reading, person.years, "${catalog.worksOf(person).size} 作品")
-        },
+        details = listOf(person.reading, person.years, "${catalog.worksOf(person).size} 作品"),
         trailing = { RowIcon(R.drawable.icon_chevron) }
     )
 }

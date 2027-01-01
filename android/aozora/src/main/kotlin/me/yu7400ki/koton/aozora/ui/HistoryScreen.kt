@@ -78,10 +78,9 @@ private fun HistoryRow(record: Record, isCopyrighted: Boolean, actions: LibraryA
         title = work.title,
         subtitle = work.subtitle,
         onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
-        details = {
-            Detail(work.authors)
-            if (isCopyrighted) Tag("著作権あり")
-        },
+        details = listOf(work.authors),
+        tags = listOfNotNull(COPYRIGHTED.takeIf { isCopyrighted }),
+        states = listOfNotNull(record.readingState),
         trailing = { ReadingState(record) }
     ) { WorkMenu(record, actions) }
 }

@@ -228,7 +228,7 @@ private fun WorkTags(work: Work?, length: Int?) {
         val genres = work?.genres.orEmpty() - Genre.None
         val parts = listOf(work?.orthographyLabel) + genres.map { it.label } + length?.let(::lengthLabel)
         Detail(parts.filterNotNull().joinToString("・"))
-        if (work?.isCopyrighted == true) Tag("著作権あり")
+        if (work?.isCopyrighted == true) Tag(COPYRIGHTED)
     }
 }
 
@@ -291,16 +291,14 @@ private fun Bibliography(work: Work) {
 
 @Composable
 private fun SameTitleRow(work: Work, catalog: Catalog, onOpen: (Screen) -> Unit) {
+    val translators = catalog.creditsOf(work).filter { it.role == TRANSLATOR }.mapNotNull { it.label }
+    val parts = listOf(work.orthographyLabel) + translators + work.sources.map { it.title }
     ListRow(
         title = work.title,
         subtitle = work.subtitle,
         onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
-        details = {
-            val translators = catalog.creditsOf(work).filter { it.role == TRANSLATOR }.mapNotNull { it.label }
-            val parts = listOf(work.orthographyLabel) + translators + work.sources.map { it.title }
-            Detail(parts.joinToString("・"))
-            if (work.isCopyrighted) Tag("著作権あり")
-        },
+        details = listOf(parts.joinToString("・")),
+        tags = listOfNotNull(COPYRIGHTED.takeIf { work.isCopyrighted }),
         trailing = { RowIcon(R.drawable.icon_chevron) }
     )
 }

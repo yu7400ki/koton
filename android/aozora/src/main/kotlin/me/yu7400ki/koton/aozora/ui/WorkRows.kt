@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -185,33 +186,35 @@ fun WorkRowItem(
                 title = row.series.title,
                 modifier = modifier,
                 onClick = { onOpen(Screen(ScreenKind.Series, row.series.title)) },
-                details = {
-                    val author = row.series.author?.takeIf { it != style.person }
-                    Detail(author?.name.orEmpty(), "${row.count} 作品")
-                },
+                details =
+                    listOf(row.series.author?.takeIf { it != style.person }?.name.orEmpty(), "${row.count} 作品"),
                 trailing = { RowIcon(R.drawable.icon_chevron) }
             )
 
         is SingleRow -> {
             val work = row.work
+            val people = catalog.creditsOf(work).filter { it.person != style.person }.mapNotNull { it.label }
+            val record = actions.recordOf(work.id)
+            val isElsewhere = work.textUrl == null
             ListRow(
                 title = if (style.inSeries) work.subtitle else work.title,
                 subtitle = if (style.inSeries) "" else work.subtitle,
                 modifier = modifier,
                 onClick = { onOpen(Screen(ScreenKind.Work, work.id)) },
-                details = {
-                    val people =
-                        catalog.creditsOf(work).filter { it.person != style.person }.mapNotNull { it.label }
-                    Detail(
+                details =
+                    listOf(
                         people.joinToString("・"),
                         if (style.showsDate) shortDate(LocalDate.parse(work.published)) else ""
-                    )
-                    if (!work.isModern) Tag(work.orthographyLabel)
-                    if (work.isCopyrighted) Tag("著作権あり")
-                },
+                    ),
+                tags =
+                    listOfNotNull(
+                        work.orthographyLabel.takeIf { !work.isModern },
+                        COPYRIGHTED.takeIf { work.isCopyrighted }
+                    ),
+                states = listOfNotNull(record?.readingState, OPENS_BROWSER.takeIf { isElsewhere }),
                 trailing = {
-                    actions.recordOf(work.id)?.let { ReadingState(it) }
-                    if (work.textUrl == null) RowIcon(R.drawable.icon_browser, "本文をブラウザで開く")
+                    record?.let { ReadingState(it) }
+                    if (isElsewhere) RowIcon(R.drawable.icon_browser, OPENS_BROWSER)
                 }
             ) {
                 IconButton({ actions.toggleShelf(WorkInfo(work, catalog)) }) {
@@ -229,9 +232,21 @@ fun ReadingState(record: Record) {
     if (place != null) {
         Text(percentOf(place), style = MaterialTheme.typography.labelLarge)
     } else if (record.isFinished) {
-        RowIcon(R.drawable.icon_check, "読み終えた作品")
+        RowIcon(R.drawable.icon_check, record.readingState)
     }
 }
+
+/** What [ReadingState] shows in words, or null when it shows nothing. */
+val Record.readingState: String? get() = place?.let(::percentOf) ?: "読み終えた作品".takeIf { isFinished }
+
+internal const val COPYRIGHTED = "著作権あり"
+private const val OPENS_BROWSER = "本文をブラウザで開く"
+
+/**
+ * Returns the name of a row with [texts] for a screen reader. Without a name of its own, a row loses each of its texts
+ * that is scrolled out of the screen.
+ */
+fun spokenName(vararg texts: String?): String = texts.filterNot { it.isNullOrEmpty() }.joinToString("、")
 
 /** The icon of the button that puts the work with [title] on the shelf, or takes it from there. */
 @Composable
@@ -244,8 +259,10 @@ fun ShelfIcon(title: String, isOnShelf: Boolean, modifier: Modifier = Modifier) 
 }
 
 /**
- * A row that opens a screen, with a [title] and smaller [details] below it. An [action] is a button of its own at the
- * end.
+ * A row that opens a screen, with a [title], and smaller [details] and [tags] below it. An [action] is a button of its
+ * own at the end.
+ *
+ * @param states what [trailing] shows, in words.
  */
 @Composable
 fun ListRow(
@@ -253,14 +270,18 @@ fun ListRow(
     modifier: Modifier = Modifier,
     subtitle: String = "",
     onClick: () -> Unit,
-    details: @Composable () -> Unit = {},
+    details: List<String> = emptyList(),
+    tags: List<String> = emptyList(),
+    states: List<String> = emptyList(),
     trailing: @Composable () -> Unit = {},
     action: (@Composable () -> Unit)? = null
 ) {
+    val name = spokenName(title, subtitle, *(details + tags + states).toTypedArray())
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .semantics { contentDescription = name }
             .then(modifier)
             .heightIn(min = 56.dp)
             // The icon of a button stands inside of its 48 dp.
@@ -274,7 +295,10 @@ fun ListRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically
-            ) { details() }
+            ) {
+                Detail(*details.toTypedArray())
+                for (tag in tags) Tag(tag)
+            }
         }
         trailing()
         action?.invoke()

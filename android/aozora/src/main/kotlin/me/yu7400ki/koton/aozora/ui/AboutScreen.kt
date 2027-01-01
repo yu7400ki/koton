@@ -98,7 +98,7 @@ fun LicensesScreen(onOpen: (Screen) -> Unit, onBack: () -> Unit) {
             ListRow(
                 license.name,
                 onClick = { onOpen(Screen(ScreenKind.License, license.id)) },
-                details = { Detail(license.license) },
+                details = listOf(license.license),
                 trailing = { RowIcon(R.drawable.icon_chevron) }
             )
         }
