@@ -2,11 +2,14 @@ package me.yu7400ki.koton.aozora.reader
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -60,6 +64,37 @@ import me.yu7400ki.koton.aozora.library.WorkInfo
 import me.yu7400ki.koton.compose.ReaderDefaults
 import me.yu7400ki.koton.compose.ReadingProgress
 
+/** A bar that slides in from the upper or the lower edge of the screen, also while it still slides out. */
+@Composable
+private fun BoxScope.SlidingBar(isShown: Boolean, isAtTop: Boolean, content: @Composable () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        isShown,
+        // Screen readers read the bar at the top before the text, and the other one after it.
+        Modifier.align(if (isAtTop) Alignment.TopCenter else Alignment.BottomCenter).semantics {
+            isTraversalGroup = true
+            traversalIndex = if (isAtTop) -1f else 1f
+        },
+        // The slides of EnterTransition use another spring when they interrupt the exit.
+        enter = EnterTransition.None,
+        exit = ExitTransition.None
+    ) {
+        val steps =
+            transition.animateFloat({ motion.fastSpatialSpec() }) { state ->
+                if (state == EnterExitState.Visible) SLIDE_STEPS else 0f
+            }
+        Box(
+            Modifier.graphicsLayer {
+                val hidden = size.height * (1 - steps.value / SLIDE_STEPS)
+                translationY = if (isAtTop) -hidden else hidden
+            }
+        ) { content() }
+    }
+}
+
+/** The length of a slide. An animation ends within a hundredth of a step, which is less than a pixel here. */
+private const val SLIDE_STEPS = 10f
+
 /**
  * The bar with the title of [work], and with the button for a bookmark while [hasBookmark] is not null, which tells
  * whether there is one on the screen.
@@ -73,17 +108,7 @@ internal fun BoxScope.ReaderTopBar(
     onBack: () -> Unit,
     onHeight: (Int) -> Unit
 ) {
-    val motion = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        isShown,
-        // Screen readers read the bar before the text.
-        Modifier.align(Alignment.TopCenter).semantics {
-            isTraversalGroup = true
-            traversalIndex = -1f
-        },
-        enter = slideInVertically(motion.fastSpatialSpec()) { -it },
-        exit = slideOutVertically(motion.fastSpatialSpec()) { -it }
-    ) {
+    SlidingBar(isShown, isAtTop = true) {
         Surface(Modifier.onSizeChanged { onHeight(it.height) }, color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(
                 Modifier
@@ -153,16 +178,7 @@ internal fun BoxScope.ReaderPanel(
     onHeight: (Int) -> Unit
 ) {
     val insets = ReaderDefaults.contentInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
-    val motion = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        isShown,
-        Modifier.align(Alignment.BottomCenter).semantics {
-            isTraversalGroup = true
-            traversalIndex = 1f
-        },
-        enter = slideInVertically(motion.fastSpatialSpec()) { it },
-        exit = slideOutVertically(motion.fastSpatialSpec()) { it }
-    ) {
+    SlidingBar(isShown, isAtTop = false) {
         Surface(
             Modifier.onSizeChanged { onHeight(it.height) }.background(page),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
