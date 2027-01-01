@@ -1,6 +1,6 @@
 //! Documents from arbitrary bytes, and calls of every function of a layout.
 //!
-//! The README of the repository describes how to run the targets.
+//! `CONTRIBUTING.md` of the repository describes how to run the targets.
 
 use std::sync::LazyLock;
 
