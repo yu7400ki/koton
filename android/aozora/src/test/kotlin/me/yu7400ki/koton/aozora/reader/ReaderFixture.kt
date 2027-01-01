@@ -23,7 +23,7 @@ private val TEXT =
 /** Opens [WORK], whose paragraphs each say their number. */
 internal fun openWork(context: Context, isContinuous: Boolean): OpenedBook {
     val files = WorkFiles.read(zipOf("text.txt" to TEXT.toByteArray(Charset.forName("windows-31j"))).inputStream())
-    val book = readBook(files.text, CharacterTables.load(context.assets), 1f, isContinuous)
+    val book = readBook(files.text, CharacterTables.load(context.assets), isContinuous = isContinuous)
     return OpenedBook(WORK, book, isContinuous, OpenedText(files, "2020-01-01", null), 1f)
 }
 

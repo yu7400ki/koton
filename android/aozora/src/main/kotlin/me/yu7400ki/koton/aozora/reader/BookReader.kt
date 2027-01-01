@@ -84,7 +84,8 @@ internal fun BookReader(
     var topHeight by rememberSaveable { mutableIntStateOf(0) }
     var panelHeight by rememberSaveable { mutableIntStateOf(0) }
     val foot = footLineHeight()
-    val headlines = remember(document) { document.headlines() }
+    val headlines =
+        remember(book) { document.headlines().filterNot { book.book.hasTitle && it.position.block == 0 } }
     val query = rememberTextFieldState()
     val selection = rememberReaderSelection()
 

@@ -92,6 +92,8 @@ class Books(private val context: Context, private val texts: TextStore, private 
     private fun read(work: WorkInfo, opened: OpenedText, isContinuous: Boolean, density: Float): Book = readBook(
         opened.files.text,
         characters,
+        work.title,
+        work.subtitle,
         density,
         isContinuous,
         imageSize = { name -> opened.files.image(name)?.let { ImageSize.read(it.inputStream()) } },

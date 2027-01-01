@@ -16,6 +16,21 @@ internal class BookWriter(
     private val images: Images,
     private val isContinuous: Boolean
 ) {
+    /** Appends the title of the work as one block, with the [subtitle] on lines of its own. */
+    fun title(title: String, subtitle: String) {
+        val format =
+            ParagraphFormat(
+                font = BOLD_FONT,
+                scale = TITLE_SCALE,
+                alignment = TextAlignment.Start,
+                linesAfter = LINES_AFTER_TITLE
+            )
+        document.heading(level = 1, format) {
+            text(title)
+            if (subtitle.isNotEmpty()) decorated(scale = SUBTITLE_SCALE) { text("\n$subtitle") }
+        }
+    }
+
     fun pageBreak() {
         document.pageBreak()
     }
@@ -208,6 +223,11 @@ internal class BookWriter(
         /** The indents of a book can leave a few characters of a line on the page of a phone. */
         const val MAX_INDENT = 8f
         const val MAX_BLANK_LINES = 5
+        const val TITLE_SCALE = 1.5f
+        const val LINES_AFTER_TITLE = 2
+
+        /** The font size of the subtitle as a multiple of that of the title. */
+        const val SUBTITLE_SCALE = 0.7f
         const val CAPTION_SCALE = 0.8f
         const val FRAME_LINE_HEIGHT = 1.8f
         const val NOTE_MARK = "＊"

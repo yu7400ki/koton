@@ -1,6 +1,7 @@
 package me.yu7400ki.koton.aozora.text
 
 import java.nio.charset.Charset
+import me.yu7400ki.koton.Block
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,13 @@ class FileTest {
         val rule = "-".repeat(55)
         val text = "題\r\n―副題―\r\n作者\r\n\r\n$rule\r\n【記号について】\r\n\r\n《》：ルビ\r\n$rule\r\n\r\n　本文\r\n"
         assertEquals(listOf("　本文"), read(text).document.describe())
+    }
+
+    @Test
+    fun startsWithTheTitleAsOneBlock() {
+        val bytes = "題\r\n作者\r\n\r\n　本文".toByteArray(Charset.forName("windows-31j"))
+        val document = readBook(bytes, characters, "題", "副題").document
+        assertEquals(listOf("題\n副題", "　本文"), document.blocks.map { (it as Block.Paragraph).text })
     }
 
     @Test

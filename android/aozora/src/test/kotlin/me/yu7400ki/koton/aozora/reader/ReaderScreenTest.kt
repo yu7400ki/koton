@@ -469,7 +469,7 @@ class ReaderScreenTest {
 
     @Test
     fun removesAndRestoresAllBookmarksOfThePage() {
-        application.settings.reader = application.settings.reader.copy(fontSize = 32)
+        application.settings.reader = application.settings.reader.copy(fontSize = 24)
         openLong()
         showControls()
         clickIcon("しおりを挟む")
@@ -481,7 +481,7 @@ class ReaderScreenTest {
         assertEquals(2, two.size)
         application.settings.reader = application.settings.reader.copy(fontSize = 14)
         // The new page has the text of both.
-        waitFor("第10段落")
+        waitFor("第8段落")
         compose.waitForIdle()
 
         clickIcon("しおりを外す")
@@ -508,6 +508,8 @@ class ReaderScreenTest {
 
     @Test
     fun goesOnWithTheNextWorkOfTheSeries() {
+        // The title and the text are on one page.
+        application.settings.reader = application.settings.reader.copy(fontSize = 14)
         openWork("連作")
         click("01 $SHORT")
         waitFor("底本")
