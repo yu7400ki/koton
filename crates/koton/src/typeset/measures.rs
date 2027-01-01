@@ -31,8 +31,7 @@ pub(crate) struct Measures {
     has_vertical_forms: bool,
     character_band: f32,
     character_center: f32,
-    /// The marks of [`EMPHASIS_KINDS`].
-    emphasis_marks: [EmphasisMark; EMPHASIS_KINDS.len()],
+    emphasis_marks: EmphasisMarks,
     pub(super) dash: DashMeasures,
     /// The widths of the widest groups of characters that stand in one em of a vertical line, with
     /// Japanese forms and with Latin ones.
@@ -48,10 +47,10 @@ impl Measures {
         let (line, has_line) = line_box(&font);
         let (ascender, descender) = line;
         let face = ShapingFont::new(font, ascender);
-        let emphasis_marks = EMPHASIS_KINDS.map(|kind| EmphasisMark::find(&face, kind));
-        let has_standard_marks = [Emphasis::Bullet, Emphasis::Sesame]
+        let emphasis_marks = EmphasisMarks::find(&face);
+        let has_standard_marks = [emphasis_marks.bullet, emphasis_marks.sesame]
             .into_iter()
-            .all(|kind| matches!(emphasis_marks[kind as usize], EmphasisMark::Glyph { .. }));
+            .all(|mark| matches!(mark, EmphasisMark::Glyph { .. }));
         let dash = DashMeasures::of(&face, (ascender + descender) / 2.0);
         let has_vertical_forms = has_vertical_forms(&face);
         let widest_groups = [ShapingScript::Japanese, ShapingScript::LATIN]
@@ -225,7 +224,7 @@ impl Font {
             (Emphasis::Standard, WritingMode::VerticalRl) => Emphasis::Sesame,
             _ => emphasis,
         };
-        match (emphasis, self.measures().emphasis_marks[kind as usize]) {
+        match (emphasis, self.measures().emphasis_marks.of(kind)) {
             (Emphasis::Standard, EmphasisMark::Dot { .. }) => EmphasisMark::Dot {
                 diameter: STANDARD_DOT_DIAMETER,
             },
@@ -323,20 +322,55 @@ const SMALL_KANA_SHIFT: f32 = 0.1;
 /// The diameter in ems of the usual mark of a writing mode in a font without a glyph for it.
 const STANDARD_DOT_DIAMETER: f32 = 0.22;
 
-/// The kinds of emphasis marks in the order of their values.
-const EMPHASIS_KINDS: [Emphasis; 11] = [
-    Emphasis::Standard,
-    Emphasis::Sesame,
-    Emphasis::WhiteSesame,
-    Emphasis::Bullet,
-    Emphasis::WhiteBullet,
-    Emphasis::BlackCircle,
-    Emphasis::WhiteCircle,
-    Emphasis::Bullseye,
-    Emphasis::Fisheye,
-    Emphasis::BlackTriangle,
-    Emphasis::WhiteTriangle,
-];
+/// The marks of a font for each kind of emphasis.
+#[derive(Debug)]
+struct EmphasisMarks {
+    sesame: EmphasisMark,
+    white_sesame: EmphasisMark,
+    bullet: EmphasisMark,
+    white_bullet: EmphasisMark,
+    black_circle: EmphasisMark,
+    white_circle: EmphasisMark,
+    bullseye: EmphasisMark,
+    fisheye: EmphasisMark,
+    black_triangle: EmphasisMark,
+    white_triangle: EmphasisMark,
+}
+
+impl EmphasisMarks {
+    /// Finds the marks, whose inks have the same sizes in every font.
+    fn find(face: &ShapingFont) -> Self {
+        let mark = |character, extent| EmphasisMark::find(face, character, extent);
+        Self {
+            sesame: mark('﹅', 0.25),
+            white_sesame: mark('﹆', 0.25),
+            bullet: mark('•', 0.22),
+            white_bullet: mark('◦', 0.22),
+            black_circle: mark('●', 0.3),
+            white_circle: mark('○', 0.3),
+            bullseye: mark('◎', 0.3),
+            fisheye: mark('◉', 0.3),
+            black_triangle: mark('▲', 0.3),
+            white_triangle: mark('△', 0.3),
+        }
+    }
+
+    /// Returns the mark of `kind`. The standard one is that of horizontal lines.
+    fn of(&self, kind: Emphasis) -> EmphasisMark {
+        match kind {
+            Emphasis::Standard | Emphasis::Bullet => self.bullet,
+            Emphasis::Sesame => self.sesame,
+            Emphasis::WhiteSesame => self.white_sesame,
+            Emphasis::WhiteBullet => self.white_bullet,
+            Emphasis::BlackCircle => self.black_circle,
+            Emphasis::WhiteCircle => self.white_circle,
+            Emphasis::Bullseye => self.bullseye,
+            Emphasis::Fisheye => self.fisheye,
+            Emphasis::BlackTriangle => self.black_triangle,
+            Emphasis::WhiteTriangle => self.white_triangle,
+        }
+    }
+}
 
 /// What marks a character with emphasis.
 #[derive(Debug, Clone, Copy)]
@@ -353,21 +387,9 @@ pub(super) enum EmphasisMark {
 }
 
 impl EmphasisMark {
-    /// Finds the mark of `kind`, whose ink has the same size in every font.
-    fn find(face: &ShapingFont, kind: Emphasis) -> Self {
-        // The character and the length in ems of the longer side of its ink.
-        let (character, extent) = match kind {
-            Emphasis::Sesame => ('﹅', 0.25),
-            Emphasis::WhiteSesame => ('﹆', 0.25),
-            Emphasis::Standard | Emphasis::Bullet => ('•', 0.22),
-            Emphasis::WhiteBullet => ('◦', 0.22),
-            Emphasis::BlackCircle => ('●', 0.3),
-            Emphasis::WhiteCircle => ('○', 0.3),
-            Emphasis::Bullseye => ('◎', 0.3),
-            Emphasis::Fisheye => ('◉', 0.3),
-            Emphasis::BlackTriangle => ('▲', 0.3),
-            Emphasis::WhiteTriangle => ('△', 0.3),
-        };
+    /// Finds the mark that looks like `character`. `extent` is the length in ems of the longer side of its
+    /// ink.
+    fn find(face: &ShapingFont, character: char, extent: f32) -> Self {
         // A hollow mark stays hollow in a font without its glyph.
         let is_hollow = matches!(character, '﹆' | '◦' | '△' | '◎');
         let found = face
@@ -414,13 +436,6 @@ fn collect_vert_substituted_glyphs(face: &ShapingFont) -> HashSet<u32> {
 mod tests {
     use super::super::test_support::*;
     use super::*;
-
-    #[test]
-    fn the_kinds_of_marks_are_in_the_order_of_their_values() {
-        for (index, kind) in EMPHASIS_KINDS.into_iter().enumerate() {
-            assert_eq!(kind as usize, index);
-        }
-    }
 
     #[test]
     fn vertical_tr_clusters_rotate_only_without_a_vert_glyph() {
