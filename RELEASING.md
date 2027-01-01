@@ -1,12 +1,19 @@
 # Releasing
 
-A release has one version for the crate `koton` on crates.io and the libraries for Android on Maven Central. Neither place lets a published version change or go away. The commands run in the root of the repository.
+A release has one version for the crate `koton` on crates.io and the libraries for Android on Maven Central. Neither place lets a published version change or go away. A tag `v<version>` on GitHub starts the workflow [`release.yml`](.github/workflows/release.yml), which publishes both.
 
-## Before the first release
+## Set up the workflow
 
-- crates.io: log in with GitHub, verify the email address, create an API token, and give it to `cargo login`.
-- Maven Central: create an account on the [Central Portal](https://central.sonatype.com), and [verify the namespace](https://central.sonatype.org/register/namespace/) `me.yu7400ki` with a TXT record of the domain `yu7400ki.me`.
-- Create a [PGP key](https://central.sonatype.org/publish/requirements/gpg/) whose primary key signs, and send its public key to a key server that Maven Central reads, such as `keyserver.ubuntu.com`.
+- crates.io: under "Settings", "Trusted Publishing" of the crate, add GitHub with the owner `yu7400ki`, the repository `koton`, the workflow `release.yml`, and the environment `release`. The workflow then needs no token of crates.io.
+- GitHub: the environment `release` of the repository allows only tags `v*`, and has these secrets:
+
+| Secret                                 | Value                                                                                                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SIGNING_KEY`                          | The secret [PGP key](https://central.sonatype.org/publish/requirements/gpg/) in the ASCII format. Its primary key signs, and its public key is on `keyserver.ubuntu.com`. |
+| `SIGNING_PASSWORD`                     | The passphrase of the key                                                                                                                                                 |
+| `CENTRAL_USERNAME`, `CENTRAL_PASSWORD` | The two parts of a [user token](https://central.sonatype.com/usertoken) of the Central Portal                                                                             |
+
+The user token and the PGP key expire. A new user token replaces the two secrets. The PGP key can get a later date, and then its public key goes to the key server again and the secret key into `SIGNING_KEY`.
 
 ## Prepare
 
@@ -16,25 +23,20 @@ A release has one version for the crate `koton` on crates.io and the libraries f
 4. Commit, and bring the commit into the branch `main` on GitHub. The README links to files of `main` and shows images from there, also on crates.io, so they have to be there before a version is published.
 5. Wait for the checks of `main`, and open the images and the links of the README on GitHub.
 
-The bundle and the package of the next sections come from this commit of `main`.
-
-## Build the bundle for Maven Central
-
-The build signs the libraries when it has the properties `signingKey`, which is the secret key in the ASCII format, and `signingPassword`. Other builds need no key. These commands give them to this one build, and no later command in the shell receives them:
-
-```sh
-cd android
-read -rs password
-ORG_GRADLE_PROJECT_signingKey="$(gpg --armor --export-secret-keys <id of the key>)" \
-    ORG_GRADLE_PROJECT_signingPassword="$password" \
-    ./gradlew --no-daemon centralBundle
-unset password
-```
-
-The bundle is `android/build/central/koton-central-<version>.zip`. The task fails when a file has no signature.
-
 ## Publish
 
-1. Check the package of the crate with `cargo package -p koton`, and publish it with `cargo publish -p koton`.
-2. Upload the bundle under "Publish Component" on the Central Portal. When the validation has passed, look at the files, and publish the deployment there.
-3. Tag the commit with `v<version>`, and push the tag.
+Tag the commit of `main` whose checks have passed, and push the tag:
+
+```sh
+git tag v<version> <commit>
+git push origin v<version>
+```
+
+The workflow goes through these jobs:
+
+1. `check` fails when a file has another version than the tag, or when the commit has not passed the checks of `main`.
+2. `upload` signs the libraries, uploads them to the Central Portal, and waits for the validation there.
+3. `crate` publishes the crate on crates.io.
+4. `libraries` publishes the uploaded libraries on Maven Central.
+
+When a job fails for a reason outside the repository, run the failed jobs again on GitHub. When the commit has to change before `crate` has run, drop the deployment on the [Central Portal](https://central.sonatype.com/publishing/deployments), delete the tag, and tag the new commit. After `crate` has run, the change needs a new version.

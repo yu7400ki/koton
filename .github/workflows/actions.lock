@@ -11,6 +11,10 @@ workflows:
         - 'gradle/actions@v5.0.2'
         - 'reactivecircus/android-emulator-runner@v2.38.0'
         - 'swatinem/rust-cache@v2.9.3'
+    '.github/workflows/release.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-java@v6.3.0'
+        - 'rust-lang/crates-io-auth-action@v1.0.6'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
         - 'github/gh-actions-lock@verify/v0.5.1'
@@ -50,6 +54,11 @@ dependencies:
         commit: 'sha1-a421e43855164a8197daf9d8d40fe71c6996bb0d'
         owner_id: 51352484
         repo_id: 219782401
+    'rust-lang/crates-io-auth-action@v1.0.6':
+        ref: 'v1.0.6'
+        commit: 'sha1-3268eb413133e2960fa4ae0e963ca76380c54cd9'
+        owner_id: 5430905
+        repo_id: 1008931044
     'swatinem/rust-cache@v2.9.3':
         ref: 'v2.9.3'
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'

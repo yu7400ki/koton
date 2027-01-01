@@ -14,7 +14,7 @@ val deleteStaging =
 
 tasks.register<CentralBundle>("centralBundle") {
     group = "publishing"
-    description = "Packs the signed libraries for an upload to Maven Central by hand."
+    description = "Packs the signed libraries for an upload to Maven Central."
     dependsOn(deleteStaging)
     val libraries = subprojects.filter { it.name.startsWith("koton-") }
     dependsOn(libraries.map { "${it.path}:publishReleasePublicationToStagingRepository" })
