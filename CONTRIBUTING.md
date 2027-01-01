@@ -127,7 +127,3 @@ cargo +nightly fuzz run fonts fuzz/corpus/fonts fixtures/fonts/minimal
 cargo +nightly fuzz run documents
 cargo +nightly fuzz run lengths
 ```
-
-## リリース
-
-リリースの手順については、[RELEASING.md](RELEASING.md) を参照してください。

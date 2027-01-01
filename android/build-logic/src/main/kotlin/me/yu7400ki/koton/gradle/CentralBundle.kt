@@ -15,7 +15,7 @@ abstract class CentralBundle : Zip() {
         if (unsigned.isNotEmpty()) {
             throw GradleException(
                 "These files have no signature: ${unsigned.joinToString { it.name }}. " +
-                    "RELEASING.md describes how the build gets the key."
+                    "The build signs them with the Gradle properties signingKey and signingPassword."
             )
         }
         super.copy()
