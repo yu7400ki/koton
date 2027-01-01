@@ -429,6 +429,19 @@ class SelectionMenuTest : ReaderTest() {
     }
 
     @Test
+    fun theMenuStaysInItsPlaceWhileItCloses() {
+        showReady()
+        change { selection.select(range(40, 55)) }
+        val menu = checkNotNull(shownMenu)
+        val before = AndroidRect()
+        val after = AndroidRect()
+        menu.callback.onGetContentRect(menu.mode, activity.window.decorView, before)
+        change { selection.clear() }
+        menu.callback.onGetContentRect(menu.mode, activity.window.decorView, after)
+        assertEquals(before, after)
+    }
+
+    @Test
     fun withoutRoomTheMenuStaysClearOfTheHandleThatMovedLast() {
         size = DpSize(412.dp, 892.dp)
         val state = showReady()

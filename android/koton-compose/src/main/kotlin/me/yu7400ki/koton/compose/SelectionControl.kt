@@ -182,11 +182,12 @@ internal class SelectionControl(
 
     /**
      * Returns the area on the reader that a menu stays clear of. It has the selected characters and the handles, or only
-     * the handle that the user moved last when no menu [fitsBeside] all of them.
+     * the handle that the user moved last when no menu [fitsBeside] all of them. Returns null when [text] is not the
+     * selection or is out of view.
      */
-    fun menuAnchor(fitsBeside: (Rect) -> Boolean): Rect {
-        val range = selection.range ?: return Rect.Zero
-        val bounds = boundsOf(range) ?: return Rect.Zero
+    fun menuAnchor(text: SelectedText, fitsBeside: (Rect) -> Boolean): Rect? {
+        val range = selection.range?.takeIf { it == text.range } ?: return null
+        val bounds = boundsOf(range) ?: return null
         val shown = shownHandles().filter { visibleArea?.overlaps(touchAreaOf(it)) == true }
         val all = shown.fold(bounds) { area, handle -> area.expandedTo(touchAreaOf(handle)) }
         if (shown.isEmpty() || fitsBeside(all)) return all

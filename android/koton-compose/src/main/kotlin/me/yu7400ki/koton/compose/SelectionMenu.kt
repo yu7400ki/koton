@@ -91,11 +91,15 @@ private class FloatingMenu(
     /** The labels of the items of the app in the menu. */
     private var labels: List<String>? = null
 
-    /** The part of [view] that the menu stays clear of. */
+    private var lastAnchor = Rect.Zero
+
+    /** The part of [view] that the menu stays clear of. It remains while the menu fades out after the selection ends. */
     val anchor: Rect
         get() {
             val origin = origin()
-            return selected.control.menuAnchor { view.hasRoomBeside(it.translate(origin)) }.translate(origin)
+            val area = selected.control.menuAnchor(selected) { view.hasRoomBeside(it.translate(origin)) }
+            if (area != null) lastAnchor = area.translate(origin)
+            return lastAnchor
         }
 
     fun show() {

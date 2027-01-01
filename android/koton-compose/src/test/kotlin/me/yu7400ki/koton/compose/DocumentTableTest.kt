@@ -206,7 +206,8 @@ class DocumentTableTest : ReaderTest() {
         // The handle at the end of the first row is far away.
         val end = checkNotNull((document.blocks[1] as Block.Table).cell(0, 2)).end
         change { selection.select(PositionRange(TextPosition(1, 0), TextPosition(1, end))) }
-        val anchor = checkNotNull(selected).control.menuAnchor { true }
+        val text = checkNotNull(selected)
+        val anchor = checkNotNull(text.control.menuAnchor(text) { true })
         assertTrue("$anchor", anchor.right <= 300f && anchor.bottom <= 450f)
     }
 
