@@ -1004,3 +1004,30 @@ fn lines_beside_a_heading_have_notes() {
         assert!(is_near(far[3].3 - close[3].3, 2.0 * LINE_HEIGHT), "{far:?}");
     }
 }
+
+#[test]
+fn larger_characters_around_the_start_of_a_heading_do_not_overlap() {
+    let line = |size: f32, ruby: &str| {
+        let decoration = Decoration::new().with_scale(size).with_ruby(ruby);
+        Paragraph::new().decorated("川", decoration)
+    };
+    // The heading stands in the middle of two places, and the line beside it in one of them.
+    for (before, beside, place, place_beside) in [
+        (line(1.0, ""), line(1.0, ""), 2.0, 2.0),
+        (line(2.0, ""), line(1.0, ""), 2.0, 2.0),
+        (line(1.0, ""), line(2.0, ""), 2.0, 2.0),
+        (line(2.0, ""), line(2.0, ""), 3.0, 3.0),
+        (line(2.0, ""), line(1.0, "か"), 3.0, 3.0),
+        (line(1.0, ""), line(2.0, "か"), 2.0, 3.0),
+    ] {
+        for mode in MODES {
+            let blocks = [body(), before.clone(), heading(4), beside.clone()];
+            let layout = lay_out(blocks, Frame::grid(mode, LENGTH, 20));
+            let lines = lines_in_ems(&layout);
+            let places: Vec<f32> = lines.iter().map(|line| line.3 / LINE_HEIGHT).collect();
+            let expected = [0.0, 1.0, place + 0.5, place_beside];
+            let are_same = places.iter().zip(expected).all(|(&a, b)| is_near(a, b));
+            assert!(are_same, "{mode:?} {places:?} is not {expected:?}");
+        }
+    }
+}

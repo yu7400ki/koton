@@ -320,3 +320,35 @@ fn lines_like_those_of_the_body_take_as_many_places_at_every_size() {
         }
     }
 }
+
+#[test]
+fn larger_characters_around_the_start_of_the_lines_do_not_overlap() {
+    let large = |ruby: &str| Decoration::new().with_scale(2.0).with_ruby(ruby);
+    let line = Paragraph::new().decorated("山", large(""));
+    let spanning = |ruby: &str| {
+        let format = ParagraphFormat::new().with_line_span(2);
+        let paragraph = Paragraph::new().decorated("山", large(ruby));
+        paragraph.with_format(format)
+    };
+    // The center of the lines is between two places, and the line before them is at the second place.
+    for (before, ruby, place) in [
+        (body(), "", 2.5),
+        (line.clone(), "", 2.5),
+        (body(), "か", 2.5),
+        (line, "か", 3.5),
+    ] {
+        let half = if before == body() { 0.5 } else { 1.0 };
+        let (start, end) = (LINE_HEIGHT + 0.5, place * LINE_HEIGHT + 0.5);
+        let after = (place + 1.5) * LINE_HEIGHT;
+        assert_places(
+            [body(), before, spanning(ruby), body()],
+            20,
+            &[
+                (0, 0.0, 1.0),
+                (0, start - half, start + half),
+                (0, end - 1.0, end + 1.0),
+                (0, after, after + 1.0),
+            ],
+        );
+    }
+}

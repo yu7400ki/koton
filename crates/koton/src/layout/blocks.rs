@@ -6,7 +6,7 @@ use std::{slice, vec};
 
 use super::page_notes::Unit;
 use super::places::{
-    Area, CaptionLine, Figure, FigurePlaces, LinePlace, LineToPlace, Places, Together,
+    Area, CaptionLine, Figure, FigurePlaces, LineBeside, LinePlace, LineToPlace, Places, Together,
 };
 use super::table::{RowPlaces, RowToPlace, TablePlaces, TableToPlace};
 use crate::document::{Image, NoteMark, ParagraphFormat};
@@ -447,7 +447,8 @@ impl CutInToPlace<'_> {
     }
 
     fn take_next_places(&self, places: &mut Places) -> CutInPlaces {
-        let area = self.heading.start_area(self.place_count, places);
+        let beside = self.beside.first().and_then(ParagraphToPlace::first_beside);
+        let area = self.heading.start_area(self.place_count, beside, places);
         let beside = self.beside.iter();
         let beside = beside.flat_map(|paragraph| paragraph.take_places(places));
         let beside = beside.collect();
@@ -567,10 +568,25 @@ impl ParagraphToPlace<'_> {
         places.count_of_area(least, self.metrics, self.lines_to_place())
     }
 
-    /// Takes `count` places for the heading, which the next lines stand beside.
-    pub(super) fn start_area(&self, count: usize, places: &mut Places) -> Area {
+    /// Takes `count` places for the heading, which the next lines stand beside. The first of them is
+    /// `beside`, if it is known.
+    pub(super) fn start_area(
+        &self,
+        count: usize,
+        beside: Option<LineBeside>,
+        places: &mut Places,
+    ) -> Area {
         let spaces = self.format.lines_before as usize;
-        places.start_area(count, spaces, self.metrics, self.lines_to_place())
+        places.start_area(count, spaces, self.metrics, self.lines_to_place(), beside)
+    }
+
+    /// Returns the first line for a place beside a heading.
+    fn first_beside(&self) -> Option<LineBeside> {
+        Some(LineBeside {
+            metrics: self.metrics,
+            reach: self.lines().first()?.reach,
+            spaces_before: self.format.lines_before as usize,
+        })
     }
 
     /// Takes the places of the lines. Returns the number of those that stand beside the heading of
