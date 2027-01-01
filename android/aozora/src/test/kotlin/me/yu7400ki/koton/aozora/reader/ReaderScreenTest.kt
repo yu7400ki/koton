@@ -151,7 +151,11 @@ class ReaderScreenTest {
 
     private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 10_000)
 
-    private fun waitUntil(condition: () -> Boolean) = compose.waitUntil(10_000) { condition() }
+    private fun waitUntil(condition: () -> Boolean) = compose.waitUntil(10_000) {
+        // Without this, the app does not see what the test has changed.
+        compose.waitForIdle()
+        condition()
+    }
 
     private fun click(text: String) {
         compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
