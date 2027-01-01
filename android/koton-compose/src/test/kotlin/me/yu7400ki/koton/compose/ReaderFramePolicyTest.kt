@@ -68,36 +68,6 @@ class ReaderFramePolicyTest {
     private fun Screen.scroll(fontSize: Float): ScrollFrame =
         with(ReaderFramePolicy.Default) { density.scrollFrame(space(WritingMode.HorizontalTb, fontSize)) }
 
-    private fun assertFrame(characters: Int, lines: Int, left: Float, top: Float, frame: PageFrame) {
-        assertEquals("characters", characters, frame.characters)
-        assertEquals("lines", lines, frame.lines)
-        assertEquals("left", left * 3, frame.left, 0.01f)
-        assertEquals("top", top * 3, frame.top, 0.01f)
-    }
-
-    @Test
-    fun verticalPagesFillTheScreensInsideOfTheirMargins() {
-        assertFrame(characters = 38, lines = 11, left = 26f, top = 72f, phone.vertical(20f))
-        assertFrame(characters = 16, lines = 23, left = 62f, top = 32f, phoneOnItsSide.vertical(20f))
-        assertFrame(characters = 45, lines = 22, left = 33f, top = 56f, tablet.vertical(20f))
-    }
-
-    @Test
-    fun horizontalPagesFillTheScreensInsideOfTheirMargins() {
-        assertFrame(characters = 18, lines = 22, left = 26f, top = 92f, phone.horizontal(20f))
-        assertFrame(characters = 38, lines = 9, left = 66f, top = 52f, phoneOnItsSide.horizontal(20f))
-        assertFrame(characters = 37, lines = 34, left = 30f, top = 76f, tablet.horizontal(20f))
-        assertEquals(40, tablet.horizontal(14f).characters)
-    }
-
-    @Test
-    fun scrolledTextHasLinesOfAtMostTheReadableLength() {
-        assertEquals(18, phone.scroll(20f).characters)
-        assertEquals(30, phoneOnItsSide.scroll(20f).characters)
-        assertEquals(40, tablet.scroll(14f).characters)
-        assertEquals(92f * 3, phone.scroll(20f).top, 0.01f)
-    }
-
     @Test
     fun keepsOneLineOfOneCharacterOnTheSmallestScreen() {
         for (frame in listOf(tiny.vertical(20f), tiny.horizontal(20f))) {

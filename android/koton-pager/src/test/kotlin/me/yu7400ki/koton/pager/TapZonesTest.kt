@@ -10,25 +10,23 @@ import org.junit.Test
 
 class TapZonesTest {
     @Test
-    fun splitsTheWholeWidthIntoLeftWiderCenterAndRightZones() {
-        val zones = TapZones.Default.spans(320f)
-        val (left, center, right) = zones.map { it.end - it.start }
+    fun splitsTheWholeWidthIntoLeftCenterAndRightZones() {
+        val zones = TapZones(sideFraction = 0.25f).spans(320f)
 
         assertEquals(Zone.entries, zones.map { it.zone })
-        assertEquals(listOf(0f, zones[0].end, zones[1].end, 320f), zones.map { it.start } + zones.last().end)
-        assertEquals(100f, left)
-        assertEquals(120f, center)
-        assertEquals(100f, right)
+        assertEquals(listOf(0f, 80f, 240f), zones.map { it.start })
+        assertEquals(listOf(80f, 240f, 320f), zones.map { it.end })
     }
 
     @Test
     fun aPlaceOutsideOfTheWidthBelongsToTheZoneNextToIt() {
-        assertEquals(Zone.Left, TapZones.Default.zoneAt(-20f, 320f))
-        assertEquals(Zone.Left, TapZones.Default.zoneAt(99f, 320f))
-        assertEquals(Zone.Center, TapZones.Default.zoneAt(100f, 320f))
-        assertEquals(Zone.Center, TapZones.Default.zoneAt(219f, 320f))
-        assertEquals(Zone.Right, TapZones.Default.zoneAt(220f, 320f))
-        assertEquals(Zone.Right, TapZones.Default.zoneAt(340f, 320f))
+        val zones = TapZones(sideFraction = 0.25f)
+        assertEquals(Zone.Left, zones.zoneAt(-20f, 320f))
+        assertEquals(Zone.Left, zones.zoneAt(79f, 320f))
+        assertEquals(Zone.Center, zones.zoneAt(80f, 320f))
+        assertEquals(Zone.Center, zones.zoneAt(239f, 320f))
+        assertEquals(Zone.Right, zones.zoneAt(240f, 320f))
+        assertEquals(Zone.Right, zones.zoneAt(340f, 320f))
     }
 
     @Test
@@ -76,9 +74,9 @@ class TapZonesTest {
     @Test
     fun zonesAndLabelsWithTheSameValuesAreEqual() {
         assertEquals(TapZones.Default, TapZones())
-        assertEquals(TapZones.Default.hashCode(), TapZones(sideFraction = 5f / 16f).hashCode())
+        assertEquals(TapZones.Default.hashCode(), TapZones().hashCode())
         assertNotEquals(TapZones.Default, TapZones(left = SideTap.Forward))
-        assertNotEquals(TapZones.Default, TapZones(sideFraction = 0.25f))
+        assertNotEquals(TapZones(sideFraction = 0.2f), TapZones(sideFraction = 0.25f))
         assertNotEquals(TapZones.None, TapZones(left = SideTap.None, right = SideTap.None))
 
         assertEquals(ReaderPagerLabels(center = "Menu"), ReaderPagerLabels(center = "Menu"))

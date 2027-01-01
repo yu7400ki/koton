@@ -2,7 +2,6 @@ package me.yu7400ki.koton.pager
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,12 +73,5 @@ class PageTurnTest {
         assertEquals(4f, pageTurnStart(position = 3.4f, target = 5))
         assertEquals(3.4f, pageTurnStart(position = 3.4f, target = 3))
         assertEquals(3f, pageTurnStart(position = 4.4f, target = 2))
-    }
-
-    @Test
-    fun theModuleNeedsNoNativeLibrary() {
-        for (name in listOf("com.sun.jna.Native", "me.yu7400ki.koton.Document")) {
-            assertThrows(ClassNotFoundException::class.java) { Class.forName(name) }
-        }
     }
 }

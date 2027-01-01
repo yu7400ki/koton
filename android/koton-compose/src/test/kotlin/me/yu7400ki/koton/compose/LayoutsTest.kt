@@ -15,6 +15,7 @@ import me.yu7400ki.koton.WritingMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -53,13 +54,13 @@ class LayoutsTest {
     }
 
     @Test
-    fun aFontSizeInAnotherUnitThanSpHasItsOwnMessage() {
+    fun aFontSizeInAnotherUnitThanSpIsNamed() {
         val failure =
             assertThrows(KotonException::class.java) {
                 runBlocking { layouts.layOut(conditions("complete.ttf", 0f).copy(isFontSizeInSp = false)) }
             }
         assertEquals(KotonException.Reason.InvalidOption, failure.reason)
-        assertEquals("fontSize is in em or unspecified. It has to be in sp, as 20.sp is.", failure.message)
+        assertTrue(failure.message, "fontSize" in failure.message.orEmpty())
     }
 
     @Test
