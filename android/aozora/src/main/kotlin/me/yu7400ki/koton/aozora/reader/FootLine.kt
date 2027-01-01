@@ -56,11 +56,13 @@ internal fun footLineHeight(): Dp {
     return maxOf(inset, minFootMargin) + footTextHeight() + 4.dp
 }
 
-/** The time and the number of [page] at its foot. */
+/** The time and the number of the page at the foot of the screen, where they stay while the pages turn. */
 @Composable
-internal fun BoxScope.PageFoot(page: Int, state: DocumentReaderState, colors: ReaderColors) {
-    val count = state.layout?.pageCount ?: return
-    FootLine("${page + 1} / $count", colors, Modifier.align(Alignment.BottomCenter))
+internal fun BoxScope.PageFoot(reading: Reading, colors: ReaderColors) {
+    val state = reading.state
+    val progress = state.progress ?: return
+    if (reading.isScrolled || state.isAtEnd) return
+    FootLine("${progress.stop + 1} / ${progress.stopCount}", colors, Modifier.align(Alignment.BottomCenter))
 }
 
 /** The time and the read part in the last [height] of the reader. The text goes behind them until its end is shown. */

@@ -145,11 +145,11 @@ internal fun BookReader(
             pageOverlay = { page ->
                 val layout = state.layout
                 if (reading.bookmarks.any { layout?.pageOf(it.place.position) == page }) PageRibbon()
-                PageFoot(page, state, colors)
             },
             end = { EndPage(book.book.colophon, next, colors.text, onReadNext, onBack) }
         )
-        if (settings.mode == ReaderMode.HorizontalScroll) ScrollFoot(reading, foot, colors)
+        ScrollFoot(reading, foot, colors)
+        PageFoot(reading, colors)
         pinch.size?.let { PinchedSize(it, Modifier.align(Alignment.Center)) }
         StatusBarBackground(colors.background)
         ReaderTopBar(
