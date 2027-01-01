@@ -2,7 +2,6 @@ package me.yu7400ki.koton.aozora.text
 
 import me.yu7400ki.koton.Caption
 import me.yu7400ki.koton.DocumentBuilder
-import me.yu7400ki.koton.FontSet
 import me.yu7400ki.koton.ParagraphBuilder
 import me.yu7400ki.koton.ParagraphFormat
 import me.yu7400ki.koton.ScriptPosition
@@ -21,7 +20,6 @@ internal class BookWriter(
     fun title(title: BookTitle) {
         val format =
             ParagraphFormat(
-                font = BOLD_FONT,
                 scale = TITLE_SCALE,
                 indent = TITLE_INDENT,
                 alignment = TextAlignment.Start,
@@ -31,7 +29,7 @@ internal class BookWriter(
             text(title.title)
             if (title.subtitle.isNotEmpty()) decorated(scale = SUBTITLE_SCALE) { text("\n${title.subtitle}") }
             if (title.authors.isNotEmpty()) {
-                decorated(font = FontSet.Unnamed, scale = SUBTITLE_SCALE) {
+                decorated(scale = SUBTITLE_SCALE) {
                     text("\n")
                     alignEnd(AUTHORS_END_INDENT)
                     text(title.authors)
