@@ -23,6 +23,7 @@ internal class BookWriter(
             ParagraphFormat(
                 font = BOLD_FONT,
                 scale = TITLE_SCALE,
+                indent = TITLE_INDENT,
                 alignment = TextAlignment.Start,
                 linesAfter = LINES_AFTER_TITLE
             )
@@ -232,6 +233,9 @@ internal class BookWriter(
         const val MAX_INDENT = 8f
         const val MAX_BLANK_LINES = 5
         const val TITLE_SCALE = 1.5f
+
+        /** The space before the title in characters of the body, which is that of two characters of the title. */
+        const val TITLE_INDENT = 3f
         const val LINES_AFTER_TITLE = 2
 
         /** The space between the authors and the end of the line, in characters of the body. */
