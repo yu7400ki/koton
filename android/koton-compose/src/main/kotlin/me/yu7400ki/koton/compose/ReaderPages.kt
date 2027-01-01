@@ -261,12 +261,11 @@ private fun rememberPageEndScope(
 
 /** The place of an end that is a page. */
 private class PageEndScope(
-    page: ReaderPageScope,
+    private val page: ReaderPageScope,
     private val state: DocumentReaderState,
     private val density: Density,
     private val edges: State<() -> ObscuredEdges>
-) : EndScope,
-    ReaderPageScope by page {
+) : EndScope {
     override val viewportHeight: Dp
         get() = with(density) { state.area.height.toDp() }
 
@@ -275,6 +274,9 @@ private class PageEndScope(
 
     override val restingTop: Dp?
         get() = if (state.isAtEnd && !state.isMoving) 0.dp else null
+
+    @Composable
+    override fun ScreenReaderButtons() = page.ScreenReaderButtons()
 }
 
 /**

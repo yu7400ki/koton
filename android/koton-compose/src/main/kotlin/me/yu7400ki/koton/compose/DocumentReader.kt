@@ -24,7 +24,6 @@ import me.yu7400ki.koton.Document
 import me.yu7400ki.koton.FontSpec
 import me.yu7400ki.koton.TextHit
 import me.yu7400ki.koton.TextPosition
-import me.yu7400ki.koton.pager.ReaderPageScope
 import me.yu7400ki.koton.pager.TapZones
 
 /**
@@ -82,7 +81,7 @@ import me.yu7400ki.koton.pager.TapZones
  * empty.
  * @param end the content after the text. Below scrolled text, it is at least half as high as the reader, and at most as
  * high as the part of the reader below the bar at the top. When it scrolls by itself, call
- * [ReaderPageScope.ScreenReaderButtons] in the part that scrolls. After pages, screen readers go back to the text with
+ * [EndScope.ScreenReaderButtons] in the part that scrolls. After pages, screen readers go back to the text with
  * these buttons. Null, the default, ends the reader at the text.
  */
 @Composable

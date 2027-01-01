@@ -1,12 +1,12 @@
 package me.yu7400ki.koton.compose
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.unit.Dp
-import me.yu7400ki.koton.pager.ReaderPageScope
 
 /** The place of the content after the text. Later versions can give more. */
 @Stable
-public sealed interface EndScope : ReaderPageScope {
+public sealed interface EndScope {
     /** The height of the reader. */
     public val viewportHeight: Dp
 
@@ -21,4 +21,17 @@ public sealed interface EndScope : ReaderPageScope {
 
     /** The distance from the top of the reader to the content while it rests, or null while it moves. */
     public val restingTop: Dp?
+
+    /**
+     * Places the buttons that screen readers offer in the place of taps on the reader: those of the tap zones after pages,
+     * and that of the middle below scrolled text. They take no space, and let pointers through.
+     *
+     * Call it once in content that scrolls by itself, inside of the part that scrolls and before the parts that take taps.
+     * Leave space beside these parts in every zone, because parts that cover a zone hide its button from screen readers. A
+     * part around the call has no description of its own, which screen readers would skip.
+     *
+     * The part that scrolls is one that keeps all of its content composed, like `verticalScroll`.
+     */
+    @Composable
+    public fun ScreenReaderButtons()
 }
