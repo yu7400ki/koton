@@ -94,7 +94,13 @@ internal fun BoxScope.ReaderTopBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) { Icon(painterResource(R.drawable.icon_back), contentDescription = "戻る") }
-                Column(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp)) {
+                Column(
+                    // Screen readers read the author before the button beside both lines.
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                        .semantics { isTraversalGroup = true }
+                ) {
                     if (work != null) WorkName(work)
                 }
                 if (hasBookmark != null) {
