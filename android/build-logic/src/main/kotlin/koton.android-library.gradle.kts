@@ -59,13 +59,15 @@ kotlin {
     }
 }
 
-// The tests leave fonts and native libraries among the temporary files, and cannot delete a library that they loaded.
+// The tests leave native libraries among the temporary files, and cannot delete a library that they loaded.
 val testFiles = layout.buildDirectory.dir("tmp/testFiles")
 
 val deleteTestFiles =
     tasks.register<Delete>("deleteTestFiles") {
         description = "Deletes the temporary files of the tests."
-        delete(testFiles)
+        // Robolectric uses its 200 MB of fonts again. A test that runs while they are written waits for its own files.
+        val directories = { testFiles.get().asFile.listFiles().orEmpty().flatMap { it.listFiles().orEmpty().toList() } }
+        delete(provider { directories().filter { it.name != "robolectric-nativeruntime-assets" } })
     }
 
 tasks.withType<Test>().configureEach {
