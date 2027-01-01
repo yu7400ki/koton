@@ -76,6 +76,12 @@ def tap(x: float, y: float) -> None:
     shell(f"input tap {int(width * x)} {int(height * y)}")
 
 
+def fling() -> None:
+    """Scrolls the text forward with a quick swipe."""
+    width, height = size()
+    shell(f"input swipe {width // 2} {int(height * 0.7)} {width // 2} {int(height * 0.4)} 80")
+
+
 def texts(shown) -> list[str]:
     """Returns the texts of `shown` without the time, which changes by itself."""
     return [text for text, _ in shown if text and not re.fullmatch(r"\d+:\d\d", text)]
@@ -162,7 +168,7 @@ def check() -> None:
         if mode == "scrolled text":
             # The line that is read is still where the lower edge of the bar was. A fling aligns it with the screen.
             before = page()
-            shell("input swipe 500 1200 500 700 80")
+            fling()
             wait_for("the text after the fling", lambda shown: texts(shown) not in ([], before))
             place = page()[0].strip()[:8]
         check_reader(mode, place)
