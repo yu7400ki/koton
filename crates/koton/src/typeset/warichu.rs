@@ -437,6 +437,13 @@ impl Warichu {
         (middle + 1..end).find(|&index| self.ranks[index] <= rank && !self.is_in_number[index])
     }
 
+    /// Returns whether none of the rubies from the start to `end` is longer than `measure`.
+    fn holds_rubies(&self, end: usize, measure: Measure) -> bool {
+        let rubies = self.content.rubies.iter();
+        let mut in_rows = rubies.filter(|ruby| (self.start..end).contains(&ruby.first));
+        in_rows.all(|ruby| measure.holds(ruby.extent))
+    }
+
     /// Returns the rows that a line with the room `measure` for them ends with, and the first cluster of
     /// the next line. `None` stands for a row without a character.
     fn divide(
@@ -550,7 +557,8 @@ impl ClusteredParagraph {
     }
 
     /// Returns the line from `start` that ends with a part of the note at `index`, or `None` when the
-    /// line should end elsewhere.
+    /// line should end elsewhere. `can_end_before` is whether the line can end before the note, which it
+    /// does when a ruby is longer than the rows.
     pub(super) fn line_with_part_of_warichu(
         &mut self,
         index: usize,
@@ -558,12 +566,16 @@ impl ClusteredParagraph {
         rank: BreakRank,
         measure: Measure,
         alignment: Alignment,
+        can_end_before: bool,
     ) -> Option<FittedLine> {
         let place = self.warichu[index].place;
         let whole = std::mem::replace(&mut self.clusters[place].extent, 0.0);
         let room = measure.length - self.natural_length(start, place + 1, measure);
         let warichu = &mut self.warichu[index];
-        let divided = warichu.divide(rank, warichu.measure(room), alignment.without_hanging());
+        let row_measure = warichu.measure(room);
+        let divided = warichu
+            .divide(rank, row_measure, alignment.without_hanging())
+            .filter(|&(_, rest)| !can_end_before || warichu.holds_rubies(rest, row_measure));
         let Some((rows, rest)) = divided else {
             self.clusters[place].extent = whole;
             return None;

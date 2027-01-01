@@ -1391,3 +1391,49 @@ fn assert_rows(layout: &Layout, options: &LayoutOptions) -> (usize, usize) {
     }
     counts
 }
+
+#[test]
+fn a_line_ends_before_a_note_whose_ruby_is_longer_than_its_rows() {
+    let note = |body: usize, base: &str, ruby: &str| {
+        let decoration = Decoration::new().with_warichu().with_ruby(ruby);
+        let paragraph = Paragraph::from(&*"山".repeat(body)).warichu("（");
+        let paragraph = paragraph.decorated(base, decoration);
+        paragraph.warichu("川川川川川川川川川川）").text("川")
+    };
+    for mode in MODES {
+        for (base, ruby) in [("躊躇", "ちゅうちょ"), ("国", "うけたまわ")] {
+            // The ruby is 1.5 ems long. A row has 1.4 ems after 18 characters and the bracket, and 2.4 ems
+            // after 17.
+            let first_line = |body: usize| {
+                let layout = lines_of(note(body, base, ruby), mode, 20);
+                layout.line(0).expect("a line").range().end().offset / "山".len()
+            };
+            assert_eq!(first_line(18), 18, "{base} in {mode:?}");
+            assert!(first_line(17) > 18, "{base} in {mode:?}");
+
+            // The characters of the ruby keep their distances in both places.
+            for body in [17, 18] {
+                let layout = lines_of(note(body, base, ruby), mode, 20);
+                let runs = layout.glyph_runs().filter(|run| run.role() == Role::Ruby);
+                let starts: Vec<f32> = runs
+                    .flat_map(|run| run.glyphs().collect::<Vec<_>>())
+                    .map(|glyph| match mode {
+                        HorizontalTb => glyph.origin().x / EM,
+                        VerticalRl => glyph.origin().y / EM,
+                    })
+                    .collect();
+                assert_eq!(starts.len(), ruby.chars().count());
+                let steps = starts.windows(2).map(|pair| pair[1] - pair[0]);
+                assert!(
+                    steps.clone().all(|step| is_near(step, SMALL / 2.0)),
+                    "{starts:?}"
+                );
+            }
+        }
+    }
+    // A line that starts with the note has no place to end before it.
+    for mode in MODES {
+        let layout = lines_of(note(0, "国", "うけたまわ"), mode, 2);
+        assert!(layout.line(0).expect("a line").range().end().offset > "（".len());
+    }
+}

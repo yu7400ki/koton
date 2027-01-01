@@ -743,7 +743,17 @@ fn line_with_warichu(
         };
         paragraph
             .line_with_shorter_warichu(note, line_with_note)
-            .or_else(|| paragraph.line_with_part_of_warichu(note, start, rank, measure, alignment))
+            .or_else(|| {
+                let can_end_before = !lines.is_empty();
+                paragraph.line_with_part_of_warichu(
+                    note,
+                    start,
+                    rank,
+                    measure,
+                    alignment,
+                    can_end_before,
+                )
+            })
     });
     line.or_else(|| choose_line(lines, alignment.justification()))
 }
