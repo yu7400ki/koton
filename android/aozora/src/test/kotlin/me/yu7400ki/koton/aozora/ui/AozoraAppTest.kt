@@ -2,6 +2,7 @@ package me.yu7400ki.koton.aozora.ui
 
 import android.content.Context
 import android.graphics.Insets
+import android.view.ContextThemeWrapper
 import android.view.WindowInsets
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -46,6 +47,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -109,7 +111,10 @@ class AozoraAppTest {
 
     private fun waitWithout(text: String) = compose.waitUntilDoesNotExist(hasText(text), 10_000)
 
-    private fun scrollTo(text: String) = compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+    private fun scrollTo(text: String) {
+        compose.waitUntilAtLeastOneExists(hasScrollToNodeAction(), 10_000)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+    }
 
     private fun click(text: String) {
         waitFor(text)
@@ -134,6 +139,20 @@ class AozoraAppTest {
         compose.waitUntilAtLeastOneExists(row, 10_000)
         compose.onNode(row).performClick()
         compose.waitUntilDoesNotExist(hasSetTextAction(), 10_000)
+    }
+
+    @Test
+    fun hasReadableBarsBeforeTheAppDraws() {
+        for ((qualifier, isLight) in listOf("+night" to false, "+notnight" to true)) {
+            RuntimeEnvironment.setQualifiers(qualifier)
+            val context = RuntimeEnvironment.getApplication()
+            val activity = context.packageManager.getActivityInfo(compose.activity.componentName, 0)
+            val theme = ContextThemeWrapper(context, activity.theme).theme
+            for (name in listOf(android.R.attr.windowLightStatusBar, android.R.attr.windowLightNavigationBar)) {
+                val value = theme.obtainStyledAttributes(intArrayOf(name)).getBoolean(0, !isLight)
+                assertEquals(qualifier, isLight, value)
+            }
+        }
     }
 
     private fun back() {
