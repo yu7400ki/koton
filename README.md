@@ -202,7 +202,11 @@ fun ComicScreen(episodeId: String, pages: List<Painter>) {
 }
 ```
 
-設定画面、ブックマーク、検索結果、章の切り替え、ピンチによる拡大、Compose を使わない View での描画例などは、サンプルアプリの [コード例](https://github.com/yu7400ki/koton/tree/main/android/sample/src/main/kotlin/samples) を参照してください。
+### 実装例
+
+- [コード例](https://github.com/yu7400ki/koton/tree/main/android/sample/src/main/kotlin/samples): 章の切り替え、挿絵のある文書、漫画のページめくりと次の話への移動、ピンチによる拡大、Compose を使わない View での描画を 1 ファイルで完結させた短い例です。
+- [サンプルアプリ](https://github.com/yu7400ki/koton/tree/main/android/sample): 上のコード例に加えて、表示設定、ブックマーク、本文検索、表と段組を備えたリーダーです。
+- [青空文庫 by koton](https://github.com/yu7400ki/koton/tree/main/android/aozora): 青空文庫の作品を検索して読むリーダーアプリ（青空文庫とは無関係の非公式アプリ）です。本棚・履歴・しおり・縦書きと横書きの切り替えなどの機能と、青空文庫のテキストを koton の文書に変換するコードを含みます。
 
 ## バージョニング
 
