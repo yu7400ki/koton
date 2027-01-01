@@ -1,11 +1,6 @@
 package me.yu7400ki.koton.aozora.ui
 
 import android.app.UiModeManager
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,9 +74,8 @@ private fun Tabs(app: AozoraApplication, actions: LibraryActions) {
     val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
     val hasTabs = navigator.screen.kind.hasTabs
     Row {
-        AnimatedVisibility(wide && hasTabs, enter = expandHorizontally(), exit = shrinkHorizontally()) {
-            TabRail(navigator)
-        }
+        // The bar and the rail come and go at once, because the reader lays the text out for each size it has.
+        if (wide && hasTabs) TabRail(navigator)
         Column {
             val insets = WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.Start else WindowInsetsSides.Bottom)
             Box(Modifier.weight(1f).then(if (hasTabs) Modifier.consumeWindowInsets(insets) else Modifier)) {
@@ -94,9 +88,7 @@ private fun Tabs(app: AozoraApplication, actions: LibraryActions) {
                     )
                 }
             }
-            AnimatedVisibility(!wide && hasTabs, enter = expandVertically(), exit = shrinkVertically()) {
-                TabBar(navigator)
-            }
+            if (!wide && hasTabs) TabBar(navigator)
         }
     }
 }
