@@ -1,6 +1,7 @@
 package me.yu7400ki.koton.gradle
 
 import java.io.File
+import java.io.OutputStream
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
@@ -38,13 +39,18 @@ abstract class CargoTask : DefaultTask() {
     protected val targetDirectory: File
         get() = workspace.dir("target/android").get().asFile
 
-    protected fun cargo(vararg arguments: String, environment: Map<String, String> = emptyMap()) {
+    protected fun cargo(
+        vararg arguments: String,
+        environment: Map<String, String> = emptyMap(),
+        output: OutputStream = System.out
+    ) {
         execOperations.exec {
             workingDir(workspace)
             environment(environment)
             // The environment can have the key for the signatures, and the build scripts of dependencies can read it.
             this.environment.keys.removeAll { it.startsWith("ORG_GRADLE_PROJECT_") }
             commandLine("cargo", *arguments)
+            standardOutput = output
         }
     }
 }

@@ -61,11 +61,7 @@ abstract class CrateTask : CargoTask() {
 
     private fun read(vararg arguments: String): String {
         val output = ByteArrayOutputStream()
-        execOperations.exec {
-            workingDir(workspace)
-            commandLine("cargo", *arguments)
-            standardOutput = output
-        }
+        cargo(*arguments, output = output)
         return output.toString(Charsets.UTF_8)
     }
 
