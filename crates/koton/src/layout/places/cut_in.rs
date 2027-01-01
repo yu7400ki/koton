@@ -1,6 +1,6 @@
 //! The places of a heading that other lines stand beside.
 
-use super::{Distance, LineOnPage, LinePlace, LineToPlace, Places, Stack};
+use super::{Distance, LineEnds, LineInPlaces, LineOnPage, LinePlace, LineToPlace, Places, Stack};
 use crate::geometry::Rect;
 use crate::options::Metrics;
 use crate::typeset::LineReach;
@@ -15,6 +15,17 @@ pub(in crate::layout) struct Area {
     pub(in crate::layout) heading: Vec<LinePlace>,
     /// The part of the page from the characters of its first place to those of its last one.
     pub(in crate::layout) rect: Rect,
+    /// Where the lines of the heading and those before it end.
+    ends: LineEnds,
+}
+
+/// The first line beside a heading.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::layout) struct LineBeside {
+    pub(in crate::layout) metrics: Metrics,
+    pub(in crate::layout) reach: LineReach,
+    /// The number of empty places before the line.
+    pub(in crate::layout) spaces_before: usize,
 }
 
 /// Stacks the lines of a heading, which are `line_height` apart, or more where their annotations need
@@ -43,17 +54,21 @@ impl Places {
     }
 
     /// Takes `count` places after `spaces_before` empty ones for a heading with `lines`. The next lines
-    /// stand beside it.
+    /// stand beside it, and the first of them is `beside`, if it is known.
     pub(in crate::layout) fn start_area(
         &mut self,
         count: usize,
         spaces_before: usize,
         metrics: Metrics,
         lines: impl Iterator<Item = LineToPlace>,
+        beside: Option<LineBeside>,
     ) -> Area {
         let stack = stack(metrics.line_height, lines.map(|line| line.reach));
         self.leave_empty_before(spaces_before);
-        let heading = self.take_stack(count, metrics, &stack);
+        let beside = beside.map(|beside| self.line_in_area(beside));
+        let heading = self.take_stack(count, metrics, &stack, beside);
+        // The lines beside the heading are as far from those before it as the first of them.
+        let ends = std::mem::take(&mut self.ends);
         let end = self.taken;
         self.taken = end.saturating_sub(count);
         let start = self.taken as f32 * self.metrics.line_height + self.metrics.annotation_band;
@@ -64,6 +79,22 @@ impl Places {
             end,
             heading,
             rect: self.rect((0.0, self.line_length), start, extent),
+            ends,
+        }
+    }
+
+    /// Returns where `beside` stands in an area.
+    fn line_in_area(&self, beside: LineBeside) -> LineInPlaces {
+        let LineBeside {
+            metrics,
+            reach,
+            spaces_before,
+        } = beside;
+        let area = Self::new(self.frame, self.metrics, self.line_length);
+        let line = area.next_line(metrics, reach, spaces_before);
+        LineInPlaces {
+            reach,
+            center: line.center(&self.metrics),
         }
     }
 
@@ -79,8 +110,11 @@ impl Places {
         let end = self.end_of_area(area);
         let to_center = self.metrics.annotation_band + metrics.character_band / 2.0;
         let is_beside = |(reach, place): &(LineReach, &LinePlace)| {
-            let start = place.distance + to_center - reach.characters.max(reach.large);
-            place.page == area.page && start < end
+            let center = place.distance + to_center;
+            let start = center - reach.characters.max(reach.large);
+            let least = area.ends.least_center(*reach);
+            let overlaps = least.is_some_and(|least| center < least - self.tolerance());
+            place.page == area.page && (start < end || overlaps)
         };
         reaches.zip(places).take_while(is_beside).count()
     }
@@ -88,9 +122,17 @@ impl Places {
     /// Lets the next line stand after `area`. The empty places after the last line are within `area` as
     /// far as they can be.
     pub(in crate::layout) fn end_area(&mut self, area: &Area) {
+        if self.page() != area.page {
+            return;
+        }
+        self.ends = self.ends.max(area.ends);
         let last = self.previous.as_ref();
         let end = last.map_or(0.0, |line| line.end(&self.metrics));
-        if self.page() == area.page && end < self.end_of_area(area) {
+        if end < self.end_of_area(area) {
+            if let Some(line) = last {
+                let ends = LineEnds::of_line(line.center(&self.metrics), line.reach);
+                self.ends = self.ends.max(ends);
+            }
             let spaces = std::mem::take(&mut self.left_after);
             if spaces > 0 {
                 self.left_after = self.place_after_space(spaces).saturating_sub(area.end);

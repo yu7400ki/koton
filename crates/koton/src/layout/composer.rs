@@ -361,7 +361,7 @@ impl<'a> Composer<'a> {
         heading.sides.end = indent + length;
 
         let mut places = places.clone();
-        let area = heading.start_area(place_count, &mut places);
+        let area = heading.start_area(place_count, None, &mut places);
         let mut cut_in = CutInToPlace {
             heading,
             place_count,

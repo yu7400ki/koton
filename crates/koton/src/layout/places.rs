@@ -12,7 +12,7 @@ mod figure;
 mod notes;
 mod table;
 
-pub(super) use self::cut_in::Area;
+pub(super) use self::cut_in::{Area, LineBeside};
 pub(super) use self::figure::{CaptionLine, Figure, FigurePlaces, Together};
 use super::table::TableStack;
 use crate::document::ParagraphFormat;
@@ -96,6 +96,8 @@ struct Stack {
     extent: f32,
     /// How far the annotations of the first line are before its characters.
     overhang: f32,
+    /// How far the first line and the last one reach.
+    reaches: Option<(LineReach, LineReach)>,
 }
 
 impl Stack {
@@ -116,6 +118,7 @@ impl Stack {
             centers: Vec::new(),
             extent: 0.0,
             overhang: 0.0,
+            reaches: None,
         };
         let mut previous: Option<LineReach> = None;
         for reach in reaches {
@@ -128,10 +131,59 @@ impl Stack {
             };
             stack.centers.push(center);
             stack.extent = center + reach.characters;
+            let first = stack.reaches.map_or(reach, |(first, _)| first);
+            stack.reaches = Some((first, reach));
             previous = Some(reach);
         }
         stack
     }
+}
+
+/// Where lines end whose characters can be larger than the others of their paragraph, across the lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct LineEnds {
+    /// The end of the characters and of the underlines below them.
+    characters: f32,
+    /// The end of the larger characters with the underline below them, or 0 without such characters.
+    large: f32,
+}
+
+impl LineEnds {
+    /// Returns the ends of a line whose center is at `center`.
+    fn of_line(center: f32, reach: LineReach) -> Self {
+        Self {
+            characters: center + reach.characters.max(reach.underline),
+            large: if reach.large > 0.0 {
+                center + reach.large_end
+            } else {
+                0.0
+            },
+        }
+    }
+
+    fn max(self, other: Self) -> Self {
+        Self {
+            characters: self.characters.max(other.characters),
+            large: self.large.max(other.large),
+        }
+    }
+
+    /// Returns the least center of a line after the ends that reaches as far as `reach`, or `None` when
+    /// neither it nor the lines have larger characters.
+    fn least_center(self, reach: LineReach) -> Option<f32> {
+        let of_line = (reach.large > 0.0).then_some(self.characters + reach.large);
+        let of_ends =
+            (self.large > 0.0).then_some(self.large + reach.characters.max(reach.annotations));
+        of_line.into_iter().chain(of_ends).reduce(f32::max)
+    }
+}
+
+/// The first line in some places.
+#[derive(Debug, Clone, Copy)]
+struct LineInPlaces {
+    reach: LineReach,
+    /// The distance from the start of the first place to the center of the line.
+    center: f32,
 }
 
 /// Returns the least distance between the centers of two lines that follow each other without an
@@ -201,6 +253,8 @@ pub(super) struct Places {
     /// The line before the next one, unless the start of a page, an image, or an empty place is
     /// there.
     previous: Option<LineOnPage>,
+    /// Where the lines of the current page end that are in the middle of places or beside a heading.
+    ends: LineEnds,
     /// The number of places to leave empty before the next line. All of them are on its page.
     left_before: usize,
     /// The number of places to leave empty after the last line, as far as its page has them.
@@ -223,6 +277,7 @@ impl Places {
             end_of_block: 0.0,
             table: None,
             previous: None,
+            ends: LineEnds::default(),
             left_before: 0,
             left_after: 0,
         }
@@ -244,6 +299,7 @@ impl Places {
             self.taken = 0;
             self.has_content = false;
             self.previous = None;
+            self.ends = LineEnds::default();
             self.table = None;
             self.left_after = 0;
         }
@@ -300,7 +356,7 @@ impl Places {
     ) -> Option<Vec<LinePlace>> {
         let stack = Stack::new(metrics.line_height, lines.clone().map(|line| line.reach));
         let count = self.count_of_span(span, metrics, &stack, lines)?;
-        Some(self.take_stack(count, metrics, &stack))
+        Some(self.take_stack(count, metrics, &stack, None))
     }
 
     /// Returns whether a page holds `lines`, which have `metrics`, in the places of `span` lines of the body
@@ -315,18 +371,33 @@ impl Places {
         self.count_of_span(span, metrics, &stack, lines).is_some()
     }
 
-    /// Takes `count` places, which a page has, and puts the lines of `stack` in the middle.
-    fn take_stack(&mut self, count: usize, metrics: Metrics, stack: &Stack) -> Vec<LinePlace> {
+    /// Takes `count` places, which a page has, and puts the lines of `stack` in the middle. `beside` is
+    /// the first line beside them, which does not overlap the line before the places either.
+    fn take_stack(
+        &mut self,
+        count: usize,
+        metrics: Metrics,
+        stack: &Stack,
+        beside: Option<LineInPlaces>,
+    ) -> Vec<LinePlace> {
+        let margin = (self.extent_of_span(count) - stack.extent) / 2.0;
+        let of_stack = stack.reaches.map(|(reach, _)| LineInPlaces {
+            reach,
+            center: self.metrics.annotation_band + margin + reach.characters,
+        });
         let before = std::mem::take(&mut self.left_before);
         let after = std::mem::take(&mut self.left_after);
-        let mut first = self.place_of_body(before.saturating_add(after));
+        let places = of_stack
+            .into_iter()
+            .chain(beside)
+            .map(|line| self.place_for(line));
+        let mut first = places.fold(self.place_of_body(before.saturating_add(after)), usize::max);
         if let Some(per_page) = self.per_page
             && first.saturating_add(count) > per_page
         {
             self.end_page();
             first = before.min(per_page.saturating_sub(count));
         }
-        let margin = (self.extent_of_span(count) - stack.extent) / 2.0;
         self.start_content(ContentStart {
             distance: self.metrics.annotation_band
                 + (first - before.min(first)) as f32 * self.metrics.line_height,
@@ -340,12 +411,37 @@ impl Places {
             distance: Distance::Place(self.taken - 1),
         });
         let start = first as f32 * self.metrics.line_height + margin;
+        if let (Some(center), Some((_, last))) = (stack.centers.last(), stack.reaches) {
+            let center = self.metrics.annotation_band + start + center;
+            self.ends = self.ends.max(LineEnds::of_line(center, last));
+        }
         let page = self.page();
         let places = stack.centers.iter().map(|center| LinePlace {
             page,
             distance: start + center - metrics.character_band / 2.0,
         });
         places.collect()
+    }
+
+    /// Returns the first one of some places in which `line` does not overlap the previous line because of a
+    /// character that is larger than the others of its paragraph.
+    fn place_for(&self, line: LineInPlaces) -> usize {
+        let least = self.least_center(line.reach);
+        least.map_or(0, |least| self.place_from(least - line.center))
+    }
+
+    /// Returns the least center of a line that reaches as far as `reach` after the lines of the page, or
+    /// `None` when neither it nor they have larger characters.
+    fn least_center(&self, reach: LineReach) -> Option<f32> {
+        let after_previous = self.previous.as_ref().and_then(|previous| {
+            let between_centers = least_between_centers(previous.reach, reach)?;
+            Some(previous.center(&self.metrics) + between_centers)
+        });
+        let after_ends = self.ends.least_center(reach);
+        after_previous
+            .into_iter()
+            .chain(after_ends)
+            .reduce(f32::max)
     }
 
     /// Returns the number of places for `lines`, which form `stack`: `span` or the least greater one
@@ -572,12 +668,14 @@ impl Places {
     /// character that is larger than the others of its paragraph, or `None` without such a character.
     fn least_distance(&self, metrics: &Metrics, reach: LineReach) -> Option<f32> {
         let to_center = self.metrics.annotation_band + metrics.character_band / 2.0;
-        let Some(line) = &self.previous else {
-            let start = self.taken as f32 * self.metrics.line_height;
-            return (reach.large > 0.0).then_some(start + reach.large - to_center);
-        };
-        let between_centers = least_between_centers(line.reach, reach)?;
-        Some(line.center(&self.metrics) + between_centers - to_center)
+        let after_lines = self.least_center(reach);
+        let after_start = (self.previous.is_none() && reach.large > 0.0)
+            .then_some(self.taken as f32 * self.metrics.line_height + reach.large);
+        let least = after_lines
+            .into_iter()
+            .chain(after_start)
+            .reduce(f32::max)?;
+        Some(least - to_center)
     }
 
     /// Returns the first place that is at `distance` or after it.
