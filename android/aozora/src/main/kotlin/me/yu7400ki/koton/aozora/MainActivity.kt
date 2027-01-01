@@ -29,7 +29,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        setTheme(R.style.App)
         super.onCreate(savedInstanceState)
         // The library sets the icons again when its view gets a configuration, also one without a change.
         val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { isScreenDark }

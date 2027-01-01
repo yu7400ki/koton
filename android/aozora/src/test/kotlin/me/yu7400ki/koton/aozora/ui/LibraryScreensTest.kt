@@ -2,6 +2,8 @@ package me.yu7400ki.koton.aozora.ui
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -79,7 +81,7 @@ private val EDITIONS =
     }
 private const val OLD_PATH = "/cards/000148/files/old_ruby_1.zip"
 
-class LibraryApplication : AozoraApplication() {
+open class LibraryApplication : AozoraApplication() {
     /** The answer to the requests for the list. There is no newer one unless a test says otherwise. */
     var listStatus = 304
     val aozora = FakeAozora(Files.createTempDirectory("library").toFile())
@@ -98,6 +100,11 @@ class LibraryApplication : AozoraApplication() {
             }
         }
     }
+}
+
+/** The app at the time before it has read the library. */
+class UnreadApplication : LibraryApplication() {
+    override fun onCreate() = Unit
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -186,6 +193,17 @@ class LibraryScreensTest {
         clickIcon("設定")
         waitFor("外観")
         compose.onNodeWithText(row).performScrollTo()
+    }
+
+    @Test
+    @Config(application = UnreadApplication::class, qualifiers = "+night")
+    fun hasReadableBarsBeforeTheLibraryIsRead() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitForIdle()
+        scenario.onActivity {
+            val lightBars = APPEARANCE_LIGHT_STATUS_BARS or APPEARANCE_LIGHT_NAVIGATION_BARS
+            assertEquals(0, it.window.insetsController!!.systemBarsAppearance and lightBars)
+        }
     }
 
     @Test

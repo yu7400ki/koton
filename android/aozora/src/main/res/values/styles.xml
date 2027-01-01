@@ -2,10 +2,7 @@
     <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
-    </style>
-
-    <!-- The window that the system shows until the app draws. The app sets the icons in the bars of its own one. -->
-    <style name="Start" parent="App">
+        <!-- The icons in the bars until the app sets them for its screen. -->
         <item name="android:windowLightStatusBar">@bool/has_light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/has_light_bars</item>
     </style>

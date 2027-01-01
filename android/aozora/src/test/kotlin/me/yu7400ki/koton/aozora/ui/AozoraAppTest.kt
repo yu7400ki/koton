@@ -147,7 +147,7 @@ class AozoraAppTest {
             RuntimeEnvironment.setQualifiers(qualifier)
             val context = RuntimeEnvironment.getApplication()
             val activity = context.packageManager.getActivityInfo(compose.activity.componentName, 0)
-            val theme = ContextThemeWrapper(context, activity.theme).theme
+            val theme = ContextThemeWrapper(context, activity.themeResource).theme
             for (name in listOf(android.R.attr.windowLightStatusBar, android.R.attr.windowLightNavigationBar)) {
                 val value = theme.obtainStyledAttributes(intArrayOf(name)).getBoolean(0, !isLight)
                 assertEquals(qualifier, isLight, value)

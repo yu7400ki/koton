@@ -65,7 +65,8 @@ fun AozoraApp(app: AozoraApplication) {
     AppTheme {
         Surface(Modifier.fillMaxSize()) {
             // The first screen depends on the library, which is there after a moment.
-            app.actions?.let { Tabs(app, it) }
+            val actions = app.actions
+            if (actions == null) SystemBarsAppearance(isSystemInDarkTheme()) else Tabs(app, actions)
         }
     }
 }
