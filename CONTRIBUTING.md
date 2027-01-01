@@ -1,31 +1,92 @@
-# 開発ガイド
+# コントリビューションガイド
 
-## Rust
+koton の開発に参加する方向けに、環境構築と各種チェック・テストの手順をまとめています。
 
-Rust のツールチェーンには `stable` と `1.88.0` が必要である。crates.io のパッケージにはテスト用のフォントが入っていないため、テストは複製したリポジトリで実行する。下のコマンドは Rust 全体の検査を実行する。
+## はじめに
+
+このドキュメントのコマンドは、[リポジトリ](https://github.com/yu7400ki/koton)をクローンしたディレクトリ内で実行します。
+
+公開されているパッケージにはテストが読み込むフォントが含まれていないため、`cargo test` はコンパイルできません。テストやチェックを行う際は、必ずリポジトリをクローンして作業してください。
+
+変更する領域に合わせて、該当するセクションを参照してください。
+
+- **Rust ワークスペース**（リポジトリのルート）: ワークスペース全体のチェック
+- **Android プロジェクト**（`android`・`tools/consumer`）: ライブラリやアプリのビルド・テスト・互換性確認
+- **ファジング**（`fuzz`）: [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) ターゲットのチェックと実行
+
+## Rust ワークスペースのチェック
+
+### 必要な環境
+
+- Rust ツールチェーン: `stable` および `1.88.0`
+
+### 実行手順
+
+**実行ディレクトリ:** リポジトリのルート
+
+ワークスペース全体のチェックを実行します。
 
 ```sh
 cargo xtask check
 ```
 
-## Android
+## Android プロジェクトの開発とテスト
 
-`android` のビルドには、JDK 21、Android SDK の 35 と 37.1、`android/gradle/libs.versions.toml` に記載された版の NDK、4 つの ABI の Rust ターゲットが必要である。下のコマンドはターゲットを追加し、Android の検査を実行する。最後の行は、端末かエミュレーターを接続した状態で実行する。
+`android` 配下にある Android 向けプロジェクトの環境構築とテスト手順です。
+
+### 必要な環境
+
+- JDK 21
+- Android SDK 35 および 37.1
+- NDK（バージョンは [android/gradle/libs.versions.toml](android/gradle/libs.versions.toml) を参照）
+- Android の 4 つの ABI 向け Rust ターゲット
+
+**実行ディレクトリ:** リポジトリのルート
+
+次のコマンドで、4 つの ABI 向けの Rust ターゲットを追加します。
 
 ```sh
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-cd android
-./gradlew check
-./gradlew :koton-android:connectedCheck # with a device or an emulator
 ```
 
-リリースの前には、下のコマンドを使い、アプリに入るものと同じリリース用のネイティブライブラリを端末で検査する。
+### ビルドとテスト
+
+**実行ディレクトリ:** `android`
+
+プロジェクトのチェックを実行します。
+
+```sh
+./gradlew check
+```
+
+実機またはエミュレータを接続した状態で、`koton-android` のテストを実行します。
+
+```sh
+./gradlew :koton-android:connectedCheck
+```
+
+上のコマンドはデバッグビルドのネイティブライブラリを使ってテストを実行します。アプリに組み込まれるネイティブライブラリを使って実機またはエミュレータでテストしたい場合（リリース前の確認など）は、次のコマンドを実行します。
 
 ```sh
 ./gradlew :koton-android:connectedCheck -Pkoton.testBuildType=release
 ```
 
-`tools/consumer` は、対応する最も古い版の Android Gradle Plugin、Gradle、Kotlin でライブラリを使用するアプリである。下のコマンドは、`android` でライブラリを出力してから、このアプリをビルドする。
+### サンプルアプリの動作確認
+
+`android/sample` は、リーダーとサンプルを収めたアプリです。実機またはエミュレータでの確認には **Python 3** が必要です。
+
+**実行ディレクトリ:** `android`
+
+```sh
+./gradlew :sample:assembleRelease
+python sample/check_on_device.py sample/build/outputs/apk/release/sample-release.apk
+```
+
+### 最古のサポート環境でのビルド確認
+
+`tools/consumer` は、ライブラリがサポートする最も古いバージョンの Android Gradle プラグイン、Gradle、Kotlin を使ったアプリです。ライブラリは `android/build/repository` から取得します。
+
+**実行ディレクトリ:** `android`（`android/build/repository` にライブラリを出力したあと、`tools/consumer` へ移動してビルドします）
 
 ```sh
 ./gradlew publishReleasePublicationToBuildRepository
@@ -33,20 +94,32 @@ cd ../tools/consumer
 ./gradlew :app:assembleRelease
 ```
 
-## サンプルアプリ
+### 青空文庫アプリ
 
-`android/sample` は、リーダーと使用例のアプリである。端末での動作確認には Python 3 が必要である。下のコマンドは、リポジトリの `android` から端末での動作を確認する。
-
-```sh
-./gradlew :sample:assembleRelease
-python sample/check_on_device.py sample/build/outputs/apk/release/sample-release.apk
-```
-
-`android/aozora` は、青空文庫の作品を読むアプリである。詳細は[android/aozora の説明](android/aozora/README.md)にある。
+`android/aozora` は、青空文庫の作品を読むアプリです。詳細は [android/aozora/README.md](android/aozora/README.md) を参照してください。
 
 ## ファジング
 
-`fuzz` には [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) のターゲットがあり、C++ のコンパイラーが必要である。`cargo xtask check-fuzz` はターゲットのコンパイルなどを検査し、下のコマンドがファジングを実行する。
+`fuzz` には [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) のターゲットがあります。
+
+### 必要な環境
+
+- C++ コンパイラ
+- Windows の場合: Visual Studio に付属する `clang_rt.asan_dynamic-x86_64.dll` があるディレクトリを `PATH` に含める必要があります
+
+### ターゲットのチェック
+
+**実行ディレクトリ:** リポジトリのルート
+
+```sh
+cargo xtask check-fuzz
+```
+
+### ファジングの実行
+
+**実行ディレクトリ:** リポジトリのルート
+
+最初のターゲット（`fonts`）は、テスト用の小さなフォント（`fixtures/fonts/minimal`）を初期入力として実行します。
 
 ```sh
 mkdir -p fuzz/corpus/fonts
@@ -55,8 +128,6 @@ cargo +nightly fuzz run documents
 cargo +nightly fuzz run lengths
 ```
 
-最初のターゲットは、テスト用の小さなフォントを入力の初期値に使う。Windows では、Visual Studio に付属する `clang_rt.asan_dynamic-x86_64.dll` のフォルダーを `PATH` に加える必要がある。
-
 ## リリース
 
-リリースの進め方は[リリース手順](RELEASING.md)を参照する。
+リリースの手順については、[RELEASING.md](RELEASING.md) を参照してください。
