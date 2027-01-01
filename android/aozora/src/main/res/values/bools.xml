@@ -1,0 +1,3 @@
+<resources>
+    <bool name="has_light_bars">true</bool>
+</resources>
