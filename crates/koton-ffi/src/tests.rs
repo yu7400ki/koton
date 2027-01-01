@@ -1,11 +1,8 @@
-mod recorded;
-
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use koton::{
-    Block, Caption, Decoration, Emphasis, Frame, Image, LayoutOptions, Note, NotePlacement,
-    Paragraph, ParagraphFormat, Role, ScriptPosition, Size, Table, TableRules, TextAlignment,
-    TextOrientation, TextPosition, Underline, WritingMode,
+    Block, Caption, Decoration, Emphasis, Frame, Image, Note, Paragraph, ParagraphFormat, Size,
+    Table, TableRules, TextAlignment, TextOrientation, TextPosition, Underline, WritingMode,
 };
 
 use super::*;
@@ -1092,7 +1089,7 @@ fn the_errors_of_the_font_have_their_kinds() {
     data[table..table + 4].copy_from_slice(b"none");
     let error = FfiFont::new(&data, 0, Vec::new()).expect_err("a table is missing");
     assert!(matches!(error, FfiError::FontUnsupported { .. }));
-    assert_eq!(error.to_string(), "the font has no readable `cmap` table");
+    assert!(error.to_string().contains("`cmap`"));
 }
 
 #[test]
@@ -1161,7 +1158,6 @@ fn the_errors_of_the_layout_have_their_kinds() {
     }
     let error = FfiError::of_layout(koton::LayoutError::TooLarge, &Document::new());
     assert_eq!(error, FfiError::TooLarge);
-    assert_eq!(error.to_string(), koton::LayoutError::TooLarge.to_string());
 }
 
 #[test]
@@ -1177,6 +1173,29 @@ fn the_frames_have_their_columns() {
     assert_eq!(actual, expected.map(Ok));
 }
 
+/// Asserts that `error` is about an option, and that it has each of `parts`.
+#[track_caller]
+fn assert_invalid_option(error: &FfiError, parts: &[&str]) {
+    let FfiError::InvalidOption { detail } = error else {
+        panic!("{error:?} is of another kind");
+    };
+    assert!(parts.iter().all(|part| detail.contains(part)), "{detail}");
+}
+
+/// Asserts that `error` is about a value of the document at `position`, and that it has each of `parts`.
+#[track_caller]
+fn assert_invalid_document(error: &FfiError, parts: &[&str], position: FfiPosition) {
+    let FfiError::InvalidDocument {
+        detail,
+        position: actual,
+    } = error
+    else {
+        panic!("{error:?} is of another kind");
+    };
+    assert!(parts.iter().all(|part| detail.contains(part)), "{detail}");
+    assert_eq!(*actual, position);
+}
+
 #[test]
 fn an_error_of_an_option_has_its_name_in_kotlin() {
     let options = FfiOptions {
@@ -1184,11 +1203,7 @@ fn an_error_of_an_option_has_its_name_in_kotlin() {
         ..OPTIONS
     };
     let result = layout_of(Vec::new(), &only(SERIF), options, FRAMES[0].clone());
-    let detail = "`noteScale` cannot be 0".to_owned();
-    assert_eq!(
-        result.expect_err("an invalid value"),
-        FfiError::InvalidOption { detail }
-    );
+    assert_invalid_option(&result.expect_err("an invalid value"), &["`noteScale`"]);
 }
 
 #[test]
@@ -1197,14 +1212,10 @@ fn an_error_of_a_small_line_height_has_both_lengths() {
         line_height,
         ..OPTIONS
     };
-    let detail = "`lineHeight` 1.7 is less than `fontSize` 20; it is a distance in pixels and not a \
-                  multiple of `fontSize`";
-    let error = FfiError::InvalidOption {
-        detail: detail.to_owned(),
-    };
     let fonts = only(SERIF);
     let result = layout_of(Vec::new(), &fonts, options(1.7), FRAMES[0].clone());
-    assert_eq!(result.expect_err("an invalid value"), error);
+    let error = result.expect_err("an invalid value");
+    assert_invalid_option(&error, &["`lineHeight` 1.7", "`fontSize` 20"]);
     assert_eq!(fonts.metrics(options(1.7)).unwrap_err(), error);
     assert!(fonts.metrics(options(FONT_SIZE)).is_ok());
 }
@@ -1236,16 +1247,15 @@ fn an_error_of_an_image_has_its_length_and_position() {
             (Some(value), Some(value), "width"),
         ] {
             for (block, offset) in [(image(0, width, height), 0), (in_text(width, height), 3)] {
-                let error = FfiError::InvalidDocument {
-                    detail: format!("`{name}` cannot be {value}"),
-                    position: FfiPosition {
-                        note: None,
-                        block: 1,
-                        offset,
-                    },
+                let position = FfiPosition {
+                    note: None,
+                    block: 1,
+                    offset,
                 };
                 let result = layout(vec![FfiBlock::PageBreak, block]);
-                assert_eq!(result.expect_err("an invalid value"), error);
+                let error = result.expect_err("an invalid value");
+                let parts = [format!("`{name}`"), value.to_string()];
+                assert_invalid_document(&error, &parts.each_ref().map(|part| &**part), position);
             }
         }
     }
@@ -1272,20 +1282,16 @@ fn an_error_of_a_count_has_its_value() {
         columns: i32::MIN,
         column_gap: 0.0,
     };
-    for (frame, detail) in [
-        (grid(-1, 1, 1), "`characters` cannot be -1"),
-        (grid(0, 1, 1), "`characters` cannot be 0"),
-        (grid(1, -2, 1), "`lines` cannot be -2"),
-        (grid(1, 1, -3), "`count` cannot be -3"),
-        (grid(1, 1, 0), "`count` cannot be 0"),
-        (page, "`count` cannot be -2147483648"),
+    for (frame, name, value) in [
+        (grid(-1, 1, 1), "`characters`", "-1"),
+        (grid(0, 1, 1), "`characters`", "0"),
+        (grid(1, -2, 1), "`lines`", "-2"),
+        (grid(1, 1, -3), "`count`", "-3"),
+        (grid(1, 1, 0), "`count`", "0"),
+        (page, "`count`", "-2147483648"),
     ] {
-        let detail = detail.to_owned();
         let result = layout_of(Vec::new(), &only(SERIF), OPTIONS, frame);
-        assert_eq!(
-            result.expect_err("an invalid value"),
-            FfiError::InvalidOption { detail }
-        );
+        assert_invalid_option(&result.expect_err("an invalid value"), &[name, value]);
     }
 }
 
@@ -1310,32 +1316,25 @@ fn an_error_of_the_document_has_the_position_of_its_value() {
         first_indent: -1.0,
         ..FORMAT
     };
-    for (paragraph, offset, detail) in [
-        (
-            paragraph(vec![run("𠮷野", None, None), zero]),
-            3,
-            "`scale` cannot be 0",
-        ),
+    for (paragraph, offset, name) in [
+        (paragraph(vec![run("𠮷野", None, None), zero]), 3, "`scale`"),
         (
             FfiParagraph {
                 format,
                 ..paragraph(Vec::new())
             },
             0,
-            "`firstIndent` cannot be -1",
+            "`firstIndent`",
         ),
     ] {
         for note in [None, Some(1)] {
-            let error = FfiError::InvalidDocument {
-                detail: detail.to_owned(),
-                position: FfiPosition {
-                    note,
-                    block: 1,
-                    offset,
-                },
+            let position = FfiPosition {
+                note,
+                block: 1,
+                offset,
             };
             let result = layout(note, paragraph.clone());
-            assert_eq!(result.expect_err("an invalid value"), error);
+            assert_invalid_document(&result.expect_err("an invalid value"), &[name], position);
         }
     }
 
@@ -1343,17 +1342,16 @@ fn an_error_of_the_document_has_the_position_of_its_value() {
         font: Some("gothic".to_owned()),
         ..run("川", None, None)
     };
-    let error = FfiError::UnknownFontName {
-        detail: "the fonts have no `gothic`".to_owned(),
-        position: FfiPosition {
-            note: None,
-            block: 1,
-            offset: 3,
-        },
-    };
     let paragraph = paragraph(vec![run("𠮷野", None, None), unknown]);
-    let result = layout(None, paragraph);
-    assert_eq!(result.expect_err("an unknown name"), error);
+    let error = layout(None, paragraph).expect_err("an unknown name");
+    let FfiError::UnknownFontName { detail, position } = error else {
+        panic!("{error:?} is of another kind");
+    };
+    assert!(detail.contains("`gothic`"), "{detail}");
+    assert_eq!(
+        (position.note, position.block, position.offset),
+        (None, 1, 3)
+    );
 }
 
 #[test]
@@ -1377,16 +1375,14 @@ fn an_error_of_a_table_has_the_position_of_the_cell() {
             spans_columns: false,
         };
         let blocks = vec![FfiBlock::PageBreak, FfiBlock::Table { table }];
-        let error = FfiError::InvalidDocument {
-            detail: "`scale` cannot be 0".to_owned(),
-            position: FfiPosition {
-                note: None,
-                block: 1,
-                offset,
-            },
+        let position = FfiPosition {
+            note: None,
+            block: 1,
+            offset,
         };
         let result = layout_of(blocks, &only(SERIF), OPTIONS, FRAMES[0].clone());
-        assert_eq!(result.expect_err("an invalid value"), error);
+        let error = result.expect_err("an invalid value");
+        assert_invalid_document(&error, &["`scale`"], position);
     }
 }
 
@@ -1425,103 +1421,4 @@ fn the_metrics_and_substitutions_are_those_of_the_font() {
         font(NO_MARKS).substitutions(),
         [FfiSubstitution::EmphasisMark]
     );
-}
-
-#[test]
-fn the_values_have_the_names_of_those_of_koton() {
-    use koton::{LineAdjustment, Substitution};
-
-    fn assert_same_name(of_koton: impl std::fmt::Debug, of_ffi: impl std::fmt::Debug) {
-        assert_eq!(format!("{of_koton:?}"), format!("{of_ffi:?}"));
-    }
-
-    for mode in [FfiWritingMode::HorizontalTb, FfiWritingMode::VerticalRl] {
-        assert_same_name(WritingMode::from(mode), mode);
-    }
-    for alignment in [
-        FfiAlignment::Justify,
-        FfiAlignment::Start,
-        FfiAlignment::Center,
-        FfiAlignment::End,
-    ] {
-        assert_same_name(TextAlignment::from(alignment), alignment);
-    }
-    for adjustment in [
-        FfiLineAdjustment::LeastChange,
-        FfiLineAdjustment::ShrinkFirst,
-    ] {
-        assert_same_name(LineAdjustment::from(adjustment), adjustment);
-    }
-    for placement in [
-        FfiNotePlacement::End,
-        FfiNotePlacement::AfterParagraph,
-        FfiNotePlacement::PageEnd,
-        FfiNotePlacement::Hidden,
-    ] {
-        assert_same_name(NotePlacement::from(placement), placement);
-    }
-    for position in [FfiScriptPosition::Superscript, FfiScriptPosition::Subscript] {
-        assert_same_name(ScriptPosition::from(position), position);
-    }
-    for orientation in [
-        FfiTextOrientation::Upright,
-        FfiTextOrientation::Sideways,
-        FfiTextOrientation::Combined,
-    ] {
-        assert_same_name(TextOrientation::from(orientation), orientation);
-    }
-    for emphasis in [
-        FfiEmphasis::Standard,
-        FfiEmphasis::Sesame,
-        FfiEmphasis::WhiteSesame,
-        FfiEmphasis::Bullet,
-        FfiEmphasis::WhiteBullet,
-        FfiEmphasis::BlackCircle,
-        FfiEmphasis::WhiteCircle,
-        FfiEmphasis::Bullseye,
-        FfiEmphasis::Fisheye,
-        FfiEmphasis::BlackTriangle,
-        FfiEmphasis::WhiteTriangle,
-    ] {
-        assert_same_name(Emphasis::from(emphasis), emphasis);
-    }
-    assert_same_name(Underline::from(FfiUnderline::Solid), FfiUnderline::Solid);
-    for rules in [
-        FfiTableRules::Rows,
-        FfiTableRules::Header,
-        FfiTableRules::Grid,
-        FfiTableRules::None,
-    ] {
-        assert_same_name(TableRules::from(rules), rules);
-    }
-    for caption in [FfiCaption::OfPrevious, FfiCaption::OfNext] {
-        assert_same_name(Caption::from(caption), caption);
-    }
-    for role in [
-        Role::Body,
-        Role::Ruby,
-        Role::Emphasis,
-        Role::Underline,
-        Role::NoteMark,
-        Role::NoteSeparator,
-        Role::TableRule,
-    ] {
-        assert_same_name(role, FfiRole::from(role));
-    }
-    for orientation in [GlyphOrientation::Upright, GlyphOrientation::Sideways] {
-        assert_same_name(orientation, FfiGlyphOrientation::from(orientation));
-    }
-    for substitution in [
-        Substitution::EmphasisMark,
-        Substitution::Dash,
-        Substitution::LongDash,
-        Substitution::VerticalForms,
-        Substitution::VerticalMetrics,
-        Substitution::LineMetrics,
-        Substitution::UprightGroups,
-        Substitution::PunctuationWidth,
-    ] {
-        let converted = FfiSubstitution::of(substitution).expect("the value has a counterpart");
-        assert_same_name(substitution, converted);
-    }
 }

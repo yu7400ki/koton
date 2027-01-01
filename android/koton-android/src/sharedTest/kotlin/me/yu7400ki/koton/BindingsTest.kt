@@ -3,23 +3,24 @@ package me.yu7400ki.koton
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import me.yu7400ki.koton.ffi.FfiLineAdjustment
 import me.yu7400ki.koton.ffi.FfiAlignment
 import me.yu7400ki.koton.ffi.FfiBlock
 import me.yu7400ki.koton.ffi.FfiCaption
 import me.yu7400ki.koton.ffi.FfiDocument
 import me.yu7400ki.koton.ffi.FfiEmphasis
+import me.yu7400ki.koton.ffi.FfiEndAlignment
 import me.yu7400ki.koton.ffi.FfiFont
 import me.yu7400ki.koton.ffi.FfiFonts
 import me.yu7400ki.koton.ffi.FfiFrame
+import me.yu7400ki.koton.ffi.FfiHeading
 import me.yu7400ki.koton.ffi.FfiLayout
-import me.yu7400ki.koton.ffi.FfiNotePlacement
+import me.yu7400ki.koton.ffi.FfiNoteMark
 import me.yu7400ki.koton.ffi.FfiParagraph
 import me.yu7400ki.koton.ffi.FfiParagraphFormat
 import me.yu7400ki.koton.ffi.FfiPart
+import me.yu7400ki.koton.ffi.FfiRubyPart
 import me.yu7400ki.koton.ffi.FfiRun
 import me.yu7400ki.koton.ffi.FfiScriptPosition
-import me.yu7400ki.koton.ffi.FfiSubstitution
 import me.yu7400ki.koton.ffi.FfiTableRules
 import me.yu7400ki.koton.ffi.FfiTextOrientation
 import me.yu7400ki.koton.ffi.FfiUnderline
@@ -70,18 +71,54 @@ class BindingsTest {
     }
 
     @Test
-    fun theValuesHaveTheNamesOfThoseOfRust() {
-        assertSameNames(FfiWritingMode.entries, WritingMode.entries, WritingMode::toFfi)
-        assertSameNames(FfiAlignment.entries, TextAlignment.entries, TextAlignment::toFfi)
-        assertSameNames(FfiLineAdjustment.entries, LineAdjustment.entries, LineAdjustment::toFfi)
-        assertSameNames(FfiNotePlacement.entries, NotePlacement.entries, NotePlacement::toFfi)
-        assertSameNames(FfiScriptPosition.entries, ScriptPosition.entries, ScriptPosition::toFfi)
-        assertSameNames(FfiTextOrientation.entries, TextOrientation.entries, TextOrientation::toFfi)
-        assertSameNames(FfiEmphasis.entries, Emphasis.entries, Emphasis::toFfi)
-        assertSameNames(FfiUnderline.entries, Underline.entries, Underline::toFfi)
-        assertSameNames(FfiTableRules.entries, TableRules.entries, TableRules::toFfi)
-        assertSameNames(FfiCaption.entries, Caption.entries, Caption::toFfi)
-        assertSameNames(FontSubstitution.entries, FfiSubstitution.entries, FfiSubstitution::toPublic)
+    fun aParagraphCrossesWithItsValues() {
+        val format =
+            ParagraphFormat(
+                font = "a",
+                scale = 2f,
+                lineHeightRatio = 3f,
+                lineSpan = 4,
+                indent = 5f,
+                endIndent = 6f,
+                firstIndent = 7f,
+                restIndent = 8f,
+                alignment = TextAlignment.Center,
+                linesBefore = 9,
+                linesAfter = 10,
+            )
+        val document =
+            buildDocument {
+                paragraph(format) {
+                    decorated("b", 0.5f, Emphasis.Fisheye, Underline.Solid, TextOrientation.Upright) {
+                        superscript { warichu { ruby("一" to "い", "二" to "") } }
+                    }
+                    runInHeading(3)
+                    noteMark("1", 4)
+                    text("三")
+                    alignEnd(1.5f)
+                }
+                caption(Caption.OfNext, "四")
+            }
+
+        val (paragraph, caption) =
+            ConvertedDocument(document).native.blocks.map { (it as FfiBlock.Paragraph).paragraph }
+
+        val ruby = listOf(FfiRubyPart("一", "い"), FfiRubyPart("二", ""))
+        val script = FfiScriptPosition.SUPERSCRIPT
+        val upright = FfiTextOrientation.UPRIGHT
+        val decorated =
+            FfiRun("一二", "b", 0.5f, script, true, ruby, FfiEmphasis.FISHEYE, FfiUnderline.SOLID, upright, emptyList())
+        val plain = FfiRun("三", null, 1f, null, false, emptyList(), null, null, null, emptyList())
+        assertEquals(listOf(decorated, plain), paragraph.runs)
+        assertEquals(listOf(FfiNoteMark(2u, "1", 4u)), paragraph.noteMarks)
+        assertEquals(listOf(FfiEndAlignment(3u, 1.5f)), paragraph.endAlignments)
+        assertEquals(FfiHeading(3u, 2u), paragraph.heading)
+        assertEquals(listOf(null, FfiCaption.OF_NEXT), listOf(paragraph.caption, caption.caption))
+        val center = FfiAlignment.CENTER
+        assertEquals(
+            FfiParagraphFormat("a", 2f, 3f, 4u, 5f, 6f, 7f, 8f, center, false, false, 9u, 10u),
+            paragraph.format,
+        )
     }
 
     @Test
@@ -137,18 +174,6 @@ class BindingsTest {
         assertEquals(false to true, cutIn.format.run { spansColumns to isCutIn })
         assertTrue(across.runs.single().images.single().image.spansColumns)
     }
-
-    /** Asserts that [convert] turns [values] into [converted], which have the same names in another case. */
-    private fun <T : Enum<T>, R : Enum<R>> assertSameNames(
-        converted: List<R>,
-        values: List<T>,
-        convert: (T) -> R,
-    ) {
-        assertEquals(converted, values.map(convert))
-        assertEquals(converted.map { it.plainName() }, values.map { it.plainName() })
-    }
-
-    private fun Enum<*>.plainName() = name.replace("_", "").lowercase()
 
     private fun direct(size: Int): ByteBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
 

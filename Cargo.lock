@@ -467,7 +467,6 @@ name = "koton-ffi"
 version = "0.1.0"
 dependencies = [
  "koton",
- "serde_json",
  "uniffi",
 ]
 

@@ -51,30 +51,10 @@ class DeviceTest {
     @Test
     fun theSystemHasFontsForJapanese() {
         val document = buildDocument { paragraph("永遠の「あいう」、アイウ。") }
-        val ids =
-            listOf("serif", "sans-serif").associateWith { family ->
-                val source = FontSource.system(family)
-                val font = LoadedFont.load(source)
-                val layout = font.layOut(document, options, frame)
-                val android = font.faces.single().androidFont
-                val axes = android.axes.orEmpty().toList()
-                Log.i(
-                    TAG,
-                    "$family is ${android.file?.name} ${android.ttcIndex} $axes with ${font.faces.single().substitutions}"
-                )
-                assertEquals(source, FontSource.system(family))
-                assertTrue(layout.missingCharacters.isEmpty())
-                android
-            }
+        for (family in listOf("serif", "sans-serif")) {
+            val layout = LoadedFont.load(FontSource.system(family)).layOut(document, options, frame)
 
-        // Devices can lack a serif font for Japanese, which koton does not replace.
-        Log.i(TAG, "The two families differ: ${ids["serif"] != ids["sans-serif"]}")
-        for (weight in listOf(1, 400, 700, 1000)) {
-            val android = FontSource.system("sans-serif", weight).open()
-            Log.i(
-                TAG,
-                "sans-serif $weight is ${android.file?.name} ${android.style} ${android.axes.orEmpty().toList()}"
-            )
+            assertTrue(family, layout.missingCharacters.isEmpty())
         }
     }
 

@@ -58,7 +58,7 @@ abstract class CopyTables : DefaultTask() {
 val copyTables =
     tasks.register<CopyTables>("copyTables") {
         // The directory of the tables also has `fonts`, which would hide the resources of Robolectric with this name.
-        tables.from("../../fixtures/plain-text.json", "../../fixtures/places.json")
+        tables.from("../../fixtures/plain-text.json")
     }
 
 androidComponents {
