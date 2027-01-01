@@ -3,9 +3,11 @@
 use std::ops::Range;
 
 use koton::{
-    Block, Caption, Decoration, Document, Frame, Layout, LayoutOptions, Paragraph, ParagraphFormat,
-    Rect, WritingMode,
+    Block, Caption, Decoration, Document, Frame, GlyphRun, Layout, LayoutOptions, Paragraph,
+    ParagraphFormat, Point, Rect, WritingMode,
 };
+use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, PathSink};
+use read_fonts::types::GlyphId;
 
 use crate::fixtures::serif;
 pub use crate::random::{rebuilt, with_decorations};
@@ -116,5 +118,58 @@ pub fn along(rect: Rect, mode: WritingMode) -> (f32, f32) {
     match mode {
         WritingMode::HorizontalTb => (rect.left, rect.right),
         WritingMode::VerticalRl => (rect.top, rect.bottom),
+    }
+}
+
+/// The ends of the lines and the curves of an outline.
+#[derive(Default)]
+struct Ends(Vec<(f32, f32)>);
+
+impl PathSink for Ends {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn quad_to(&mut self, _: f32, _: f32, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, x: f32, y: f32) {
+        self.0.push((x, y));
+    }
+
+    fn close(&mut self) {}
+}
+
+/// Returns the glyphs of `run` with the ends of their outlines around their origins, whose `y` is downward.
+pub fn outlines_of<'a>(run: &GlyphRun<'a>) -> Vec<(koton::Glyph<'a>, Vec<Point>)> {
+    let font = run.font();
+    let face = read_fonts::model::Font::new(font.data().to_vec(), font.index());
+    let face = face.expect("the font is valid");
+    let outlines = face.outline_glyphs();
+    let options = DrawOptions::new().with_ppem(Some(run.size()));
+    let glyphs = run.glyphs().map(|glyph| {
+        let mut ends = Ends::default();
+        if let Some(outline) = outlines.get(GlyphId::new(glyph.id())) {
+            let drawn = outline.draw(&options, DrawMemory::Scratch, &mut ends);
+            drawn.expect("the glyph is drawn");
+        }
+        // The outline has `y` upward.
+        let ends = ends.0.into_iter().map(|(x, y)| Point { x, y: -y });
+        (glyph, ends.collect())
+    });
+    glyphs.collect()
+}
+
+/// Returns `point` of the outline of `glyph` on the page.
+pub fn on_page(glyph: &koton::Glyph<'_>, point: Point) -> Point {
+    let [a, b, c, d, e, f] = glyph.transform();
+    Point {
+        x: a * point.x + c * point.y + e,
+        y: b * point.x + d * point.y + f,
     }
 }

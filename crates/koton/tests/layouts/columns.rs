@@ -1156,3 +1156,37 @@ fn a_point_in_the_empty_part_of_a_column_finds_its_last_line() {
         assert_eq!(line_at(9.0, 2.4), 5);
     }
 }
+
+#[test]
+fn the_first_line_after_a_span_is_in_a_column_with_all_of_its_notes_but_the_last() {
+    let note = |lines: usize| {
+        let text = vec!["林"; lines].join("\n");
+        koton::Note::from(Paragraph::from(text.as_str()))
+    };
+    let place_of_line = |first: Paragraph, marks: &[usize], notes: &[usize], frame: Frame| {
+        let mut document = document([first.into(), marked("山", marks).into()]);
+        for &lines in notes {
+            document.push_note(note(lines));
+        }
+        let layout = lay_out_with(&page_end(), &document, frame);
+        let mut body = layout.lines().filter(|line| line.note().is_none());
+        place_of(&layout, body.nth(1).expect("the line after the first one"))
+    };
+    for mode in MODES {
+        for per_page in 4..7 {
+            let frame = columns(mode, 4, per_page, 2);
+            // The columns after the span have no room for the line with its first note. The first line of
+            // the next page is there with as much of the note as fits.
+            let place = place_of_line(span(1), &[0, 1], &[5, 1], frame);
+            assert_eq!(place, (1, 0.0, 0.0), "{mode:?} {per_page}");
+            // A column at the start of the page is like a page.
+            let place = place_of_line("川".into(), &[0, 1], &[5, 1], frame);
+            assert_eq!(place, (0, 6.0, 0.0), "{mode:?} {per_page}");
+        }
+        // The note of the span leaves no room in the first column.
+        let marked_span = marked("川", &[0]).with_format(ParagraphFormat::new().with_column_span());
+        let frame = columns(mode, 4, 5, 2);
+        let place = place_of_line(marked_span, &[1, 2], &[4, 2, 1], frame);
+        assert_eq!(place, (0, 6.0, 1.0), "{mode:?}");
+    }
+}

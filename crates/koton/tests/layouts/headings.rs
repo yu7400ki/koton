@@ -2,7 +2,7 @@
 
 use koton::{
     Block, Document, Frame, Heading, Image, Layout, Paragraph, ParagraphFormat, PositionRange,
-    Size, TextPosition, WritingMode,
+    Role, Size, TextPosition, WritingMode,
 };
 
 use crate::fixtures::{minimal_fonts, serif};
@@ -420,4 +420,80 @@ fn a_dash_after_a_run_in_heading_is_another_dash() {
             "{sides:?} in {mode:?}"
         );
     }
+}
+
+/// The role and the index of a glyph, and its place in ems along its line and across it.
+type GlyphOnLine = (Role, u32, f32, f32);
+
+/// Returns the range of each line with the glyphs on it.
+fn glyphs_of_lines(layout: &Layout) -> Vec<(PositionRange, Vec<GlyphOnLine>)> {
+    let mode = layout.frame().writing_mode();
+    let em = layout.metrics().font_size;
+    let mut lines: Vec<_> = layout
+        .lines()
+        .map(|line| (line.range(), Vec::new()))
+        .collect();
+    for run in layout.glyph_runs() {
+        for index in run.lines() {
+            let line = layout.line(index).expect("a line").rect();
+            let glyphs: Vec<_> = run.glyphs().collect();
+            lines[index]
+                .1
+                .extend(glyphs[run.glyphs_of_line(index)].iter().map(|glyph| {
+                    let origin = glyph.origin();
+                    let (along, across) = match mode {
+                        WritingMode::HorizontalTb => (origin.x, origin.y - line.top),
+                        WritingMode::VerticalRl => (origin.y, line.right - origin.x),
+                    };
+                    (run.role(), glyph.id(), along / em, across / em)
+                }));
+        }
+    }
+    lines
+}
+
+#[test]
+fn the_level_of_a_heading_does_not_change_its_lines() {
+    let mut random = Random::new(903);
+    let mut compared = 0;
+    for _ in 0..400 {
+        let options = random.options();
+        let paragraphs = random.paragraphs();
+        let plain = paragraphs
+            .iter()
+            .all(|paragraph| paragraph.heading().is_none() && paragraph.caption().is_none());
+        if !plain {
+            continue;
+        }
+        let levels: Vec<u8> = paragraphs.iter().map(|_| random.below(7) as u8).collect();
+        let with_levels = paragraphs.iter().zip(&levels).map(|(paragraph, &level)| {
+            let paragraph = paragraph.clone();
+            // The others stay text, with which the headings share a page.
+            Block::from(if level == 0 {
+                paragraph
+            } else {
+                paragraph.with_heading(level)
+            })
+        });
+        let headings: Document = with_levels.collect();
+        let document: Document = paragraphs.iter().cloned().map(Block::from).collect();
+        for frame in random.frames(options.font_size()) {
+            let lines = |document: &Document| {
+                let layout = Layout::new(document, serif(), &options, frame).expect("a layout");
+                glyphs_of_lines(&layout)
+            };
+            let (actual, expected) = (lines(&headings), lines(&document));
+            assert_eq!(actual.len(), expected.len(), "{paragraphs:?} {levels:?}");
+            for (actual, expected) in actual.iter().zip(&expected) {
+                assert_eq!(actual.0, expected.0, "{paragraphs:?} {levels:?}");
+                let is_equal = actual.1.len() == expected.1.len()
+                    && actual.1.iter().zip(&expected.1).all(|(a, b)| {
+                        (a.0, a.1) == (b.0, b.1) && is_near(a.2, b.2) && is_near(a.3, b.3)
+                    });
+                assert!(is_equal, "{actual:?} {expected:?} {levels:?} {frame:?}");
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 5000, "{compared}");
 }

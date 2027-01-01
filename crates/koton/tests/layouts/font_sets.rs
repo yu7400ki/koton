@@ -2,8 +2,8 @@
 
 use koton::{
     Block, Decoration, Document, Emphasis, Font, FontSet, Frame, GlyphOrientation, Layout,
-    LayoutError, LayoutOptions, Note, Paragraph, ParagraphFormat, Role, ShapeKind, TextOrientation,
-    TextPosition, WritingMode,
+    LayoutError, LayoutOptions, Note, Paragraph, ParagraphFormat, Point, Role, ShapeKind,
+    TextOrientation, TextPosition, WritingMode,
 };
 
 use crate::fixtures::{minimal_font, serif};
@@ -1039,4 +1039,86 @@ fn a_font_without_the_glyph_draws_only_what_the_others_lack() {
             }
         }
     }
+}
+
+/// Returns the role, the font size, the glyph, the place, and the text of each glyph.
+fn glyphs_of(layout: &Layout) -> Vec<(Role, f32, u32, Point, Option<String>)> {
+    let mut glyphs = Vec::new();
+    for run in layout.glyph_runs() {
+        glyphs.extend(run.glyphs().map(|glyph| {
+            let text = glyph.text().map(str::to_owned);
+            (run.role(), run.size(), glyph.id(), glyph.origin(), text)
+        }));
+    }
+    glyphs
+}
+
+#[test]
+fn other_fonts_do_not_change_the_lines_of_the_body() {
+    let [_, (_, sans)] = crate::fixtures::fonts();
+    // The lines of the second font are taller than those of the body.
+    let others = [sans, minimal_font("tall-line.ttf")];
+    let alone = FontSet::new(serif());
+    let with_others = others.each_ref().map(|other| {
+        let with_latin = alone.clone().with_latin(other.clone());
+        let with_both = with_latin.clone().with_fallback(other.clone());
+        let with_fallback = alone.clone().with_fallback(other.clone());
+        [
+            (with_latin, false),
+            (with_both, false),
+            (with_fallback, true),
+        ]
+    });
+    let with_others = with_others.concat();
+    let mut random = Random::new(902);
+    let (mut same_lines, mut same_glyphs) = (0, 0);
+    for _ in 0..100 {
+        let options = random.options();
+        let japanese = Document::from_iter([
+            random.japanese_paragraph().into(),
+            random.japanese_paragraph().into(),
+        ]);
+        let any = random.document(options.font_size());
+        let frames = random.frames(options.font_size());
+        for (index, frame) in frames.into_iter().enumerate() {
+            let lay_out = |document: &Document, fonts: &FontSet| {
+                Layout::new(document, fonts, &options, frame).expect("a layout")
+            };
+            let any_alone = lay_out(&any, &alone);
+            let japanese_alone = lay_out(&japanese, &alone);
+            for (others, has_only_fallback) in &with_others {
+                let layout = lay_out(&any, others);
+                assert_eq!(layout.metrics(), any_alone.metrics());
+                // The last frame is a surface that is as long as its lines.
+                if index < 2 {
+                    assert_eq!(layout.page_size(), any_alone.page_size());
+                }
+                if *has_only_fallback && any_alone.missing_characters().is_empty() {
+                    assert_eq!(
+                        glyphs_of(&layout),
+                        glyphs_of(&any_alone),
+                        "{any:?} {frame:?}"
+                    );
+                    same_glyphs += 1;
+                }
+                if japanese_alone.missing_characters().is_empty() {
+                    let layout = lay_out(&japanese, others);
+                    let lines = |layout: &Layout| -> Vec<_> {
+                        let lines = layout.lines();
+                        lines.map(|line| (line.page(), line.range())).collect()
+                    };
+                    assert_eq!(
+                        lines(&layout),
+                        lines(&japanese_alone),
+                        "{japanese:?} {frame:?}"
+                    );
+                    same_lines += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        same_lines > 200 && same_glyphs > 50,
+        "{same_lines} {same_glyphs}"
+    );
 }

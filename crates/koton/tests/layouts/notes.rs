@@ -839,3 +839,43 @@ fn the_values_of_the_notes_are_checked() {
         error(TextPosition::new(0, 3))
     );
 }
+
+#[test]
+fn the_lines_of_a_note_end_where_those_of_the_body_end() {
+    let mut random = Random::new(901);
+    let mut compared = 0;
+    for _ in 0..200 {
+        let body = Paragraph::from(&*"山".repeat(60)).note_mark("1", 0);
+        let mut document = Document::from_iter([body.into()]);
+        document.push_note(Note::from(Paragraph::from(&*"川".repeat(200))));
+        let options = options()
+            .with_note_scale(*random.pick(&[0.5, 0.6, 0.7, 0.8, 0.9]))
+            .with_note_indent(*random.pick(&[0.0, 0.5, 1.0, 1.5]));
+        for mode in MODES {
+            for placement in [
+                NotePlacement::End,
+                NotePlacement::AfterParagraph,
+                NotePlacement::PageEnd,
+            ] {
+                let options = options.clone().with_note_placement(placement);
+                let frame = Frame::grid(mode, 6 + random.below(20) as u32, 10);
+                let layout = Layout::new(&document, serif(), &options, frame).expect("a layout");
+                let end_of = |line: koton::Line<'_>| along(line.rect(), mode).1;
+                let body_end = end_of(layout.line(0).expect("a line"));
+                let notes: Vec<_> = layout
+                    .lines()
+                    .filter(|line| line.note().is_some())
+                    .collect();
+                for &line in &notes[..notes.len() - 1] {
+                    let end = end_of(line);
+                    assert!(
+                        (end - body_end).abs() < 0.02 * EM,
+                        "{end} {body_end} {options:?} {frame:?}"
+                    );
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert!(compared > 5000, "{compared}");
+}

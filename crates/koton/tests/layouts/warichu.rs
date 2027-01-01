@@ -1392,6 +1392,149 @@ fn assert_rows(layout: &Layout, options: &LayoutOptions) -> (usize, usize) {
     counts
 }
 
+/// Returns the least box around the outline of `glyph` on the page, or `None` without an outline.
+fn ink_of(glyph: &koton::Glyph<'_>, outline: &[Point]) -> Option<Rect> {
+    let points = outline.iter().map(|&point| on_page(glyph, point));
+    let boxes = points.map(|Point { x, y }| Rect {
+        left: x,
+        top: y,
+        right: x,
+        bottom: y,
+    });
+    boxes.reduce(|a, b| Rect {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    })
+}
+
+/// Returns a paragraph with a note of `characters`, which have annotations of any kind and any font size.
+/// The numbers are the length of its longest ruby and its largest font size in ems.
+fn annotated_note(random: &mut Random, characters: &[&str]) -> (Paragraph, f32, f32) {
+    let (mut longest_ruby, mut largest) = (0.0_f32, SMALL);
+    let has_brackets = random.one_in(2);
+    let mut paragraph = Paragraph::from(&*"山".repeat(random.below(8)));
+    if has_brackets {
+        paragraph = paragraph.warichu("（");
+    }
+    for _ in 0..1 + random.below(6) {
+        let mut text: String = (0..1 + random.below(5))
+            .map(|_| *random.pick(characters))
+            .collect();
+        let mut decoration = Decoration::new().with_warichu();
+        let mut ruby_length = 0;
+        if random.one_in(2) {
+            let count = 1 + random.below(8);
+            let ruby: String = (0..count)
+                .map(|_| *random.pick(&["か", "き", "しょ"]))
+                .collect();
+            // Half of the rubies have a part for each of two characters.
+            let middle = ruby.char_indices().nth(1).map_or(0, |(middle, _)| middle);
+            if random.one_in(2) && middle > 0 {
+                let parts = [("山", &ruby[..middle]), ("川", &ruby[middle..])];
+                text = "山川".to_owned();
+                decoration = decoration.with_ruby_parts(parts);
+            } else {
+                decoration = decoration.with_ruby(&ruby);
+            }
+            ruby_length = ruby.chars().count();
+        }
+        if random.one_in(3) {
+            let marks = [
+                Emphasis::Standard,
+                Emphasis::Sesame,
+                Emphasis::BlackCircle,
+                Emphasis::Bullseye,
+            ];
+            decoration = decoration.with_emphasis(*random.pick(&marks));
+        }
+        if random.one_in(3) {
+            decoration = decoration.with_underline(Underline::Solid);
+        }
+        if random.one_in(6) {
+            decoration = decoration.with_scale(*random.pick(&[0.5, 0.8, 1.2, 1.5, 2.0]));
+        }
+        let size = SMALL * decoration.scale;
+        largest = largest.max(size);
+        longest_ruby = longest_ruby.max(ruby_length as f32 * size / 2.0);
+        paragraph = paragraph.decorated(&text, decoration);
+    }
+    if has_brackets {
+        paragraph = paragraph.warichu("）");
+    }
+    (paragraph.text("川川"), longest_ruby, largest)
+}
+
+#[test]
+fn the_characters_and_the_annotations_of_a_note_do_not_overlap() {
+    let mut random = Random::new(905);
+    let (mut compared, mut in_two_rows) = (0, 0);
+    let characters = ["山", "川", "字", "国", "あ", "ア", "っ", "、", "A1"];
+    let with_descenders = [&characters[..], &["g", "j", "p", "y", "Q"]].concat();
+    for index in 0..1500 {
+        // The rows have no space between them for the parts of Latin letters outside their em.
+        let (characters, descender) = match index % 3 {
+            0 => (&with_descenders[..], 0.15),
+            _ => (&characters[..], 0.0),
+        };
+        let (paragraph, longest_ruby, largest) = annotated_note(&mut random, characters);
+        let tolerance = (0.005 + descender * largest) * EM;
+        for mode in MODES {
+            let length = 3 + random.below(37) as u32;
+            // The characters of a ruby that is longer than a line with the brackets of the note overlap.
+            if longest_ruby + 2.0 * SMALL > length as f32 {
+                continue;
+            }
+            let layout = lines_of(paragraph.clone(), mode, length);
+            let mut inks: Vec<(usize, Role, Rect)> = layout
+                .shapes()
+                .map(|shape| (shape.line, shape.role, shape.rect))
+                .collect();
+            for run in layout.glyph_runs() {
+                let outlines = outlines_of(&run);
+                for line in run.lines() {
+                    let of_line = outlines[run.glyphs_of_line(line)].iter();
+                    let boxes = of_line.filter_map(|(glyph, outline)| ink_of(glyph, outline));
+                    inks.extend(boxes.map(|ink| (line, run.role(), ink)));
+                }
+            }
+            for (index, first) in inks.iter().enumerate() {
+                for second in &inks[index + 1..] {
+                    if first.0 != second.0 {
+                        continue;
+                    }
+                    let (a, b) = (first.2, second.2);
+                    let width = a.right.min(b.right) - a.left.max(b.left);
+                    let height = a.bottom.min(b.bottom) - a.top.max(b.top);
+                    assert!(
+                        width.min(height) < tolerance,
+                        "{first:?} {second:?} in {paragraph:?} {mode:?} {length}"
+                    );
+                    compared += 1;
+                }
+            }
+            in_two_rows += layout
+                .lines()
+                .filter(|line| has_two_rows(&layout, *line))
+                .count();
+        }
+    }
+    assert!(
+        compared > 500_000 && in_two_rows > 2000,
+        "{compared} {in_two_rows}"
+    );
+}
+
+/// Returns whether a part of `line` is beside another one.
+fn has_two_rows(layout: &Layout, line: koton::Line<'_>) -> bool {
+    let rects = layout.rects(line.range());
+    let sides = rects.iter().map(|rect| across(layout, rect.rect));
+    let sides: Vec<_> = sides.collect();
+    let is_beside = |side: &(f32, f32)| sides.iter().any(|other| side.1 <= other.0 + 0.01);
+    sides.iter().any(is_beside)
+}
+
 #[test]
 fn a_line_ends_before_a_note_whose_ruby_is_longer_than_its_rows() {
     let note = |body: usize, base: &str, ruby: &str| {
