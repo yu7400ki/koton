@@ -65,7 +65,7 @@ fn frame(options: &Options) -> Frame {
         Frame::page(mode, options.width, options.height)
     };
     if options.columns > 1 {
-        frame.with_columns(options.columns, options.size * 2.0)
+        frame.with_columns(options.columns, 2.0)
     } else {
         frame
     }
