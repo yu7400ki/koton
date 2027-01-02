@@ -6,7 +6,7 @@ Reads the paths of the files from the standard input, and prints `<job>=true` or
 import sys
 from fnmatch import fnmatchcase
 
-JOBS = ["rust", "fuzz", "android", "aozora", "readme"]
+JOBS = ["rust", "fuzz", "android", "aozora", "readme", "site"]
 
 # The first pattern that matches a path has the jobs that read the file. `*` matches `/` too.
 # The job `devices` runs after `android`.
@@ -17,7 +17,7 @@ RULES = [
     (".github/workflows/actions.lock", []),
     (".github/workflows/release.yml", []),
     (".github/workflows/verify-lockfile.yml", []),
-    ("assets/logo/*", []),
+    ("assets/logo/*", ["site"]),
     ("tools/central.sh", []),
     ("tools/fonts/*", []),
     ("tools/logo/*", []),
@@ -32,6 +32,9 @@ RULES = [
     ("xtask/*", ["rust", "fuzz"]),
     ("tools/measure/*", ["rust"]),
     ("tools/consumer/*", ["android"]),
+    ("site/wasm/*", ["rust", "site"]),
+    ("site/*", ["site"]),
+    ("android/aozora/src/main/assets/fonts/*", ["aozora", "site"]),
     ("android/aozora/*", ["aozora"]),
     ("android/sample/*", ["android"]),
     ("android/koton-*/src/*Test/*", ["android"]),
@@ -40,7 +43,7 @@ RULES = [
 ]
 
 # The jobs for a path without a pattern. `rust` and `android` have the checks of `readme` too.
-OTHERS = ["rust", "fuzz", "android", "aozora"]
+OTHERS = ["rust", "fuzz", "android", "aozora", "site"]
 
 
 def jobs_of(path: str) -> list[str]:

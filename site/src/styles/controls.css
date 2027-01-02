@@ -1,0 +1,62 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+p {
+  margin: 0;
+}
+:focus-visible {
+  outline: 3px solid var(--mint);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--navy);
+  border-radius: 6px;
+  overflow: hidden;
+  width: max-content;
+}
+.seg label {
+  cursor: pointer;
+}
+.seg input {
+  position: absolute;
+  opacity: 0;
+}
+.seg span {
+  display: block;
+  padding: 7px 20px;
+  font-weight: 700;
+  font-size: var(--small);
+}
+.seg input:checked + span {
+  background: var(--navy);
+  color: #fff;
+}
+.seg input:focus-visible + span {
+  outline: 3px solid var(--mint);
+  outline-offset: -3px;
+}
+svg.set {
+  display: block;
+  overflow: visible;
+  fill: currentColor;
+}
+.set .boxes {
+  visibility: var(--boxes, hidden);
+}
+.set .boxes rect {
+  fill: none;
+  stroke: var(--mint);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.75;
+}
+@media (max-width: 480px) {
+  .seg span {
+    padding: 7px 12px;
+  }
+}

@@ -1,0 +1,7 @@
+packages:
+  - .
+# Its script only checks that the program starts.
+allowBuilds:
+  workerd: false
+minimumReleaseAgeExclude:
+  - sobria@0.3.1

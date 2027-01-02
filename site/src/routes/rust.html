@@ -1,0 +1,11 @@
+<i>// cargo add koton</i>
+let font = Font::from_data(std::fs::read(<b>"NotoSerifJP-Regular.otf"</b>)?, 0)?;
+
+let mut document = Document::new();
+document.push(Paragraph::new().text(<b>"　"</b>).ruby(<b>"吾輩"</b>, <b>"わがはい"</b>).text(<b>"は猫である。"</b>));
+
+let frame = Frame::grid(WritingMode::VerticalRl, 40, 16);
+let layout = Layout::new(&amp;document, &amp;font, &amp;LayoutOptions::new(16.0), frame)?;
+for page in layout.pages() {
+    page.draw(&amp;mut painter);
+}

@@ -1,0 +1,11 @@
+<i>// build.gradle.kts</i>
+implementation(<b>"me.yu7400ki.koton:koton-compose:{version}"</b>)
+
+<i>// NovelScreen.kt</i>
+@Composable
+fun NovelScreen(text: String) {
+    DocumentReader(
+        text,
+        font = FontSource.asset(LocalContext.current, <b>"NotoSerifJP-Regular.otf"</b>),
+    )
+}

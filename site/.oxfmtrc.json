@@ -1,0 +1,9 @@
+{
+  "ignorePatterns": [
+    "src/generated/**",
+    "src/images/**",
+    "src/routes/*.html",
+    "src/routes/*.svg",
+    "pnpm-lock.yaml"
+  ]
+}

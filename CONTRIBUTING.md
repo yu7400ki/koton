@@ -13,6 +13,7 @@ koton の開発に参加する方向けに、環境構築と各種チェック�
 - **Rust ワークスペース**（リポジトリのルート）: ワークスペース全体のチェック
 - **Android プロジェクト**（`android`・`tools/consumer`）: ライブラリやアプリのビルド・テスト・互換性確認
 - **ファジング**（`fuzz`）: [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) ターゲットのチェックと実行
+- **Web サイト**（`site`）: koton の紹介サイトの開発とビルド
 
 ## Rust ワークスペースのチェック
 
@@ -126,4 +127,56 @@ mkdir -p fuzz/corpus/fonts
 cargo +nightly fuzz run fonts fuzz/corpus/fonts fixtures/fonts/minimal
 cargo +nightly fuzz run documents
 cargo +nightly fuzz run lengths
+```
+
+## Web サイト
+
+`site` には koton の紹介サイトがあります。koton を WebAssembly にしてブラウザーで動かします。
+
+### 必要な環境
+
+- Node.js 24.2 以降
+- pnpm 12
+- Rust ツールチェーン `stable`
+- Rust ターゲット `wasm32-unknown-unknown`（`rustup target add wasm32-unknown-unknown` で追加）
+
+### セットアップ
+
+**実行ディレクトリ:** `site`
+
+```sh
+pnpm install
+pnpm run assets
+```
+
+`pnpm run assets` は WebAssembly、見本用のフォント、ライセンスの一覧を `site/src/generated` に生成します。`site/wasm`、`crates/koton`、`site/src/copy.json` を変更したときは、もう一度実行します。
+
+### 開発用サーバーの起動
+
+**実行ディレクトリ:** `site`
+
+```sh
+pnpm run dev
+```
+
+### チェックとビルド
+
+**実行ディレクトリ:** `site`
+
+整形と型の検査:
+
+```sh
+pnpm run check
+```
+
+ビルド:
+
+```sh
+pnpm run build
+```
+
+ビルドしたサイトの表示:
+
+```sh
+pnpm run preview
 ```

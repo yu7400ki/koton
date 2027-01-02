@@ -1,0 +1,17 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./.sobria/tsconfig.shared.json"
+    },
+    {
+      "path": "./.sobria/tsconfig.elements.json"
+    },
+    {
+      "path": "./.sobria/tsconfig.server.json"
+    },
+    {
+      "path": "./tsconfig.node.json"
+    }
+  ]
+}

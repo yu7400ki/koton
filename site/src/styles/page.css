@@ -1,0 +1,401 @@
+@import "./controls.css";
+:root {
+  --navy: #1d3b6b;
+  --deep: #132849;
+  --teal: #1f8a88;
+  --mint: #5dbbb7;
+  --mist: #edf1f4;
+  --line: #cfd8df;
+  --ink: #1b2430;
+  --muted: #556270;
+  --paper: #fff;
+  --head: clamp(1.9rem, 3.6vw, 2.75rem);
+  --body: 1.0625rem;
+  --small: 0.875rem;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --pad: clamp(20px, 5vw, 72px);
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 60px;
+}
+body {
+  margin: 0;
+  font:
+    400 var(--body)/1.85 "IBM Plex Sans JP",
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  font-feature-settings: "palt" 0;
+  line-break: strict;
+  text-autospace: normal;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.25em;
+  text-decoration-thickness: 1px;
+}
+h2 {
+  font-size: var(--head);
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0 0 0.6em;
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+h3 {
+  font-size: var(--body);
+  font-weight: 700;
+  margin: 0;
+}
+section p {
+  max-width: 38em;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+header {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 5;
+  color: #fff;
+}
+header img {
+  display: block;
+  height: 34px;
+}
+header nav {
+  margin-left: auto;
+  display: flex;
+  gap: 28px;
+  font-size: var(--small);
+}
+header nav a {
+  white-space: nowrap;
+  text-decoration: none;
+  padding: 8px 0;
+}
+header nav a:hover {
+  text-decoration: underline;
+}
+/* opening */
+.opening {
+  position: relative;
+  height: 100svh;
+  min-height: 560px;
+  background: var(--navy);
+  color: #fff;
+  overflow: hidden;
+}
+.opening .shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.opening .set g {
+  animation: come 0.7s var(--ease) backwards;
+  animation-delay: calc(var(--n) * 70ms);
+}
+@keyframes come {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+.wide-only,
+.narrow-only {
+  height: 100%;
+}
+.opening .set {
+  height: 100%;
+  max-width: 100%;
+  margin-left: auto;
+}
+.narrow-only {
+  display: none;
+}
+@media (max-width: 700px), (max-aspect-ratio: 1) {
+  .wide-only {
+    display: none;
+  }
+  .narrow-only {
+    display: block;
+  }
+}
+/* bands */
+.band {
+  padding: clamp(72px, 10vw, 136px) var(--pad);
+}
+.wrap {
+  max-width: 1296px;
+  margin: auto;
+}
+.bench {
+  background: var(--mist);
+}
+/* specimens */
+.specimens {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  margin-top: 56px;
+  border-top: 1px solid var(--ink);
+}
+.spec {
+  grid-column: span var(--w);
+  padding: 28px 28px 40px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.spec.edge {
+  padding-left: 28px;
+  border-left: 1px solid var(--line);
+}
+.spec .hold {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 56px;
+  padding: 12px 0;
+}
+.spec .hold svg {
+  color: var(--navy);
+}
+.spec p {
+  font-size: var(--small);
+  color: var(--muted);
+  line-height: 1.75;
+}
+.specimens .set {
+  max-width: 100%;
+  height: auto;
+}
+.spec {
+  --boxes: visible;
+}
+.spec .boxes rect {
+  stroke: var(--teal);
+}
+/* code */
+.code {
+  background: var(--deep);
+  color: #eaf0f6;
+}
+.code .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: clamp(32px, 5vw, 80px);
+}
+.code .seg {
+  margin-bottom: 16px;
+  border-color: #fff;
+}
+.code .seg input:checked + span {
+  background: #fff;
+  color: var(--deep);
+}
+.code p {
+  margin: 0 0 28px;
+}
+.code .links {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font-size: var(--small);
+}
+pre {
+  margin: 0;
+  font:
+    400 var(--small)/1.75 "IBM Plex Mono",
+    "IBM Plex Sans JP",
+    monospace;
+  overflow: auto;
+  padding: 28px;
+  background: #0c1b34;
+  border-radius: 6px;
+  tab-size: 4;
+}
+.code:has(#android:checked) .rust,
+.code:has(#rust:checked) .android {
+  display: none;
+}
+pre b {
+  font-weight: 400;
+  color: var(--mint);
+}
+pre i {
+  font-style: normal;
+  color: #9fb0c6;
+}
+/* aozora */
+.aozora {
+  background: var(--mint);
+  color: var(--deep);
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.aozora .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: clamp(32px, 5vw, 72px);
+}
+.aozora .say {
+  padding-bottom: clamp(56px, 8vw, 112px);
+}
+.aozora .icon {
+  display: block;
+  margin-bottom: 28px;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+}
+.button {
+  display: inline-block;
+  margin: 32px 0 18px;
+  background: var(--deep);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 15px 30px;
+  border-radius: 6px;
+  transition: background-color 0.18s var(--ease);
+}
+.button:hover {
+  background: var(--navy);
+}
+.aozora small {
+  display: block;
+  font-size: var(--small);
+  line-height: 1.75;
+  max-width: 34em;
+}
+.phones {
+  display: flex;
+  gap: 22px;
+  align-items: flex-start;
+  margin-bottom: -90px;
+}
+.phones img {
+  width: calc((100% - 44px) / 3);
+  height: auto;
+  border-radius: 22px;
+  border: 6px solid var(--deep);
+  background: var(--deep);
+}
+.phones img:nth-child(2) {
+  margin-top: 56px;
+}
+.phones img:nth-child(3) {
+  margin-top: 112px;
+}
+footer {
+  background: var(--deep);
+  color: #dfe7f0;
+  padding: 56px var(--pad);
+  font-size: var(--small);
+}
+footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 48px;
+  align-items: center;
+}
+footer img {
+  height: 30px;
+}
+footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+footer p {
+  flex-basis: 100%;
+  color: #a9b8ca;
+}
+@media (max-width: 860px) {
+  .code .wrap,
+  .aozora .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .specimens {
+    display: block;
+  }
+  .spec,
+  .spec.edge {
+    padding: 28px 0 36px;
+    border-left: 0;
+  }
+  header nav {
+    gap: 18px;
+  }
+  header nav a.wide {
+    display: none;
+  }
+  .phones {
+    gap: 14px;
+    margin: 0 calc(-1 * var(--pad)) 0;
+    padding: 0 var(--pad) 56px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+  }
+  .phones img,
+  .phones img:nth-child(n) {
+    width: 62vw;
+    max-width: 300px;
+    flex: none;
+    margin-top: 0;
+    border-width: 5px;
+    border-radius: 18px;
+    scroll-snap-align: center;
+  }
+  .aozora .wrap {
+    gap: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .opening .set g {
+    animation: none;
+  }
+  * {
+    transition: none !important;
+  }
+}
+.aozora ol {
+  font-size: var(--small);
+  line-height: 1.75;
+  padding-left: 1.4em;
+  margin: 16px 0;
+}
+.soon {
+  margin: 32px 0 18px;
+  font-weight: 700;
+}
+.missing {
+  min-height: 100svh;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 24px;
+  padding: var(--pad);
+  background: var(--navy);
+  color: #fff;
+}
+.missing h1 {
+  margin: 0;
+  font-size: var(--head);
+  line-height: 1.35;
+}

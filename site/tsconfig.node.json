@@ -1,0 +1,20 @@
+{
+  "extends": ["sobria/tsconfig.json", "./tsconfig.base.json"],
+  "compilerOptions": {
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "sobria",
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "tsBuildInfoFile": ".sobria/out/node/tsconfig.node.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["vite.config.ts", "cloudflare.config.ts", "scripts"],
+  "references": [
+    {
+      "path": "./.sobria/tsconfig.shared.json"
+    }
+  ]
+}
