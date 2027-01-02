@@ -11,7 +11,7 @@
     "tsBuildInfoFile": ".sobria/out/node/tsconfig.node.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "cloudflare.config.ts", "scripts"],
+  "include": ["vite.config.ts", "cloudflare.config.ts", "scripts", "worker"],
   "references": [
     {
       "path": "./.sobria/tsconfig.shared.json"

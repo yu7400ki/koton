@@ -188,7 +188,8 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: site
-          path: site/dist/client
+          path: site/.cloudflare/output
+          include-hidden-files: true
           if-no-files-found: error
 
   devices:

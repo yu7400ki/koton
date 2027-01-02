@@ -168,23 +168,14 @@ header nav a:hover {
   gap: 56px;
   padding: 12px 0;
 }
-.spec .hold svg {
-  color: var(--navy);
-}
 .spec p {
   font-size: var(--small);
   color: var(--muted);
   line-height: 1.75;
 }
-.specimens .set {
+.spec .hold img {
   max-width: 100%;
   height: auto;
-}
-.spec {
-  --boxes: visible;
-}
-.spec .boxes rect {
-  stroke: var(--teal);
 }
 /* code */
 .code {

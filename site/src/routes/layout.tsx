@@ -17,7 +17,6 @@ export default function Layout(props: LayoutProps) {
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>koton</title>
-        <meta name="description" content={copy.meta} />
         <link rel="icon" href={icon} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />

@@ -1,7 +1,7 @@
 import copy from "../copy.json" with { type: "json" };
 import { openingOptions, type Opening } from "../lib/opening.ts";
 import { plain, svg } from "../lib/svg.ts";
-import { engine } from "./engine.ts";
+import { engine } from "../lib/node-engine.ts";
 
 const heads = copy.opening.title.split("\n");
 const longestHead = Math.max(...heads.map((head) => plain(head).length));

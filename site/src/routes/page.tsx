@@ -10,6 +10,7 @@ import work from "../images/work.webp?url";
 import { APK, REPOSITORY } from "../lib/links.ts";
 import { plain } from "../lib/svg.ts";
 import android from "./android.html?raw";
+import Metadata from "./metadata.tsx";
 import { narrow, text, title, wide } from "./opening.ts";
 import rust from "./rust.html?raw";
 import shape from "./shape.svg?raw";
@@ -20,6 +21,7 @@ export default function Page() {
   const { opening, specimens, bench, start, app, alt } = copy;
   return (
     <>
+      <Metadata />
       <section class="opening">
         {raw(shape)}
         <div class="sr">

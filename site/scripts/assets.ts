@@ -1,5 +1,5 @@
 // Writes the files of `src/generated`, which the site is built from: the layout for the browser, the font with only
-// the characters of the site, and the licenses of everything that the site distributes.
+// the characters of the site, the images of the specimens, and the licenses of everything that the site distributes.
 
 import { execFileSync } from "node:child_process";
 import {
@@ -24,6 +24,8 @@ const TARGET = "wasm32-unknown-unknown";
 mkdirSync(GENERATED, { recursive: true });
 buildLayout();
 await cutFont();
+// The module reads the layout and the font.
+(await import("./specimens.ts")).writeSpecimens(GENERATED);
 collectLicenses();
 
 function cargo(...args: string[]): string {

@@ -1,10 +1,13 @@
-import { defineConfig } from "cf/config";
+import { bindings, defineConfig } from "cf/config";
 
 export default defineConfig({
   worker: {
     name: "koton",
-    compatibilityDate: "2027-01-01",
-    assets: { notFoundHandling: "404-page" },
+    entrypoint: "./worker/index.ts",
+    compatibilityDate: "2026-12-17",
+    // The Worker also answers the requests that no file matches.
+    assets: { runWorkerFirst: ["/"] },
+    env: { ASSETS: bindings.assets() },
     domains: ["koton.yu7400ki.me"],
     workersDev: false,
     previewUrls: false,

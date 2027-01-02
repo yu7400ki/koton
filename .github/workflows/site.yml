@@ -58,7 +58,7 @@ jobs:
       - uses: actions/download-artifact@v8.0.2
         with:
           name: site
-          path: site/dist/client
+          path: site/.cloudflare/output
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
       - run: pnpm run deploy --message "$COMMIT"

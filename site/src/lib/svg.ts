@@ -1,13 +1,17 @@
 import type { Page } from "./engine.ts";
 
-/** Returns `page` as an SVG image with a group for each line. `view` is the part of the page to show. */
-export function svg(page: Page, view = [0, 0, page.width, page.height], attributes = ""): string {
+/** Returns the SVG elements of `page`: a group of the boxes, if it has any, and a group for each line. */
+export function groups(page: Page): string {
   const boxes = page.boxes
     .map(([x, y, width, height]) => `<rect x="${x}" y="${y}" width="${width}" height="${height}"/>`)
     .join("");
   const lines = page.lines.map((line, index) => `<g style="--n:${index}">${line}</g>`).join("");
-  return `<svg class="set" aria-hidden="true" viewBox="${view.join(" ")}" preserveAspectRatio="xMaxYMin" ${attributes}>${boxes && `<g class="boxes">${boxes}</g>`}${lines}</svg>`;
+  return (boxes && `<g class="boxes">${boxes}</g>`) + lines;
 }
+
+/** Returns `page` as an SVG image. */
+export const svg = (page: Page, attributes = ""): string =>
+  `<svg class="set" aria-hidden="true" viewBox="0 0 ${page.width} ${page.height}" preserveAspectRatio="xMaxYMin" ${attributes}>${groups(page)}</svg>`;
 
 /** Returns the rectangle around everything that is drawn on `page`, as `[x, y, width, height]`. */
 export function bounds(page: Page): [number, number, number, number] {

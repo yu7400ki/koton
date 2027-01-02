@@ -1,76 +1,46 @@
-import { raw } from "hono/html";
-
 import copy from "../copy.json" with { type: "json" };
-import type { Options } from "../lib/engine.ts";
-import { bounds, plain, svg } from "../lib/svg.ts";
-import { engine } from "./engine.ts";
+import images from "../generated/specimens.json" with { type: "json" };
+import { plain } from "../lib/svg.ts";
 
-type Key = Exclude<keyof typeof copy.specimens, "h2" | "intro">;
+/** The number of columns of the grid for each specimen. The grid has twelve. */
+const spans = {
+  ruby: 4,
+  emphasis: 3,
+  spacing: 5,
+  mixed: 4,
+  warichu: 4,
+  notes: 4,
+  table: 5,
+  columns: 7,
+} as const;
 
-interface Specimen {
-  readonly key: Key;
-  /** The number of columns of the grid, which has twelve. */
-  readonly span: number;
-  readonly characters: number;
-  readonly lines: number;
-  readonly scale?: number;
-  /** The text is set once for each of these options. */
-  readonly variants?: readonly Partial<Options>[];
-}
-
-const SIZE = 22;
-
-const specimens: readonly Specimen[] = [
-  { key: "ruby", span: 4, characters: 12, lines: 5 },
-  { key: "emphasis", span: 3, characters: 12, lines: 4 },
-  { key: "spacing", span: 5, characters: 12, lines: 6, variants: [{ boxes: true }] },
-  { key: "mixed", span: 4, characters: 12, lines: 5 },
-  { key: "warichu", span: 4, characters: 14, lines: 5 },
-  { key: "notes", span: 4, characters: 14, lines: 9, variants: [{ notes: true }] },
-  { key: "table", span: 5, characters: 15, lines: 8, variants: [{ vertical: false }, {}] },
-  {
-    key: "columns",
-    span: 7,
-    characters: 13,
-    lines: 13,
-    scale: 1.25,
-    variants: [{ columns: 2, heading: 1.5 }],
-  },
-];
-
-/** Sets the text of `specimen`, and cuts off the empty part of the page. */
-function images({ key, characters, lines, scale = 1.5, variants = [{}] }: Specimen): string {
-  const set = variants.map((variant) => {
-    const page = engine.set(copy.specimens[key].text, {
-      width: characters,
-      height: lines,
-      size: SIZE,
-      line: 1.9,
-      grid: true,
-      vertical: true,
-      ...variant,
-    });
-    if (page.pages > 1) throw new Error(`the specimen ${key} needs ${page.pages} pages`);
-    if (page.missing) throw new Error(`the font has no ${page.missing}, which ${key} needs`);
-    const view = bounds(page).map((value) => Math.round(value * 100) / 100);
-    return svg(page, view, `width="${Math.round((view[2] ?? 0) * scale)}"`);
-  });
-  return set.join("");
-}
+const urls = import.meta.glob<string>("../generated/specimens/*.svg", {
+  query: "?url",
+  import: "default",
+  eager: true,
+});
 
 export default function Specimens() {
   let filled = 0;
   return (
     <div class="specimens">
-      {specimens.map((specimen) => {
-        const { name, note, text } = copy.specimens[specimen.key];
+      {(Object.keys(spans) as (keyof typeof spans)[]).map((key) => {
+        const { name, note, text } = copy.specimens[key];
         const isEdge = filled % 12 !== 0;
-        filled += specimen.span;
+        filled += spans[key];
         return (
-          <div class={{ spec: true, edge: isEdge }} style={`--w:${specimen.span}`}>
+          <div class={{ spec: true, edge: isEdge }} style={`--w:${spans[key]}`}>
             <h3>{name}</h3>
-            <div class="hold" role="img" aria-label={plain(text)}>
-              {raw(images(specimen))}
+            <div class="hold">
+              {images[key].map(({ name: file, width, height }, index) => (
+                <img
+                  src={urls[`../generated/specimens/${file}`]!}
+                  width={width}
+                  height={height}
+                  alt={index === 0 ? plain(text) : ""}
+                  loading="lazy"
+                />
+              ))}
             </div>
             <p>{note}</p>
           </div>

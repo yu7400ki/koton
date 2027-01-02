@@ -149,7 +149,7 @@ pnpm install
 pnpm run assets
 ```
 
-`pnpm run assets` は WebAssembly、見本用のフォント、ライセンスの一覧を `site/src/generated` に生成します。`site/wasm`、`crates/koton`、`site/src/copy.json` を変更したときは、もう一度実行します。
+`pnpm run assets` は WebAssembly、見本用のフォント、組版見本の画像、ライセンスの一覧を `site/src/generated` に生成します。`site/wasm`、`crates/koton`、`site/src/copy.json` を変更したときは、もう一度実行します。
 
 ### 開発用サーバーの起動
 
