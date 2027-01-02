@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "oxfmt --check && sobria prepare && tsc -b",
-    "deploy": "pnpm run assets && pnpm run build && cf deploy dist/client"
+    "deploy": "cf deploy dist/client"
   },
   "dependencies": {
     "hono": "^5.0.0",

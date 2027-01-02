@@ -17,6 +17,7 @@ RULES = [
     (".github/workflows/actions.lock", []),
     (".github/workflows/aozora.yml", []),
     (".github/workflows/release.yml", []),
+    (".github/workflows/site.yml", []),
     (".github/workflows/verify-lockfile.yml", []),
     ("assets/logo/*", ["site"]),
     ("tools/central.sh", []),
