@@ -26,8 +26,8 @@ android {
         applicationId = "me.yu7400ki.koton.aozora"
         minSdk = 31
         targetSdk = major
-        versionCode = 1
-        versionName = version.toString()
+        versionName = "0.1.0"
+        versionCode = versionName!!.split('.').fold(0) { code, part -> code * 100 + part.toInt() }
     }
 
     buildTypes {

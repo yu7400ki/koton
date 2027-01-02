@@ -380,10 +380,6 @@ footer p {
   padding-left: 1.4em;
   margin: 16px 0;
 }
-.soon {
-  margin: 32px 0 18px;
-  font-weight: 700;
-}
 .missing {
   min-height: 100svh;
   display: grid;

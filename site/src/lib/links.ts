@@ -1,4 +1,4 @@
 export const REPOSITORY = "https://github.com/yu7400ki/koton";
 
-/** Where the APK of the app is, or nothing while the app is not distributed. */
-export const APK: string | undefined = undefined;
+/** The APK that `.github/workflows/aozora.yml` published last. */
+export const APK = `${REPOSITORY}/releases/latest/download/aozora-by-koton.apk`;

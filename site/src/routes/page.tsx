@@ -85,21 +85,15 @@ export default function Page() {
             <img class="icon" src={icon} alt="" />
             <h2>{app.h2}</h2>
             <p>{app.intro}</p>
-            {APK === undefined ? (
-              <p class="soon">{app.soon}</p>
-            ) : (
-              <>
-                <a class="button" href={APK}>
-                  {app.button}
-                </a>
-                <small>{app.about}</small>
-                <ol>
-                  {app.steps.map((step) => (
-                    <li>{step}</li>
-                  ))}
-                </ol>
-              </>
-            )}
+            <a class="button" href={APK}>
+              {app.button}
+            </a>
+            <small>{app.about}</small>
+            <ol>
+              {app.steps.map((step) => (
+                <li>{step}</li>
+              ))}
+            </ol>
             <small>
               <a href={`${REPOSITORY}/tree/main/android/aozora`}>{app.source}</a>
             </small>
